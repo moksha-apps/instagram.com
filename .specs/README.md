@@ -6,6 +6,7 @@
 
 | Document | Contents |
 | --- | --- |
+| [Implementation plan](implementation-plan.md) | Phone design, feature coverage, page contracts and verification |
 | [Feed, posts, stories and reels](exploration/01-feed-posts-stories-reels.md) | Home, post viewer, comments, stories, reels |
 | [Search, profiles and saved](exploration/02-search-profiles-saved.md) | Explore, search, profiles, follow lists, edit profile, collections |
 | [Messages](exploration/03-messages.md) | Inbox, chats, notes, live updates |
