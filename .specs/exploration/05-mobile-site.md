@@ -57,7 +57,7 @@ Create is a link with `href="#"`. It opens a menu with Post and Story. Choosing 
 | Post | `accept="image/jpeg"`, one file | `/create/style/`: Close, Next, 8 filter buttons in view, Expand, Rotate, and Filter and Edit tabs |
 | Story | `accept="image/avif,image/jpeg,image/png"`, one file | `/create/story/`: Close, save, draw, text, "Add AI label", "Add to your story" |
 
-A script supplied the test picture through `DataTransfer` and a `change` event, and both composers accepted it. A scripted click on Next in `/create/style/` did not move on. The page may need a trusted tap. The details page and the final share were not reached.
+A script supplied the test picture through `DataTransfer` and a `change` event, and both composers accepted it. A scripted click on Next in `/create/style/` did not move on. A trusted tap does, as described under "Writing from the mobile site".
 
 ## Creating with the desktop user agent
 
@@ -74,9 +74,43 @@ The desktop page has `<meta name="viewport" content="width=device-width, initial
 
 The login page is `/accounts/login/`. After the password, Instagram showed a reCAPTCHA at `/auth_platform/recaptcha/`. Once a person completed it, Home opened with a "Save your login info" dialog with Save and Not now. The applet must hand the whole sign-in to the website and wait for proof of the account. It must not assume that a correct password signs the user in.
 
+## In-page moves
+
+One run on the same emulator. The move was `history.pushState` followed by a `popstate` event, which is what `Session.openPath` does. No move loaded a document.
+
+| Move to | Main content changed after (s) | Named query |
+| --- | --- | --- |
+| Profile | 3.4 | `PolarisProfilePageContentQuery` |
+| Post | 1.6 | none of note |
+| Comments | 1.4 | `PolarisPostCommentsContainerQuery`, `PolarisMobileAllCommentsPageQuery` |
+| Explore | 1.4 | none, already in the page's store |
+| Reels | 5.0 | `PolarisClipsHomeRootQuery`, `PolarisClipsTabRootPaginationQuery` |
+| Activity | 1.9 | `PolarisActivityFeedStoriesViewQuery` |
+| Home | 2.0 | none, already in the page's store |
+| Inbox | not measured | `PolarisDirectInboxMobileQuery`; the page has no `<main>` |
+
+`history.back()` returned to the post. `/reels/` rewrites its address on arrival. Both gateway sockets belong to the page, not to a worker, and every frame seen was binary.
+
+## Writing from the mobile site
+
+One run each, with trusted touches and trusted text insertion.
+
+| Action | Result |
+| --- | --- |
+| Comment on `/p/<code>/comments/` | `PolarisPostCommentInputRevampedMutation` answered 200 with `xig_comment_create`. The row showed and the field cleared after 2.7 s |
+| Photo to `/create/style/` | 1.1 s |
+| Next, with a trusted tap | Uploads to `/rupload_igphoto/`, then `/create/details/` after 8.6 s. Offers caption, location, people and AI label |
+| Share | `POST /api/v1/media/configure/` answered 200 with `media`, `upload_id` and `status: ok`. The page returned Home after 5.6 s |
+| Photo to `/create/story/` | 1.2 s |
+| Add to your story | `/rupload_igphoto/`, then `POST /api/v1/web/create/configure_to_story/`. The page left the composer after 16.8 s and asked for the tray again |
+
+- The script's caption did not reach the page, and the post went out without it. Read typed text back before submitting.
+- An in-page visit to the own profile still showed the old grid after publishing. A full load showed the new post.
+- "Next" is also the name of the feed carousel's arrow. Check the route and container, not only the label.
+
 ## Not checked
 
 - The rate at which Instagram accepts pages from two user agents in one session.
 - Other people's profiles, saved posts and search on the mobile site.
-- Sending a comment, a message or a story from the mobile site.
-- Moving from the mobile post composer to its details page.
+- Sending a message from the mobile site.
+- Any incoming message.
