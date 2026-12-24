@@ -25,7 +25,11 @@ function read(response: NetResponse) {
   let reply: any = null;
   if (response.status === 200) try { reply = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
   settle(name, variables, response, reply);
-  if (/Mutation$/.test(name)) return;
+  if (/Mutation$/.test(name)) {
+    const made = reply?.data?.xig_comment_create;
+    if (made) handlers.xig_comment_create!(made, asked, reply.data);
+    return;
+  }
   if (!reply || reply.errors && !reply.data) {
     const key = failedList(name, asked);
     if (key) reject(key, response.status === 429 ? "limit" : response.status === 200 ? "changed" : "failed");
@@ -49,7 +53,10 @@ export function readDocument(page: PageRuntime) {
   for (const { data, variables } of answers(page.document)) dispatch(data, { variables, url: null, path: page.location.pathname });
 }
 
-/** Pictures are held back while the website is hidden. Its composer needs them, since a chosen photo is one too. */
+/**
+ * Pictures and films are held back while the website is hidden. Its films would also take the few
+ * decoders the phone has, and then the native player gets none. Its composer needs pictures, since a chosen photo is one too.
+ */
 export function images(page: PageRuntime, on: boolean) {
-  page.net.block({ types: on ? ["font"] : ["image", "font"] });
+  page.net.block({ types: on ? ["media", "font"] : ["image", "media", "font"] });
 }

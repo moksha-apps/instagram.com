@@ -1,11 +1,9 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { control, locate, scroller, type Button } from "./dom.ts";
-import { begin, settled } from "./evidence.ts";
+import { comments } from "./comments.ts";
+import { begin, pick, settled, type Call } from "./evidence.ts";
+import { people } from "./people.ts";
 import { replies } from "./store.ts";
-
-/** Fields the host adds to every command. */
-interface Call { target: string; submissionId: string; attemptId: string }
-const pick = ({ target, submissionId, attemptId }: Call) => ({ target, submissionId, attemptId });
 
 interface Toggle extends Call { id: string; code: string; on: boolean }
 
@@ -30,6 +28,8 @@ function toggle(button: Button, on: RegExp, off: RegExp): Command<Toggle> {
 }
 
 export const commands: Record<string, Command<any>> = {
+  ...comments,
+  ...people,
   setLiked: toggle("like", /LikeMutation$/, /UnlikeMutation$/),
   setSaved: toggle("save", /SaveMutation$|SavePostMutation$/, /UnsaveMutation$|UnsavePostMutation$/),
   setReposted: toggle("repost", /CreateMediaRepostMutation$/, /DeleteMediaRepost\w*Mutation$/),

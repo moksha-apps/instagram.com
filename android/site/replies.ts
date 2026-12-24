@@ -18,6 +18,8 @@ const row = (key: string, kind: string, data: Json): Row => ({ key, kind, data }
 const further = (asked: Asked) => typeof asked.variables.after === "string" && asked.variables.after.length > 0;
 const profileName = (asked: Asked) => (text(asked.variables.username, 40) || /^\/([\w.]+)/.exec(asked.path)?.[1] || "").toLowerCase();
 
+const results = (asked: Asked) => `results:${text(asked.variables.query, 200).toLowerCase()}`;
+
 const posts = (items: (Json | null | undefined)[]) => items.map(post).filter(item => item !== null).map(item => row(item.id, "post", item));
 const people = (users: Json[]) => users.map(user => person(user.user ?? user)).filter(item => item !== null).map(item => row(item.id, "person", item));
 
@@ -120,7 +122,19 @@ export const handlers: Record<string, Handler> = {
     const key = id(asked.variables.media_id) || id(value.id) || text(value.id, 60).split("_")[0];
     if (value.comments_connection && key) connection(`comments:${key}`, value.comments_connection, asked, nodes(value.comments_connection).map(comment).filter(item => item !== null));
   },
-  fetch__XDTMediaDict: (value: Json) => {
+  fetch__XIGComment: (value: Json, asked) => {
+    const key = id(asked.variables.parent_comment_id);
+    if (key && value.child_comments_connection) connection(`thread:${key}`, value.child_comments_connection, asked, nodes(value.child_comments_connection).map(comment).filter(item => item !== null));
+  },
+  /** The reader's own new comment, with the name Instagram gave it. */
+  xig_comment_create: (value: Json) => {
+    const made = value.comment && comment(value.comment);
+    if (made) info("said", made.data!);
+  },
+  xig_recent_searches: (value: Json) => accept("recent", { rows: people(list(value.recent_searches)), append: false, more: false }),
+  fetch__XDTMediaDict: (value: Json, asked) => {
+    const liked = id(asked.variables.media_id);
+    if (liked && value.likers_connection) accept(`likers:${liked}`, { rows: people(nodes(value.likers_connection)), append: false, more: false });
     const pk = id(value.pk);
     const who = person(value.user);
     if (pk && who) info(`post:${text(value.code, 40)}`, slim({ id: pk, who, caption: text(value.caption?.text, 2300), comments: number(value.comment_count), noComments: value.commenting_disabled_for_viewer === true }));
@@ -154,7 +168,7 @@ export const handlers: Record<string, Handler> = {
     ].filter(item => item.row).sort((a, b) => a.at - b.at).map(item => item.row as Row);
     accept(`search:${query}`, { rows: found, append: false, more: false });
   },
-  xdt_fbsearch__top_serp_graphql: (value, asked) => connection("results", value, asked, posts(nodes(value).flatMap(node => list(node.items)).map(item => item.media ?? item))),
+  xdt_fbsearch__top_serp_graphql: (value, asked) => connection(results(asked), value, asked, posts(nodes(value).flatMap(node => list(node.items)).map(item => item.media ?? item))),
 };
 
 let bonds: Json = {};
@@ -180,8 +194,10 @@ export function failedList(name: string, asked: Asked): string {
   if (/^PolarisFeed(Root|Timeline)/.test(name)) return `home:${text(asked.variables.variant, 20) || "home"}`;
   if (/^PolarisClips(Home|Tab)/.test(name)) return "clips";
   if (/^PolarisProfilePosts/.test(name)) return `posts:${profileName(asked)}`;
+  if (/ChildComments/.test(name)) return `thread:${id(asked.variables.parent_comment_id)}`;
   if (/Comments/.test(name) && id(asked.variables.media_id)) return `comments:${id(asked.variables.media_id)}`;
+  if (/LikedBy/.test(name)) return `likers:${id(asked.variables.media_id)}`;
   if (/ActivityFeed/.test(name)) return "activity";
-  if (/KeywordSearch/.test(name)) return "results";
+  if (/KeywordSearch/.test(name)) return results(asked);
   return asked.url && /topical_explore/.test(asked.url.pathname) ? "explore" : "";
 }

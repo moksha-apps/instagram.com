@@ -185,10 +185,14 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
         scope.launch {
             val held = listing.held
             try {
-                val moved = web.at(place) { view("loadMore", "more ${listing.key}", JSONObject().put("list", listing.key)) } == true
-                // The rows follow their count by a moment.
-                withTimeoutOrNull(1_500) { while (listing.held == held && listing.more && listing.problem.isEmpty()) delay(30) }
-                if (listing.held == held && listing.more && listing.problem.isEmpty()) listing.problem = if (moved) "stopped" else "failed"
+                // A page that has only just arrived may miss the first scroll, so a silent miss is tried once more.
+                for (last in listOf(false, true)) {
+                    val moved = web.at(place) { view("loadMore", "more ${listing.key}", JSONObject().put("list", listing.key)) } == true
+                    // The rows follow their count by a moment.
+                    withTimeoutOrNull(1_500) { while (listing.held == held && listing.more && listing.problem.isEmpty()) delay(30) }
+                    if (listing.held != held || !listing.more || listing.problem.isNotEmpty()) break
+                    if (last) listing.problem = if (moved) "stopped" else "failed"
+                }
             } finally { listing.loading = false }
         }
     }

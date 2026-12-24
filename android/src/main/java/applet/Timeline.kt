@@ -76,11 +76,7 @@ private fun Suggested(app: App, live: Live, row: Entry) = Column(Modifier.fillMa
     }
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(people, { it.id }) { who ->
-            Column(Modifier.width(156.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, colors.divider, RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open profile") { app.person(who.handle) }.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Avatar(who.avatar, 84.dp)
-                Named(who, Modifier.padding(top = 10.dp), 15)
-                Label(who.note.ifEmpty { who.name }, Modifier.padding(top = 2.dp).heightIn(min = 36.dp), 13, colors.quiet, lines = 2, align = TextAlign.Center)
-            }
+            PersonCard(app, live, who)
         }
     }
 }
@@ -105,9 +101,11 @@ fun Foot(live: Live, listing: Listing, place: Place, done: String = "") = Box(Mo
 @Composable
 fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) {
     val find by rememberUpdatedState(post)
+    val front by rememberUpdatedState(LocalFront.current)
     val head = with(LocalDensity.current) { 56.dp.roundToPx() }
     LaunchedEffect(scroll, live) {
-        snapshotFlow {
+        snapshotFlow<Any?> {
+            if (!front) return@snapshotFlow Unit
             val layout = scroll.layoutInfo
             val top = layout.viewportStartOffset + layout.beforeContentPadding
             val bottom = layout.viewportEndOffset - layout.afterContentPadding
@@ -126,7 +124,11 @@ fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) 
                 best != null && best.second >= .65f -> best.first
                 else -> null
             }
-        }.collectLatest { shot ->
+        }.collectLatest { found ->
+            // Behind another page, that page decides what plays.
+            if (found == Unit) { delay(200); if (!front && app.playback.owner === scroll) app.playback.stop(); return@collectLatest }
+            app.playback.owner = scroll
+            val shot = found as? Shot
             if (shot == null) return@collectLatest app.playback.stop()
             if (shot.id != app.playback.current) { delay(150); app.playback.play(shot.id, shot.video) }
         }

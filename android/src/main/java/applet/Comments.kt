@@ -1,0 +1,301 @@
+package applet
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+
+/** One comment or reply. [thread] is the comment it answers, or "" at the top level. */
+@Immutable
+class Said(json: JSONObject, val thread: String) {
+    val id: String = json.optString("id")
+    val by = Read.author(json.getJSONObject("by"))
+    val text: String = json.optString("text")
+    val words = Words.of(text)
+    /** In seconds, as the website tells comments apart by it. */
+    val at = json.optLong("at")
+    val gif: String = json.optString("gif")
+    val replies = json.optInt("replies")
+    val edited = json.optBoolean("edited")
+    /** Instagram folds it away because it may offend. */
+    val covered = json.optBoolean("covered")
+    val author = json.optBoolean("author")
+    var liked by mutableStateOf(json.optBoolean("liked"))
+    var likes by mutableLongStateOf(json.optLong("likes"))
+    var busy by mutableStateOf(false)
+
+    fun args(): JSONObject = JSONObject().put("id", id).put("handle", by.handle).put("at", at)
+}
+
+/** What the reader wrote and Instagram has not shown yet. */
+private class Sending(val key: String, val text: String, val to: Said?) { var state by mutableStateOf(Outcome.CHANGED) }
+
+/** The comments of a post, over the page they were opened from. */
+@Stable
+class CommentsScreen(private val post: Post) : Screen {
+    override val key = "comments:${post.id}"
+    override val place = Site.comments(post.code, post.id)
+    override val bare = true
+    override val rises = true
+    override val clear = true
+    private val scroll = LazyListState()
+    private val panel = Panel()
+    private val field = TextFieldState()
+    private var to by mutableStateOf<Said?>(null)
+    private val made = HashMap<String, Said>()
+    private val opened = mutableStateListOf<String>()
+    private val asking = mutableStateMapOf<String, Boolean>()
+    private val gone = mutableStateMapOf<String, Boolean>()
+    private val sending = mutableStateListOf<Sending>()
+    private var count = 0
+
+    override fun back(): Boolean = (to != null).also { if (it) answer(null) }
+
+    override fun close(live: Live) {
+        live.feeds.forget(place.list)
+        for (id in opened) live.feeds.forget("thread:$id")
+        live.feeds.drop("said")
+    }
+
+    private fun said(row: Entry, thread: String) = made.getOrPut(row.key) { Said(row.data, thread) }
+
+    private fun answer(who: Said?) {
+        val old = to?.let { "@${it.by.handle} " }
+        to = who
+        if (who != null) field.setTextAndPlaceCursorAtEnd("@${who.by.handle} ")
+        else if (old != null && field.text.toString() == old) field.clearText()
+    }
+
+    private fun open(live: Live, comment: Said) {
+        val list = "thread:${comment.id}"
+        if (comment.id !in opened) opened += comment.id
+        val listing = live.feeds.follow(list)
+        if (listing.known && !listing.more || asking[comment.id] == true) return
+        asking[comment.id] = true
+        live.actions.scope.launch {
+            val came = live.web.at(place) { live.actions.view("openReplies", "more $list", comment.args().put("list", list)) } == true
+            if (came) withTimeoutOrNull(2_000) { while (!listing.known) delay(30) }
+            asking.remove(comment.id)
+            if (!came) { if (!listing.known) opened -= comment.id; live.actions.tell("The replies didn’t load", null) {} }
+        }
+    }
+
+    private fun send(live: Live) {
+        val text = field.text.trim().toString()
+        if (text.isEmpty()) return
+        val item = Sending("sending ${count++}", text, to)
+        field.clearText()
+        to = null
+        sending += item
+        push(live, item)
+    }
+
+    private fun push(live: Live, item: Sending) {
+        item.state = Outcome.CHANGED
+        live.actions.scope.launch {
+            val args = JSONObject().put("text", item.text)
+            val top = item.to
+            if (top != null) args.put("to", JSONObject().put("handle", top.by.handle).put("at", top.at))
+            val info = live.feeds.info("said")
+            val result = live.actions.write("addComment", "say ${post.id}", args, place)
+            if (result == Outcome.DONE) {
+                live.feeds.mark(post).comments++
+                // Instagram's own copy, with its number, takes the place of the reader's.
+                val copy = withTimeoutOrNull(3_000) { while (info.value?.optString("text")?.trim() != item.text) delay(30); info.value }
+                if (copy != null) {
+                    val row = Entry(copy.getString("id"), "comment", null, null, copy)
+                    val list = live.feeds.follow(if (top == null) place.list else "thread:${top.thread.ifEmpty { top.id }}")
+                    if (top != null && list.key.substringAfter(':') !in opened) opened += list.key.substringAfter(':')
+                    if (list.rows.none { it.key == row.key }) list.rows = if (top == null) listOf(row) + list.rows else list.rows + row
+                    list.known = true
+                    if (top != null && top.replies == 0) list.more = false
+                    sending -= item
+                    return@launch
+                }
+            }
+            item.state = result
+        }
+    }
+
+    private fun like(live: Live, comment: Said, on: Boolean) {
+        val actions = live.actions
+        actions.wish("comment ${comment.id}", on, { comment.busy = it }, { now ->
+            if (comment.liked != now) { comment.liked = now; comment.likes = (comment.likes + if (now) 1 else -1).coerceAtLeast(0) }
+        }, { now -> actions.write("setCommentLiked", "comment ${comment.id}", comment.args().put("on", now), place) }) { result, held ->
+            if (held == comment.liked) return@wish
+            comment.liked = held
+            comment.likes = (comment.likes + if (held) 1 else -1).coerceAtLeast(0)
+            actions.tell(if (result == Outcome.FAILED) "Couldn’t like this comment" else "Not confirmed by Instagram", null) {}
+        }
+    }
+
+    private fun delete(live: Live, comment: Said) {
+        gone[comment.id] = true
+        live.actions.scope.launch {
+            val result = live.actions.write("deleteComment", "comment ${comment.id}", comment.args(), place)
+            if (result == Outcome.DONE) { live.feeds.mark(post).let { it.comments = (it.comments - 1 - comment.replies).coerceAtLeast(0) }; return@launch }
+            gone.remove(comment.id)
+            live.actions.tell(if (result == Outcome.FAILED) "Couldn’t delete the comment" else "Not confirmed by Instagram", null) {}
+        }
+    }
+
+    @Composable
+    override fun Draw(app: App, live: Live) {
+        val listing = live.feeds.follow(place.list)
+        live.feeds.info("said")
+        val focus = remember { FocusRequester() }
+        val keys = LocalFocusManager.current
+        val reply = { comment: Said -> answer(comment); focus.requestFocus(); Unit }
+        Panel(app, this, panel, "Comments", { if (!post.noComments) Bar(live, focus) { keys.clearFocus(); send(live) } }) {
+            Ahead(live, listing, place) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
+            var late by remember { mutableStateOf(false) }
+            LaunchedEffect(listing.known, late) { if (!listing.known && !late) { delay(25_000); late = true } }
+            LaunchedEffect(sending.size) { if (sending.lastOrNull()?.to == null && sending.isNotEmpty()) scroll.animateScrollToItem(0) }
+            // The part of the panel below the screen's edge has to be reachable too.
+            val rest = with(androidx.compose.ui.platform.LocalDensity.current) { panel.rest.toDp() }
+            LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = 96.dp + (if (panel.shift > 0f) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
+                if (post.caption.isNotEmpty()) item("caption") { Written(app, post) }
+                items(sending.filter { it.to == null }, { it.key }) { Waiting(app, live, it, 0) }
+                for (row in listing.rows) {
+                    if (row.key in gone) continue
+                    val comment = said(row, "")
+                    item(row.key, "comment") { One(app, live, comment, reply) }
+                    val answers = sending.filter { it.to?.let { to -> to.thread.ifEmpty { to.id } } == comment.id }
+                    val below = if (comment.id in opened) live.feeds.follow("thread:${comment.id}") else null
+                    val rows = below?.rows.orEmpty().filter { it.key !in gone }
+                    items(rows, { "${row.key} ${it.key}" }, { "comment" }) { One(app, live, said(it, comment.id), reply) }
+                    items(answers, { it.key }) { Waiting(app, live, it, 44) }
+                    val left = comment.replies - rows.size
+                    if (asking[comment.id] == true) item("wait ${row.key}") { Box(Modifier.padding(start = 64.dp).height(40.dp), Alignment.CenterStart) { Ring(size = 18.dp) } }
+                    else if (comment.replies > 0 && (below == null || below.known && below.more && left > 0)) item("more ${row.key}") {
+                        Box(Modifier.padding(start = 56.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { open(live, comment) }.padding(horizontal = 8.dp), Alignment.CenterStart) {
+                            Label(if (below == null) "View $left ${if (left == 1) "reply" else "replies"}" else "View $left more", size = 14, color = colors.action, weight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                when {
+                    listing.rows.isNotEmpty() -> foot(live, listing, place)
+                    listing.problem.isNotEmpty() || late && !listing.known -> item { Blank("The comments didn’t load", problem(listing), action = "Try again") { late = false; listing.problem = ""; live.actions.scope.launch { live.web.again(place) } } }
+                    !listing.known -> item { Lines(count = 5, face = 36.dp) }
+                    sending.isEmpty() -> item { Blank("No comments yet", if (post.noComments) "Comments are turned off for this post." else "Be the first to say something.") }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Written(app: App, post: Post) {
+        val edge = colors.divider
+        Row(Modifier.fillMaxWidth().drawBehind { drawRect(edge, androidx.compose.ui.geometry.Offset(0f, size.height - 1f), size.copy(height = 1f)) }.padding(16.dp)) {
+            Avatar(post.author.avatar, 36.dp, Modifier.clickable { app.person(post.author.handle) })
+            Column(Modifier.padding(start = 12.dp)) {
+                Linked(post.words, 15, 21f) { app.link(it) }
+                Label(ago(post.at), Modifier.padding(top = 4.dp), 13, colors.quiet)
+            }
+        }
+    }
+
+    @Composable
+    private fun One(app: App, live: Live, comment: Said, reply: (Said) -> Unit) {
+        var shown by remember(comment) { mutableStateOf(!comment.covered) }
+        val self = live.account.self
+        Row(Modifier.fillMaxWidth().combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Comment options", onLongClick = { app.show { Options(app, live, comment, reply) } }) { shown = true }
+            .padding(start = if (comment.thread.isEmpty()) 16.dp else 64.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
+            Avatar(comment.by.avatar, if (comment.thread.isEmpty()) 36.dp else 28.dp, Modifier.padding(top = 2.dp).clickable(onClickLabel = "Open profile") { app.person(comment.by.handle) })
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Named(comment.by, Modifier.weight(1f, false).clickable { app.person(comment.by.handle) }, 14)
+                    Label("  " + ago(comment.at * 1000) + (if (comment.edited) " · Edited" else "") + if (comment.by.id == post.author.id) " · Author" else "", size = 13, color = colors.quiet, lines = 1)
+                }
+                if (!shown) Label("This comment may offend. Tap to read it.", size = 15, color = colors.quiet)
+                else {
+                    if (comment.text.isNotEmpty()) Linked(comment.words, 15, 21f) { app.link(it) }
+                    if (comment.gif.isNotEmpty()) Picture(comment.gif, 320, Modifier.padding(vertical = 4.dp).size(128.dp), RoundedCornerShape(12.dp), "GIF", fit = true)
+                }
+                Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!post.noComments) Label("Reply", Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { reply(comment) }.padding(vertical = 8.dp).padding(end = 16.dp), 13, colors.quiet, FontWeight.SemiBold)
+                    if (comment.author && comment.by.id != post.author.id) { Icon(Icons.HeartFill, colors.like, size = 12.dp); Label("by ${post.author.handle}", Modifier.padding(start = 4.dp), 13, colors.quiet, lines = 1) }
+                }
+            }
+            Column(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { like(live, comment, !comment.liked) }
+                .semantics(mergeDescendants = true) { contentDescription = (if (comment.liked) "Unlike" else "Like") + " comment" + if (comment.likes > 0) ", ${comment.likes}" else "" }.padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(if (comment.liked) Icons.HeartFill else Icons.Heart, if (comment.liked) colors.like else colors.quiet, size = 17.dp)
+                if (comment.likes > 0) Label(short(comment.likes), Modifier.clearAndSetSemantics { }, 12, colors.quiet)
+            }
+        }
+    }
+
+    @Composable
+    private fun Options(app: App, live: Live, comment: Said, reply: (Said) -> Unit) {
+        val self = live.account.self?.id
+        if (!post.noComments) SheetRow("Reply", Icons.Reply) { app.hide(); reply(comment) }
+        if (comment.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(comment.text) }
+        if (comment.by.id == self || post.author.id == self) SheetRow("Delete", Icons.Trash, colors.danger) { app.ask("Delete this comment?", if (comment.replies > 0) "Its replies are deleted too." else "It can’t be brought back.", "Delete") { delete(live, comment) } }
+        if (comment.by.id != self) SheetRow("Report or block", Icons.Flag, colors.danger) { app.reveal(place, "Comments") }
+    }
+
+    /** The reader's own words, until Instagram has them. */
+    @Composable
+    private fun Waiting(app: App, live: Live, item: Sending, inset: Int) {
+        val self = live.account.self
+        val failed = item.state == Outcome.FAILED
+        Row(Modifier.fillMaxWidth().padding(start = (16 + inset).dp, top = 8.dp, end = 16.dp, bottom = 8.dp)) {
+            Avatar(self?.avatar.orEmpty(), if (inset == 0) 36.dp else 28.dp)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Label(self?.handle.orEmpty(), size = 14, color = colors.strong, weight = FontWeight.SemiBold)
+                Label(item.text, Modifier.graphicsLayer { alpha = if (item.state == Outcome.CHANGED) .6f else 1f }, 15)
+                when (item.state) {
+                    Outcome.CHANGED -> Label("Sending…", size = 13, color = colors.quiet)
+                    Outcome.DONE -> Label("now", size = 13, color = colors.quiet)
+                    Outcome.UNSURE -> Label("Not confirmed. Refresh to see if it was sent.", size = 13, color = colors.quiet)
+                    Outcome.FAILED -> Row {
+                        Pill("Send again") { push(live, item) }
+                        Pill("Discard", Modifier.padding(start = 8.dp), quiet = true) { sending -= item }
+                    }
+                }
+            }
+            if (failed) Icon(Icons.Info, colors.danger, size = 18.dp, label = "Not sent")
+        }
+    }
+
+    @Composable
+    private fun Bar(live: Live, focus: FocusRequester, send: () -> Unit) {
+        val edge = colors.divider
+        val ready by remember { derivedStateOf { field.text.isNotBlank() && field.text.trim().toString() != to?.let { "@${it.by.handle}" } } }
+        LaunchedEffect(to) { if (to != null) runCatching { focus.requestFocus() } }
+        Column(Modifier.fillMaxWidth().drawBehind { drawRect(edge, size = size.copy(height = 1f)) }) {
+            to?.let { Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label("Replying to ${it.by.handle}", Modifier.weight(1f), 13, colors.quiet, lines = 1)
+                Tap(Icons.Close, "Stop replying", size = 16.dp, tint = colors.quiet) { answer(null) }
+            } }
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
+                Avatar(live.account.self?.avatar.orEmpty(), 36.dp, Modifier.padding(bottom = 4.dp))
+                Box(Modifier.padding(horizontal = 8.dp).weight(1f).clip(RoundedCornerShape(12.dp)).background(colors.field).heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 10.dp), Alignment.CenterStart) {
+                    Typing(field, "Add a comment", Modifier.fillMaxWidth(), 5, focus = focus)
+                }
+                Tap(Icons.ArrowUp, "Post comment", Modifier.graphicsLayer { alpha = if (ready) 1f else .35f }, colors.action) { if (ready) send() }
+            }
+        }
+    }
+}

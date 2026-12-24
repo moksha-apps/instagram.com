@@ -29,8 +29,10 @@ interface Screen {
     val rises: Boolean get() = false
     /** The page lets the one below show through, as a photo does while it is dragged away. */
     val clear: Boolean get() = false
-    /** A picture reaches under the clock, so the page draws there itself and the clock is white. */
+    /** The page draws under the clock itself. */
     val tall: Boolean get() = false
+    /** The page is dark in every theme, so the clock above it is white. */
+    val dark: Boolean get() = false
     /** Back closes something inside the page first. False when there is nothing to close. */
     fun back(): Boolean = false
     /** The same tab was tapped again at its first page. */
@@ -172,10 +174,10 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
 /** The five places in the bottom bar. A tab without [make] still opens Instagram. Give it its first page to make it native. */
 enum class Tab(val label: String, val line: Glyph, val fill: Glyph, val place: Place, val make: (() -> Screen)?) {
     HOME("Home", Icons.Home, Icons.HomeFill, Site.home, { HomeScreen() }),
-    DISCOVER("Discover", Icons.Search, Icons.SearchFill, Site.explore, null),
-    REELS("Reels", Icons.Reels, Icons.ReelsFill, Site.reels, null),
+    DISCOVER("Discover", Icons.Search, Icons.SearchFill, Site.explore, { DiscoverScreen() }),
+    REELS("Reels", Icons.Reels, Icons.ReelsFill, Site.reels, { ReelsScreen() }),
     INBOX("Inbox", Icons.Plane, Icons.PlaneFill, Site.inbox, null),
-    ME("Me", Icons.Person, Icons.PersonFill, Site.settings, null)
+    ME("Me", Icons.Person, Icons.PersonFill, Site.settings, { ProfileScreen() })
 }
 
 /** Each tab's own pages. The page under the top one stays composed, so Back has nothing to build. */

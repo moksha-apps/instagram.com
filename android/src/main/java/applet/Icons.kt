@@ -49,7 +49,7 @@ object Icons {
     val Search = Glyph("M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.800 15.800 20 20")
     val SearchFill = Glyph("M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.800 15.800 20 20", line = 2.8f)
     val Reels = Glyph("${REEL}M10.300 9v6l5-3z")
-    val ReelsFill = Glyph("${REEL}M10.300 9v6l5-3z", true)
+    val ReelsFill = Glyph("${REEL}M9.200 7.200v9.600l8-4.800z", true)
     val Plane = Glyph("${PLANE}M10.500 13.500l10-10")
     val PlaneFill = Glyph(PLANE, true)
     val Heart = Glyph(HEART)

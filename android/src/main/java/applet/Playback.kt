@@ -23,7 +23,9 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import java.io.File
 import java.io.IOException
@@ -48,9 +50,12 @@ class Playback(private val context: Context) {
         var failed by mutableStateOf(false)
             internal set
         internal var size = 0 to 0
+        private var tries = 0
         internal var view: TextureView? = null
         internal var crop = true
-        internal val player: ExoPlayer = ExoPlayer.Builder(context)
+        internal val player: ExoPlayer = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true).setMediaCodecSelector { type, secure, tunnel ->
+                MediaCodecUtil.getDecoderInfos(type, secure, tunnel).let { found -> if (soft) found.sortedBy { it.hardwareAccelerated } else found }
+            })
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 400, 1_000).setTargetBufferBytes(8 shl 20).build()).build().apply {
                 repeatMode = Player.REPEAT_MODE_ONE
                 volume = 0f
@@ -58,7 +63,11 @@ class Playback(private val context: Context) {
                     override fun onRenderedFirstFrame() { drawn = true }
                     override fun onVideoSizeChanged(videoSize: VideoSize) { size = videoSize.width to videoSize.height; shape() }
                     override fun onPlaybackStateChanged(state: Int) { waiting = state == Player.STATE_BUFFERING }
-                    override fun onPlayerError(error: PlaybackException) { failed = true }
+                    override fun onPlayerError(error: PlaybackException) {
+                        // The phone's own decoders are few and can be taken back or break. The film then goes on
+                        // where it was, the second time with the slower decoder that needs no hardware.
+                        if (error.errorCode in DECODER && tries++ < 2) { if (tries == 2) soft = true; prepare() } else failed = true
+                    }
                 })
             }
 
@@ -67,6 +76,7 @@ class Playback(private val context: Context) {
             id = film
             drawn = false
             failed = false
+            tries = 0
             size = 0 to 0
             player.playWhenReady = false
             player.setMediaSource(ProgressiveMediaSource.Factory(source).createMediaSource(MediaItem.fromUri(url)), places[film] ?: 0L)
@@ -96,6 +106,10 @@ class Playback(private val context: Context) {
         }
     }
 
+    private companion object { val DECODER = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED }
+
+    /** The phone's own decoder kept failing, so films use the other one from now on. */
+    @Volatile private var soft = false
     private val places = HashMap<String, Long>()
     private var slots by mutableStateOf(emptyList<Slot>())
     private var cache: SimpleCache? = null
@@ -114,6 +128,9 @@ class Playback(private val context: Context) {
     /** The reader stopped it. */
     var paused by mutableStateOf(false)
         private set
+
+    /** The page that chose what plays. A page that goes out of sight stops only its own film. */
+    var owner: Any? = null
 
     fun slot(id: String): Slot? = slots.find { it.id == id }
 

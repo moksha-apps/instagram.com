@@ -15,6 +15,9 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
+/** The page can be seen: it is the top one, or shows through it. Films play only there. */
+val LocalFront = compositionLocalOf { true }
+
 /** Everything on screen: the open pages, the bars and what floats over them. */
 @Composable
 fun Shell(app: App, reconnect: () -> Unit) {
@@ -51,15 +54,19 @@ private fun Signed(app: App, live: Live) {
                     val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
                     Box(Modifier.fillMaxSize().graphicsLayer {
                         if (!upper) return@graphicsLayer
+                        // A panel over the page below moves by itself, so that its shade can fade.
+                        if (page.rises && page.clear) return@graphicsLayer
                         if (page.rises) translationY = (1f - visits.cover.value) * size.height else alpha = visits.cover.value
                         if (!page.rises && !page.clear) translationX = (1f - visits.cover.value) * 24.dp.toPx()
-                    }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.then(if (covered) Modifier.clearAndSetSemantics { } else Modifier).then(if (page.clear) Modifier else Modifier.background(colors.page))) { page.Draw(app, live) }
+                    }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.then(if (covered) Modifier.clearAndSetSemantics { } else Modifier).then(if (page.clear) Modifier else Modifier.background(colors.page))) {
+                        CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && page === visits.stack.getOrNull(visits.stack.lastIndex - 1))) { page.Draw(app, live) }
+                    }
                 }
             }
         }
         val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         if (!visits.top.bare && !visits.top.tall) Spacer(Modifier.fillMaxWidth().height(status).background(colors.page))
-        if (!visits.top.bare) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { BottomBar(app, live.account.self) }
+        if (!visits.top.bare) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { Themed(if (visits.top.dark) Dark else colors) { BottomBar(app, live.account.self) } }
         SheetHost(app)
         AskHost(app)
         if (live.account.covered) Box(Modifier.fillMaxSize().background(colors.page).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }

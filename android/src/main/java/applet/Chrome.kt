@@ -69,7 +69,7 @@ fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier) {
                 }, Arrangement.Center, Alignment.CenterHorizontally) {
                 Box(contentAlignment = Alignment.Center) {
                     val tint = if (chosen) colors.action else colors.quiet
-                    if (tab == Tab.ME && self != null && self.avatar.isNotEmpty()) Avatar(self.avatar, 26.dp, Modifier.border(2.dp, if (chosen) colors.action else colors.page, CircleShape).padding(3.dp))
+                    if (tab == Tab.ME && self != null && self.avatar.isNotEmpty()) Avatar(self.avatar, 20.dp, Modifier.border(2.dp, if (chosen) colors.action else colors.page, CircleShape).padding(3.dp))
                     else Icon(if (chosen) tab.fill else tab.line, tint, size = 26.dp)
                     if (dot) Spacer(Modifier.offset(12.dp, (-10).dp).size(8.dp).background(colors.mark, CircleShape))
                     Badge(count, Modifier.offset(13.dp, (-9).dp))

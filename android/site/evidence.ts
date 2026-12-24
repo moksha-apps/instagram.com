@@ -1,5 +1,5 @@
 import type { NetResponse } from "@moksha/page";
-import { BUTTONS, control, type Button } from "./dom.ts";
+import { BUTTONS, control, followButton, type Button } from "./dom.ts";
 import { replies } from "./store.ts";
 import type { Json } from "./values.ts";
 
@@ -15,6 +15,10 @@ export interface Attempt {
   proof?: (reply: Json) => boolean;
   startedAt: number;
 }
+
+/** Fields the host adds to every command. */
+export interface Call { target: string; submissionId: string; attemptId: string }
+export const pick = ({ target, submissionId, attemptId }: Call) => ({ target, submissionId, attemptId });
 
 interface Entry { target: string; submissionId: string; attemptId: string; revision: string; accepted: boolean }
 
@@ -62,16 +66,16 @@ export function viewEvidence(_: Document, args: unknown) {
 }
 
 /**
- * What one button of one post says now, for a target like `like <code>`. The revision is 0 when the post is not on the
+ * What one button says now, for a target like `like <code>` or `follow <handle>`. The revision is 0 when it is not on the
  * page, 1 when the button is off and 2 when it is on. Kotlin asks before a write, so a post that is already as wanted
  * never becomes a write.
  */
 export function buttonEvidence(doc: Document, args: unknown) {
   const { target, submissionId, attemptId } = (args ?? {}) as Json;
   if (typeof target !== "string") return null;
-  const [button = "", code = ""] = target.split(" ");
-  if (!Object.hasOwn(BUTTONS, button) || !/^[\w-]{5,40}$/.test(code)) return null;
-  const found = control(doc, code, button as Button);
+  const [button = "", name = ""] = target.split(" ");
+  if (button !== "follow" && !Object.hasOwn(BUTTONS, button) || !/^[\w.-]{1,40}$/.test(name)) return null;
+  const found = button === "follow" ? followButton(doc, name) : control(doc, name, button as Button);
   const revision = found ? (found.on ? 2 : 1) : 0;
   return { target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 };
 }

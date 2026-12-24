@@ -1,0 +1,53 @@
+import type { Command, CommandContext } from "@moksha/page";
+import { followButton, locate } from "./dom.ts";
+import { begin, pick, settled, type Call } from "./evidence.ts";
+import { replies } from "./store.ts";
+
+export const people: Record<string, Command<any>> = {
+  /** Follows or unfollows the person whose profile the page shows. Unfollow sits in the sheet behind Following. */
+  setFollowed: ({ document }: CommandContext, args: Call & { id: string; handle: string; on: boolean }) => {
+    const found = followButton(document, args.handle);
+    if (!found) throw new Error("The profile is not on the page");
+    if (found.on === args.on) return { satisfied: true };
+    const press = { op: "click" as const, target: locate(document, found.element) };
+    return {
+      steps: args.on ? [press] : [press, { op: "click", target: { css: '[role="button"],button', text: "Unfollow", exact: true, nth: -1 } }],
+      guard: (element: Element | null, completed: number) => {
+        if (completed === 0) {
+          const now = followButton(document, args.handle);
+          if (!element || now?.element !== element || now.on === args.on) return false;
+          if (!args.on) return true;
+        }
+        begin({ ...pick(args), question: args.on ? /[^n]FollowMutation$/ : /UnfollowMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 14_000,
+    };
+  },
+
+  /** Types into Instagram's own search field. */
+  search: (_: CommandContext, args: Call & { query: string }) => {
+    const list = `search:${args.query}`;
+    if (replies(list) > 0) return { satisfied: true };
+    return { steps: [{ op: "fill", target: { css: 'input[type="search"],input[placeholder="Search"]' }, value: args.query }], until: () => replies(list) > 0, deadlineMs: 10_000 };
+  },
+
+  /** Takes one name off the recent searches, with the cross in its row. */
+  forgetRecent: ({ document }: CommandContext, args: Call & { id: string; handle: string }) => {
+    const name = [...document.querySelectorAll(`a[href="/${CSS.escape(args.handle)}/"]`)].at(-1);
+    let row: Element | null | undefined = name;
+    while (row && !row.querySelector('[aria-label="Close"]')) row = row.parentElement;
+    const cross = row?.querySelector('[aria-label="Close"]')?.closest('[role="button"],button');
+    if (!cross || row!.querySelectorAll('[aria-label="Close"]').length !== 1) throw new Error("The name is not on the page");
+    return {
+      steps: [{ op: "click", target: locate(document, cross) }],
+      guard: () => {
+        begin({ ...pick(args), question: /DismissItemMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 10_000,
+    };
+  },
+};

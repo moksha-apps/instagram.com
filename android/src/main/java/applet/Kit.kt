@@ -11,10 +11,17 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -27,6 +34,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -134,6 +143,18 @@ fun Blank(title: String, detail: String = "", modifier: Modifier = Modifier, act
         if (action.isNotEmpty()) Pill(action, Modifier.padding(top = 16.dp), fill = colors.action, ink = colors.onAction, height = 44.dp, action = run)
     }
 
+/** A line, or a few, to type in. The words live in [text], so they stay when the page is left and seen again. */
+@Composable
+fun Typing(text: TextFieldState, hint: String, modifier: Modifier = Modifier, lines: Int = 1, action: ImeAction = ImeAction.Default, focus: FocusRequester? = null, enabled: Boolean = true, size: Int = 16, send: () -> Unit = {}) {
+    val empty by remember(text) { derivedStateOf { text.text.isEmpty() } }
+    BasicTextField(text, modifier.then(if (focus == null) Modifier else Modifier.focusRequester(focus)).semantics { contentDescription = hint }, enabled,
+        textStyle = style(size, colors.text, height = size * 1.4f), cursorBrush = SolidColor(colors.action),
+        lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(1, lines),
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences.takeIf { lines > 1 } ?: KeyboardCapitalization.None, imeAction = action),
+        onKeyboardAction = if (action == ImeAction.Default) null else KeyboardActionHandler { send() },
+        decorator = { field -> Box(contentAlignment = Alignment.CenterStart) { if (empty) Label(hint, size = size, color = colors.quiet, lines = 1, height = size * 1.4f); field() } })
+}
+
 /** The turning ring, about 26 dp wide. It turns while drawing only, so nothing is laid out again. */
 @Composable
 fun Ring(modifier: Modifier = Modifier, size: Dp = 26.dp) {
@@ -158,6 +179,12 @@ fun Bones(modifier: Modifier = Modifier, count: Int = 2) = Pulse(modifier) { fil
         Spacer(Modifier.fillMaxWidth().aspectRatio(.8f).background(fill))
         Spacer(Modifier.padding(start = 16.dp, top = 60.dp, bottom = 24.dp).size(240.dp, 14.dp).background(fill, RoundedCornerShape(4.dp)))
     }
+}
+
+/** The shape of a grid with [ratio] tiles. */
+@Composable
+fun Tiles(modifier: Modifier = Modifier, ratio: Float = 1f, rows: Int = 5) = Pulse(modifier) { fill ->
+    repeat(rows) { Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), Arrangement.spacedBy(2.dp)) { repeat(3) { Spacer(Modifier.weight(1f).aspectRatio(ratio).background(fill)) } } }
 }
 
 /** Rows with a face and two lines, for people, comments and chats. */

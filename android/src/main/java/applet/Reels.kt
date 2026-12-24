@@ -1,0 +1,185 @@
+package applet
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+/** One video at a time, filling the screen. Without arguments it is the Reels tab. */
+@Stable
+class ReelsScreen(private val list: String = Site.reels.list, override val place: Place = Site.reels, private val title: String = "", private val start: String = "") : Screen {
+    override val key = "reels:$list:$start"
+    override val tall = true
+    override val dark = true
+    private val root get() = title.isEmpty()
+    private var films by mutableStateOf<List<Post>>(emptyList())
+    private var pager: PagerState? = null
+
+    override suspend fun top(app: App) { pager?.let { if (it.currentPage > 3) it.scrollToPage(3); it.animateScrollToPage(0) } }
+
+    @Composable
+    override fun Draw(app: App, live: Live) {
+        val listing = live.feeds.follow(list)
+        remember(listing.rows) { films = listing.rows.mapNotNull { row -> row.post?.takeIf { it.shots.firstOrNull()?.video?.isNotEmpty() == true } }; 0 }
+        val pager = pager ?: PagerState(films.indexOfFirst { it.id == start }.coerceAtLeast(0)) { films.size }.also { pager = it }
+        val front = LocalFront.current
+        val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+        val away = app.away
+        LaunchedEffect(front, away, live) {
+            if (!front || away) { delay(200); if (app.playback.owner === pager) app.playback.stop(); return@LaunchedEffect }
+            // The next film is loaded once the one on screen plays, so a fast flick costs nothing.
+            snapshotFlow { films.getOrNull(pager.currentPage) }.collectLatest { post ->
+                val shot = post?.shots?.firstOrNull() ?: return@collectLatest
+                app.playback.owner = pager
+                app.playback.play(shot.id, shot.video)
+                val next = films.getOrNull(pager.currentPage + 1)?.shots?.firstOrNull() ?: return@collectLatest
+                app.images.soon(next.url(width), width)
+                snapshotFlow { app.playback.slot(shot.id)?.let { it.drawn && !it.waiting } == true }.collect { if (it) app.playback.prepare(next.id, next.video) }
+            }
+        }
+        DisposableEffect(pager) { onDispose { if (app.playback.owner === pager) app.playback.stop() } }
+        // Lists that mix photos with videos may have to be read far for the next video.
+        Ahead(live, listing, place) { films.size - pager.currentPage < 4 }
+        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
+        CompositionLocalProvider(LocalOverscrollFactory provides null) {
+            Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = bottom)) {
+                if (films.isEmpty()) {
+                    if (listing.problem.isNotEmpty() || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { listing.problem = ""; live.actions.scope.launch { live.web.again(place) } } }
+                    else Night { Ring(Modifier.align(Alignment.Center), 32.dp) }
+                } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films[it].id },
+                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], place, width) { pager.settledPage == page } }
+                Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.45f), Color.Transparent))).statusBarsPadding().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!root) Tap(Icons.Back, "Back", tint = Color.White) { app.back() }
+                    Label(title.ifEmpty { "Reels" }, Modifier.padding(start = if (root) 12.dp else 8.dp).weight(1f).semantics { heading() }, if (root) 24 else 20, Color.White, FontWeight.Bold, 1)
+                    Tap(if (app.playback.muted) Icons.SoundOff else Icons.SoundOn, if (app.playback.muted) "Turn sound on" else "Turn sound off", tint = Color.White) { app.playback.sound() }
+                }
+            }
+        }
+    }
+}
+
+/** Draws [content] with the dark colours, for what lies on a film. */
+@Composable
+fun Night(content: @Composable () -> Unit) = Themed(Dark, content)
+
+@Composable
+private fun Reel(app: App, live: Live, post: Post, from: Place, width: Int, settled: () -> Boolean) {
+    val playback = app.playback
+    val shot = post.shots[0]
+    val mark = remember(post.id, live) { live.feeds.mark(post) }
+    val burst = remember(post.id) { Burst() }
+    val scope = rememberCoroutineScope()
+    val slot = playback.slot(shot.id)
+    val active = playback.current == shot.id
+    var open by remember(post.id) { mutableStateOf(false) }
+    val fill = shot.ratio < .7f
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().pointerInput(post.id) {
+            detectTapGestures(
+                onPress = { val held = scope.launch { delay(250); if (settled()) playback.hold(true) }; tryAwaitRelease(); held.cancel(); if (settled()) playback.hold(false) },
+                onDoubleTap = { scope.launch { burst.play(it) }; if (!mark.liked) live.actions.like(post, from) else mark.burst++ },
+                onLongPress = { },
+                onTap = { if (playback.current == shot.id) playback.pause(!playback.paused) else playback.play(shot.id, shot.video) })
+        }.semantics { contentDescription = "Reel by ${post.author.handle}. " + shot.alt; onClick("Play or pause") { playback.pause(!playback.paused); true } }) {
+            Picture(shot.url(width), width, Modifier.fillMaxSize(), fit = !fill, back = Color.Black)
+            if (slot != null) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill)
+            Burst(burst)
+        }
+        if (active && slot?.waiting == true && !playback.paused) Night { Late { Ring(Modifier.align(Alignment.Center), 36.dp) } }
+        if (active && playback.paused) Icon(Icons.Play, Color.White, Modifier.align(Alignment.Center).background(Color.Black.copy(.5f), CircleShape).padding(20.dp), 36.dp)
+        if (active && slot?.failed == true) Pill("Try again", Modifier.align(Alignment.Center)) { playback.play(shot.id, shot.video) }
+        // The words stay readable on any picture.
+        Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (open) 420.dp else 240.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.7f)))))
+        Night {
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 20.dp), verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(post.author.avatar, 36.dp, Modifier.clickable(onClickLabel = "Open profile") { app.person(post.author.handle) })
+                        Named(post.author, Modifier.padding(horizontal = 10.dp).weight(1f, false).clickable { app.person(post.author.handle) }, 16)
+                        val bond = remember(post.author.id, live) { live.feeds.bond(post.author) }
+                        // Following says nothing new here, so the button is there only while it can be used.
+                        var asked by remember(post.id) { mutableStateOf(false) }
+                        if (bond.known && !bond.following && !bond.requested) asked = true
+                        if (asked) FollowButton(app, live, post.author)
+                    }
+                    if (post.caption.isNotEmpty()) Linked(remember(post.id, open) { Words.of(if (open) post.caption else post.caption.replace(gaps, " ")) }, 15, 21f, Modifier.padding(top = 6.dp).then(if (open) Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()) else Modifier)
+                        .clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (open) "Show less" else "Read more") { open = !open }, if (open) Int.MAX_VALUE else 2) { app.link(it) }
+                    val under = listOfNotNull("Paid partnership".takeIf { post.paid }, post.place.ifEmpty { null }, post.ai.ifEmpty { null })
+                    if (under.isNotEmpty()) Label(under.joinToString(" · "), Modifier.padding(top = 4.dp), 13, colors.text, lines = 1)
+                    post.sound?.let { Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Music, Color.White, size = 13.dp)
+                        Label(listOf(it.by, it.title).filter(String::isNotEmpty).joinToString(" · ").ifEmpty { "Original audio" }, Modifier.padding(start = 6.dp), 13, colors.text, lines = 1)
+                    } }
+                }
+                Column(Modifier.width(60.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
+                    val count = { value: Long -> if (value > 0) short(value) else "" }
+                    Side(if (mark.liked) Icons.HeartFill else Icons.Heart, if (mark.liked) "Unlike" else "Like", if (post.hidden) "" else count(mark.likes), if (mark.liked) colors.like else Color.White) { live.actions.like(post, from) }
+                    if (!post.noComments) Side(Icons.Comment, "Comments", count(mark.comments)) { app.comments(post) }
+                    Side(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", count(mark.reposts), if (mark.reposted) colors.action else Color.White) { live.actions.repost(post, from) }
+                    if (!post.noShare) Side(Icons.Plane, "Share", count(post.shares)) { app.share(post) }
+                    Side(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", "", if (mark.saved) colors.action else Color.White) { live.actions.save(post, !mark.saved, from) {} }
+                    Side(Icons.Dots, "Reel options", "") { app.options(post, from) }
+                }
+            }
+            if (active) Line(playback, shot.id, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+}
+
+private val gaps = Regex("""\s*\n[\s.]*""")
+
+/** Nothing for a short wait. */
+@Composable
+private fun Late(content: @Composable () -> Unit) {
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(400); late = true }
+    if (late) content()
+}
+
+@Composable
+private fun Side(glyph: Glyph, name: String, count: String, tint: Color = Color.White, action: () -> Unit) =
+    Column(Modifier.width(56.dp).heightIn(min = 52.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = action)
+        .semantics(mergeDescendants = true) { contentDescription = if (count.isEmpty()) name else "$name, $count" }, Arrangement.Center, Alignment.CenterHorizontally) {
+        Icon(glyph, tint, size = 28.dp)
+        if (count.isNotEmpty()) Label(count, Modifier.padding(top = 3.dp).clearAndSetSemantics { }, 12, Color.White, FontWeight.SemiBold, 1, TextAlign.Center)
+    }
+
+/** How far the film is. A drag along it looks for another moment. */
+@Composable
+private fun Line(playback: Playback, id: String, modifier: Modifier) {
+    var at by remember(id) { mutableFloatStateOf(0f) }
+    var drag by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) { while (true) { withFrameNanos { }; if (!drag) at = playback.progress(id); if (playback.paused) delay(100) } }
+    Spacer(modifier.fillMaxWidth().height(20.dp).pointerInput(id) {
+        detectHorizontalDragGestures(onDragStart = { drag = true; playback.hold(true); at = (it.x / size.width).coerceIn(0f, 1f) },
+            onDragEnd = { playback.seek(id, at); playback.hold(false); drag = false }, onDragCancel = { playback.hold(false); drag = false }) { change, _ -> at = (change.position.x / size.width).coerceIn(0f, 1f) }
+    }.semantics { progressBarRangeInfo = ProgressBarRangeInfo(playback.progress(id), 0f..1f); setProgress { playback.seek(id, it); true } }.drawBehind {
+        val thick = (if (drag) 5 else 2).dp.toPx()
+        drawRect(Color.White.copy(.3f), Offset(0f, size.height - thick), size.copy(height = thick))
+        drawRect(Color.White, Offset(0f, size.height - thick), size.copy(width = size.width * at, height = thick))
+    })
+}

@@ -59,7 +59,10 @@ class Feeds(private val session: Session, private val account: Account, private 
     fun post(id: String): Post? = posts[id]
 
     /** What every button for this person shows. */
-    fun bond(author: Author): Bond = bonds.getOrPut(author.id) { Bond().apply { author.bond?.let(::take) } }
+    fun bond(author: Author): Bond {
+        info("bonds")
+        return bonds.getOrPut(author.id) { Bond().apply { author.bond?.let(::take) } }
+    }
 
     /** Someone seen since the applet started, so their profile has a face and a name at once. */
     fun person(handle: String): Author? = people[handle.lowercase()]
@@ -124,8 +127,14 @@ class Feeds(private val session: Session, private val account: Account, private 
         try {
             session.observe(query("info", info.key), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
                 watch.states.collect { state -> (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")?.let {
+                    // Each new proof brings the same record again, and what the reader changed since then is newer.
+                    val last = info.value
+                    if (last?.toString() == it.toString()) return@let
                     it.optJSONObject("who")?.let { who -> meet(Read.author(who)) }
-                    if (info.key == "bonds") it.optJSONObject("people")?.let { found -> for (id in found.keys()) bonds.getOrPut(id) { Bond() }.take(found.getJSONObject(id)) }
+                    if (info.key == "bonds") it.optJSONObject("people")?.let { found ->
+                        val old = last?.optJSONObject("people")
+                        for (id in found.keys()) if (old?.optJSONObject(id)?.toString() != found.getJSONObject(id).toString()) bonds.getOrPut(id) { Bond() }.take(found.getJSONObject(id))
+                    }
                     info.value = it
                 } }
             }
@@ -145,6 +154,9 @@ class Feeds(private val session: Session, private val account: Account, private 
                 val known = listing.rows.mapTo(HashSet()) { it.key }
                 listing.waiting = join(below.filter { it.key !in known && it.post?.suggested != true && it.kind == "post" }, listing.waiting)
             }
+            // The website asked again from the start, often only because it moved there and back. Rows already read stay.
+            fresh && !listing.asked && endless(listing.key) -> listing.rows = join(listing.rows, below)
+            fresh && !listing.asked && paged(listing.key) -> listing.rows = join(below, listing.rows)
             fresh -> { listing.rows = below; listing.waiting = emptyList() }
             below.isNotEmpty() -> listing.rows = join(listing.rows, below)
         }
@@ -155,6 +167,10 @@ class Feeds(private val session: Session, private val account: Account, private 
         listing.problem = meta.optString("problem")
         listing.known = batches > 0 || meta.optInt("replies") > 0
     }
+
+    /** Lists that are different on every visit, so new rows go to the end. */
+    private fun endless(key: String) = key == "clips" || key == "explore"
+    private fun paged(key: String) = key.substringBefore(':') in setOf("posts", "reels", "tagged", "saved", "comments", "thread", "followers", "following", "results")
 
     private suspend fun read(key: String): List<Entry>? = reading.withPermit {
         val rows = withTimeoutOrNull(5_000) {

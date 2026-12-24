@@ -20,6 +20,8 @@ object Site {
     val activity = Place("/notifications/", "activity")
     val inbox = Place("/direct/inbox/")
     val people = Place("/explore/people/", "suggested")
+    /** Where Instagram's own search field is. It lists the last searches until something is typed. */
+    val typing = Place("/explore/search/", "recent")
     val settings = Place("/accounts/settings/")
     val editProfile = Place("/accounts/edit/")
 
@@ -42,9 +44,15 @@ object Site {
         return Place("/p/$shortcode/comments/", "comments:$id")
     }
 
-    fun likers(shortcode: String): Place {
-        require(code.matches(shortcode))
-        return Place("/p/$shortcode/liked_by/")
+    fun likers(shortcode: String, id: String): Place {
+        require(code.matches(shortcode) && number.matches(id))
+        return Place("/p/$shortcode/liked_by/", "likers:$id")
+    }
+
+    /** [part] is `followers` or `following`. */
+    fun follows(handle: String, id: String, part: String): Place {
+        require(name.matches(handle) && number.matches(id) && part in setOf("followers", "following"))
+        return Place("/$handle/$part/", "$part:$id")
     }
 
     fun profile(handle: String, part: String = ""): Place {
@@ -54,12 +62,12 @@ object Site {
             "" -> Place("/$handle/", "posts:$key")
             "reels" -> Place("/$handle/reels/", "reels:$key")
             "tagged" -> Place("/$handle/tagged/", "tagged:$key")
-            "saved" -> Place("/$handle/saved/")
+            "saved" -> Place("/$handle/saved/all-posts/", "saved")
             else -> throw IllegalArgumentException(part)
         }
     }
 
-    fun search(words: String) = Place("/explore/search/keyword/?q=" + escape(words), "results")
+    fun search(words: String) = Place("/explore/search/keyword/?q=" + escape(words), "results:" + words.take(200).lowercase())
     fun chat(thread: String): Place {
         require(number.matches(thread))
         return Place("/direct/t/$thread/", "chat:$thread")

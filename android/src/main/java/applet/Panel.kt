@@ -1,0 +1,115 @@
+package applet
+
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/** A page that lies over the lower part of the one below. It is pulled up to fill the screen, or down to go away. */
+@Stable
+class Panel : NestedScrollConnection {
+    /** How far its top is below its highest place. */
+    var shift by mutableFloatStateOf(0f)
+        private set
+    /** Where it first stops. */
+    var rest by mutableFloatStateOf(0f)
+        private set
+    internal var scope: CoroutineScope? = null
+    internal var leave: () -> Unit = {}
+    private var motion: Job? = null
+
+    internal fun size(height: Float) {
+        val next = height * .36f
+        if (next == rest) return
+        if (shift == rest) shift = next
+        rest = next
+    }
+
+    fun move(by: Float): Float {
+        motion?.cancel()
+        val to = (shift + by).coerceAtLeast(0f)
+        return (to - shift).also { shift = to }
+    }
+
+    fun full() = go(0f)
+
+    private fun go(to: Float) {
+        motion?.cancel()
+        motion = scope?.launch { animate(shift, to, animationSpec = Motion.rise()) { now, _ -> shift = now } }
+    }
+
+    /** The finger let go with this [speed], down being more than 0. */
+    fun settle(speed: Float) {
+        when {
+            shift > rest && (speed > 700f || shift > rest * 1.5f) -> leave()
+            speed < -700f || shift < rest * .5f && speed < 700f -> go(0f)
+            else -> go(rest)
+        }
+    }
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+        if (available.y < 0f && shift > 0f && source == NestedScrollSource.UserInput) Offset(0f, move(available.y)) else Offset.Zero
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        if (available.y > 0f && source == NestedScrollSource.UserInput) Offset(0f, move(available.y)) else Offset.Zero
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        if (shift == 0f || shift == rest) return Velocity.Zero
+        settle(available.y)
+        return available
+    }
+}
+
+/** [foot] stays at the bottom of the screen, above the keyboard, wherever the panel is. */
+@Composable
+fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+    val scope = rememberCoroutineScope()
+    panel.scope = scope
+    panel.leave = { app.back() }
+    val visits = app.visits
+    // Only this page's own coming and going moves it, not that of a page opened from it.
+    val cover = { if (visits.leaving === screen || visits.leaving == null && visits.top === screen) visits.cover.value else 1f }
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    LaunchedEffect(typing) { if (typing) panel.full() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val height = constraints.maxHeight.toFloat()
+        SideEffect { panel.size(height) }
+        Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .5f * cover() * (1f - ((panel.shift - panel.rest) / (height - panel.rest)).coerceIn(0f, 1f))) }
+            .pointerInput(Unit) { detectTapGestures { app.back() } }.semantics { onClick("Close") { app.back(); true } })
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 8.dp).graphicsLayer { translationY = panel.shift + (1f - cover()) * (size.height - panel.shift) }
+            .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).background(colors.page).pointerInput(Unit) { detectTapGestures { } }.nestedScroll(panel).semantics { paneTitle = title }) {
+            Box(Modifier.fillMaxWidth().draggable(rememberDraggableState { panel.move(it) }, Orientation.Vertical, onDragStopped = { panel.settle(it) }).padding(bottom = 4.dp)) {
+                Spacer(Modifier.align(Alignment.TopCenter).padding(top = 8.dp).size(36.dp, 4.dp).background(colors.divider, CircleShape))
+                SheetTitle(title, Modifier.padding(top = 16.dp))
+            }
+            content()
+        }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { translationY = maxOf((panel.shift - panel.rest).coerceAtLeast(0f), (1f - cover()) * height) }.background(colors.page).navigationBarsPadding().imePadding()) { foot() }
+    }
+}

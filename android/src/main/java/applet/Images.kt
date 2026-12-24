@@ -41,7 +41,7 @@ class Images(context: Context, private val scope: CoroutineScope) {
     }
     private val folder = File(context.cacheDir, "pictures")
     private val loading = HashMap<String, Deferred<ImageBitmap?>>()
-    private val fetching = Semaphore(4)
+    private val fetching = Lane(6)
     private val decoding = Semaphore(2)
 
     init { scope.launch(Dispatchers.IO) { tidy() } }
@@ -52,19 +52,23 @@ class Images(context: Context, private val scope: CoroutineScope) {
 
     fun ready(url: String, width: Int): ImageBitmap? = if (url.isEmpty()) null else memory.get(key(url, width))
 
-    suspend fun load(url: String, width: Int): ImageBitmap? {
+    suspend fun load(url: String, width: Int, seen: Boolean = true): ImageBitmap? {
         if (url.isEmpty()) return null
         val key = key(url, width)
         memory.get(key)?.let { return it }
+        if (seen) fetching.move(url, true)
         // Rows leave the screen while their pictures arrive. The picture is kept, since the row often comes back.
         val work = loading.getOrPut(key) {
-            scope.async { try { read(url, size(width))?.also { memory.put(key, it) } } finally { loading.remove(key) } }
+            scope.async { try { read(url, size(width), seen)?.also { memory.put(key, it) } } finally { loading.remove(key) } }
         }
         return work.await()
     }
 
     /** Fetches what is about to be scrolled to. */
-    fun soon(url: String, width: Int) { if (url.isNotEmpty() && ready(url, width) == null) scope.launch { load(url, width) } }
+    fun soon(url: String, width: Int) { if (url.isNotEmpty() && ready(url, width) == null) scope.launch { load(url, width, seen = false) } }
+
+    /** The picture's place left the screen before it came: the ones on screen go first. */
+    fun later(url: String) = fetching.move(url, false)
 
     fun trim() = memory.evictAll()
 
@@ -74,10 +78,10 @@ class Images(context: Context, private val scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) { folder.listFiles()?.forEach { it.delete() } }
     }
 
-    private suspend fun read(url: String, width: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+    private suspend fun read(url: String, width: Int, seen: Boolean): ImageBitmap? = withContext(Dispatchers.IO) {
         val file = File(folder, ownerKey(name(url)))
         val kept = runCatching { file.takeIf { it.exists() }?.readBytes()?.also { file.setLastModified(System.currentTimeMillis()) } }.getOrNull()
-        val bytes = kept ?: fetching.withPermit { fetch(url) }?.also { keep(file, it) } ?: return@withContext null
+        val bytes = kept ?: fetching.pass(url, seen) { fetch(url) }?.also { keep(file, it) } ?: return@withContext null
         decoding.withPermit { runCatching { decode(bytes, width).asImageBitmap() }.onFailure { file.delete() }.getOrNull() }
     }
 
@@ -104,10 +108,11 @@ class Images(context: Context, private val scope: CoroutineScope) {
                 connection.connectTimeout = 8_000
                 connection.readTimeout = 12_000
                 connection.instanceFollowRedirects = false
-                try {
-                    if (connection.responseCode == 200) return if (connection.contentLengthLong > BYTES_MAX) null else connection.inputStream.use { it.readBytes() }
-                    if (connection.responseCode < 500) return null
-                } finally { connection.disconnect() }
+                // A body read to its end leaves the connection open for the next picture.
+                val status = connection.responseCode
+                if (status == 200 && connection.contentLengthLong <= BYTES_MAX) return connection.inputStream.use { it.readBytes() }
+                connection.disconnect()
+                if (status < 500) return null
             } catch (_: java.io.IOException) { if (attempt == 0) delay(400) }
         }
         return null
@@ -133,6 +138,24 @@ class Images(context: Context, private val scope: CoroutineScope) {
     }
 }
 
+/** Lets a few downloads run at once. Those on screen go first, in order; the others follow. */
+private class Lane(private var free: Int) {
+    private class Turn(val url: String) { val come = CompletableDeferred<Unit>() }
+    private val near = ArrayDeque<Turn>()
+    private val far = ArrayDeque<Turn>()
+
+    suspend fun <T> pass(url: String, seen: Boolean, run: suspend () -> T): T {
+        val turn = synchronized(this) { if (free > 0) { free--; null } else Turn(url).also { (if (seen) near else far).addLast(it) } }
+        turn?.come?.await()
+        try { return run() } finally { synchronized(this) { (near.removeFirstOrNull() ?: far.removeFirstOrNull())?.come?.complete(Unit) ?: free++ } }
+    }
+
+    fun move(url: String, seen: Boolean) = synchronized(this) {
+        val from = if (seen) far else near
+        from.find { it.url == url }?.let { from.remove(it); if (seen) near.addLast(it) else far.addFirst(it) }
+    }
+}
+
 val LocalImages = staticCompositionLocalOf<Images> { error("No image loader") }
 
 /**
@@ -148,7 +171,7 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
     val shown = remember(url) { androidx.compose.animation.core.Animatable(if (picture.value == null) 0f else 1f) }
     LaunchedEffect(url, width) {
         if (picture.value == null && url.isNotEmpty()) {
-            picture.value = images.load(url, width)
+            try { picture.value = images.load(url, width) } finally { if (picture.value == null) images.later(url) }
             shown.animateTo(1f, Motion.quick())
         }
     }

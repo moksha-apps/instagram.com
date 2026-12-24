@@ -28,6 +28,17 @@ export function control(doc: Document, code: string, button: Button): { element:
   return null;
 }
 
+/** The follow button in the header of the profile the page shows. The people suggested below it have the same button. */
+export function followButton(doc: Document, handle: string): { element: Element; on: boolean } | null {
+  if (doc.location.pathname.toLowerCase() !== `/${handle.toLowerCase()}/`) return null;
+  for (const element of doc.querySelectorAll("main button,main header [role=button]")) {
+    const word = element.textContent?.trim() ?? "";
+    if (/^(Following|Requested)/.test(word)) return { element, on: true };
+    if (/^Follow( back)?$/i.test(word)) return { element, on: false };
+  }
+  return null;
+}
+
 /** A locator for an element already found, valid while the page keeps its buttons. */
 export function locate(doc: Document, element: Element, css = '[role="button"],button') {
   return { css, nth: [...doc.querySelectorAll(css)].indexOf(element) };
