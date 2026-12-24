@@ -39,6 +39,14 @@ export function followButton(doc: Document, handle: string): { element: Element;
   return null;
 }
 
+/** The heart under the story slide the page shows. Its address names the slide. */
+export function storyHeart(doc: Document, slide: string): { element: Element; on: boolean } | null {
+  if (!new RegExp(`^/stories/[\\w.]+/${slide}/`).test(doc.location.pathname)) return null;
+  const drawing = [...doc.querySelectorAll('svg[aria-label="Like"],svg[aria-label="Unlike"]')].filter(one => one.getBoundingClientRect().width > 0).at(-1);
+  const element = drawing?.closest('[role="button"],button');
+  return element ? { element, on: drawing!.getAttribute("aria-label") === "Unlike" } : null;
+}
+
 /** A locator for an element already found, valid while the page keeps its buttons. */
 export function locate(doc: Document, element: Element, css = '[role="button"],button') {
   return { css, nth: [...doc.querySelectorAll(css)].indexOf(element) };

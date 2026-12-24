@@ -218,7 +218,7 @@ class ProfileScreen(private val given: String = "") : Screen {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 val told = (who?.story ?: 0) > 0
                 Box(Modifier.clip(CircleShape).clickable(enabled = who != null, onClickLabel = if (told) "Open story" else null) { if (told) who?.let { app.stories(it) } }) {
-                    if (told) Ringed(who?.avatar.orEmpty(), 92.dp, true) else Avatar(who?.avatar.orEmpty(), 84.dp)
+                    if (told) Ringed(who?.avatar.orEmpty(), 92.dp, (who?.story ?: 0) > (live.feeds.looked.seen[who?.id] ?: 0)) else Avatar(who?.avatar.orEmpty(), 84.dp)
                 }
                 Row(Modifier.weight(1f).padding(start = 12.dp)) {
                     val id = profile?.who?.id.orEmpty()
@@ -268,7 +268,7 @@ class ProfileScreen(private val given: String = "") : Screen {
             }
             if (shelf.rows.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
                 items(shelf.rows, { it.key }) { row ->
-                    Column(Modifier.width(78.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open highlight") { app.highlight(shelf, row) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.width(78.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open highlight") { app.highlight(shelf, row, handle) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Ringed(row.data.optString("cover"), 66.dp, false)
                         Label(row.data.optString("title"), Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp).fillMaxWidth(), 12, colors.text, lines = 1, align = TextAlign.Center)
                     }
@@ -288,8 +288,6 @@ class ProfileScreen(private val given: String = "") : Screen {
             }
         }
     }
-
-    private fun plain(url: String) = url.removePrefix("https://").removePrefix("www.").trimEnd('/')
 
     @Composable
     private fun RowScope.Fact(count: Long?, label: String, open: (() -> Unit)? = null) =

@@ -26,9 +26,20 @@ fun App.comments(post: Post) = open(CommentsScreen(post))
 fun App.share(post: Post) = send(Site.post(post.code))
 
 // Stories
-fun App.story(tray: Listing, row: Entry) { row.person?.let(::stories) }
-fun App.stories(who: Author) = reveal(Place("/stories/${who.handle}/"), who.handle)
-fun App.highlight(shelf: Listing, row: Entry) { val id = row.data.optString("id"); if (id.isNotEmpty() && id.all(Char::isDigit)) reveal(Place("/stories/highlights/$id/"), row.data.optString("title")) }
+/** Opens one story of the tray. The others follow in the tray's order, but the reader's own stands alone. */
+fun App.story(tray: Listing, row: Entry) {
+    val self = live?.account?.self?.id
+    val rows = if (row.key == self) listOf(row) else tray.rows.filter { it.key != self }
+    val reels = rows.mapNotNull { one -> one.person?.let { Reel(it.handle, it.avatar, it.handle, Site.story(it.handle, it.id), one.data.optLong("seen"), false) } }
+    open(StoriesScreen(reels, reels.indexOfFirst { it.handle == row.person?.handle }.coerceAtLeast(0)))
+}
+fun App.stories(who: Author) = open(StoriesScreen(listOf(Reel(who.handle, who.avatar, who.handle, Site.story(who.handle, who.id), 0, false)), 0))
+fun App.highlight(shelf: Listing, row: Entry, handle: String) {
+    val rows = shelf.rows.filter { one -> one.data.optString("id").let { it.isNotEmpty() && it.all(Char::isDigit) } }
+    val reels = rows.map { Reel(it.data.optString("title"), it.data.optString("cover"), handle, Site.highlight(it.data.getString("id")), 0, true) }
+    val first = rows.indexOf(row)
+    if (first >= 0) open(StoriesScreen(reels, first))
+}
 
 // The rest
 fun App.create() = reveal(Site.home, "Create")

@@ -38,7 +38,8 @@ function clip(source: Json): Json | null {
 const tags = (source: Json) => list(source.usertags?.in).slice(0, 20)
   .map(tag => ({ handle: text(tag.user?.username, 40), x: number(tag.position?.[0]), y: number(tag.position?.[1]) })).filter(tag => tag.handle);
 
-function item(source: Json, most: number): Json {
+/** One picture or film, with at most [most] sizes of the picture. */
+export function item(source: Json, most: number): Json {
   return slim({
     id: id(source.pk) || text(source.id, 40).split("_")[0], w: number(source.original_width), h: number(source.original_height), alt: text(source.accessibility_caption, 400),
     images: pictures(source, most), video: clip(source), seconds: number(source.video_duration), silent: source.has_audio === false, tags: tags(source),

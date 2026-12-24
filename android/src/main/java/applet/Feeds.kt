@@ -48,6 +48,7 @@ class Feeds(private val session: Session, private val account: Account, private 
     private val bonds = HashMap<String, Bond>()
     private val people = HashMap<String, Author>()
     private val reading = Semaphore(2)
+    val looked = Looked()
 
     /** New Home posts are waiting, for the dot on the Home tab. */
     val waiting: Boolean get() = home.any { it.waiting.isNotEmpty() }
@@ -102,6 +103,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         bonds.clear()
         people.clear()
         posts.clear()
+        looked.clear()
     }
 
     fun show(listing: Listing) {

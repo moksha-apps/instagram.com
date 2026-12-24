@@ -53,7 +53,8 @@ function open(key: string, first = ""): List {
   const fresh: List = { run: `${Date.now().toString(36)}-${++runs}`, batches: 0, more: true, problem: "", replies: replies(key), first, known: new Set() };
   lists.delete(key);
   lists.set(key, fresh);
-  if (lists.size > LISTS_MAX) lists.delete(lists.keys().next().value!);
+  // Stories and searches come in numbers and are read once, so they go before the lists of a whole page.
+  if (lists.size > LISTS_MAX) lists.delete([...lists.keys()].find(name => name !== key && /^(story|highlight|search|thread):/.test(name)) ?? lists.keys().next().value!);
   return fresh;
 }
 
@@ -82,7 +83,8 @@ function send(key: string, current: List, rows: Row[]) {
 
 /** Adds a reply to its list, or starts the list again when the reply is a first one with other rows. */
 export function accept(key: string, batch: Batch) {
-  const head = batch.rows.slice(0, 3).map(row => row.key).join(" ");
+  // A list with no more to come is compared whole, so a story with one more slide is a new list.
+  const head = (batch.more ? batch.rows.slice(0, 3) : batch.rows).map(row => row.key).join(" ");
   let current = lists.get(key);
   if (!current || !batch.append && current.first !== head) current = open(key, head);
   else if (!batch.append) { current.replies++; current.problem = ""; return announce(key, current); }

@@ -7,6 +7,7 @@ import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -171,6 +172,9 @@ class Playback(private val context: Context) {
 
     fun seek(id: String, to: Float) { slot(id)?.player?.let { if (it.duration > 0) it.seekTo((it.duration * to).toLong()) } }
 
+    /** From the start again, also when it was left halfway before. */
+    fun rewind(id: String) { places.remove(id); slot(id)?.player?.seekTo(0) }
+
     fun ended(id: String, limit: Long): Boolean = slot(id)?.player?.let { it.duration > 0 && it.currentPosition >= minOf(it.duration, limit) - 80 } ?: false
 
     /** Nothing plays, and the film decoders are free for others. */
@@ -217,7 +221,7 @@ fun Film(playback: Playback, id: String, modifier: Modifier, crop: Boolean = tru
                 isOpaque = false
                 addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> slot.shape() }
             }
-        }, modifier, onRelease = { view -> if (slot.view === view) { slot.view = null; slot.player.clearVideoTextureView(view) } }) { view ->
+        }, modifier.clipToBounds(), onRelease = { view -> if (slot.view === view) { slot.view = null; slot.player.clearVideoTextureView(view) } }) { view ->
             slot.crop = crop
             if (slot.view !== view) { slot.view = view; slot.player.setVideoTextureView(view) }
             slot.shape()

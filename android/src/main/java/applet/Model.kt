@@ -177,7 +177,7 @@ object Read {
             offer = offer?.let { Offer(it.optString("id"), it.optString("title"), it.optString("label"), it.optString("link"), it.optString("action")) })
     }
 
-    private fun shot(json: JSONObject) = Shot(json.optString("id"), json.optInt("w"), json.optInt("h"), json.optString("alt"), json.optJSONArray("images").items { Pic(it.getString("u"), it.optInt("w"), it.optInt("h")) },
+    fun shot(json: JSONObject) = Shot(json.optString("id"), json.optInt("w"), json.optInt("h"), json.optString("alt"), json.optJSONArray("images").items { Pic(it.getString("u"), it.optInt("w"), it.optInt("h")) },
         json.optJSONObject("video")?.optString("u").orEmpty(), json.optDouble("seconds", .0), json.optBoolean("silent"),
         json.optJSONArray("tags").items { Tagged(it.getString("handle"), it.optDouble("x").toFloat(), it.optDouble("y").toFloat()) })
 
@@ -220,4 +220,11 @@ fun length(seconds: Double) = seconds.toLong().let { "%d:%02d".format(it / 60, i
 fun date(parts: String, at: Long): String {
     val locale = Locale.getDefault()
     return SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, parts), locale).format(Date(at))
+}
+
+/** An address as people write it. One that Instagram wrapped in its own shows where it really leads. */
+fun plain(address: String): String {
+    val uri = android.net.Uri.parse(address)
+    val real = (if (uri.host == "l.instagram.com") uri.getQueryParameter("u") else null) ?: address
+    return real.substringAfter("://").removePrefix("www.").trimEnd('/')
 }

@@ -64,7 +64,8 @@ class WebPage(private val session: Session, private val account: Account, privat
     private suspend fun move(path: String): Boolean {
         account.moving = true
         try {
-            while (trail.size > 1 && path in trail && trail.last() != path) {
+            // Each step back is a move of its own, so a place far behind is gone to again instead.
+            while (trail.size > 1 && trail.last() != path && trail.lastIndexOf(path) >= maxOf(0, trail.size - 3)) {
                 trail.removeLast()
                 if (!session.openPath(PRIMARY, trail.last(), back = true)) return recover(path)
             }

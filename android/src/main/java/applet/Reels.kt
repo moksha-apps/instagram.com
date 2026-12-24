@@ -154,7 +154,7 @@ private val gaps = Regex("""\s*\n[\s.]*""")
 
 /** Nothing for a short wait. */
 @Composable
-private fun Late(content: @Composable () -> Unit) {
+fun Late(content: @Composable () -> Unit) {
     var late by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(400); late = true }
     if (late) content()

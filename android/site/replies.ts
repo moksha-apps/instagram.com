@@ -1,7 +1,8 @@
 import { ad, person, post, relation } from "./media.ts";
 import { setBadge } from "./self.ts";
 import { accept, info, type Row } from "./store.ts";
-import { https, id, list, media, number, slim, text, type Json } from "./values.ts";
+import { failedStory, readStories } from "./stories.ts";
+import { https, id, list, media, number, outside, slim, text, type Json } from "./values.ts";
 
 /** What an answer was asked with, and the address it came from. An embedded answer has only its variables. */
 export interface Asked {
@@ -68,7 +69,7 @@ function profile(user: Json) {
   info(`profile:${who.handle.toLowerCase()}`, slim({
     who, bio: text(user.biography, 600), category: user.should_show_category === false ? "" : text(user.category, 80), pronouns: list(user.pronouns).length ? "" : (Array.isArray(user.pronouns) ? user.pronouns.join("/").slice(0, 60) : ""),
     posts: number(user.media_count), followers: number(user.follower_count), following: number(user.following_count),
-    links: list(user.bio_links).slice(0, 5).map(link => slim({ title: text(link.title, 80), url: https(link.url) || https(link.lynx_url, 1500) })).filter(link => link.url),
+    links: list(user.bio_links).slice(0, 5).map(link => slim({ title: text(link.title, 80), url: https(link.url) || outside(link.lynx_url) })).filter(link => link.url),
     mutual: number(user.mutual_followers_count), known: list(user.profile_context_links_with_user_ids).slice(0, 2).map(known => text(known.username, 40)),
     faces: list(user.profile_context_facepile_users).slice(0, 3).map(face => media(face.profile_pic_url)), clips: number(user.total_clips_count),
   }));
@@ -99,6 +100,8 @@ export const handlers: Record<string, Handler> = {
     });
     accept("tray", { rows, append: false, more: false });
   },
+  xdt_api__v1__feed__reels_media: (value, asked) => readStories(list(value.reels_media), asked.variables),
+  xdt_api__v1__feed__reels_media__connection: (value, asked) => readStories(nodes(value), asked.variables),
   xdt_notification_badge: value => setBadge("activity", number(value.badge_count?.total_count)),
   xdt_api__v1__clips__home__connection_v2: (value, asked) => connection("clips", value, asked, posts(nodes(value).map(node => node.media))),
   xdt_api__v1__feed__user_timeline_graphql_connection: (value, asked) => connection(`posts:${profileName(asked)}`, value, asked, posts(nodes(value))),
@@ -109,7 +112,7 @@ export const handlers: Record<string, Handler> = {
   user: (value: Json) => { if (typeof value.biography === "string") profile(value); },
   highlights: (value, asked) => {
     if (!value.edges) return;
-    connection(`highlights:${profileName(asked)}`, value, asked, nodes(value).map(node => row(text(node.id, 60), "highlight", slim({ id: text(node.id, 60), title: text(node.title, 60), cover: media(node.cover_media?.cropped_image_version?.url) }))));
+    connection(`highlights:${profileName(asked)}`, value, asked, nodes(value).map(node => row(text(node.id, 60), "highlight", slim({ id: id(text(node.id, 60).replace("highlight:", "")), title: text(node.title, 60), cover: media(node.cover_media?.cropped_image_version?.url) }))));
   },
   xdt_api__v1__discover__chaining: (value, asked) => accept(`similar:${profileName(asked)}`, { rows: people(list(value.users)), append: false, more: false }),
   ayml: value => accept("suggested", {
@@ -192,6 +195,7 @@ export const rest: { path: RegExp; read: (whole: Json, asked: Asked, match: RegE
 /** Which list was asked for, when the answer itself does not say because it failed. */
 export function failedList(name: string, asked: Asked): string {
   if (/^PolarisFeed(Root|Timeline)/.test(name)) return `home:${text(asked.variables.variant, 20) || "home"}`;
+  if (/^PolarisStories/.test(name)) return failedStory(asked.variables);
   if (/^PolarisClips(Home|Tab)/.test(name)) return "clips";
   if (/^PolarisProfilePosts/.test(name)) return `posts:${profileName(asked)}`;
   if (/ChildComments/.test(name)) return `thread:${id(asked.variables.parent_comment_id)}`;

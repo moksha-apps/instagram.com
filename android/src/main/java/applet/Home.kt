@@ -119,15 +119,15 @@ class HomeScreen : Screen {
             val own = tray.rows.find { it.key == self?.id }
             item("own") {
                 Box {
-                    Story("Your story", self?.avatar.orEmpty(), own != null && fresh(own)) { if (own != null) app.story(tray, own) else app.create() }
+                    Story("Your story", self?.avatar.orEmpty(), own != null && fresh(live, own)) { if (own != null) app.story(tray, own) else app.create() }
                     if (own == null) Icon(Icons.Plus, colors.onAction, Modifier.align(Alignment.TopCenter).offset(24.dp, 52.dp).background(colors.page, CircleShape).padding(2.dp).background(colors.action, CircleShape).padding(4.dp), 14.dp)
                 }
             }
-            items(tray.rows.filter { it !== own }, { it.key }) { row -> row.person?.let { who -> Story(who.handle, who.avatar, fresh(row), row.data.optBoolean("close")) { app.story(tray, row) } } }
+            items(tray.rows.filter { it !== own }, { it.key }) { row -> row.person?.let { who -> Story(who.handle, who.avatar, fresh(live, row), row.data.optBoolean("close")) { app.story(tray, row) } } }
         }
     }
 
-    private fun fresh(row: Entry) = row.data.optLong("latest") > row.data.optLong("seen")
+    private fun fresh(live: Live, row: Entry) = row.data.optLong("latest") > maxOf(row.data.optLong("seen"), live.feeds.looked.seen[row.key] ?: 0)
 
     @Composable
     private fun Story(name: String, face: String, fresh: Boolean, close: Boolean = false, open: () -> Unit) =

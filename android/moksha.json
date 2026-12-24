@@ -120,6 +120,18 @@
       "actionClass": "toggle",
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
+    },
+    "setStoryLiked": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "replyStory": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
     }
   },
   "services": [],

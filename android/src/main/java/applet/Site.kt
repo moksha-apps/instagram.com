@@ -67,6 +67,27 @@ object Site {
         }
     }
 
+    fun story(handle: String, id: String): Place {
+        require(name.matches(handle) && number.matches(id))
+        return Place("/stories/$handle/", "story:$id")
+    }
+
+    /** One slide of a story. Being there tells its owner that it was seen. */
+    fun slide(handle: String, id: String, slide: String): Place {
+        require(number.matches(slide))
+        return Place("/stories/$handle/$slide/", story(handle, id).list)
+    }
+
+    fun highlight(id: String): Place {
+        require(number.matches(id))
+        return Place("/stories/highlights/$id/", "highlight:$id")
+    }
+
+    fun location(id: String): Place {
+        require(number.matches(id))
+        return Place("/explore/locations/$id/")
+    }
+
     fun search(words: String) = Place("/explore/search/keyword/?q=" + escape(words), "results:" + words.take(200).lowercase())
     fun chat(thread: String): Place {
         require(number.matches(thread))

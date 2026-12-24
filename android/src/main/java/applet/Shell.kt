@@ -15,7 +15,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-/** The page can be seen: it is the top one, or shows through it. Films play only there. */
+/** The page is the top one, or lies under a panel. Films play only there. */
 val LocalFront = compositionLocalOf { true }
 
 /** Everything on screen: the open pages, the bars and what floats over them. */
@@ -59,7 +59,7 @@ private fun Signed(app: App, live: Live) {
                         if (page.rises) translationY = (1f - visits.cover.value) * size.height else alpha = visits.cover.value
                         if (!page.rises && !page.clear) translationX = (1f - visits.cover.value) * 24.dp.toPx()
                     }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.then(if (covered) Modifier.clearAndSetSemantics { } else Modifier).then(if (page.clear) Modifier else Modifier.background(colors.page))) {
-                        CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && page === visits.stack.getOrNull(visits.stack.lastIndex - 1))) { page.Draw(app, live) }
+                        CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === visits.stack.getOrNull(visits.stack.lastIndex - 1))) { page.Draw(app, live) }
                     }
                 }
             }

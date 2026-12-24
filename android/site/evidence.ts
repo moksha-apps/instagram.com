@@ -1,5 +1,5 @@
 import type { NetResponse } from "@moksha/page";
-import { BUTTONS, control, followButton, type Button } from "./dom.ts";
+import { BUTTONS, control, followButton, storyHeart, type Button } from "./dom.ts";
 import { replies } from "./store.ts";
 import type { Json } from "./values.ts";
 
@@ -66,7 +66,7 @@ export function viewEvidence(_: Document, args: unknown) {
 }
 
 /**
- * What one button says now, for a target like `like <code>` or `follow <handle>`. The revision is 0 when it is not on the
+ * What one button says now, for a target like `like <code>`, `story <slide id>` or `follow <handle>`. The revision is 0 when it is not on the
  * page, 1 when the button is off and 2 when it is on. Kotlin asks before a write, so a post that is already as wanted
  * never becomes a write.
  */
@@ -74,8 +74,8 @@ export function buttonEvidence(doc: Document, args: unknown) {
   const { target, submissionId, attemptId } = (args ?? {}) as Json;
   if (typeof target !== "string") return null;
   const [button = "", name = ""] = target.split(" ");
-  if (button !== "follow" && !Object.hasOwn(BUTTONS, button) || !/^[\w.-]{1,40}$/.test(name)) return null;
-  const found = button === "follow" ? followButton(doc, name) : control(doc, name, button as Button);
+  if (button !== "follow" && button !== "story" && !Object.hasOwn(BUTTONS, button) || !/^[\w.-]{1,40}$/.test(name)) return null;
+  const found = button === "follow" ? followButton(doc, name) : button === "story" ? storyHeart(doc, name) : control(doc, name, button as Button);
   const revision = found ? (found.on ? 2 : 1) : 0;
   return { target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 };
 }

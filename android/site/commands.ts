@@ -4,6 +4,7 @@ import { comments } from "./comments.ts";
 import { begin, pick, settled, type Call } from "./evidence.ts";
 import { people } from "./people.ts";
 import { replies } from "./store.ts";
+import { stories } from "./stories.ts";
 
 interface Toggle extends Call { id: string; code: string; on: boolean }
 
@@ -30,6 +31,7 @@ function toggle(button: Button, on: RegExp, off: RegExp): Command<Toggle> {
 export const commands: Record<string, Command<any>> = {
   ...comments,
   ...people,
+  ...stories,
   setLiked: toggle("like", /LikeMutation$/, /UnlikeMutation$/),
   setSaved: toggle("save", /SaveMutation$|SavePostMutation$/, /UnsaveMutation$|UnsavePostMutation$/),
   setReposted: toggle("repost", /CreateMediaRepostMutation$/, /DeleteMediaRepost\w*Mutation$/),

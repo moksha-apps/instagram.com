@@ -18,12 +18,17 @@ export const feeds = {
 export function start(page: PageRuntime) {
   if (page.location.origin !== "https://www.instagram.com") return;
   connect(page);
-  images(page, false);
+  let open = false;
+  images(page, open);
   page.net.holdMedia(true);
   startNetwork(page);
 
   let phase = "";
   const look = () => {
+    // Instagram counts a slide as seen when its picture loads. The page is at a slide's own address only while that
+    // slide is on screen, so pictures are let through there and nowhere else.
+    const story = /^\/stories\/[\w.]+\/\d+\//.test(page.location.pathname);
+    if (story !== open) images(page, open = story);
     const current = viewer(page.document);
     const next = current ? "ready" : current === false ? "signin" : "pending";
     if (next !== phase) page.feed("session").set({ phase: phase = next });

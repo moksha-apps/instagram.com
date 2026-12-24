@@ -13,6 +13,16 @@ export function media(value: unknown): string {
 }
 export const https = (value: unknown, max = 600) => (typeof value === "string" && value.startsWith("https://") && value.length <= max ? value : "");
 
+/** Where a link really leads. Instagram wraps some in an address of its own. */
+export function outside(address: unknown): string {
+  const plain = https(address, 3000);
+  if (!plain) return "";
+  try {
+    const url = new URL(plain);
+    return url.hostname === "l.instagram.com" && https(url.searchParams.get("u"), 1500) || https(plain, 1500);
+  } catch { return ""; }
+}
+
 /** Leaves out what says nothing, so a row stays small. Kotlin reads an absent value as empty, zero or false. */
 export function slim(value: Json): Json {
   return Object.fromEntries(Object.entries(value).filter(([, item]) =>
