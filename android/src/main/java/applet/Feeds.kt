@@ -12,6 +12,8 @@ import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
@@ -111,44 +113,49 @@ class Feeds(private val session: Session, private val account: Account, private 
         listing.waiting = emptyList()
     }
 
-    /** The host ends a private watch whenever the website moves, so each new proof opens it again. */
-    private suspend fun watch(listing: Listing) = account.proof.collectLatest { proof ->
+    private suspend fun watch(listing: Listing) = reopen("timeline", listing.key) { value -> update(listing, value) }
+
+    private suspend fun watch(info: Info) = reopen("info", info.key) { value ->
+        // Each new proof brings the same record again, and what the reader changed since then is newer.
+        val last = info.value
+        if (last?.toString() != value.toString()) {
+            value.optJSONObject("who")?.let { who -> meet(Read.author(who)) }
+            if (info.key == "bonds") value.optJSONObject("people")?.let { found ->
+                val old = last?.optJSONObject("people")
+                for (id in found.keys()) if (old?.optJSONObject(id)?.toString() != found.getJSONObject(id).toString()) bonds.getOrPut(id) { Bond() }.take(found.getJSONObject(id))
+            }
+            info.value = value
+        }
+        true
+    }
+
+    /**
+     * Follows one record, and calls [take] again with a newer one while it still works on the last. [take] says whether it
+     * could use it. The host ends a private watch whenever the website moves, so each new proof opens it again. One that
+     * ends or fails in between is opened again shortly after.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun reopen(feed: String, key: String, take: suspend (JSONObject) -> Boolean) = account.proof.collectLatest { proof ->
         if (proof == 0L) return@collectLatest
-        try {
-            session.observe(query("timeline", listing.key), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
-                watch.states.collectLatest { state ->
-                    val value = (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value") ?: return@collectLatest
-                    update(listing, value)
+        for (wait in listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L)) {
+            try {
+                session.observe(query(feed, key), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
+                    watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.mapLatest { state ->
+                        (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")?.let { take(it) } != false
+                    }.first { !it }
                 }
-            }
-        } catch (_: ClientFailure) { /* The next proof opens it again. */ }
+            } catch (_: ClientFailure) { } catch (_: NoSuchElementException) { }
+            delay(wait)
+        }
     }
 
-    private suspend fun watch(info: Info) = account.proof.collectLatest { proof ->
-        if (proof == 0L) return@collectLatest
-        try {
-            session.observe(query("info", info.key), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
-                watch.states.collect { state -> (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")?.let {
-                    // Each new proof brings the same record again, and what the reader changed since then is newer.
-                    val last = info.value
-                    if (last?.toString() == it.toString()) return@let
-                    it.optJSONObject("who")?.let { who -> meet(Read.author(who)) }
-                    if (info.key == "bonds") it.optJSONObject("people")?.let { found ->
-                        val old = last?.optJSONObject("people")
-                        for (id in found.keys()) if (old?.optJSONObject(id)?.toString() != found.getJSONObject(id).toString()) bonds.getOrPut(id) { Bond() }.take(found.getJSONObject(id))
-                    }
-                    info.value = it
-                } }
-            }
-        } catch (_: ClientFailure) { /* The next proof opens it again. */ }
-    }
-
-    private suspend fun update(listing: Listing, meta: JSONObject) {
+    /** False when some of its rows could not be read. */
+    private suspend fun update(listing: Listing, meta: JSONObject): Boolean {
         val run = meta.getString("run")
         val batches = meta.getInt("batches")
         val fresh = run != listing.run
         val held = if (fresh) 0 else listing.held
-        val below = (held until batches).flatMap { read("${listing.key}/$run/$it") ?: return }
+        val below = (held until batches).flatMap { read("${listing.key}/$run/$it") ?: return false }
         val steady = listing.rows.isNotEmpty() && listing.key.startsWith("home:") && !listing.asked
         when {
             // The website started this list again by itself. The reader keeps their place and the new posts wait.
@@ -168,6 +175,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         listing.more = meta.optBoolean("more")
         listing.problem = meta.optString("problem")
         listing.known = batches > 0 || meta.optInt("replies") > 0
+        return true
     }
 
     /** Lists that are different on every visit, so new rows go to the end. */

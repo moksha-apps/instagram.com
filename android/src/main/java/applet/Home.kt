@@ -60,6 +60,7 @@ class HomeScreen : Screen {
         val shelf = shelf
         val listing = live.feeds.follow(shelf.place.list)
         val padding = PaddingValues(top = status + BarHeight, bottom = bottom)
+        val late = late(listing)
         val pull = rememberPull(live to shelf) { live.actions.refresh(listing, shelf.place) }
         Box(Modifier.fillMaxSize()) {
             key(shelf) {
@@ -68,7 +69,7 @@ class HomeScreen : Screen {
                         listing.rows.isNotEmpty() -> Timeline(app, live, listing, shelf.scroll, shelf.place, padding) {
                             if (shelf === shelves[0]) item("tray", "tray") { Tray(app, live) }
                         }
-                        listing.problem.isNotEmpty() -> Blank("Couldn’t load your posts", problem(listing), Modifier.padding(padding), "Try again") { pull.run() }
+                        listing.problem.isNotEmpty() || late.value -> Blank("Couldn’t load your posts", problem(listing), Modifier.padding(padding), "Try again") { late.value = false; pull.run() }
                         !listing.known -> Column(Modifier.padding(padding)) { if (shelf === shelves[0]) TrayBones(); Bones() }
                         shelf === shelves[2] -> Blank("No favorites yet", "Add people to your favorites to see their newest posts here.", Modifier.padding(padding), "Choose favorites") { app.reveal(shelf.place, "Favorites") }
                         else -> Blank("Nothing here yet", "Follow a few people to fill this page.", Modifier.padding(padding), "Find people") { app.suggestions() }

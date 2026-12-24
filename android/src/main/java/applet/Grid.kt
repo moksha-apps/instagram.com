@@ -119,14 +119,21 @@ class PostsScreen(private val title: String, private val list: String, override 
     }
 }
 
+/** Turns true when a list has had 25 seconds and still no answer. Set it to false to wait again. */
+@Composable
+fun late(listing: Listing): MutableState<Boolean> {
+    val late = remember(listing) { mutableStateOf(false) }
+    LaunchedEffect(listing, listing.known, late.value) { if (listing.known) late.value = false else if (!late.value) { delay(25_000); late.value = true } }
+    return late
+}
+
 /** A list in each of its states. [bones] is drawn while the first answer is awaited, and [rows] once there are some. */
 @Composable
 fun Stated(live: Live, listing: Listing, place: Place, modifier: Modifier, empty: Pair<String, String>, bones: @Composable () -> Unit, rows: @Composable () -> Unit) {
-    var late by remember(listing) { mutableStateOf(false) }
-    LaunchedEffect(listing, listing.known, late) { if (!listing.known && !late) { delay(25_000); late = true } }
+    val late = late(listing)
     when {
         listing.rows.isNotEmpty() -> rows()
-        listing.problem.isNotEmpty() || late && !listing.known -> Blank("This didn’t load", problem(listing), modifier, "Try again") { late = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.web.again(place) } }
+        listing.problem.isNotEmpty() || late.value -> Blank("This didn’t load", problem(listing), modifier, "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.web.again(place) } }
         !listing.known -> Box(modifier) { bones() }
         else -> Blank(empty.first, empty.second, modifier)
     }
