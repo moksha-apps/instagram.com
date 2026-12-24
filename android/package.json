@@ -1,0 +1,11 @@
+{
+  "name": "android",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "start": "npm run build && adb install -r build/outputs/apk/standalone/developer/applet-standalone-developer.apk && adb shell am start -n app.moksha.a055878d4c9c9aa326800.dev/applet.MainActivity",
+    "build": "node \"/Users/rit/Nirvana/moksha-worktrees/instagram-applet/cli/moksha/bin/moksha.mjs\" applet build . --runtime embedded",
+    "build:lite": "node \"/Users/rit/Nirvana/moksha-worktrees/instagram-applet/cli/moksha/bin/moksha.mjs\" applet build . --runtime shared",
+    "check": "node \"/Users/rit/Nirvana/moksha-worktrees/instagram-applet/cli/moksha/bin/moksha.mjs\" applet check ."
+  }
+}
