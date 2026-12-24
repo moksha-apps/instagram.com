@@ -164,12 +164,19 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
         return false
     }
 
+    /** Runs one [view], and gives it up when nobody waits for it any more. */
+    private suspend fun read(identity: Submission, args: JSONObject): String {
+        val action = session.perform(identity, args, Json)
+        try { return action.await().status }
+        catch (left: CancellationException) { withContext(NonCancellable) { withTimeoutOrNull(1_000) { runCatching { action.cancel(); action.await() } }; reviewed(identity) }; throw left }
+    }
+
     /** Moves the website without changing anything there, so a lost answer needs no care. */
     suspend fun view(command: String, target: String, args: JSONObject): Boolean {
         val owner = account.self?.id ?: return false
         val before = revision(command, target).ifEmpty { return false }
         val identity = Submission(PRIMARY, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
-        val status = try { session.perform(identity, args.put("owner", owner), Json).await().status } catch (_: ClientFailure) { "uncertain" }
+        val status = try { read(identity, args.put("owner", owner)) } catch (_: ClientFailure) { "uncertain" }
         if (status != "confirmed") reviewed(identity)
         return status == "confirmed"
     }
@@ -187,10 +194,11 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
             try {
                 // A page that has only just arrived may miss the first scroll, so a silent miss is tried once more.
                 for (last in listOf(false, true)) {
-                    val moved = web.at(place) { view("loadMore", "more ${listing.key}", JSONObject().put("list", listing.key)) } == true
+                    val moved = web.here(place) { view("loadMore", "more ${listing.key}", JSONObject().put("list", listing.key)) } == true
                     // The rows follow their count by a moment.
                     withTimeoutOrNull(1_500) { while (listing.held == held && listing.more && listing.problem.isEmpty()) delay(30) }
                     if (listing.held != held || !listing.more || listing.problem.isNotEmpty()) break
+                    if (web.wants.value.path != place.path) break
                     if (last) listing.problem = if (moved) "stopped" else "failed"
                 }
             } finally { listing.loading = false }

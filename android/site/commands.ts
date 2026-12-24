@@ -4,6 +4,7 @@ import { comments } from "./comments.ts";
 import { begin, pick, settled, type Call } from "./evidence.ts";
 import { people } from "./people.ts";
 import { replies } from "./store.ts";
+import { share } from "./share.ts";
 import { stories } from "./stories.ts";
 
 interface Toggle extends Call { id: string; code: string; on: boolean }
@@ -15,7 +16,7 @@ function toggle(button: Button, on: RegExp, off: RegExp): Command<Toggle> {
     if (!found) throw new Error("The post is not on the page");
     if (found.on === args.on) return { satisfied: true };
     return {
-      steps: [{ op: "click", target: locate(document, found.element) }],
+      steps: [{ op: "click", target: locate(found.element) }],
       guard: (element: Element | null) => {
         const now = control(document, args.code, button);
         if (!element || now?.element !== element || now.on === args.on) return false;
@@ -32,6 +33,7 @@ export const commands: Record<string, Command<any>> = {
   ...comments,
   ...people,
   ...stories,
+  ...share,
   setLiked: toggle("like", /LikeMutation$/, /UnlikeMutation$/),
   setSaved: toggle("save", /SaveMutation$|SavePostMutation$/, /UnsaveMutation$|UnsavePostMutation$/),
   setReposted: toggle("repost", /CreateMediaRepostMutation$/, /DeleteMediaRepost\w*Mutation$/),

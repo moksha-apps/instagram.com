@@ -77,7 +77,7 @@ export const stories: Record<string, Command<any>> = {
     if (!found) throw new Error("The story is not on the page");
     if (found.on === args.on) return { satisfied: true };
     return {
-      steps: [{ op: "click", target: locate(document, found.element) }],
+      steps: [{ op: "click", target: locate(found.element) }],
       guard: (element: Element | null) => {
         const now = storyHeart(document, args.id);
         if (!element || now?.element !== element || now.on === args.on) return false;

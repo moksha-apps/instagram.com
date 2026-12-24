@@ -36,8 +36,8 @@ let page: PageRuntime | null = null;
 
 export function connect(runtime: PageRuntime) { page = runtime; }
 
-/** Publishes one record of its own. The same value twice is sent once. */
-export function info(key: string, value: Json) {
+/** Publishes one record of its own. The same value twice is sent once. It is always one row, so an album may lose its last pages here. */
+export function info(key: string, { rest, ...value }: Json) {
   const encoded = JSON.stringify(value);
   if (told.get(key) === encoded) return;
   told.delete(key);
@@ -54,7 +54,7 @@ function open(key: string, first = ""): List {
   lists.delete(key);
   lists.set(key, fresh);
   // Stories and searches come in numbers and are read once, so they go before the lists of a whole page.
-  if (lists.size > LISTS_MAX) lists.delete([...lists.keys()].find(name => name !== key && /^(story|highlight|search|thread):/.test(name)) ?? lists.keys().next().value!);
+  if (lists.size > LISTS_MAX) lists.delete([...lists.keys()].find(name => name !== key && /^(story|highlight|search|thread|recipients):/.test(name)) ?? lists.keys().next().value!);
   return fresh;
 }
 
@@ -72,7 +72,13 @@ function send(key: string, current: List, rows: Row[]) {
     part = [];
     bytes = 0;
   };
-  for (const row of rows) {
+  // Kotlin joins the rest of a long album to the row before it.
+  const whole = rows.flatMap(row => {
+    if (!row.data?.rest) return [row];
+    const { rest, ...data } = row.data;
+    return [{ ...row, data }, { key: `${row.key} rest`, kind: "rest", data: { items: rest } }];
+  });
+  for (const row of whole) {
     const size = JSON.stringify(row).length * 1.1;
     if (part.length >= ROWS_MAX || bytes + size > BYTES_MAX) flush();
     part.push(row);

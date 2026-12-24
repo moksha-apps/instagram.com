@@ -1,3 +1,4 @@
+import { cookieOwner } from "./identity.ts";
 import { https, id, list, media, number, slim, text, type Json } from "./values.ts";
 
 /** Someone, as every row needs them. A relation is there only when Instagram said it. */
@@ -60,11 +61,13 @@ export function post(source: Json | null | undefined): Json | null {
   const user = person(source?.user);
   if (!source || !pk || typeof source.code !== "string" || !user) return null;
   const album = list(source.carousel_media);
+  // There is no field of its own for the reader's repost, only the bubble with their face.
+  const reposters = list(source.floating_context_items).filter(item => item.floating_context_item_type === "REPOSTED_BY").map(item => id(item.user?.id) || id(item.media_note?.user_id));
   const value = {
     ...slim({
       id: pk, code: text(source.code, 40), kind: source.product_type === "clips" ? "reel" : album.length ? "album" : source.media_type === 2 ? "video" : "photo",
       at: number(source.taken_at), caption: text(source.caption?.text, 2300), edited: source.caption_is_edited === true,
-      liked: source.has_liked === true, saved: source.has_viewer_saved === true, reposted: source.has_viewer_reposted === true,
+      liked: source.has_liked === true, saved: source.has_viewer_saved === true, reposted: reposters.includes(cookieOwner(document)),
       likes: number(source.like_count), comments: number(source.comment_count), reposts: number(source.media_repost_count), shares: number(source.reshare_count),
       plays: number(source.play_count) || number(source.view_count), hidden: source.like_and_view_counts_disabled === true,
       noComments: source.comments_disabled === true || source.commenting_disabled_for_viewer === true, noShare: source.can_viewer_reshare === false,
@@ -81,13 +84,17 @@ export function post(source: Json | null | undefined): Json | null {
   return fitted(value);
 }
 
-/** One record may hold 48,000 bytes. A long album first loses its smaller pictures and then its last pages. */
+const ROW_MAX = 28_000;
+const encoder = new TextEncoder();
+
+/** The host takes 32 KB at once, and a row must fit that whole. The pages of a long album that do not fit go to `rest`. */
 function fitted(value: Json): Json {
-  const size = () => JSON.stringify(value).length;
-  if (size() < 40_000) return value;
+  const large = () => encoder.encode(JSON.stringify(value)).length > ROW_MAX;
+  if (!large()) return value;
   for (const part of value.items) part.images = part.images?.slice(0, 1);
-  while (size() > 40_000 && value.items.length > 1) { value.items.pop(); value.cut = true; }
-  return value;
+  const rest: Json[] = [];
+  while (large() && value.items.length > 1) rest.unshift(value.items.pop());
+  return rest.length ? { ...value, rest } : value;
 }
 
 export function ad(source: Json): Json | null {

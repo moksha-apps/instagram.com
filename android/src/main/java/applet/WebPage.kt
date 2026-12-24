@@ -17,9 +17,12 @@ import kotlinx.coroutines.sync.withLock
 class WebPage(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val known: (String) -> Boolean) {
     private val lane = Mutex()
     private val wanted = MutableStateFlow(Site.home)
+    val wants: StateFlow<Place> get() = wanted
     /** The website's own back entries, oldest first. */
     private val trail = ArrayDeque(listOf(Site.home.path))
     private var checking: Job? = null
+    /** The place that was already loaded again for want of an answer. */
+    private var retried: Place? = null
 
     /** The address the website is at. */
     val path: String get() = trail.last()
@@ -34,15 +37,15 @@ class WebPage(private val session: Session, private val account: Account, privat
         }
     }
 
-    fun want(place: Place) { wanted.value = place }
+    fun want(place: Place) { if (place != wanted.value) retried = null; wanted.value = place }
 
     /** Instagram draws some pages from what it already holds and asks nothing. What is then still missing is loaded once. */
     private fun check(place: Place) {
         checking?.cancel()
-        if (place.list.isEmpty() || known(place.list)) return
+        if (place.list.isEmpty() || retried == place) return
         checking = scope.launch {
-            delay(7_000)
-            if (wanted.value == place && !known(place.list) && !account.visiting) again(place)
+            delay(10_000)
+            if (wanted.value == place && !known(place.list) && !account.visiting) { retried = place; again(place) }
         }
     }
 
@@ -57,6 +60,16 @@ class WebPage(private val session: Session, private val account: Account, privat
     suspend fun <T> at(place: Place, work: suspend () -> T): T? = lane.withLock {
         try { if (go(place)) work() else null }
         finally { if (wanted.value.path != place.path) scope.launch { lane.withLock { if (!account.visiting) go(wanted.value) } } }
+    }
+
+    /** Like [at], but only while the screen wants the website at [place]. Reading on is not worth a move, or a wait. */
+    suspend fun <T> here(place: Place, work: suspend () -> T): T? = lane.withLock {
+        if (wanted.value.path != place.path || !go(place)) return null
+        coroutineScope {
+            val job = async { work() }
+            val leave = launch { wanted.first { it.path != place.path }; job.cancel() }
+            try { job.await() } catch (left: CancellationException) { currentCoroutineContext().ensureActive(); null } finally { leave.cancel() }
+        }
     }
 
     private suspend fun go(place: Place): Boolean = withContext(NonCancellable) { (trail.last() == place.path || move(place.path)) && account.prove() }

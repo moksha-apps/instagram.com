@@ -52,7 +52,7 @@ export const comments: Record<string, Command<any>> = {
     const reply = to && words(row(document, to) ?? document.createElement("p"), "Reply");
     if (to && !reply) throw new Error("The comment is not on the page");
     if (!to && answers(document)) throw new Error("The comment box still answers someone");
-    const first = reply ? [{ op: "click" as const, target: locate(document, reply) }] : [];
+    const first = reply ? [{ op: "click" as const, target: locate(reply) }] : [];
     return {
       steps: [...first, { op: "fill", target: { css: "form textarea" }, value: args.text }, { op: "click", target: { css: 'form [role="button"],form button', text: "Post", exact: true } }],
       guard: (_: Element | null, completed: number) => {
@@ -71,7 +71,7 @@ export const comments: Record<string, Command<any>> = {
     if (!found) throw new Error("The comment is not on the page");
     if (found.on === args.on) return { satisfied: true };
     return {
-      steps: [{ op: "click", target: locate(document, found.element) }],
+      steps: [{ op: "click", target: locate(found.element) }],
       guard: (element: Element | null) => {
         const now = heart(document, args);
         if (!element || now?.element !== element || now.on === args.on) return false;
@@ -88,7 +88,7 @@ export const comments: Record<string, Command<any>> = {
     const found = row(document, args);
     if (!found) throw new Error("The comment is not on the page");
     return {
-      steps: [{ op: "longPress", target: locate(document, found, ROW), ms: 900 }, { op: "click", target: { css: '[role="dialog"] button', text: "Delete", exact: true } }],
+      steps: [{ op: "longPress", target: locate(found), ms: 900 }, { op: "click", target: { css: '[role="dialog"] button', text: "Delete", exact: true } }],
       guard: (element: Element | null, completed: number) => {
         if (completed === 0) return element !== null && row(document, args) === element;
         begin({ ...pick(args), question: /DeleteCommentMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
@@ -103,6 +103,6 @@ export const comments: Record<string, Command<any>> = {
     const found = opener(document, args);
     if (!found) throw new Error("There are no more replies on the page");
     const before = replies(args.list);
-    return { steps: [{ op: "click", target: locate(document, found) }], until: () => replies(args.list) > before, deadlineMs: 13_000 };
+    return { steps: [{ op: "click", target: locate(found) }], until: () => replies(args.list) > before, deadlineMs: 13_000 };
   },
 };

@@ -9,7 +9,7 @@ export const people: Record<string, Command<any>> = {
     const found = followButton(document, args.handle);
     if (!found) throw new Error("The profile is not on the page");
     if (found.on === args.on) return { satisfied: true };
-    const press = { op: "click" as const, target: locate(document, found.element) };
+    const press = { op: "click" as const, target: locate(found.element) };
     return {
       steps: args.on ? [press] : [press, { op: "click", target: { css: '[role="button"],button', text: "Unfollow", exact: true, nth: -1 } }],
       guard: (element: Element | null, completed: number) => {
@@ -41,7 +41,7 @@ export const people: Record<string, Command<any>> = {
     const cross = row?.querySelector('[aria-label="Close"]')?.closest('[role="button"],button');
     if (!cross || row!.querySelectorAll('[aria-label="Close"]').length !== 1) throw new Error("The name is not on the page");
     return {
-      steps: [{ op: "click", target: locate(document, cross) }],
+      steps: [{ op: "click", target: locate(cross) }],
       guard: () => {
         begin({ ...pick(args), question: /DismissItemMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
         return true;

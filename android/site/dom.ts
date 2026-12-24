@@ -1,5 +1,5 @@
 /** The words on Instagram's own buttons, off and then on. */
-export const BUTTONS = { like: ["Like", "Unlike"], save: ["Save", "Remove"], repost: ["Repost", "Undo repost"] } as const;
+export const BUTTONS = { like: ["Like", "Unlike"], save: ["Save", "Remove"], repost: ["Repost", "Undo repost"], share: ["Share", "Share"] } as const;
 export type Button = keyof typeof BUTTONS;
 
 const CODE = /^\/(?:[\w.]+\/)?(?:p|reel|reels)\/([\w-]+)/;
@@ -47,9 +47,13 @@ export function storyHeart(doc: Document, slide: string): { element: Element; on
   return element ? { element, on: drawing!.getAttribute("aria-label") === "Unlike" } : null;
 }
 
-/** A locator for an element already found, valid while the page keeps its buttons. */
-export function locate(doc: Document, element: Element, css = '[role="button"],button') {
-  return { css, nth: [...doc.querySelectorAll(css)].indexOf(element) };
+let marks = 0;
+
+/** A locator for one element already found. A place in the page's order would name another button once the page adds or drops some. */
+export function locate(element: Element) {
+  const mark = String(++marks);
+  element.setAttribute("data-moksha", mark);
+  return { css: `[data-moksha="${mark}"]` };
 }
 
 /** What scrolls the list on this page: the page itself, or the largest part that scrolls on its own. */

@@ -11,7 +11,8 @@ export interface Viewer {
 const ORIGIN = "https://www.instagram.com";
 let known: Viewer | null = null;
 
-const cookieOwner = (doc: Document) => /(?:^|; )ds_user_id=(\d{1,20})(?:;|$)/.exec(doc.cookie)?.[1] ?? "";
+/** The account of the session, before the page has said more about it. */
+export const cookieOwner = (doc: Document) => /(?:^|; )ds_user_id=(\d{1,20})(?:;|$)/.exec(doc.cookie)?.[1] ?? "";
 
 /** The definition Instagram writes into each document it sends. It lasts for the document, so it is read once. */
 function defined(doc: Document): Viewer | null {

@@ -68,7 +68,8 @@ class ReelsScreen(private val list: String = Site.reels.list, override val place
         CompositionLocalProvider(LocalOverscrollFactory provides null) {
             Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = bottom)) {
                 if (films.isEmpty()) {
-                    if (listing.problem.isNotEmpty() || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { listing.problem = ""; live.actions.scope.launch { live.web.again(place) } } }
+                    val late = late(listing)
+                    if (listing.problem.isNotEmpty() || late.value || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.web.again(place) } } }
                     else Night { Ring(Modifier.align(Alignment.Center), 32.dp) }
                 } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films[it].id },
                     flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], place, width) { pager.settledPage == page } }

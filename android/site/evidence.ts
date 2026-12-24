@@ -33,6 +33,16 @@ export const settled = (submissionId: string) => [...entries.values()].some(entr
 
 const answered = (reply: Json) => reply.status === "ok" || !!reply.data && Object.values(reply.data).some(value => value !== null);
 
+/** Records a move of the website that asks Instagram to change nothing, such as opening one of its panels. */
+export const mark = (call: Call) => record(pick(call), true);
+
+function record(call: Call, accepted: boolean) {
+  floor = Math.max(Date.now(), floor + 1);
+  entries.delete(call.target);
+  entries.set(call.target, { ...call, revision: String(floor), accepted });
+  if (entries.size > ENTRIES_MAX) entries.delete(entries.keys().next().value!);
+}
+
 /** Records an answer only when it names the same thing and was sent after the press. */
 export function settle(name: string, variables: Json, response: NetResponse, reply: Json | null) {
   const attempt = active;
@@ -42,10 +52,7 @@ export function settle(name: string, variables: Json, response: NetResponse, rep
   const accepted = !refused && response.status === 200 && !!reply && (attempt.proof ?? answered)(reply);
   if (!accepted && !refused) return;
   active = null;
-  floor = Math.max(Date.now(), floor + 1);
-  entries.delete(attempt.target);
-  entries.set(attempt.target, { target: attempt.target, submissionId: attempt.submissionId, attemptId: attempt.attemptId, revision: String(floor), accepted });
-  if (entries.size > ENTRIES_MAX) entries.delete(entries.keys().next().value!);
+  record(pick(attempt), accepted);
 }
 
 /** The host's independent read of a write: a baseline first, then this submission's own result. */

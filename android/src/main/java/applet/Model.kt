@@ -112,7 +112,7 @@ private val spaces = Regex("\\s+")
 @Immutable
 class Post(val id: String, val code: String, val kind: String, val author: Author, val at: Long, val caption: String, val shots: List<Shot>, val likes: Long, val comments: Long, val reposts: Long,
            val shares: Long, val plays: Long, val liked: Boolean, val saved: Boolean, val reposted: Boolean, val hidden: Boolean, val noComments: Boolean, val noShare: Boolean, val paid: Boolean,
-           val ai: String, val pinned: Boolean, val suggested: Boolean, val edited: Boolean, val cut: Boolean, val tall: Boolean, val place: String, val placeId: String, val sound: Sound?, val with: List<Author>,
+           val ai: String, val pinned: Boolean, val suggested: Boolean, val edited: Boolean, val tall: Boolean, val place: String, val placeId: String, val sound: Sound?, val with: List<Author>,
            val known: List<String>, val likers: List<String>, val start: Int, val offer: Offer?) {
     val words: Words by lazy(LazyThreadSafetyMode.NONE) { Words.of(caption, author.handle) }
     /** The caption on one line, so two lines of a list show as many of its words as fit. */
@@ -151,12 +151,23 @@ class Mark {
 class Entry(val key: String, val kind: String, val post: Post?, val person: Author?, val data: JSONObject)
 
 object Read {
-    fun rows(records: List<Pair<String, String>>): List<Entry> = records.mapNotNull { (id, json) ->
-        val record = JSONObject(json)
-        val value = record.optJSONObject("value") ?: record
-        val kind = value.optString("kind")
-        val data = value.optJSONObject("data") ?: JSONObject()
-        runCatching { Entry(id, kind, if (kind == "post" || kind == "ad") post(data) else null, if (kind == "person") author(data) else data.optJSONObject("who")?.let(::author), data) }.getOrNull()
+    private class Raw(val key: String, val kind: String, val data: JSONObject)
+
+    fun rows(records: List<Pair<String, String>>): List<Entry> {
+        val found = ArrayList<Raw>(records.size)
+        for ((id, json) in records) {
+            val record = JSONObject(json)
+            val value = record.optJSONObject("value") ?: record
+            val data = value.optJSONObject("data") ?: JSONObject()
+            // The last pages of an album that was too long for one row.
+            if (value.optString("kind") == "rest") found.lastOrNull()?.data?.optJSONArray("items")?.let { pages -> data.optJSONArray("items").items { it }.forEach(pages::put) }
+            else found += Raw(id, value.optString("kind"), data)
+        }
+        return found.mapNotNull { row ->
+            runCatching {
+                Entry(row.key, row.kind, if (row.kind == "post" || row.kind == "ad") post(row.data) else null, if (row.kind == "person") author(row.data) else row.data.optJSONObject("who")?.let(::author), row.data)
+            }.getOrNull()
+        }
     }
 
     fun post(json: JSONObject): Post {
@@ -169,7 +180,7 @@ object Read {
             caption = json.optString("caption"), shots = shots, likes = json.optLong("likes"), comments = json.optLong("comments"), reposts = json.optLong("reposts"), shares = json.optLong("shares"),
             plays = json.optLong("plays"), liked = json.optBoolean("liked"), saved = json.optBoolean("saved"), reposted = json.optBoolean("reposted"), hidden = json.optBoolean("hidden"),
             noComments = json.optBoolean("noComments"), noShare = json.optBoolean("noShare"), paid = json.optBoolean("paid"), ai = json.optString("ai"), pinned = json.optBoolean("pinned"),
-            suggested = json.optBoolean("suggested"), edited = json.optBoolean("edited"), cut = json.optBoolean("cut"), tall = json.optBoolean("tall"),
+            suggested = json.optBoolean("suggested"), edited = json.optBoolean("edited"), tall = json.optBoolean("tall"),
             place = place?.optString("name").orEmpty(), placeId = place?.optString("id").orEmpty(),
             sound = sound?.let { Sound(it.optString("id"), it.optString("title"), it.optString("by"), it.optString("cover")) },
             with = json.optJSONArray("with").items(::author), known = json.optJSONArray("known").strings(), likers = json.optJSONArray("likers").strings(),

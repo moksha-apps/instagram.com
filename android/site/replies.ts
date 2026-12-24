@@ -1,4 +1,5 @@
 import { ad, person, post, relation } from "./media.ts";
+import { shareAnswers } from "./share.ts";
 import { setBadge } from "./self.ts";
 import { accept, info, type Row } from "./store.ts";
 import { failedStory, readStories } from "./stories.ts";
@@ -135,7 +136,10 @@ export const handlers: Record<string, Handler> = {
     if (made) info("said", made.data!);
   },
   xig_recent_searches: (value: Json) => accept("recent", { rows: people(list(value.recent_searches)), append: false, more: false }),
+  ...shareAnswers,
   fetch__XDTMediaDict: (value: Json, asked) => {
+    // The share sheet asks for a post without its words and numbers.
+    if (value.share_urls) return;
     const liked = id(asked.variables.media_id);
     if (liked && value.likers_connection) accept(`likers:${liked}`, { rows: people(nodes(value.likers_connection)), append: false, more: false });
     const pk = id(value.pk);
@@ -201,6 +205,8 @@ export function failedList(name: string, asked: Asked): string {
   if (/ChildComments/.test(name)) return `thread:${id(asked.variables.parent_comment_id)}`;
   if (/Comments/.test(name) && id(asked.variables.media_id)) return `comments:${id(asked.variables.media_id)}`;
   if (/LikedBy/.test(name)) return `likers:${id(asked.variables.media_id)}`;
+  if (/ShareSheet\w*NullState/.test(name)) return "recipients";
+  if (/ShareSheet\w*Search/.test(name)) return `recipients:${text(asked.variables.search_text, 100)}`;
   if (/ActivityFeed/.test(name)) return "activity";
   if (/KeywordSearch/.test(name)) return results(asked);
   return asked.url && /topical_explore/.test(asked.url.pathname) ? "explore" : "";

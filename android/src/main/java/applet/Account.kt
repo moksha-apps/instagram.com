@@ -78,7 +78,8 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** Proves the account again and returns whether it is still the same person. */
     suspend fun prove(): Boolean = proving.withLock {
         if (current.value != 0L) return true
-        val found = withTimeoutOrNull(5_000) {
+        // A person who was proven before is worth a longer wait than an error page over what they were reading.
+        val found = withTimeoutOrNull(if (self == null) 8_000 else 20_000) {
             while (!visiting) {
                 val proven = try { session.verifyAccount(PRIMARY) } catch (_: ClientFailure) { false }
                 val person = if (proven) read() else null

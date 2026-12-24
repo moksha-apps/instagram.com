@@ -41,8 +41,10 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
 @Composable
 fun Ahead(live: Live, listing: Listing, place: Place, near: () -> Boolean) {
     val close by remember(listing) { derivedStateOf(near) }
-    LaunchedEffect(listing, close, listing.rows.size, listing.loading, listing.problem, live.account.covered) {
-        if (close && listing.rows.isNotEmpty() && listing.more && !listing.loading && listing.problem.isEmpty()) live.actions.more(listing, place)
+    val wanted by live.web.wants.collectAsState()
+    val front = LocalFront.current && wanted.path == place.path
+    LaunchedEffect(listing, front, close, listing.rows.size, listing.loading, listing.problem, live.account.covered) {
+        if (front && close && listing.rows.isNotEmpty() && listing.more && !listing.loading && listing.problem.isEmpty()) live.actions.more(listing, place)
     }
 }
 
