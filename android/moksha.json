@@ -18,20 +18,68 @@
   ],
   "pageModule": "reader.js",
   "capabilities": [
+    "storage",
+    "media",
+    "files",
     "diagnostics"
   ],
   "feeds": {
-    "page": {
+    "session": {
+      "context": "main"
+    },
+    "self": {
       "context": "main",
-      "fields": {
-        "title": "string",
-        "body": "string",
-        "link": "string",
-        "linkLabel": "string"
-      }
+      "cache": "private",
+      "accountReader": "account"
+    },
+    "timeline": {
+      "context": "main",
+      "cache": "private",
+      "accountReader": "account"
+    },
+    "batch": {
+      "context": "main",
+      "cache": "private",
+      "accountReader": "account"
+    },
+    "info": {
+      "context": "main",
+      "cache": "private",
+      "accountReader": "account"
     }
   },
-  "commands": {},
+  "commands": {
+    "setLiked": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "setSaved": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "setReposted": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "look": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "buttonEvidence"
+    },
+    "loadMore": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "viewEvidence"
+    }
+  },
   "services": [],
   "classification": "memory"
 }

@@ -1,0 +1,103 @@
+import type { PageRuntime } from "@moksha/page";
+import type { Json } from "./values.ts";
+
+/** One row of a list. `key` is unique within its list. */
+export interface Row { key: string; kind: string; data?: Json }
+
+export interface Batch {
+  rows: Row[];
+  /** The reply carries on where the one before ended. */
+  append: boolean;
+  more: boolean;
+}
+
+/**
+ * What the page holds for one list, such as `home:home` or `comments:<id>`.
+ * Kotlin reads `batches` replies in order from the `batch` feed under `<list>/<run>/<number>`.
+ */
+interface List {
+  run: string;
+  batches: number;
+  more: boolean;
+  problem: string;
+  /** Replies seen, good or bad. The evidence that asking for more had an answer. */
+  replies: number;
+  first: string;
+  known: Set<string>;
+}
+
+const LISTS_MAX = 40;
+const ROWS_MAX = 60;
+const BYTES_MAX = 160_000;
+const lists = new Map<string, List>();
+const told = new Map<string, string>();
+let runs = 0;
+let page: PageRuntime | null = null;
+
+export function connect(runtime: PageRuntime) { page = runtime; }
+
+/** Publishes one record of its own. The same value twice is sent once. */
+export function info(key: string, value: Json) {
+  const encoded = JSON.stringify(value);
+  if (told.get(key) === encoded) return;
+  told.delete(key);
+  told.set(key, encoded);
+  if (told.size > LISTS_MAX) told.delete(told.keys().next().value!);
+  page?.feed("info", key).set(value);
+}
+
+export const replies = (key: string) => lists.get(key)?.replies ?? 0;
+export const hasMore = (key: string) => lists.get(key)?.more ?? true;
+
+function open(key: string, first = ""): List {
+  const fresh: List = { run: `${Date.now().toString(36)}-${++runs}`, batches: 0, more: true, problem: "", replies: replies(key), first, known: new Set() };
+  lists.delete(key);
+  lists.set(key, fresh);
+  if (lists.size > LISTS_MAX) lists.delete(lists.keys().next().value!);
+  return fresh;
+}
+
+function announce(key: string, { run, batches, more, problem, replies }: List) {
+  page?.feed("timeline", key).set({ run, batches, more, problem, replies });
+}
+
+/** The host takes a limited amount at once, so a long reply is given in parts. */
+function send(key: string, current: List, rows: Row[]) {
+  let part: Row[] = [];
+  let bytes = 0;
+  const flush = () => {
+    if (!part.length) return;
+    page?.feed("batch", `${key}/${current.run}/${current.batches++}`).publish(part.map(({ key: id, ...value }) => ({ key: id, value })), { complete: true });
+    part = [];
+    bytes = 0;
+  };
+  for (const row of rows) {
+    const size = JSON.stringify(row).length * 1.1;
+    if (part.length >= ROWS_MAX || bytes + size > BYTES_MAX) flush();
+    part.push(row);
+    bytes += size;
+  }
+  flush();
+}
+
+/** Adds a reply to its list, or starts the list again when the reply is a first one with other rows. */
+export function accept(key: string, batch: Batch) {
+  const head = batch.rows.slice(0, 3).map(row => row.key).join(" ");
+  let current = lists.get(key);
+  if (!current || !batch.append && current.first !== head) current = open(key, head);
+  else if (!batch.append) { current.replies++; current.problem = ""; return announce(key, current); }
+  const fresh = batch.rows.filter(row => !current.known.has(row.key) && current.known.add(row.key));
+  current.replies++;
+  current.problem = "";
+  // An answer with nothing new would only be asked for again.
+  current.more = batch.more && (!batch.append || fresh.length > 0);
+  send(key, current, fresh);
+  announce(key, current);
+}
+
+export function reject(key: string, problem: string) {
+  const current = lists.get(key) ?? open(key);
+  current.replies++;
+  current.problem = problem;
+  announce(key, current);
+}

@@ -1,0 +1,55 @@
+import type { NetResponse, PageRuntime } from "@moksha/page";
+import { answers } from "./embedded.ts";
+import { settle } from "./evidence.ts";
+import { failedList, handlers, rest, type Asked } from "./replies.ts";
+import { reject } from "./store.ts";
+import type { Json } from "./values.ts";
+
+/** The name and the variables of a question. Instagram sends both in a form. */
+export function question(body = ""): { name: string; variables: Json } {
+  const form = new URLSearchParams(body);
+  let variables: Json = {};
+  try { variables = JSON.parse(form.get("variables") ?? "{}") ?? {}; } catch { /* An older form has none. */ }
+  return { name: form.get("fb_api_req_friendly_name") ?? "", variables };
+}
+
+function dispatch(data: Json, asked: Asked) {
+  for (const [field, value] of Object.entries(data)) if (value && typeof value === "object" && Object.hasOwn(handlers, field)) {
+    try { handlers[field]!(value, asked, data); } catch (error) { console.warn("Instagram: an answer did not read", field, error); }
+  }
+}
+
+function read(response: NetResponse) {
+  const { name, variables } = question(response.requestBody);
+  const asked: Asked = { variables, url: new URL(response.url, location.origin), path: location.pathname };
+  let reply: any = null;
+  if (response.status === 200) try { reply = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
+  settle(name, variables, response, reply);
+  if (/Mutation$/.test(name)) return;
+  if (!reply || reply.errors && !reply.data) {
+    const key = failedList(name, asked);
+    if (key) reject(key, response.status === 429 ? "limit" : response.status === 200 ? "changed" : "failed");
+    return;
+  }
+  if (reply.data) return dispatch(reply.data, asked);
+  for (const { path, read } of rest) {
+    const match = path.exec(asked.url!.pathname);
+    if (match) return read(reply, asked, match);
+  }
+}
+
+export function startNetwork(page: PageRuntime) {
+  page.net.tap(["/graphql", "/api/v1/"], response => {
+    try { read(response); } catch (error) { console.warn("Instagram: an answer did not read", error); }
+  }, { requestBody: true });
+}
+
+/** Instagram writes its first answers into the document, where no request can be seen. */
+export function readDocument(page: PageRuntime) {
+  for (const { data, variables } of answers(page.document)) dispatch(data, { variables, url: null, path: page.location.pathname });
+}
+
+/** Pictures are held back while the website is hidden. Its composer needs them, since a chosen photo is one too. */
+export function images(page: PageRuntime, on: boolean) {
+  page.net.block({ types: on ? ["font"] : ["image", "font"] });
+}

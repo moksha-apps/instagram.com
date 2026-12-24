@@ -1,0 +1,209 @@
+package applet
+
+import android.content.Context
+import android.graphics.Matrix
+import android.net.Uri
+import android.view.TextureView
+import androidx.annotation.OptIn
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import java.io.File
+import java.io.IOException
+
+/**
+ * Plays one film at a time and keeps a second one ready, so the next clip starts at once.
+ * Films start without sound until the reader turns it on, and the choice then holds for all of them.
+ */
+@Stable
+@OptIn(UnstableApi::class)
+class Playback(private val context: Context) {
+    /** One player and the film it holds. */
+    @Stable
+    inner class Slot {
+        var id by mutableStateOf("")
+            internal set
+        /** The first frame is drawn, so the still picture can go. */
+        var drawn by mutableStateOf(false)
+            internal set
+        var waiting by mutableStateOf(false)
+            internal set
+        var failed by mutableStateOf(false)
+            internal set
+        internal var size = 0 to 0
+        internal var view: TextureView? = null
+        internal var crop = true
+        internal val player: ExoPlayer = ExoPlayer.Builder(context)
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 400, 1_000).setTargetBufferBytes(8 shl 20).build()).build().apply {
+                repeatMode = Player.REPEAT_MODE_ONE
+                volume = 0f
+                addListener(object : Player.Listener {
+                    override fun onRenderedFirstFrame() { drawn = true }
+                    override fun onVideoSizeChanged(videoSize: VideoSize) { size = videoSize.width to videoSize.height; shape() }
+                    override fun onPlaybackStateChanged(state: Int) { waiting = state == Player.STATE_BUFFERING }
+                    override fun onPlayerError(error: PlaybackException) { failed = true }
+                })
+            }
+
+        internal fun load(film: String, url: String) {
+            if (id.isNotEmpty()) places[id] = player.currentPosition
+            id = film
+            drawn = false
+            failed = false
+            size = 0 to 0
+            player.playWhenReady = false
+            player.setMediaSource(ProgressiveMediaSource.Factory(source).createMediaSource(MediaItem.fromUri(url)), places[film] ?: 0L)
+            player.prepare()
+        }
+
+        internal fun clear() {
+            if (id.isEmpty()) return
+            places[id] = player.currentPosition
+            player.stop()
+            player.clearMediaItems()
+            id = ""
+            drawn = false
+            waiting = false
+            failed = false
+        }
+
+        /** The film fills its frame and is cut at the edges, or is shown whole. */
+        internal fun shape() {
+            val view = view ?: return
+            val (width, height) = size
+            if (width == 0 || height == 0 || view.width == 0 || view.height == 0) return
+            val across = view.width.toFloat() / width
+            val down = view.height.toFloat() / height
+            val scale = if (crop) maxOf(across, down) else minOf(across, down)
+            view.setTransform(Matrix().apply { setScale(width * scale / view.width, height * scale / view.height, view.width / 2f, view.height / 2f) })
+        }
+    }
+
+    private val places = HashMap<String, Long>()
+    private var slots by mutableStateOf(emptyList<Slot>())
+    private var cache: SimpleCache? = null
+    private val source: DataSource.Factory by lazy(LazyThreadSafetyMode.NONE) {
+        val folder = File(context.cacheDir, "films")
+        val kept = SimpleCache(folder, LeastRecentlyUsedCacheEvictor(48L shl 20), StandaloneDatabaseProvider(context)).also { cache = it }
+        CacheDataSource.Factory().setCache(kept).setUpstreamDataSourceFactory { Guarded(DefaultHttpDataSource.Factory().setConnectTimeoutMs(8_000).setReadTimeoutMs(12_000).createDataSource()) }
+            .setCacheKeyFactory { spec -> spec.uri.path.orEmpty() }.setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
+
+    /** The film that has the screen. */
+    var current by mutableStateOf("")
+        private set
+    var muted by mutableStateOf(true)
+        private set
+    /** The reader stopped it. */
+    var paused by mutableStateOf(false)
+        private set
+
+    fun slot(id: String): Slot? = slots.find { it.id == id }
+
+    /** Loads a film without playing it. It never takes the player of the one on screen. */
+    fun prepare(id: String, url: String) {
+        if (url.isEmpty() || slot(id) != null || !onServer(Uri.parse(url))) return
+        if (slots.size < 2) slots = slots + Slot()
+        (slots.find { it.id.isEmpty() } ?: slots.first { it.id != current }).load(id, url)
+    }
+
+    fun play(id: String, url: String) {
+        if (id == current && slot(id)?.failed == false) return
+        slot(current)?.player?.run { playWhenReady = false; volume = 0f }
+        slot(id)?.takeIf { it.failed }?.clear()
+        current = ""
+        prepare(id, url)
+        val next = slot(id) ?: return
+        current = id
+        paused = false
+        sound(next)
+        next.player.playWhenReady = true
+    }
+
+    /** Stops the film but keeps it loaded, for a touch that holds it or a sheet above it. */
+    fun hold(on: Boolean) { slot(current)?.player?.playWhenReady = !on && !paused }
+
+    fun pause(on: Boolean) { paused = on; slot(current)?.player?.playWhenReady = !on }
+
+    fun sound() { muted = !muted; slot(current)?.let(::sound) }
+
+    private fun sound(slot: Slot) {
+        slot.player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), !muted)
+        slot.player.volume = if (muted) 0f else 1f
+    }
+
+    /** From 0 to 1. Read it while drawing. */
+    fun progress(id: String): Float = slot(id)?.player?.let { if (it.duration > 0) (it.currentPosition.toFloat() / it.duration).coerceIn(0f, 1f) else 0f } ?: 0f
+
+    fun seek(id: String, to: Float) { slot(id)?.player?.let { if (it.duration > 0) it.seekTo((it.duration * to).toLong()) } }
+
+    fun ended(id: String, limit: Long): Boolean = slot(id)?.player?.let { it.duration > 0 && it.currentPosition >= minOf(it.duration, limit) - 80 } ?: false
+
+    /** Nothing plays, and the film decoders are free for others. */
+    fun stop() {
+        slots.forEach { it.clear() }
+        current = ""
+        paused = false
+    }
+
+    fun release() {
+        slots.forEach { it.clear(); it.player.release() }
+        slots = emptyList()
+        cache?.release()
+        cache = null
+    }
+
+    /** Nothing that one account saw may stay for the next. */
+    fun forget() {
+        stop()
+        places.clear()
+        cache?.let { kept -> kept.keys.toList().forEach { runCatching { kept.removeResource(it) } } }
+    }
+
+    /** Refuses any server but Instagram's own, also when a server points to another. */
+    private class Guarded(private val inner: DataSource) : DataSource by inner {
+        override fun open(dataSpec: DataSpec): Long {
+            if (!onServer(dataSpec.uri)) throw IOException("Not an Instagram server")
+            val length = inner.open(dataSpec)
+            if (!onServer(inner.uri)) { inner.close(); throw IOException("Not an Instagram server") }
+            return length
+        }
+        override fun getResponseHeaders() = inner.responseHeaders
+    }
+}
+
+/** Where film [id] is drawn. It shows nothing until its first frame, so keep the still picture under it. */
+@OptIn(UnstableApi::class)
+@Composable
+fun Film(playback: Playback, id: String, modifier: Modifier, crop: Boolean = true) {
+    val slot = playback.slot(id) ?: return
+    key(slot) {
+        AndroidView({ context ->
+            TextureView(context).apply {
+                isOpaque = false
+                addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> slot.shape() }
+            }
+        }, modifier, onRelease = { view -> if (slot.view === view) { slot.view = null; slot.player.clearVideoTextureView(view) } }) { view ->
+            slot.crop = crop
+            if (slot.view !== view) { slot.view = view; slot.player.setVideoTextureView(view) }
+            slot.shape()
+        }
+    }
+}

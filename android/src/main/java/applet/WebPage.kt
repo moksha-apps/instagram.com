@@ -1,0 +1,109 @@
+package applet
+
+import computer.nirvana.moksha.client.ClientFailure
+import computer.nirvana.moksha.runtime.WebsiteSheet
+import computer.nirvana.moksha.sdk.Session
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * The hidden website, which can be in one place at a time.
+ *
+ * A screen says where it wants the page with [want] and does not wait. An action borrows the page with [at],
+ * and the page then returns to where the screen wants it. One lock keeps moves and actions from crossing.
+ */
+class WebPage(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val known: (String) -> Boolean) {
+    private val lane = Mutex()
+    private val wanted = MutableStateFlow(Site.home)
+    /** The website's own back entries, oldest first. */
+    private val trail = ArrayDeque(listOf(Site.home.path))
+    private var checking: Job? = null
+
+    /** The address the website is at. */
+    val path: String get() = trail.last()
+
+    fun start() {
+        scope.launch {
+            combine(wanted, account.proof.map { it != 0L }.distinctUntilChanged()) { place, proven -> place to proven }.collect { (place, proven) ->
+                if (!proven) return@collect
+                lane.withLock { if (wanted.value == place && !account.visiting) go(place) }
+                check(place)
+            }
+        }
+    }
+
+    fun want(place: Place) { wanted.value = place }
+
+    /** Instagram draws some pages from what it already holds and asks nothing. What is then still missing is loaded once. */
+    private fun check(place: Place) {
+        checking?.cancel()
+        if (place.list.isEmpty() || known(place.list)) return
+        checking = scope.launch {
+            delay(7_000)
+            if (wanted.value == place && !known(place.list) && !account.visiting) again(place)
+        }
+    }
+
+    /** Loads [place] from the start, for a refresh or after a failure. */
+    suspend fun again(place: Place): Boolean = lane.withLock { withContext(NonCancellable) {
+        account.moving = true
+        val loaded = try { recover(place.path) } finally { account.moving = false }
+        loaded && account.prove()
+    } }
+
+    /** Runs [work] with the website at [place]. Null when it could not be brought there. */
+    suspend fun <T> at(place: Place, work: suspend () -> T): T? = lane.withLock {
+        try { if (go(place)) work() else null }
+        finally { if (wanted.value.path != place.path) scope.launch { lane.withLock { if (!account.visiting) go(wanted.value) } } }
+    }
+
+    private suspend fun go(place: Place): Boolean = withContext(NonCancellable) { (trail.last() == place.path || move(place.path)) && account.prove() }
+
+    private suspend fun move(path: String): Boolean {
+        account.moving = true
+        try {
+            while (trail.size > 1 && path in trail && trail.last() != path) {
+                trail.removeLast()
+                if (!session.openPath(PRIMARY, trail.last(), back = true)) return recover(path)
+            }
+            if (trail.last() == path) return true
+            if (!session.openPath(PRIMARY, path)) return recover(path)
+            trail.addLast(path)
+            return true
+        } catch (_: ClientFailure) {
+            return recover(path)
+        } finally {
+            account.moving = false
+        }
+    }
+
+    /** The website ignored the move, so the address is loaded from the start. Its back entries are then unknown. */
+    private suspend fun recover(path: String): Boolean {
+        trail.clear()
+        trail.addLast(path)
+        return try { session.loadPath(PRIMARY, path) } catch (_: ClientFailure) { false }
+    }
+
+    /** Shows the real website at [place] until the reader closes it. */
+    suspend fun reveal(place: Place, title: String, palette: Palette): Boolean = lane.withLock {
+        if (place.path != trail.last() && !move(place.path)) return false
+        account.visiting = true
+        val shown = try { session.showWebsite(PRIMARY, WebsiteSheet(title, color = palette.page.argb(), accent = palette.action.argb())) }
+            catch (_: ClientFailure) { false }
+        account.visiting = shown
+        shown
+    }
+
+    /** The reader may have gone anywhere on the website, so its place is taken as unknown. */
+    fun returned() {
+        scope.launch {
+            lane.withLock {
+                trail.clear()
+                trail.addLast("")
+                go(wanted.value)
+            }
+        }
+    }
+}

@@ -1,0 +1,47 @@
+/** The words on Instagram's own buttons, off and then on. */
+export const BUTTONS = { like: ["Like", "Unlike"], save: ["Save", "Remove"], repost: ["Repost", "Undo repost"] } as const;
+export type Button = keyof typeof BUTTONS;
+
+const CODE = /^\/(?:[\w.]+\/)?(?:p|reel|reels)\/([\w-]+)/;
+export const codeOf = (path: string) => CODE.exec(path)?.[1] ?? "";
+
+/** The part of the page that holds post [code]: its article in a list, or the whole page at its own address. */
+export function holder(doc: Document, code: string): Element | null {
+  for (const article of doc.querySelectorAll("article")) {
+    for (const link of article.querySelectorAll<HTMLAnchorElement>('a[href*="/p/"],a[href*="/reel/"]')) if (codeOf(link.pathname) === code) return article;
+  }
+  return codeOf(doc.location.pathname) === code ? doc.querySelector("main") : null;
+}
+
+/** Repost says the same word when it is on. Only its drawing changes, to one with a tick. */
+const TICKED = 'path[d^="M16 6.001a"]';
+
+/** The button of a post and what it says now. Comments and badges have the same words on a smaller drawing. */
+export function control(doc: Document, code: string, button: Button): { element: Element; on: boolean } | null {
+  const [off, on] = BUTTONS[button];
+  for (const drawing of holder(doc, code)?.querySelectorAll("svg[aria-label]") ?? []) {
+    const label = drawing.getAttribute("aria-label");
+    if (label !== off && label !== on || Number(drawing.getAttribute("height")) < 24) continue;
+    const element = drawing.closest('[role="button"],button');
+    if (element) return { element, on: label === on || button === "repost" && !!drawing.querySelector(TICKED) };
+  }
+  return null;
+}
+
+/** A locator for an element already found, valid while the page keeps its buttons. */
+export function locate(doc: Document, element: Element, css = '[role="button"],button') {
+  return { css, nth: [...doc.querySelectorAll(css)].indexOf(element) };
+}
+
+/** What scrolls the list on this page: the page itself, or the largest part that scrolls on its own. */
+export function scroller(doc: Document): Element {
+  const root = doc.scrollingElement ?? doc.documentElement;
+  if (root.scrollHeight > root.clientHeight + 40) return root;
+  let best: Element = root;
+  let most = 40;
+  for (const part of doc.querySelectorAll("div,main,section")) {
+    const spare = part.scrollHeight - part.clientHeight;
+    if (spare > most && /auto|scroll/.test(doc.defaultView!.getComputedStyle(part).overflowY)) { best = part; most = spare; }
+  }
+  return best;
+}

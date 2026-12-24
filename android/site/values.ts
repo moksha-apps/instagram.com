@@ -1,0 +1,20 @@
+/** Safe readings of what Instagram sent. Nothing here throws on a missing or odd value. */
+export type Json = Record<string, any>;
+
+export const text = (value: unknown, max = 300) => (typeof value === "string" ? value.slice(0, max) : typeof value === "number" ? String(value) : "");
+export const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : Number(value) || 0);
+export const list = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(item => item && typeof item === "object") : []);
+export const id = (value: unknown) => { const found = text(value, 40); return /^\d{1,30}$/.test(found) ? found : ""; };
+
+/** An address on Instagram's own media servers, or nothing. */
+export function media(value: unknown): string {
+  if (typeof value !== "string" || !value.startsWith("https://")) return "";
+  try { return /(^|\.)(cdninstagram\.com|fbcdn\.net)$/.test(new URL(value).hostname) ? value : ""; } catch { return ""; }
+}
+export const https = (value: unknown, max = 600) => (typeof value === "string" && value.startsWith("https://") && value.length <= max ? value : "");
+
+/** Leaves out what says nothing, so a row stays small. Kotlin reads an absent value as empty, zero or false. */
+export function slim(value: Json): Json {
+  return Object.fromEntries(Object.entries(value).filter(([, item]) =>
+    item !== "" && item !== 0 && item !== false && item !== null && item !== undefined && !(Array.isArray(item) && item.length === 0)));
+}

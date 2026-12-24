@@ -1,0 +1,134 @@
+package applet
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+
+/** The website answers a few posts at a time and takes a second or two, so more are asked for well before the end. */
+private const val AHEAD = 8
+
+/** A list of posts that asks the website for more as the reader nears the end. */
+@Composable
+fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, head: LazyListScope.() -> Unit = {}) {
+    Ahead(live, listing, place) { listing.rows.size - scroll.firstVisibleItemIndex < AHEAD }
+    AutoPlay(app, live, scroll) { key -> listing.rows.find { it.key == key }?.post }
+    Coming(app, scroll, listing)
+    LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
+        head()
+        posts(app, live, listing.rows, place)
+        foot(live, listing, place)
+    }
+}
+
+/** Asks for the next rows while [near] says the reader gets close to the end. */
+@Composable
+fun Ahead(live: Live, listing: Listing, place: Place, near: () -> Boolean) {
+    val close by remember(listing) { derivedStateOf(near) }
+    LaunchedEffect(listing, close, listing.rows.size, listing.loading, listing.problem, live.account.covered) {
+        if (close && listing.rows.isNotEmpty() && listing.more && !listing.loading && listing.problem.isEmpty()) live.actions.more(listing, place)
+    }
+}
+
+/** Fetches the pictures of the next two posts, so they are there when the reader reaches them. */
+@Composable
+private fun Coming(app: App, scroll: LazyListState, listing: Listing) {
+    val width = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+    LaunchedEffect(scroll, listing.rows, width) {
+        snapshotFlow { scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.key }.collectLatest { last ->
+            val at = listing.rows.indexOfFirst { it.key == last }
+            for (row in listing.rows.drop(at + 1).take(2)) row.post?.let { post -> post.shots.getOrNull(post.start)?.let { app.images.soon(it.url(width), width) } }
+        }
+    }
+}
+
+fun LazyListScope.posts(app: App, live: Live, rows: List<Entry>, place: Place) =
+    items(rows, { it.key }, { it.post?.let { post -> if (post.shots.size > 1) "album" else if (post.film) "film" else "photo" } ?: it.kind }) { row ->
+        when (row.kind) {
+            "post", "ad" -> row.post?.let { PostRow(app, live, it, place) }
+            "people" -> Suggested(app, live, row)
+        }
+    }
+
+/** People Instagram suggests between two posts. */
+@Composable
+private fun Suggested(app: App, live: Live, row: Entry) = Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(colors.card).padding(vertical = 12.dp)) {
+    val people = remember(row) { row.data.optJSONArray("people").items(Read::author) }
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label("Suggested for you", Modifier.weight(1f).semantics { heading() }, 17, colors.strong, FontWeight.SemiBold)
+        Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { app.suggestions() }.padding(horizontal = 12.dp), Alignment.Center) { Label("See all", size = 14, color = colors.action, weight = FontWeight.SemiBold) }
+    }
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(people, { it.id }) { who ->
+            Column(Modifier.width(156.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, colors.divider, RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open profile") { app.person(who.handle) }.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Avatar(who.avatar, 84.dp)
+                Named(who, Modifier.padding(top = 10.dp), 15)
+                Label(who.note.ifEmpty { who.name }, Modifier.padding(top = 2.dp).heightIn(min = 36.dp), 13, colors.quiet, lines = 2, align = TextAlign.Center)
+            }
+        }
+    }
+}
+
+/** The end of a list: more is coming, it stopped, or there is nothing left. */
+fun LazyListScope.foot(live: Live, listing: Listing, place: Place, done: String = "") = item("foot", "foot") { Foot(live, listing, place, done) }
+
+@Composable
+fun Foot(live: Live, listing: Listing, place: Place, done: String = "") = Box(Modifier.fillMaxWidth().heightIn(min = 96.dp), Alignment.Center) {
+    when {
+        listing.problem.isNotEmpty() -> Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Label(if (listing.problem == "limit") "Instagram is limiting how much you can read for now" else "The next posts didn’t load", size = 15, color = colors.quiet, align = TextAlign.Center)
+            Pill("Retry", quiet = true) { live.actions.more(listing, place) }
+        }
+        listing.more -> Ring()
+        done.isNotEmpty() -> Label(done, size = 14, color = colors.quiet)
+        else -> Spacer(Modifier.size(5.dp).background(colors.divider, CircleShape))
+    }
+}
+
+/** Plays the film that is mostly on screen. It starts at 65% and stops below 45%, so it never flickers at an edge. */
+@Composable
+fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) {
+    val find by rememberUpdatedState(post)
+    val head = with(LocalDensity.current) { 56.dp.roundToPx() }
+    LaunchedEffect(scroll, live) {
+        snapshotFlow {
+            val layout = scroll.layoutInfo
+            val top = layout.viewportStartOffset + layout.beforeContentPadding
+            val bottom = layout.viewportEndOffset - layout.afterContentPadding
+            val seen = layout.visibleItemsInfo.mapNotNull { item ->
+                val found = find(item.key) ?: return@mapNotNull null
+                val shot = found.shots.getOrNull(live.feeds.mark(found).slide)?.takeIf { it.video.isNotEmpty() } ?: return@mapNotNull null
+                val start = item.offset + head
+                val height = (layout.viewportSize.width / found.frame).toInt().coerceAtLeast(1)
+                Triple(shot, (minOf(bottom, start + height) - maxOf(top, start)).coerceAtLeast(0).toFloat() / minOf(height, bottom - top), scroll.isScrollInProgress)
+            }
+            val best = seen.maxByOrNull { it.second }
+            val current = seen.find { it.first.id == app.playback.current }
+            when {
+                app.away || app.sheet != null && best == null -> null
+                current != null && current.second >= .45f && (best == null || best.second < .65f || best.first.id == current.first.id) -> current.first
+                best != null && best.second >= .65f -> best.first
+                else -> null
+            }
+        }.collectLatest { shot ->
+            if (shot == null) return@collectLatest app.playback.stop()
+            if (shot.id != app.playback.current) { delay(150); app.playback.play(shot.id, shot.video) }
+        }
+    }
+}

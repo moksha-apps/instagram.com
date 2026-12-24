@@ -1,0 +1,84 @@
+package applet
+
+import java.net.URI
+import java.net.URLEncoder
+
+/** The website context every screen reads from. */
+const val PRIMARY = "main"
+const val ORIGIN = "https://www.instagram.com"
+
+/** Somewhere the hidden website can be: an address, and the list or record it brings. */
+data class Place(val path: String, val list: String = "")
+
+/** Addresses seen to work on the website. Nothing here is guessed. */
+object Site {
+    val home = Place("/", "home:home")
+    val following = Place("/?variant=following", "home:following")
+    val favorites = Place("/?variant=favorites", "home:favorites")
+    val reels = Place("/reels/", "clips")
+    val explore = Place("/explore/", "explore")
+    val activity = Place("/notifications/", "activity")
+    val inbox = Place("/direct/inbox/")
+    val people = Place("/explore/people/", "suggested")
+    val settings = Place("/accounts/settings/")
+    val editProfile = Place("/accounts/edit/")
+
+    private val name = Regex("[A-Za-z0-9._]{1,30}")
+    private val code = Regex("[A-Za-z0-9_-]{5,40}")
+    private val number = Regex("[0-9]{1,30}")
+    /** First parts of an address that are places of the website and never someone's name. */
+    private val taken = setOf("p", "reel", "reels", "explore", "stories", "direct", "accounts", "notifications", "about", "legal", "developer", "web", "your_activity", "create", "tv", "ar", "api", "graphql", "archive", "emails", "qr")
+
+    fun isName(text: String) = name.matches(text)
+
+    /** A post. [whole] is asked for when nothing of it has been read yet. */
+    fun post(shortcode: String, whole: Boolean = false): Place {
+        require(code.matches(shortcode))
+        return Place("/p/$shortcode/", if (whole) "info whole:$shortcode" else "")
+    }
+
+    fun comments(shortcode: String, id: String): Place {
+        require(code.matches(shortcode) && number.matches(id))
+        return Place("/p/$shortcode/comments/", "comments:$id")
+    }
+
+    fun likers(shortcode: String): Place {
+        require(code.matches(shortcode))
+        return Place("/p/$shortcode/liked_by/")
+    }
+
+    fun profile(handle: String, part: String = ""): Place {
+        require(name.matches(handle))
+        val key = handle.lowercase()
+        return when (part) {
+            "" -> Place("/$handle/", "posts:$key")
+            "reels" -> Place("/$handle/reels/", "reels:$key")
+            "tagged" -> Place("/$handle/tagged/", "tagged:$key")
+            "saved" -> Place("/$handle/saved/")
+            else -> throw IllegalArgumentException(part)
+        }
+    }
+
+    fun search(words: String) = Place("/explore/search/keyword/?q=" + escape(words), "results")
+    fun chat(thread: String): Place {
+        require(number.matches(thread))
+        return Place("/direct/t/$thread/", "chat:$thread")
+    }
+
+    private fun escape(words: String) = URLEncoder.encode(words.take(200), "UTF-8").replace("+", "%20")
+    fun address(place: Place) = ORIGIN + place.path
+
+    /** The place an address on Instagram names, or null when it leads anywhere else. */
+    fun inside(address: String): Place? {
+        val uri = try { URI(address) } catch (_: Exception) { return null }
+        if (uri.scheme != "https" || uri.userInfo != null || uri.port != -1 || uri.host !in setOf("instagram.com", "www.instagram.com")) return null
+        val parts = uri.path.orEmpty().trim('/').split('/')
+        return when {
+            parts.size >= 2 && parts[0] in setOf("p", "reel", "reels", "tv") && code.matches(parts[1]) -> post(parts[1], true)
+            parts.size >= 3 && parts[1] in setOf("p", "reel") && code.matches(parts[2]) -> post(parts[2], true)
+            parts.size >= 3 && parts[0] == "explore" && parts[1] == "tags" -> search("#" + parts[2])
+            parts.size == 1 && name.matches(parts[0]) && parts[0] !in taken -> profile(parts[0])
+            else -> null
+        }
+    }
+}

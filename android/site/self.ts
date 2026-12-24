@@ -1,0 +1,24 @@
+import type { PageRuntime } from "@moksha/page";
+import { viewer } from "./identity.ts";
+
+let page: PageRuntime | null = null;
+let last = "";
+const badges = { activity: 0, messages: 0 };
+
+/** The signed-in person's own name, picture and unread counts, for the bars. */
+export function publishSelf(runtime: PageRuntime | null = page) {
+  page = runtime;
+  const current = page && viewer(page.document);
+  if (!page || !current) return;
+  const value = { ...current, ...badges };
+  const encoded = JSON.stringify(value);
+  if (encoded === last) return;
+  last = encoded;
+  page.feed("self").set(value);
+}
+
+export function setBadge(name: keyof typeof badges, value: number) {
+  badges[name] = Math.max(0, value);
+  publishSelf();
+}
+

@@ -1,0 +1,77 @@
+import type { NetResponse } from "@moksha/page";
+import { BUTTONS, control, type Button } from "./dom.ts";
+import { replies } from "./store.ts";
+import type { Json } from "./values.ts";
+
+/** One write the person asked for, from just before the press until Instagram answers. */
+export interface Attempt {
+  target: string;
+  submissionId: string;
+  attemptId: string;
+  /** The question that makes the change, by name, and whether its variables are the ones asked for. */
+  question: RegExp;
+  names: (variables: Json, response: NetResponse) => boolean;
+  /** Whether the answer says it was done. Any answer with data and without errors, when left out. */
+  proof?: (reply: Json) => boolean;
+  startedAt: number;
+}
+
+interface Entry { target: string; submissionId: string; attemptId: string; revision: string; accepted: boolean }
+
+const ENTRIES_MAX = 60;
+const entries = new Map<string, Entry>();
+let active: Attempt | null = null;
+let floor = 0;
+
+export function begin(attempt: Omit<Attempt, "startedAt">) { active = { ...attempt, startedAt: Date.now() }; }
+
+export const settled = (submissionId: string) => [...entries.values()].some(entry => entry.submissionId === submissionId);
+
+const answered = (reply: Json) => reply.status === "ok" || !!reply.data && Object.values(reply.data).some(value => value !== null);
+
+/** Records an answer only when it names the same thing and was sent after the press. */
+export function settle(name: string, variables: Json, response: NetResponse, reply: Json | null) {
+  const attempt = active;
+  if (!attempt || !attempt.question.test(name || response.url) || !attempt.names(variables, response)) return;
+  if (response.sentAt !== undefined && response.sentAt < attempt.startedAt - 50) return;
+  const refused = response.status >= 400 && response.status < 500 || Array.isArray(reply?.errors) && reply.errors.length > 0 || reply?.status === "fail";
+  const accepted = !refused && response.status === 200 && !!reply && (attempt.proof ?? answered)(reply);
+  if (!accepted && !refused) return;
+  active = null;
+  floor = Math.max(Date.now(), floor + 1);
+  entries.delete(attempt.target);
+  entries.set(attempt.target, { target: attempt.target, submissionId: attempt.submissionId, attemptId: attempt.attemptId, revision: String(floor), accepted });
+  if (entries.size > ENTRIES_MAX) entries.delete(entries.keys().next().value!);
+}
+
+/** The host's independent read of a write: a baseline first, then this submission's own result. */
+export function writeEvidence(_: Document, args: unknown) {
+  const { target, submissionId, attemptId } = (args ?? {}) as Json;
+  if (typeof target !== "string") return null;
+  const entry = entries.get(target);
+  if (entry && entry.submissionId === submissionId && entry.attemptId === attemptId) return { ...entry };
+  return { target, revision: entry?.revision ?? "0" };
+}
+
+/** The same for asking a list for more, which changes nothing on Instagram. The target is `more <list>`. */
+export function viewEvidence(_: Document, args: unknown) {
+  const { target, submissionId, attemptId } = (args ?? {}) as Json;
+  if (typeof target !== "string") return null;
+  const revision = replies(target.slice(target.indexOf(" ") + 1));
+  return { target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 };
+}
+
+/**
+ * What one button of one post says now, for a target like `like <code>`. The revision is 0 when the post is not on the
+ * page, 1 when the button is off and 2 when it is on. Kotlin asks before a write, so a post that is already as wanted
+ * never becomes a write.
+ */
+export function buttonEvidence(doc: Document, args: unknown) {
+  const { target, submissionId, attemptId } = (args ?? {}) as Json;
+  if (typeof target !== "string") return null;
+  const [button = "", code = ""] = target.split(" ");
+  if (!Object.hasOwn(BUTTONS, button) || !/^[\w-]{5,40}$/.test(code)) return null;
+  const found = control(doc, code, button as Button);
+  const revision = found ? (found.on ? 2 : 1) : 0;
+  return { target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 };
+}

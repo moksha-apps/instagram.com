@@ -1,0 +1,187 @@
+import { ad, person, post, relation } from "./media.ts";
+import { setBadge } from "./self.ts";
+import { accept, info, type Row } from "./store.ts";
+import { https, id, list, media, number, slim, text, type Json } from "./values.ts";
+
+/** What an answer was asked with, and the address it came from. An embedded answer has only its variables. */
+export interface Asked {
+  variables: Json;
+  url: URL | null;
+  /** The address the page was at. */
+  path: string;
+}
+
+type Handler = (value: any, asked: Asked, whole: Json) => void;
+
+const nodes = (connection: Json) => list(connection?.edges).map(edge => edge.node).filter(Boolean) as Json[];
+const row = (key: string, kind: string, data: Json): Row => ({ key, kind, data });
+const further = (asked: Asked) => typeof asked.variables.after === "string" && asked.variables.after.length > 0;
+const profileName = (asked: Asked) => (text(asked.variables.username, 40) || /^\/([\w.]+)/.exec(asked.path)?.[1] || "").toLowerCase();
+
+const posts = (items: (Json | null | undefined)[]) => items.map(post).filter(item => item !== null).map(item => row(item.id, "post", item));
+const people = (users: Json[]) => users.map(user => person(user.user ?? user)).filter(item => item !== null).map(item => row(item.id, "person", item));
+
+function homeRow(node: Json): Row | null {
+  const plain = post(node.media ?? node.explore_story?.media);
+  if (plain) return row(plain.id, "post", node.explore_story?.media ? { ...plain, suggested: true } : plain);
+  const paid = node.ad && ad(node.ad);
+  if (paid) return row(`ad ${paid.id}`, "ad", paid);
+  const cards = list(node.suggested_users?.suggestion_cards).map(card => {
+    const who = person(card.user_card?.user);
+    return who && { ...who, note: text(card.user_card?.social_context, 100) };
+  }).filter(Boolean);
+  return cards.length ? row(`people ${cards[0]!.id}`, "people", { people: cards.slice(0, 20) }) : null;
+}
+
+function connection(key: string, value: Json, asked: Asked, rows: Row[]) {
+  accept(key, { rows, append: further(asked), more: value.page_info?.has_next_page === true });
+}
+
+function comment(node: Json): Row | null {
+  const by = person(node.user);
+  const pk = id(node.pk);
+  return by && pk ? row(pk, "comment", slim({
+    id: pk, by, text: text(node.text, 2300), at: number(node.created_at), likes: number(node.comment_like_count), liked: node.has_liked_comment === true,
+    replies: number(node.child_comment_count), edited: node.is_edited === true, covered: node.is_covered === true, gif: media(node.giphy_media_info?.images?.fixed_height?.url),
+    author: node.is_liked_by_media_owner === true || node.has_liked_by_author === true,
+  })) : null;
+}
+
+/** The people in a line of activity, and where a tap on it leads. */
+function event(story: Json): Row | null {
+  const args = story.args ?? {};
+  const said = text(args.text, 600) || text(args.rich_text, 600);
+  if (!said) return null;
+  return row(text(story.pk, 80) || `${args.timestamp} ${said.slice(0, 30)}`, "event", slim({
+    text: said, at: number(args.timestamp), name: text(story.notif_name, 60), to: text(args.destination, 300), person: text(args.profile_name, 40),
+    pic: media(args.profile_image), second: media(args.second_profile_image), icon: media(args.icon_url), post: text(args.media?.shortcode, 40), thumb: media(args.media?.image?.url),
+    links: list(args.links).slice(0, 6).map(link => ({ start: number(link.start), end: number(link.end), handle: text(link.username, 40) })).filter(link => link.handle),
+    follow: person(args.inline_follow?.user_info),
+  }));
+}
+
+function profile(user: Json) {
+  const who = person(user);
+  if (!who) return;
+  info(`profile:${who.handle.toLowerCase()}`, slim({
+    who, bio: text(user.biography, 600), category: user.should_show_category === false ? "" : text(user.category, 80), pronouns: list(user.pronouns).length ? "" : (Array.isArray(user.pronouns) ? user.pronouns.join("/").slice(0, 60) : ""),
+    posts: number(user.media_count), followers: number(user.follower_count), following: number(user.following_count),
+    links: list(user.bio_links).slice(0, 5).map(link => slim({ title: text(link.title, 80), url: https(link.url) || https(link.lynx_url, 1500) })).filter(link => link.url),
+    mutual: number(user.mutual_followers_count), known: list(user.profile_context_links_with_user_ids).slice(0, 2).map(known => text(known.username, 40)),
+    faces: list(user.profile_context_facepile_users).slice(0, 3).map(face => media(face.profile_pic_url)), clips: number(user.total_clips_count),
+  }));
+}
+
+function explore(whole: Json, asked: Asked) {
+  const found = list(whole.sectional_items).flatMap(section => {
+    const layout = section.layout_content ?? {};
+    const tall = list(layout.one_by_two_item?.clips?.items).slice(0, 1).map(item => ({ ...post(item.media), tall: true }) as Json);
+    const rest = [...list(layout.fill_items), ...list(layout.medias)].map(item => post(item.media));
+    return [...tall, ...rest].filter(item => item?.id) as Json[];
+  });
+  const append = number(asked.url?.searchParams.get("max_id")) > 0;
+  accept("explore", { rows: found.map(item => row(item.id, "post", item)), append, more: whole.more_available === true });
+}
+
+/**
+ * Answers are told apart by the field they carry, because the names of Instagram's questions change and one field is
+ * shared by its phone and desktop pages.
+ */
+export const handlers: Record<string, Handler> = {
+  xdt_api__v1__feed__timeline__connection: (value, asked) =>
+    connection(`home:${text(asked.variables.variant, 20) || new URLSearchParams(location.search).get("variant") || "home"}`, value, asked, nodes(value).map(homeRow).filter(item => item !== null)),
+  xdt_api__v1__feed__reels_tray: value => {
+    const rows = list(value.tray).flatMap(reel => {
+      const who = person(reel.user);
+      return who ? [row(who.id, "tray", slim({ who, seen: number(reel.seen), latest: number(reel.latest_reel_media), close: reel.has_besties_media === true, muted: reel.muted === true, until: number(reel.expiring_at) }))] : [];
+    });
+    accept("tray", { rows, append: false, more: false });
+  },
+  xdt_notification_badge: value => setBadge("activity", number(value.badge_count?.total_count)),
+  xdt_api__v1__clips__home__connection_v2: (value, asked) => connection("clips", value, asked, posts(nodes(value).map(node => node.media))),
+  xdt_api__v1__feed__user_timeline_graphql_connection: (value, asked) => connection(`posts:${profileName(asked)}`, value, asked, posts(nodes(value))),
+  xdt_api__v1__usertags__user_id__feed_connection: (value, asked) => connection(`tagged:${profileName(asked)}`, value, asked, posts(nodes(value))),
+  fetch__XDTUserDict: (value, asked) => {
+    if (value.clips_connection) connection(`reels:${profileName(asked)}`, value.clips_connection, asked, posts(nodes(value.clips_connection).map(node => node.media)));
+  },
+  user: (value: Json) => { if (typeof value.biography === "string") profile(value); },
+  highlights: (value, asked) => {
+    if (!value.edges) return;
+    connection(`highlights:${profileName(asked)}`, value, asked, nodes(value).map(node => row(text(node.id, 60), "highlight", slim({ id: text(node.id, 60), title: text(node.title, 60), cover: media(node.cover_media?.cropped_image_version?.url) }))));
+  },
+  xdt_api__v1__discover__chaining: (value, asked) => accept(`similar:${profileName(asked)}`, { rows: people(list(value.users)), append: false, more: false }),
+  ayml: value => accept("suggested", {
+    rows: list(value.groups).flatMap(group => list(group.items)).flatMap(item => {
+      const who = person(item.user);
+      return who ? [row(who.id, "person", { ...who, note: text(item.social_context, 100) })] : [];
+    }), append: false, more: false,
+  }),
+  comments_media: (value, asked) => {
+    const key = id(asked.variables.media_id) || id(value.id) || text(value.id, 60).split("_")[0];
+    if (value.comments_connection && key) connection(`comments:${key}`, value.comments_connection, asked, nodes(value.comments_connection).map(comment).filter(item => item !== null));
+  },
+  fetch__XDTMediaDict: (value: Json) => {
+    const pk = id(value.pk);
+    const who = person(value.user);
+    if (pk && who) info(`post:${text(value.code, 40)}`, slim({ id: pk, who, caption: text(value.caption?.text, 2300), comments: number(value.comment_count), noComments: value.commenting_disabled_for_viewer === true }));
+  },
+  /** A post opened by its own address. */
+  xdt_api__v1__media__shortcode__web_info: (value: Json) => {
+    const found = post(list(value.items)[0]);
+    if (found) info(`whole:${found.code}`, found);
+  },
+  xdt_activity_inbox: (value: Json, _, whole) => {
+    const pending = list(whole.xdt_api__v1__friendships__pending?.users);
+    const stories = [...list(value.new_stories).map(story => ({ ...story, fresh: true })), ...list(value.old_stories)] as Json[];
+    const headers: string[] = value.partition?.time_bucket?.headers ?? [];
+    const indices: number[] = value.partition?.time_bucket?.indices ?? [];
+    const rows: Row[] = pending.length ? [row("requests", "requests", { count: pending.length, people: pending.slice(0, 3).map(person).filter(Boolean) })] : [];
+    stories.forEach((story, index) => {
+      const header = indices.indexOf(index);
+      if (header >= 0 && headers[header]) rows.push(row(`title ${header}`, "title", { text: text(headers[header], 60) }));
+      const found = event(story);
+      if (found) rows.push(story.fresh ? { ...found, data: { ...found.data, fresh: true } } : found);
+    });
+    accept("activity", { rows, append: false, more: false });
+    accept("requests", { rows: people(pending), append: false, more: false });
+  },
+  xdt_api__v1__fbsearch__topsearch_connection: (value, asked) => {
+    const query = text(asked.variables.data?.query, 200);
+    const found = [
+      ...list(value.users).map(item => ({ at: number(item.position), row: person(item.user) && row(`u ${id(item.user.pk)}`, "person", { ...person(item.user)!, note: text(item.user.search_social_context, 100) }) })),
+      ...list(value.hashtags).map(item => ({ at: number(item.position), row: row(`h ${text(item.hashtag?.name, 100)}`, "hashtag", { name: text(item.hashtag?.name, 100), posts: number(item.hashtag?.media_count) }) })),
+      ...list(value.places).map(item => ({ at: number(item.position), row: row(`p ${id(item.place?.location?.pk)}`, "place", { id: id(item.place?.location?.pk), name: text(item.place?.title, 100), note: text(item.place?.subtitle, 100) }) })),
+    ].filter(item => item.row).sort((a, b) => a.at - b.at).map(item => item.row as Row);
+    accept(`search:${query}`, { rows: found, append: false, more: false });
+  },
+  xdt_fbsearch__top_serp_graphql: (value, asked) => connection("results", value, asked, posts(nodes(value).flatMap(node => list(node.items)).map(item => item.media ?? item))),
+};
+
+let bonds: Json = {};
+
+/** Answers of the older addresses, told apart by the address. */
+export const rest: { path: RegExp; read: (whole: Json, asked: Asked, match: RegExpExecArray) => void }[] = [
+  { path: /\/discover\/topical_explore/, read: explore },
+  { path: /\/friendships\/(\d+)\/(followers|following|mutual_followers)\//, read: (whole, asked, match) =>
+    accept(`${match[2]}:${match[1]}`, { rows: people(list(whole.users)), append: !!asked.url?.searchParams.get("max_id"), more: !!whole.next_max_id || whole.has_more === true }) },
+  { path: /\/friendships\/show_many\//, read: whole => {
+    const next = Object.entries(whole.friendship_statuses ?? {}).map(([key, value]) => [key, relation(value as Json)] as const);
+    bonds = Object.fromEntries([...Object.entries(bonds), ...next].slice(-300));
+    info("bonds", { people: bonds });
+  } },
+  { path: /\/feed\/saved\/posts\//, read: (whole, asked) =>
+    accept("saved", { rows: posts(list(whole.items).map(item => item.media)), append: !!asked.url?.searchParams.get("max_id"), more: whole.more_available === true }) },
+  { path: /\/media\/(\d+)\/comments\/(\d+)\/child_comments\//, read: (whole, asked, match) =>
+    accept(`thread:${match[2]}`, { rows: list(whole.child_comments).map(comment).filter(item => item !== null), append: !!asked.url?.searchParams.get("max_id"), more: whole.has_more_tail_child_comments === true || whole.has_more_head_child_comments === true }) },
+];
+
+/** Which list was asked for, when the answer itself does not say because it failed. */
+export function failedList(name: string, asked: Asked): string {
+  if (/^PolarisFeed(Root|Timeline)/.test(name)) return `home:${text(asked.variables.variant, 20) || "home"}`;
+  if (/^PolarisClips(Home|Tab)/.test(name)) return "clips";
+  if (/^PolarisProfilePosts/.test(name)) return `posts:${profileName(asked)}`;
+  if (/Comments/.test(name) && id(asked.variables.media_id)) return `comments:${id(asked.variables.media_id)}`;
+  if (/ActivityFeed/.test(name)) return "activity";
+  if (/KeywordSearch/.test(name)) return "results";
+  return asked.url && /topical_explore/.test(asked.url.pathname) ? "explore" : "";
+}

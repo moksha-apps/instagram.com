@@ -46,4 +46,5 @@ dependencies {
     implementation("computer.nirvana.moksha:sdk-kotlin:0.11.0")
     implementation(libs.androidx.activity)
     implementation(libs.compose.foundation)
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
 }

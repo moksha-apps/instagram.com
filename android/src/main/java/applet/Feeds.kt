@@ -1,0 +1,183 @@
+package applet
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import computer.nirvana.moksha.client.ClientFailure
+import computer.nirvana.moksha.contracts.Bounds
+import computer.nirvana.moksha.contracts.Query
+import computer.nirvana.moksha.sdk.FeedState
+import computer.nirvana.moksha.sdk.Session
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import org.json.JSONObject
+
+/** One list from the website, joined from its batches. The website's order is kept. */
+@Stable
+class Listing(val key: String) {
+    var rows by mutableStateOf<List<Entry>>(emptyList())
+    /** New posts wait here until the reader asks for them, so the page never shifts by itself. */
+    var waiting by mutableStateOf<List<Entry>>(emptyList())
+    /** The first answer has arrived, so an empty list is really empty. */
+    var known by mutableStateOf(false)
+    var more by mutableStateOf(true)
+    var loading by mutableStateOf(false)
+    /** "", "limit", "changed", "failed" or "stopped". */
+    var problem by mutableStateOf("")
+    /** The reader pulled to refresh, so new posts may go straight to the top. */
+    internal var asked = false
+    internal var run = ""
+    internal var held by mutableStateOf(0)
+}
+
+/** One record the website keeps, such as a profile header. Null until it has been read. */
+@Stable
+class Info(val key: String) { var value by mutableStateOf<JSONObject?>(null) }
+
+/** Reads the website's lists into memory. A list is followed for as long as the applet runs, or until [forget]. */
+class Feeds(private val session: Session, private val account: Account, private val scope: CoroutineScope) {
+    private val listings = HashMap<String, Listing>()
+    private val watches = HashMap<String, Job>()
+    private val infos = HashMap<String, Info>()
+    private val marks = HashMap<String, Mark>()
+    private val posts = HashMap<String, Post>()
+    private val bonds = HashMap<String, Bond>()
+    private val people = HashMap<String, Author>()
+    private val reading = Semaphore(2)
+
+    /** New Home posts are waiting, for the dot on the Home tab. */
+    val waiting: Boolean get() = home.any { it.waiting.isNotEmpty() }
+    private val home = androidx.compose.runtime.mutableStateListOf<Listing>()
+
+    fun mark(post: Post): Mark = marks.getOrPut(post.id) { Mark().apply { take(post) } }
+
+    /** A post read since the applet started, whichever list it came from. */
+    fun post(id: String): Post? = posts[id]
+
+    /** What every button for this person shows. */
+    fun bond(author: Author): Bond = bonds.getOrPut(author.id) { Bond().apply { author.bond?.let(::take) } }
+
+    /** Someone seen since the applet started, so their profile has a face and a name at once. */
+    fun person(handle: String): Author? = people[handle.lowercase()]
+
+    private fun meet(author: Author) {
+        people[author.handle.lowercase()] = author
+        author.bond?.let { bond(author).take(it) }
+    }
+
+    fun follow(key: String): Listing = listings.getOrPut(key) {
+        Listing(key).also { listing -> if (key.startsWith("home:")) home.add(listing); watches[key] = scope.launch { watch(listing) } }
+    }
+
+    /** Whether [key] has had its first answer. A list nobody follows counts as answered. */
+    fun known(key: String): Boolean = if (key.startsWith("info ")) infos[key.drop(5)]?.let { it.value != null } ?: true else listings[key]?.known ?: true
+
+    fun forget(key: String) {
+        watches.remove(key)?.cancel()
+        listings.remove(key)
+    }
+
+    /** A record published with `info(key, …)` on the page. Followed until [drop]. */
+    fun info(key: String): Info = infos.getOrPut(key) { Info(key).also { info -> watches["info $key"] = scope.launch { watch(info) } } }
+
+    fun drop(key: String) {
+        watches.remove("info $key")?.cancel()
+        infos.remove(key)
+    }
+
+    fun clear() {
+        watches.values.forEach { it.cancel() }
+        watches.clear()
+        listings.clear()
+        infos.clear()
+        home.clear()
+        marks.clear()
+        bonds.clear()
+        people.clear()
+        posts.clear()
+    }
+
+    fun show(listing: Listing) {
+        listing.rows = join(listing.waiting, listing.rows)
+        listing.waiting = emptyList()
+    }
+
+    /** The host ends a private watch whenever the website moves, so each new proof opens it again. */
+    private suspend fun watch(listing: Listing) = account.proof.collectLatest { proof ->
+        if (proof == 0L) return@collectLatest
+        try {
+            session.observe(query("timeline", listing.key), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
+                watch.states.collectLatest { state ->
+                    val value = (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value") ?: return@collectLatest
+                    update(listing, value)
+                }
+            }
+        } catch (_: ClientFailure) { /* The next proof opens it again. */ }
+    }
+
+    private suspend fun watch(info: Info) = account.proof.collectLatest { proof ->
+        if (proof == 0L) return@collectLatest
+        try {
+            session.observe(query("info", info.key), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
+                watch.states.collect { state -> (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")?.let {
+                    it.optJSONObject("who")?.let { who -> meet(Read.author(who)) }
+                    if (info.key == "bonds") it.optJSONObject("people")?.let { found -> for (id in found.keys()) bonds.getOrPut(id) { Bond() }.take(found.getJSONObject(id)) }
+                    info.value = it
+                } }
+            }
+        } catch (_: ClientFailure) { /* The next proof opens it again. */ }
+    }
+
+    private suspend fun update(listing: Listing, meta: JSONObject) {
+        val run = meta.getString("run")
+        val batches = meta.getInt("batches")
+        val fresh = run != listing.run
+        val held = if (fresh) 0 else listing.held
+        val below = (held until batches).flatMap { read("${listing.key}/$run/$it") ?: return }
+        val steady = listing.rows.isNotEmpty() && listing.key.startsWith("home:") && !listing.asked
+        when {
+            // The website started this list again by itself. The reader keeps their place and the new posts wait.
+            fresh && steady -> {
+                val known = listing.rows.mapTo(HashSet()) { it.key }
+                listing.waiting = join(below.filter { it.key !in known && it.post?.suggested != true && it.kind == "post" }, listing.waiting)
+            }
+            fresh -> { listing.rows = below; listing.waiting = emptyList() }
+            below.isNotEmpty() -> listing.rows = join(listing.rows, below)
+        }
+        if (fresh && below.isNotEmpty()) listing.asked = false
+        listing.run = run
+        listing.held = batches
+        listing.more = meta.optBoolean("more")
+        listing.problem = meta.optString("problem")
+        listing.known = batches > 0 || meta.optInt("replies") > 0
+    }
+
+    private suspend fun read(key: String): List<Entry>? = reading.withPermit {
+        val rows = withTimeoutOrNull(5_000) {
+            session.observe(query("batch", key), Bounds(0, 150)) { it }.use { watch ->
+                val state = watch.states.first { it is FeedState.Failed || it is FeedState.Closed || it is FeedState.Rows && it.complete && it.items.size == it.total }
+                (state as? FeedState.Rows)?.let { found -> withContext(Dispatchers.Default) { Read.rows(found.items.map { it.id to it.value }) } }
+            }
+        } ?: return null
+        for (row in rows) row.post?.let { post ->
+            posts[post.id] = post
+            mark(post).take(post)
+            meet(post.author)
+            post.with.forEach(::meet)
+        }
+        for (row in rows) row.person?.let(::meet)
+        rows
+    }
+
+    private fun query(feed: String, key: String) = Query(PRIMARY, feed, mapOf("feedKey" to key), "account", emptyList(), "private")
+
+    /** The website can send the same place in the list twice. The first one stays where it is. */
+    private fun join(first: List<Entry>, second: List<Entry>): List<Entry> {
+        val keys = first.mapTo(HashSet()) { it.key }
+        return first + second.filter { keys.add(it.key) }
+    }
+}

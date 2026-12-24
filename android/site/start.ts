@@ -1,0 +1,40 @@
+import { feed, readBatch, type PageRuntime } from "@moksha/page";
+import { viewer } from "./identity.ts";
+import { images, readDocument, startNetwork } from "./network.ts";
+import { publishSelf } from "./self.ts";
+import { connect } from "./store.ts";
+
+export const feeds = {
+  /** Whether someone is signed in, without saying who. */
+  session: feed({ shape: "value" }),
+  self: feed({ shape: "value" }),
+  timeline: feed({ shape: "value", keyed: true }),
+  batch: feed({ keyed: true }),
+  /** One record of its own, such as a profile header, under a key the reader of it chooses. */
+  info: feed({ shape: "value", keyed: true }),
+};
+
+/** Runs once per document. Instagram keeps the document on its own moves, so this lasts for the visit. */
+export function start(page: PageRuntime) {
+  if (page.location.origin !== "https://www.instagram.com") return;
+  connect(page);
+  images(page, false);
+  page.net.holdMedia(true);
+  startNetwork(page);
+
+  let phase = "";
+  const look = () => {
+    const current = viewer(page.document);
+    const next = current ? "ready" : current === false ? "signin" : "pending";
+    if (next !== phase) page.feed("session").set({ phase: phase = next });
+    if (!current) return;
+    publishSelf(page);
+    readDocument(page);
+  };
+  const batch = readBatch(look, 120, 400);
+  const observer = new MutationObserver(() => batch.schedule());
+  page.onDocument(() => {
+    look();
+    observer.observe(page.document.body, { childList: true, subtree: true });
+  });
+}

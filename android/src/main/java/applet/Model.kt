@@ -1,0 +1,223 @@
+package applet
+
+import android.text.format.DateFormat
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.buildAnnotatedString
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** [story] is when their newest story was posted, or 0. [note] is why Instagram shows them. */
+@Immutable
+class Author(val id: String, val handle: String, val name: String, val avatar: String, val verified: Boolean, val locked: Boolean, val story: Long, val note: String, val bond: JSONObject?)
+
+/** What the reader and another person are to each other. Every button for that person shows this one. */
+@Stable
+class Bond {
+    var known by mutableStateOf(false)
+    var following by mutableStateOf(false)
+    var requested by mutableStateOf(false)
+    var follower by mutableStateOf(false)
+    var asks by mutableStateOf(false)
+    var favorite by mutableStateOf(false)
+    var close by mutableStateOf(false)
+    var restricted by mutableStateOf(false)
+    var blocking by mutableStateOf(false)
+    var muted by mutableStateOf(false)
+    var mutedStories by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+
+    fun take(json: JSONObject) {
+        if (busy) return
+        known = true
+        following = json.optBoolean("following"); requested = json.optBoolean("requested"); follower = json.optBoolean("follower"); asks = json.optBoolean("asks")
+        favorite = json.optBoolean("favorite"); close = json.optBoolean("close"); restricted = json.optBoolean("restricted"); blocking = json.optBoolean("blocking")
+        muted = json.optBoolean("muted"); mutedStories = json.optBoolean("mutedStories")
+    }
+}
+
+/** Text with links in it. */
+@Immutable
+class Words(val text: String, val spans: List<Span>) {
+    private var styled: AnnotatedString? = null
+    private var styledFor = Color.Unspecified
+
+    /** The text with its links coloured. Kept, because a list asks for it again on every return to a row. */
+    fun styled(link: Color): AnnotatedString {
+        styled?.takeIf { styledFor == link }?.let { return it }
+        return buildAnnotatedString {
+            append(text)
+            for (span in spans) addStyle(if (span.kind == "author") SpanStyle(fontWeight = FontWeight.SemiBold) else SpanStyle(link), span.start, span.end)
+        }.also { styled = it; styledFor = link }
+    }
+
+    fun linkAt(offset: Int) = spans.find { offset >= it.start && offset < it.end }
+
+    companion object {
+        private val marks = Regex("""(?<![\w@#/.])([@#])([\p{L}\p{N}_][\p{L}\p{N}_.]*)|https?://[^\s]+""")
+
+        /** Instagram sends plain text, so names, tags and addresses are found here. [author] starts the text when given. */
+        fun of(text: String, author: String = ""): Words {
+            val lead = if (author.isEmpty()) "" else "$author "
+            val found = marks.findAll(text).mapNotNull { match ->
+                val mark = match.groupValues[1]
+                val word = match.value.trimEnd('.', ',', ')', '!', '?', ':', ';')
+                val to = word.drop(mark.length)
+                if (mark == "@" && !Site.isName(to)) null
+                else Span(lead.length + match.range.first, lead.length + match.range.first + word.length, when (mark) { "@" -> "person"; "#" -> "tag"; else -> "link" }, to)
+            }.toList()
+            return Words(lead + text, if (author.isEmpty()) found else listOf(Span(0, author.length, "author", author)) + found)
+        }
+    }
+}
+
+@Immutable
+class Span(val start: Int, val end: Int, val kind: String, val to: String)
+
+@Immutable
+class Pic(val url: String, val width: Int, val height: Int)
+
+@Immutable
+class Tagged(val handle: String, val x: Float, val y: Float)
+
+/** One picture or video of a post. */
+@Immutable
+class Shot(val id: String, val width: Int, val height: Int, val alt: String, val pics: List<Pic>, val video: String, val seconds: Double, val silent: Boolean, val tags: List<Tagged>) {
+    val ratio get() = if (width > 0 && height > 0) width.toFloat() / height else 1f
+    /** The smallest picture that covers [pixels], or the largest there is. */
+    fun url(pixels: Int): String = (pics.lastOrNull { it.width >= pixels } ?: pics.firstOrNull())?.url.orEmpty()
+}
+
+@Immutable
+class Offer(val id: String, val title: String, val label: String, val link: String, val action: String)
+
+@Immutable
+class Sound(val id: String, val title: String, val by: String, val cover: String)
+
+private val spaces = Regex("\\s+")
+
+/** A post as the website sent it. What the reader changes since then lives in [Mark]. */
+@Immutable
+class Post(val id: String, val code: String, val kind: String, val author: Author, val at: Long, val caption: String, val shots: List<Shot>, val likes: Long, val comments: Long, val reposts: Long,
+           val shares: Long, val plays: Long, val liked: Boolean, val saved: Boolean, val reposted: Boolean, val hidden: Boolean, val noComments: Boolean, val noShare: Boolean, val paid: Boolean,
+           val ai: String, val pinned: Boolean, val suggested: Boolean, val edited: Boolean, val cut: Boolean, val tall: Boolean, val place: String, val placeId: String, val sound: Sound?, val with: List<Author>,
+           val known: List<String>, val likers: List<String>, val start: Int, val offer: Offer?) {
+    val words: Words by lazy(LazyThreadSafetyMode.NONE) { Words.of(caption, author.handle) }
+    /** The caption on one line, so two lines of a list show as many of its words as fit. */
+    val brief: Words by lazy(LazyThreadSafetyMode.NONE) { Words.of(caption.take(300).replace(spaces, " "), author.handle) }
+    val cover get() = shots.firstOrNull()
+    val film get() = shots.size == 1 && shots[0].video.isNotEmpty()
+    /** Width over height of the frame in a list, where a tall picture is cut to 4:5. An album keeps one frame for all. */
+    val frame get() = (cover?.ratio ?: 1f).coerceIn(.8f, 1.91f)
+}
+
+/** What the reader sees on a post's buttons. It changes at once and goes back when Instagram refuses. */
+@Stable
+class Mark {
+    var liked by mutableStateOf(false)
+    var likes by mutableLongStateOf(0L)
+    var saved by mutableStateOf(false)
+    var reposted by mutableStateOf(false)
+    var reposts by mutableLongStateOf(0L)
+    var comments by mutableLongStateOf(0L)
+    /** Counts likes made here, so the burst plays for a tap and never while scrolling. */
+    var burst by mutableIntStateOf(0)
+    /** Which picture of an album is shown, kept while the row is off screen. */
+    var slide by mutableIntStateOf(0)
+    var busy by mutableStateOf(emptySet<String>())
+
+    fun take(post: Post) {
+        if ("setLiked" !in busy) { liked = post.liked; likes = post.likes }
+        if ("setSaved" !in busy) saved = post.saved
+        if ("setReposted" !in busy) { reposted = post.reposted; reposts = post.reposts }
+        comments = maxOf(comments, post.comments)
+    }
+}
+
+/** One row of any list. [data] is what only the drawing of its own kind understands. */
+@Immutable
+class Entry(val key: String, val kind: String, val post: Post?, val person: Author?, val data: JSONObject)
+
+object Read {
+    fun rows(records: List<Pair<String, String>>): List<Entry> = records.mapNotNull { (id, json) ->
+        val record = JSONObject(json)
+        val value = record.optJSONObject("value") ?: record
+        val kind = value.optString("kind")
+        val data = value.optJSONObject("data") ?: JSONObject()
+        runCatching { Entry(id, kind, if (kind == "post" || kind == "ad") post(data) else null, if (kind == "person") author(data) else data.optJSONObject("who")?.let(::author), data) }.getOrNull()
+    }
+
+    fun post(json: JSONObject): Post {
+        val offer = json.optJSONObject("ad")
+        val sound = json.optJSONObject("sound")
+        val place = json.optJSONObject("place")
+        val shots = json.optJSONArray("items").items(::shot)
+        return Post(
+            id = json.getString("id"), code = json.optString("code"), kind = json.optString("kind"), author = author(json.getJSONObject("user")), at = json.optLong("at") * 1000,
+            caption = json.optString("caption"), shots = shots, likes = json.optLong("likes"), comments = json.optLong("comments"), reposts = json.optLong("reposts"), shares = json.optLong("shares"),
+            plays = json.optLong("plays"), liked = json.optBoolean("liked"), saved = json.optBoolean("saved"), reposted = json.optBoolean("reposted"), hidden = json.optBoolean("hidden"),
+            noComments = json.optBoolean("noComments"), noShare = json.optBoolean("noShare"), paid = json.optBoolean("paid"), ai = json.optString("ai"), pinned = json.optBoolean("pinned"),
+            suggested = json.optBoolean("suggested"), edited = json.optBoolean("edited"), cut = json.optBoolean("cut"), tall = json.optBoolean("tall"),
+            place = place?.optString("name").orEmpty(), placeId = place?.optString("id").orEmpty(),
+            sound = sound?.let { Sound(it.optString("id"), it.optString("title"), it.optString("by"), it.optString("cover")) },
+            with = json.optJSONArray("with").items(::author), known = json.optJSONArray("known").strings(), likers = json.optJSONArray("likers").strings(),
+            start = shots.indexOfFirst { it.id == json.optString("start") }.coerceAtLeast(0),
+            offer = offer?.let { Offer(it.optString("id"), it.optString("title"), it.optString("label"), it.optString("link"), it.optString("action")) })
+    }
+
+    private fun shot(json: JSONObject) = Shot(json.optString("id"), json.optInt("w"), json.optInt("h"), json.optString("alt"), json.optJSONArray("images").items { Pic(it.getString("u"), it.optInt("w"), it.optInt("h")) },
+        json.optJSONObject("video")?.optString("u").orEmpty(), json.optDouble("seconds", .0), json.optBoolean("silent"),
+        json.optJSONArray("tags").items { Tagged(it.getString("handle"), it.optDouble("x").toFloat(), it.optDouble("y").toFloat()) })
+
+    fun author(json: JSONObject) = Author(json.getString("id"), json.optString("handle"), json.optString("name"), json.optString("pic"), json.optBoolean("verified"), json.optBoolean("private"),
+        json.optLong("story"), json.optString("note"), json.optJSONObject("bond"))
+}
+
+fun <T> JSONArray?.items(read: (JSONObject) -> T): List<T> = if (this == null) emptyList() else (0 until length()).mapNotNull { index -> optJSONObject(index)?.let(read) }
+fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List(length()) { optString(it) }
+
+/** 987, 1,234, 12.3K, 4.5M, as the website writes them. */
+fun short(count: Long): String {
+    fun cut(unit: Long, mark: String): String {
+        val tenths = count * 10 / unit
+        return if (tenths % 10 == 0L || tenths >= 1000) "${tenths / 10}$mark" else "${tenths / 10}.${tenths % 10}$mark"
+    }
+    return when {
+        count < 10_000 -> "%,d".format(count)
+        count < 1_000_000 -> cut(1_000, "K")
+        count < 1_000_000_000 -> cut(1_000_000, "M")
+        else -> cut(1_000_000_000, "B")
+    }
+}
+
+fun ago(at: Long, now: Long = System.currentTimeMillis()): String {
+    val seconds = ((now - at) / 1000).coerceAtLeast(0)
+    return when {
+        seconds < 60 -> "now"
+        seconds < 3_600 -> "${seconds / 60}m"
+        seconds < 86_400 -> "${seconds / 3_600}h"
+        seconds < 604_800 -> "${seconds / 86_400}d"
+        else -> date(if (now - at < 31_000_000_000) "dMMM" else "dMMMyyyy", at)
+    }
+}
+
+/** 0:42, the length of a video. */
+fun length(seconds: Double) = seconds.toLong().let { "%d:%02d".format(it / 60, it % 60) }
+
+/** Day, month and hour in the order the reader's own language uses. */
+fun date(parts: String, at: Long): String {
+    val locale = Locale.getDefault()
+    return SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, parts), locale).format(Date(at))
+}
