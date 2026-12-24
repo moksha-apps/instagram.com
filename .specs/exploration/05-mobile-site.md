@@ -26,8 +26,25 @@ The mobile site covers reading, comments, messages and photo stories at phone wi
 | Inbox `/direct/inbox/` | `PolarisDirectInboxMobileQuery` and `IGDInboxTrayMobileQuery` replace the desktop inbox and notes queries. `IGDThreadDetailQuery` ran three times, which matches the three chats |
 | Chat `/direct/t/<id>/` | Full width. Back, Conversation information, Voice Clip, Add Photo or Video, Choose a GIF or sticker, and React, Reply and More on each message |
 | Story `/stories/<user>/` | Menu, Close, "Send message" `textarea`, Like, Direct. `PolarisStoriesV3ReelPageGalleryQuery` and its pagination query. `PolarisStoriesV3SeenMutation` was sent on opening. Unlabelled boxes over the picture are the sticker hit areas |
-| Explore `/explore/` | Only the bottom bar had rendered after 7 seconds. Not rechecked |
-| Edit profile `/accounts/edit/` | Nothing had rendered after 7 seconds. It calls GET `/api/v1/accounts/edit/web_form_data/`. Not rechecked |
+| Explore `/explore/` | Search box and a 3-column grid of square cells, with tall cells two rows high. Desktop used uniform cells |
+| Notifications `/notifications/` | A full page, not a side panel. `PolarisActivityFeedStoriesViewQuery`, then `PolarisSuggestedUserListQuery`. Rows carry Follow Back and Following buttons |
+| Own profile `/<own>/` | The desktop profile queries, plus `PolarisProfilePageViewInsightsQuery`. Links to Edit profile, View archive and View insights. Tabs: Posts, Reels, Saved, one unlabelled tab, Tagged |
+| Settings `/accounts/settings/` | A single full-width list with a search box. `PolarisAccountSettingsRootQuery`, `PolarisSettingsMobileContainerQuery` |
+| Edit profile `/accounts/edit/` | Photo, Website, Bio, AI-generated profile, Gender, account suggestions, Submit. GET `/api/v1/accounts/edit/web_form_data/` supplies the values |
+
+## Load times
+
+Time from the start of a full page load until at least five controls were on the page. One run each, on a busy computer with software graphics, so a phone may differ.
+
+| Page | Seconds |
+| --- | --- |
+| Settings | 5.2 |
+| Notifications | 7.9 |
+| Explore | 9.6 |
+| Own profile | 10.6 |
+| Edit profile | 19.7 |
+
+Avoid full loads after the first one. Move within the loaded page, and show stored or already received content at once. Every full load except Explore also fetched the Home feed and stories in the background.
 
 Messages use `wss://gateway.instagram.com/ws/lightspeed` on mobile as well. The socket also opens on other pages after a few seconds. `ws/streamcontroller` opens beside it.
 
@@ -60,6 +77,6 @@ The login page is `/accounts/login/`. After the password, Instagram showed a reC
 ## Not checked
 
 - The rate at which Instagram accepts pages from two user agents in one session.
-- Notifications, settings, profiles, saved posts and search on the mobile site.
+- Other people's profiles, saved posts and search on the mobile site.
 - Sending a comment, a message or a story from the mobile site.
 - Moving from the mobile post composer to its details page.
