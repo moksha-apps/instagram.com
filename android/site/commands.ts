@@ -1,4 +1,5 @@
 import type { Command, CommandContext } from "@moksha/page";
+import { chat } from "./chat.ts";
 import { control, locate, scroller, type Button } from "./dom.ts";
 import { comments } from "./comments.ts";
 import { begin, pick, settled, type Call } from "./evidence.ts";
@@ -30,6 +31,7 @@ function toggle(button: Button, on: RegExp, off: RegExp): Command<Toggle> {
 }
 
 export const commands: Record<string, Command<any>> = {
+  ...chat,
   ...comments,
   ...people,
   ...stories,

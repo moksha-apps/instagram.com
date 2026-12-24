@@ -18,7 +18,11 @@ object Site {
     val reels = Place("/reels/", "clips")
     val explore = Place("/explore/", "explore")
     val activity = Place("/notifications/", "activity")
-    val inbox = Place("/direct/inbox/")
+    val inbox = Place("/direct/inbox/", "inbox")
+    /** Chats from people the reader does not know. */
+    val asks = Place("/direct/requests/", "asks")
+    /** Where Instagram looks for someone to write to. */
+    val writing = Place("/direct/new/", "recipients")
     val people = Place("/explore/people/", "suggested")
     /** Where Instagram's own search field is. It lists the last searches until something is typed. */
     val typing = Place("/explore/search/", "recent")
@@ -89,11 +93,12 @@ object Site {
         return Place("/explore/locations/$id/")
     }
 
-    fun search(words: String) = Place("/explore/search/keyword/?q=" + escape(words), "results:" + words.take(200).lowercase())
     fun chat(thread: String): Place {
         require(number.matches(thread))
         return Place("/direct/t/$thread/", "chat:$thread")
     }
+
+    fun search(words: String) = Place("/explore/search/keyword/?q=" + escape(words), "results:" + words.take(200).lowercase())
 
     private fun escape(words: String) = URLEncoder.encode(words.take(200), "UTF-8").replace("+", "%20")
     fun address(place: Place) = ORIGIN + place.path
@@ -107,6 +112,7 @@ object Site {
             parts.size >= 2 && parts[0] in setOf("p", "reel", "reels", "tv") && code.matches(parts[1]) -> post(parts[1], true)
             parts.size >= 3 && parts[1] in setOf("p", "reel") && code.matches(parts[2]) -> post(parts[2], true)
             parts.size >= 3 && parts[0] == "explore" && parts[1] == "tags" -> search("#" + parts[2])
+            parts.size == 3 && parts[0] == "direct" && parts[1] == "t" && number.matches(parts[2]) -> chat(parts[2])
             parts.size == 1 && name.matches(parts[0]) && parts[0] !in taken -> profile(parts[0])
             else -> null
         }

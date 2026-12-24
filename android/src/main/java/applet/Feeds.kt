@@ -44,6 +44,7 @@ class Info(val key: String) { var value by mutableStateOf<JSONObject?>(null) }
 class Feeds(private val session: Session, private val account: Account, private val scope: CoroutineScope) {
     private val listings = HashMap<String, Listing>()
     private val watches = HashMap<String, Job>()
+    private val lives = HashMap<String, Listing>()
     private val infos = HashMap<String, Info>()
     private val marks = HashMap<String, Mark>()
     private val posts = HashMap<String, Post>()
@@ -51,6 +52,10 @@ class Feeds(private val session: Session, private val account: Account, private 
     private val people = HashMap<String, Author>()
     private val reading = Semaphore(2)
     val looked = Looked()
+    /** The messages of the chats read last, by the chat, so one opened again is there at once. */
+    val lines = object : LinkedHashMap<String, HashMap<String, Line>>(16, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<String, HashMap<String, Line>>) = size > 12 }
+    /** Words written in a chat and not sent, by the chat. */
+    val drafts = HashMap<String, androidx.compose.foundation.text.input.TextFieldState>()
 
     /** New Home posts are waiting, for the dot on the Home tab. */
     val waiting: Boolean get() = home.any { it.waiting.isNotEmpty() }
@@ -95,10 +100,21 @@ class Feeds(private val session: Session, private val account: Account, private 
         infos.remove(key)
     }
 
+    /** Rows the website changes while they are shown, such as the newest messages of a chat. They always come whole. Followed until [mute]. */
+    fun live(key: String): Listing = lives.getOrPut(key) { Listing(key).also { listing -> watches["live $key"] = scope.launch { track(listing) } } }
+
+    fun mute(key: String) {
+        watches.remove("live $key")?.cancel()
+        lives.remove(key)
+    }
+
     fun clear() {
         watches.values.forEach { it.cancel() }
         watches.clear()
         listings.clear()
+        lives.clear()
+        drafts.clear()
+        lines.clear()
         infos.clear()
         home.clear()
         marks.clear()
@@ -111,6 +127,32 @@ class Feeds(private val session: Session, private val account: Account, private 
     fun show(listing: Listing) {
         listing.rows = join(listing.waiting, listing.rows)
         listing.waiting = emptyList()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun track(listing: Listing) {
+        // Most rows of a new version are the old ones, so they stay the same objects and are not drawn again.
+        var held = HashMap<String, Pair<String, Entry>>()
+        account.proof.collectLatest { proof ->
+            if (proof == 0L) return@collectLatest
+            for (wait in WAITS) {
+                try {
+                    session.observe(query("live", listing.key), Bounds(0, 150)) { it }.use { watch ->
+                        watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collectLatest states@{ state ->
+                            if (state !is FeedState.Rows || !state.complete || state.items.size < state.total) return@states
+                            val last = held
+                            val next = withContext(Dispatchers.Default) {
+                                state.items.mapNotNull { item -> last[item.id]?.takeIf { it.first == item.value } ?: Read.rows(listOf(item.id to item.value)).singleOrNull()?.let { item.value to it } }
+                            }
+                            held = next.associateByTo(HashMap()) { it.second.key }
+                            listing.rows = next.map { it.second }
+                            listing.known = true
+                        }
+                    }
+                } catch (_: ClientFailure) { }
+                delay(wait)
+            }
+        }
     }
 
     private suspend fun watch(listing: Listing) = reopen("timeline", listing.key) { value -> update(listing, value) }
@@ -137,7 +179,7 @@ class Feeds(private val session: Session, private val account: Account, private 
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun reopen(feed: String, key: String, take: suspend (JSONObject) -> Boolean) = account.proof.collectLatest { proof ->
         if (proof == 0L) return@collectLatest
-        for (wait in listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L)) {
+        for (wait in WAITS) {
             try {
                 session.observe(query(feed, key), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
                     watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.mapLatest { state ->
@@ -206,4 +248,6 @@ class Feeds(private val session: Session, private val account: Account, private 
         val keys = first.mapTo(HashSet()) { it.key }
         return first + second.filter { keys.add(it.key) }
     }
+
+    private companion object { val WAITS = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L) }
 }

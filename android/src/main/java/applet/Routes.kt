@@ -14,7 +14,7 @@ fun App.suggestions() = open(PeopleScreen("Find people", Site.people, "No sugges
 fun App.follows(handle: String, id: String, part: String) = open(PeopleScreen(if (part == "followers") "Followers" else "Following", Site.follows(handle, id, part), if (part == "followers") "No followers yet" else "Not following anyone yet"))
 fun App.requests() = open(PeopleScreen("Follow requests", Site.activity.copy(list = "requests"), "No requests", "People who ask to follow you will show here."))
 fun App.likers(post: Post) = open(PeopleScreen("Likes", Site.likers(post.code, post.id), "No likes yet"))
-fun App.message(who: Author) = reveal(Site.profile(who.handle), who.handle)
+fun App.message(who: Author) = write(who)
 fun App.editProfile() = reveal(Site.editProfile, "Edit profile")
 fun App.settings() = reveal(Site.settings, "Settings")
 
@@ -41,6 +41,17 @@ fun App.highlight(shelf: Listing, row: Entry, handle: String) {
     if (first >= 0) open(StoriesScreen(reels, first))
 }
 
+// Messages
+fun App.chat(talk: Talk, ask: Boolean = false) = open(ChatScreen(talk.key, talk, ask))
+/** Opens the chat with [who]. When none is known, Instagram is asked for the number it writes to them by. */
+fun App.write(who: Author) {
+    val known = live?.feeds?.live("inbox")?.rows?.map(::Talk)?.find { talk -> !talk.group && talk.mates.any { it.who.id == who.id } }
+    if (known != null) chat(known) else open(NewChatScreen(who))
+}
+fun App.newChat() = open(NewChatScreen(null))
+fun App.asks() = open(AsksScreen())
+fun App.note() = open(NoteScreen())
+
 // The rest
 fun App.create() = reveal(Site.home, "Create")
 fun App.activity() = open(ActivityScreen())
@@ -62,6 +73,7 @@ fun App.link(address: String) {
             scope.launch { try { session.openLink(PRIMARY, address, website("")) } catch (_: ClientFailure) { tell("Couldn’t open the link") } }
         }
         inside.list.startsWith("info whole:") -> open(PostScreen(inside.list.substringAfter(':'), null))
+        inside.list.startsWith("chat:") -> open(ChatScreen(inside.list.substringAfter(':'), null))
         inside.list.startsWith("results:") -> search(address.substringAfter("/tags/", "").trim('/').let { "#" + android.net.Uri.decode(it) })
         else -> person(inside.path.trim('/'))
     }

@@ -185,7 +185,8 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
     suspend fun revision(command: String, target: String): String =
         try { session.actionRevision(PRIMARY, command, target) } catch (_: ClientFailure) { "" }
 
-    fun more(listing: Listing, place: Place) {
+    /** Asks the website for the next part of a list. A chat grows at its other end, with a [command] of its own. */
+    fun more(listing: Listing, place: Place, command: String = "loadMore", args: () -> JSONObject = { JSONObject() }) {
         if (listing.loading || !listing.more) return
         listing.loading = true
         listing.problem = ""
@@ -194,7 +195,7 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
             try {
                 // A page that has only just arrived may miss the first scroll, so a silent miss is tried once more.
                 for (last in listOf(false, true)) {
-                    val moved = web.here(place) { view("loadMore", "more ${listing.key}", JSONObject().put("list", listing.key)) } == true
+                    val moved = web.here(place) { view(command, "more ${listing.key}", args().put("list", listing.key)) } == true
                     // The rows follow their count by a moment.
                     withTimeoutOrNull(1_500) { while (listing.held == held && listing.more && listing.problem.isEmpty()) delay(30) }
                     if (listing.held != held || !listing.more || listing.problem.isNotEmpty()) break

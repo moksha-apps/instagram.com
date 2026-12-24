@@ -1,4 +1,5 @@
 import { feed, readBatch, type PageRuntime } from "@moksha/page";
+import { startDirect } from "./direct.ts";
 import { viewer } from "./identity.ts";
 import { images, readDocument, startNetwork } from "./network.ts";
 import { publishSelf } from "./self.ts";
@@ -12,6 +13,8 @@ export const feeds = {
   batch: feed({ keyed: true }),
   /** One record of its own, such as a profile header, under a key the reader of it chooses. */
   info: feed({ shape: "value", keyed: true }),
+  /** Rows that change in place: the chats, the messages of one chat, the notes. Each time they are given whole. */
+  live: feed({ keyed: true, max: 150 }),
 };
 
 /** Runs once per document. Instagram keeps the document on its own moves, so this lasts for the visit. */
@@ -22,6 +25,7 @@ export function start(page: PageRuntime) {
   images(page, open);
   page.net.holdMedia(true);
   startNetwork(page);
+  startDirect(page);
 
   let phase = "";
   const look = () => {

@@ -60,7 +60,7 @@ fun AskHost(app: App) {
     val question = last ?: return
     Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .6f * open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
         .systemBarsPadding().padding(24.dp), Alignment.Center) {
-        Column(Modifier.widthIn(max = 315.dp).graphicsLayer { alpha = open.value; scaleX = .94f + .06f * open.value; scaleY = scaleX }
+        Column(Modifier.widthIn(max = 315.dp).fillMaxWidth().graphicsLayer { alpha = open.value; scaleX = .94f + .06f * open.value; scaleY = scaleX }
             .clip(RoundedCornerShape(12.dp)).background(colors.card).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = question.title }) {
             Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 24.dp)) {
                 Label(question.title, Modifier.semantics { heading() }, 19, colors.strong, FontWeight.Bold)
@@ -68,16 +68,16 @@ fun AskHost(app: App) {
             }
             Row(Modifier.align(Alignment.End).padding(12.dp)) {
                 Choice("Cancel") { app.answered() }
-                Choice(question.yes) { app.answered(); question.run() }
+                Choice(question.yes, colors.action) { app.answered(); question.run() }
             }
         }
     }
 }
 
 @Composable
-private fun Choice(text: String, choose: () -> Unit) =
+private fun Choice(text: String, tint: Color = colors.strong, choose: () -> Unit) =
     Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = choose).padding(horizontal = 14.dp), Alignment.Center) {
-        Label(text, size = 15, color = colors.strong, weight = FontWeight.Bold)
+        Label(text, size = 15, color = tint, weight = FontWeight.Bold)
     }
 
 @Composable

@@ -1,4 +1,5 @@
 import type { NetResponse, PageRuntime } from "@moksha/page";
+import { directWrote, emptyChat } from "./direct.ts";
 import { answers } from "./embedded.ts";
 import { settle } from "./evidence.ts";
 import { failedList, handlers, rest, type Asked } from "./replies.ts";
@@ -26,6 +27,7 @@ function read(response: NetResponse) {
   if (response.status === 200) try { reply = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
   settle(name, variables, response, reply);
   if (/Mutation$/.test(name)) {
+    directWrote(name, variables, reply);
     const made = reply?.data?.xig_comment_create;
     if (made) handlers.xig_comment_create!(made, asked, reply.data);
     return;
@@ -35,6 +37,7 @@ function read(response: NetResponse) {
     if (key) reject(key, response.status === 429 ? "limit" : response.status === 200 ? "changed" : "failed");
     return;
   }
+  if (name === "IGDThreadDetailQuery" && !reply.data?.get_slide_thread_nullable?.as_ig_direct_thread) emptyChat(variables);
   if (reply.data) return dispatch(reply.data, asked);
   for (const { path, read } of rest) {
     const match = path.exec(asked.url!.pathname);

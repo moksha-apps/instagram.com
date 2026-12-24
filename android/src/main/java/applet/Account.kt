@@ -130,7 +130,11 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
 
     fun retry() {
         phase = if (self == null) Phase.STARTING else Phase.READY
-        scope.launch { prove() }
+        scope.launch {
+            // The page itself may never have loaded, and then asking it again would never help.
+            val loaded = try { session.loadPath(PRIMARY, "/") } catch (_: ClientFailure) { false }
+            if (!prove() && (!loaded || phase == Phase.STARTING)) phase = Phase.STUCK
+        }
     }
 
     /** Someone else is signed in, or nobody. Nothing of the last person may stay. */

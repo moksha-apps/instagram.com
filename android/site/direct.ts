@@ -1,0 +1,394 @@
+import type { SocketEvent, PageRuntime } from "@moksha/page";
+import { viewer } from "./identity.ts";
+import { person } from "./media.ts";
+import { setBadge } from "./self.ts";
+import { accept, hasMore, info, type Row } from "./store.ts";
+import { id, list, media, number, outside, slim, text, type Json } from "./values.ts";
+
+/*
+ * Chats, held here for as long as the document lasts. Answers bring a chat and its latest messages, and the socket
+ * then brings every change. The latest messages of a chat, and any older one that changed, are published whole under
+ * `chat:<key>` on the `live` feed. Older pages go through the ordinary list of the same name.
+ */
+
+export interface Message {
+  id: string;
+  at: number;
+  mine: boolean;
+  /** Words the website shows in the message's row, to find the row again. Empty when they are not known. */
+  face: string;
+  /** Instagram's own line, such as "You pinned a message". It has no buttons. */
+  system: boolean;
+  row: Json;
+}
+
+export interface Chat {
+  /** The number in the chat's address. */
+  key: string;
+  /** The viewer's own number inside Direct, which is not the account's. */
+  me: string;
+  folder: "inbox" | "asks" | "hidden";
+  head: Json;
+  /** When the viewer last read it. */
+  read: number;
+  marked: boolean;
+  last: { at: number; mine: boolean; text: string };
+  seen: Map<string, number>;
+  messages: Map<string, Message>;
+  live: Set<string>;
+}
+
+const LIVE_MAX = 100;
+const chats = new Map<string, Chat>();
+/** Instagram calls the same chat by four numbers. */
+const names = new Map<string, string>();
+let notes: Json[] = [];
+let page: PageRuntime | null = null;
+
+export const chatOf = (name: unknown): Chat | undefined => chats.get(names.get(text(name, 60)) ?? "");
+export const ordered = (chat: Chat) => [...chat.messages.values()].sort((a, b) => a.at - b.at);
+export const ownNote = () => notes.find(note => note.mine === true);
+
+const nodes = (connection: Json) => list(connection?.edges).map(edge => edge.node).filter(Boolean) as Json[];
+
+function publish(key: string, rows: { key: string; value: Json }[]) {
+  page?.feed("live", key).publish(rows, { complete: true, replace: true });
+}
+
+const unread = (chat: Chat) => chat.marked || !chat.last.mine && chat.last.at > chat.read;
+
+/** The three lists of chats, and the number on the Inbox tab. */
+function publishChats() {
+  const all = [...chats.values()].filter(chat => chat.last.at > 0).sort((a, b) => number(b.head.pin) - number(a.head.pin) || b.last.at - a.last.at);
+  for (const folder of ["inbox", "asks", "hidden"] as const) {
+    publish(folder, all.filter(chat => chat.folder === folder).slice(0, 150).map(chat => ({ key: chat.key, value: { kind: "chat", data: {
+      ...slim({ ...chat.head, users: undefined, unread: unread(chat), at: chat.last.at, text: chat.last.text, mine: chat.last.mine }), users: list(chat.head.users).slice(0, 3),
+    } } })));
+  }
+  setBadge("messages", all.filter(chat => chat.folder === "inbox" && unread(chat) && !chat.head.muted).length);
+}
+
+function publishHead(chat: Chat) {
+  info(`chat:${chat.key}`, { ...slim(chat.head), key: chat.key, me: chat.me, seen: Object.fromEntries(chat.seen) });
+}
+
+function publishMessages(chat: Chat) {
+  let rows = ordered(chat).filter(message => chat.live.has(message.id));
+  if (rows.length > LIVE_MAX) {
+    // The oldest of them join the older pages, which nothing replaces.
+    const settled = rows.slice(0, rows.length - LIVE_MAX);
+    rows = rows.slice(-LIVE_MAX);
+    settled.forEach(message => chat.live.delete(message.id));
+    accept(`chat:${chat.key}`, { rows: settled.map(entry), append: true, more: hasMore(`chat:${chat.key}`) });
+  }
+  publish(`chat:${chat.key}`, rows.map(message => ({ key: message.id, value: { kind: "message", data: message.row } })));
+}
+
+const entry = (message: Message): Row => ({ key: message.id, kind: "message", data: message.row });
+
+/** The first picture and film anywhere in a kind of message that has no reader of its own. */
+function files(value: unknown, found: Json = {}, depth = 0): Json {
+  if (!value || typeof value !== "object" || depth > 6) return found;
+  for (const [name, item] of Object.entries(value)) {
+    if (typeof item === "string") {
+      const url = media(item);
+      if (!url || /icon|avatar|profile/.test(name)) continue;
+      const film = /playable|video|\.mp4/.test(`${name} ${new URL(url).pathname}`);
+      const sound = /audio/.test(name);
+      const slot = sound ? "sound" : film ? "video" : "u";
+      if (!found[slot]) { found[slot] = url; if (slot === "u") { found.w = number((value as Json).width); found.h = number((value as Json).height); } }
+    } else if (!/icon|sender|user|profile/.test(name)) files(item, found, depth + 1);
+  }
+  return found;
+}
+
+const reactions = (source: Json) => list(source.reactions).map(one => ({ e: text(one.reaction, 20), by: text(one.sender_fbid, 40) })).filter(one => one.e).slice(0, 40);
+
+function message(chat: Chat, source: Json): Message | null {
+  const key = text(source.message_id, 200) || text(source.id, 200);
+  const at = number(source.timestamp_ms);
+  if (!key || !at) return null;
+  const by = text(source.sender_fbid, 40);
+  const content: Json = source.content ?? {};
+  const type = text(content.__typename, 80);
+  const xma: Json | null = content.xma && typeof content.xma === "object" ? content.xma : null;
+  const said = text(source.text_body, 4000) || text(content.text_body, 4000);
+  const system = type === "SlideMessageAdminText";
+  let kind = "text";
+  let body: Json = { text: said };
+  let face = said;
+  if (system) {
+    kind = "system";
+    body = { text: list(content.text_fragments).map(part => text(part.plaintext, 300)).join("") || text(source.igd_snippet, 300) };
+  } else if (xma) {
+    kind = "card";
+    const preview = xma.preview_image ?? {};
+    const title = text(xma.header_title_text, 200);
+    const about = text(xma.header_subtitle_text, 300);
+    const label = text(xma.eyebrow_text, 200);
+    face = title || label;
+    body = { text: text(content.xma_text_body, 1000) || text(xma.xma_text_body, 1000) || said,
+      card: slim({ u: media(preview.url) || media(preview.fallback_url), w: number(preview.width), h: number(preview.height), icon: media(xma.header_icon?.url), title, about, label, to: outside(xma.target_url) }) };
+  } else if (type !== "SlideMessageText" || !said) {
+    kind = "other";
+    body = { text: said || text(source.igd_snippet, 300), type: text(source.content_type, 60), files: slim(files(content)) };
+  }
+  const to = source.replied_to_message;
+  const mine = by === chat.me;
+  return { id: key, at, mine, face, system, row: slim({
+    id: key, at, by, mine, kind, ...body, reactions: reactions(source), forwarded: source.igd_is_forwarded === true, pinned: source.is_pinned === true,
+    edited: list(source.slide_edit_history).length > 0, code: text(source.offline_threading_id, 40),
+    reply: source.replied_to_message_id ? slim({ id: text(source.replied_to_message_id, 200), by: text(to?.sender_fbid, 40), text: text(to?.text_body, 200) || text(to?.igd_snippet, 200) || text(to?.content?.xma?.header_title_text, 100) }) : null,
+  }) };
+}
+
+function add(chat: Chat, source: Json, live: boolean): Message | null {
+  const found = message(chat, source);
+  if (!found) return null;
+  chat.messages.set(found.id, found);
+  if (live) chat.live.add(found.id);
+  return found;
+}
+
+/** Changes one message the page holds, wherever in the chat it is. */
+function change(chat: Chat, name: unknown, edit: (row: Json, message: Message) => void) {
+  const found = chat.messages.get(text(name, 200));
+  if (!found) return;
+  found.row = { ...found.row };
+  edit(found.row, found);
+  chat.live.add(found.id);
+  publishMessages(chat);
+}
+
+/** Takes what an answer says of a chat. A short answer leaves out most of it, and what was known then stays. */
+function meet(source: Json | null | undefined, folder?: Chat["folder"]): Chat | null {
+  if (!source) return null;
+  const key = id(source.thread_key) || chatOf(source.thread_fbid ?? source.id)?.key;
+  if (!key) return null;
+  let chat = chats.get(key);
+  if (!chat) {
+    if (!Array.isArray(source.users)) return null;
+    chats.set(key, chat = { key, me: "", folder: folder ?? "inbox", head: {}, read: 0, marked: false, last: { at: 0, mine: true, text: "" }, seen: new Map(), messages: new Map(), live: new Set() });
+  }
+  if (folder) chat.folder = folder;
+  for (const name of [key, source.thread_fbid, source.thread_id, source.id]) if (id(name) || /^\d+$/.test(text(name, 60))) names.set(text(name, 60), key);
+  chat.me = text(source.viewer?.interop_messaging_user_fbid, 40) || chat.me;
+  if (Array.isArray(source.users)) {
+    const nicknames = new Map(list(source.nicknames).map(one => [text(one.participant_fbid ?? one.contact_id, 40), text(one.nickname, 80)]));
+    // A short answer names people by their handle alone.
+    const known = new Map(list(chat.head.users).map(one => [one.id, one]));
+    const users = list(source.users).slice(0, 60).flatMap(user => {
+      const who = person(user);
+      const fbid = text(user.interop_messaging_user_fbid, 40);
+      return who ? [{ ...known.get(who.id), ...who, fbid, nick: nicknames.get(fbid) || undefined }] : [];
+    });
+    chat.head = { ...chat.head, title: text(source.thread_title, 200), users, group: source.is_group === true, image: media(source.thread_image_url) };
+  }
+  if (typeof source.is_muted === "boolean") chat.head.muted = source.is_muted;
+  if (typeof source.is_pin === "boolean") chat.head.pin = source.is_pin;
+  if (typeof source.reachability_status === "string") chat.head.reach = text(source.reachability_status, 80);
+  if (typeof source.marked_as_unread === "boolean") chat.marked = source.marked_as_unread;
+  for (const receipt of list(source.slide_read_receipts)) receiptOf(chat, receipt);
+  return chat;
+}
+
+function receiptOf(chat: Chat, receipt: Json) {
+  const who = text(receipt.participant_fbid, 40);
+  const at = number(receipt.watermark_timestamp_ms);
+  if (!who || !at) return;
+  if (who === chat.me) chat.read = Math.max(chat.read, at);
+  else chat.seen.set(who, Math.max(chat.seen.get(who) ?? 0, at));
+}
+
+function latest(chat: Chat, source: Json | undefined) {
+  if (!source) return;
+  const at = number(source.timestamp_ms);
+  if (at < chat.last.at) return;
+  const mine = text(source.sender_fbid, 40) === chat.me;
+  // Only some answers say "You:" themselves, so a text of one's own is always named here.
+  const said = text(source.text_body, 200);
+  chat.last = { at, mine, text: mine && said ? `You: ${said}` : text(source.igd_snippet, 200) || said || chat.last.text };
+}
+
+function thread(source: Json, asked: { variables: Json }) {
+  const chat = meet(source);
+  if (!chat) return;
+  const sources = nodes(source.slide_messages);
+  for (const one of sources) add(chat, one, true);
+  latest(chat, sources[0]);
+  const pinned = list(source.pinned_messages).map(one => text(one.message_id, 200)).filter(Boolean);
+  for (const one of pinned) { const held = chat.messages.get(one); if (held) held.row = { ...held.row, pinned: true }; }
+  publishHead(chat);
+  publishMessages(chat);
+  publishChats();
+  // Its rows are live, so this only says that the chat was read and whether it goes further back.
+  accept(`chat:${chat.key}`, { rows: [], append: false, more: source.slide_messages?.page_info?.has_next_page === true });
+  // The address may have named the chat by another of its numbers.
+  const name = id(asked.variables.thread_fbid);
+  if (name && name !== chat.key) { names.set(name, chat.key); info(`chat:${name}`, { key: chat.key }); }
+}
+
+export const directAnswers = {
+  get_slide_mailbox_for_iris_subscription: (value: Json, asked: { variables: Json; path: string }, whole: Json) => {
+    const asks = "spamMailbox" in whole || "older_requests" in value;
+    const read = (source: Json | null | undefined, folder: Chat["folder"]) => {
+      const chat = meet(source, folder);
+      if (chat) latest(chat, nodes(source!.slide_messages)[0]);
+      return chat;
+    };
+    const found = nodes(value.threads_by_folder).map(node => read(node.as_ig_direct_thread, asks ? "asks" : chatOf(node.id)?.folder ?? "inbox"));
+    for (const node of list(value.pinned_threads_v2)) { const chat = read(node.as_ig_direct_thread ?? node, "inbox"); if (chat) chat.head.pin = true; }
+    if (asks) for (const node of nodes(whole.spamMailbox?.threads_by_folder)) read(node.as_ig_direct_thread, "hidden");
+    publishChats();
+    const full = asks || nodes(value.threads_by_folder).some(node => Array.isArray(node.as_ig_direct_thread?.users)) || !asked.variables.folder && !found.length;
+    if (full) accept(asks ? "asks" : "inbox", {
+      rows: found.flatMap(chat => (chat ? [{ key: chat.key, kind: "chat" }] : [])), append: !!asked.variables.cursor, more: value.threads_by_folder?.page_info?.has_next_page === true,
+    });
+  },
+  get_slide_thread_nullable: (value: Json, asked: { variables: Json }) => { if (value.as_ig_direct_thread) thread(value.as_ig_direct_thread, asked); },
+  /** Older messages, asked for by scrolling back. */
+  fetch__SlideThread: (value: Json, asked: { variables: Json }) => {
+    const source = value.as_ig_direct_thread;
+    const chat = chatOf(source?.thread_fbid ?? source?.id ?? asked.variables.id) ?? chatOf(asked.variables.id);
+    if (!chat || !source?.slide_messages) return;
+    const rows = nodes(source.slide_messages).map(one => add(chat, one, false)).filter(one => one !== null);
+    accept(`chat:${chat.key}`, { rows: rows.map(entry), append: true, more: source.slide_messages.page_info?.has_next_page === true });
+  },
+  response: (value: Json) => { if (Array.isArray(value.inbox_tray_items)) { notes = list(value.inbox_tray_items).flatMap(note); publishNotes(); } },
+};
+
+/** Someone with whom there is no chat yet. */
+export function emptyChat(variables: Json) {
+  const name = id(variables.thread_fbid);
+  if (name && !chatOf(name)) accept(`chat:${name}`, { rows: [], append: false, more: false });
+}
+
+function note(source: Json): Json[] {
+  const key = text(source.inbox_tray_item_id, 60);
+  const what = source.note_dict;
+  const who = person(list(source.pog_info?.pog_users)[0]);
+  const owner = text(what?.author_id, 40) || text(who?.id, 40);
+  const me = page && viewer(page.document);
+  if (!key || !what) return [];
+  return [{ key, who: who ?? (me && me.id === owner ? { id: me.id, handle: me.handle, name: me.name, pic: me.avatar } : null), text: text(what.text, 300), at: number(what.created_at), close: number(what.audience) === 1, mine: !!me && me.id === owner }];
+}
+
+function publishNotes() {
+  publish("notes", notes.filter(one => one.who).slice(0, 100).map(one => ({ key: one.key, value: { kind: "note", data: one } })));
+}
+
+/** What a finished change of ours means for the chats here. The socket says the same, and only while it is connected. */
+export function directWrote(name: string, variables: Json, reply: Json | null) {
+  const data = reply?.data;
+  const chat = chatOf(variables.ig_thread_igid ?? variables.thread_fbid ?? variables.thread_id ?? variables.input?.thread_id ?? variables.send_data?.thread_id);
+  if (/^IGDirect\w*SendMutation$/.test(name) && chat) {
+    const refused = number(list(reply?.errors)[0]?.code);
+    if (refused || chat.head.refused) { chat.head = { ...chat.head, refused }; publishHead(chat); }
+  }
+  if (!data || reply.errors) return;
+  if (data.xdt_create_inbox_tray_item?.inbox_tray_item) {
+    notes = [...note(data.xdt_create_inbox_tray_item.inbox_tray_item), ...notes.filter(one => !one.mine)];
+    publishNotes();
+  }
+  if (name === "usePolarisDeleteInboxTrayItemSubmitMutation") { notes = notes.filter(one => one.key !== text(variables.inbox_tray_item_id, 60)); publishNotes(); }
+  if (!chat) return;
+  const sent = data.xig_direct_text_send_with_slide_messaging_response;
+  if (sent?.message_id && !chat.messages.has(sent.message_id)) {
+    const words = text(variables.text?.sensitive_string_value, 4000);
+    const to = chat.messages.get(text(variables.reply_to_message_id, 200));
+    fresh(chat, { message_id: sent.message_id, timestamp_ms: sent.timestamp_ms, sender_fbid: chat.me, text_body: words, igd_snippet: `You: ${words}`, content: { __typename: "SlideMessageText" },
+      offline_threading_id: variables.offline_threading_id, replied_to_message_id: to?.id, replied_to_message: to && { sender_fbid: to.row.by, text_body: to.face } });
+  }
+  if (name === "IGDirectReactionSendMutation") react(chat, variables.input?.message_id, chat.me, variables.input?.reaction_status === "created" ? text(variables.input?.emoji, 20) : "");
+  if (name === "IGDirectEditMessageMutation") reword(chat, variables.target_message_id, text(variables.body?.sensitive_string_value, 4000));
+  if (/UnsendDialog\w*Mutation$/.test(name)) remove(chat, variables.message_id);
+  if (data.xig_direct_mute_thread_with_fbid) mute(chat, data.xig_direct_mute_thread_with_fbid.is_muted === true);
+}
+
+function fresh(chat: Chat, source: Json) {
+  add(chat, source, true);
+  latest(chat, source);
+  publishMessages(chat);
+  publishChats();
+}
+
+const react = (chat: Chat, name: unknown, by: string, emoji: string) => change(chat, name, row => {
+  row.reactions = [...list(row.reactions).filter(one => one.by !== by), ...(emoji ? [{ e: emoji, by }] : [])];
+});
+const reword = (chat: Chat, name: unknown, words: string) => change(chat, name, (row, message) => { row.text = message.face = words; row.edited = true; });
+const remove = (chat: Chat, name: unknown) => change(chat, name, (row, message) => {
+  for (const field of Object.keys(row)) if (!["id", "at", "by", "mine"].includes(field)) delete row[field];
+  row.gone = true;
+  message.face = "";
+});
+function mute(chat: Chat, on: boolean) { chat.head = { ...chat.head, muted: on }; publishHead(chat); publishChats(); }
+
+/** One change from the socket. */
+function update(source: Json) {
+  const chat = chatOf(source.thread_fbid ?? source.message?.thread_fbid ?? source.thread_id);
+  if (!chat) return;
+  const type = text(source.__typename, 80).replace(/^SlideUQPP/, "");
+  const by = text(source.reaction?.sender_fbid ?? source.sender_fbid, 40);
+  if (source.message?.message_id) {
+    receiptOf(chat, source.thread_read_state_effect ?? {});
+    if (!chat.messages.has(source.message.message_id) || !list(source.message.reactions).length) fresh(chat, source.message);
+    // Words sent from another device mean the chat was read there.
+    if (text(source.message.sender_fbid, 40) === chat.me) { chat.read = Math.max(chat.read, number(source.message.timestamp_ms)); chat.marked = false; publishChats(); }
+  } else if (type === "CreateReaction") react(chat, source.message_id, by, text(source.reaction?.reaction, 20));
+  else if (type === "DeleteReaction") react(chat, source.message_id, by, "");
+  else if (type === "EditMessage") reword(chat, source.message_id, text(source.text_body, 4000));
+  else if (type === "DeleteMessage") remove(chat, source.message_id);
+  else if (type === "PinUnpinMessage") {
+    const ids = (value: unknown) => (Array.isArray(value) ? value : []).map(one => (typeof one === "string" ? one : one?.message_id));
+    for (const one of ids(source.pinned_messages)) change(chat, one, row => { row.pinned = true; });
+    for (const one of ids(source.unpinned_messages)) change(chat, one, row => { delete row.pinned; });
+  } else if (type === "ChangeMuteSettings") mute(chat, source.is_muted_now === true);
+  else if (type === "PinnedThread") { chat.head = { ...chat.head, pin: source.is_pinned !== false && source.pinned !== false }; publishChats(); }
+  else if (type === "IGMarkThreadUnread") { chat.marked = source.marked_as_unread !== false; publishChats(); }
+  else if (type === "MarkRead" || type === "ReadReceipt") {
+    receiptOf(chat, { participant_fbid: source.participant_fbid ?? source.actor_fbid ?? (type === "MarkRead" ? chat.me : ""), watermark_timestamp_ms: source.watermark_timestamp_ms });
+    if (type === "MarkRead") chat.marked = false;
+    publishHead(chat);
+    publishChats();
+  } else if (type === "ThreadName") { chat.head = { ...chat.head, title: text(source.thread_name ?? source.name, 200) || chat.head.title }; publishHead(chat); publishChats(); }
+  else if (type === "DeleteThread") { chats.delete(chat.key); publishChats(); }
+}
+
+/** The end of the array that starts at [from], by its brackets. Other text follows it. */
+function closing(source: string, from: number): number {
+  let depth = 0;
+  let quoted = false;
+  for (let at = from; at < source.length; at++) {
+    const letter = source[at];
+    if (quoted) { if (letter === "\\") at++; else if (letter === '"') quoted = false; }
+    else if (letter === '"') quoted = true;
+    else if (letter === "[" || letter === "{") depth++;
+    else if ((letter === "]" || letter === "}") && !--depth) return at + 1;
+  }
+  return -1;
+}
+
+const plain = new TextDecoder();
+
+/** A frame is a few bytes, then `{"payload": …}`. The payload is a binary wrapper in base64 around one array. */
+function frame(data: string | ArrayBuffer): Json[] {
+  const whole = typeof data === "string" ? data : plain.decode(data);
+  const start = whole.indexOf('{"');
+  if (start < 0) return [];
+  const payload = JSON.parse(whole.slice(start, closing(whole, start))).payload;
+  if (typeof payload !== "string") return [];
+  const inner = plain.decode(Uint8Array.from(atob(payload), letter => letter.charCodeAt(0)));
+  const from = inner.indexOf("[{");
+  const to = from < 0 ? -1 : closing(inner, from);
+  return to < 0 ? [] : list(JSON.parse(inner.slice(from, to))).flatMap(one => list(one.data?.slide_delta_processor));
+}
+
+export function startDirect(runtime: PageRuntime) {
+  page = runtime;
+  page.net.tapSocket(["/ws/lightspeed"], ({ event, data }: SocketEvent) => {
+    if (event !== "message" || data === undefined) return;
+    let changes: Json[] = [];
+    try { changes = frame(data); } catch { /* Frames that are not about chats have other forms. */ }
+    for (const one of changes) try { update(one); } catch (error) { console.warn("Instagram: a change in a chat did not read", error); }
+  });
+}

@@ -1,3 +1,4 @@
+import { directAnswers } from "./direct.ts";
 import { ad, person, post, relation } from "./media.ts";
 import { shareAnswers } from "./share.ts";
 import { setBadge } from "./self.ts";
@@ -141,6 +142,7 @@ export const handlers: Record<string, Handler> = {
   },
   xig_recent_searches: (value: Json) => accept("recent", { rows: people(list(value.recent_searches)), append: false, more: false }),
   ...shareAnswers,
+  ...directAnswers,
   fetch__XDTMediaDict: (value: Json, asked) => {
     // The share sheet asks for a post without its words and numbers.
     if (value.share_urls) return;
@@ -213,6 +215,9 @@ export function failedList(name: string, asked: Asked): string {
   if (/LikedBy/.test(name)) return `likers:${id(asked.variables.media_id)}`;
   if (/ShareSheet\w*NullState/.test(name)) return "recipients";
   if (/ShareSheet\w*Search/.test(name)) return `recipients:${text(asked.variables.search_text, 100)}`;
+  if (/^PolarisDirectInbox/.test(name)) return "inbox";
+  if (/^PolarisDirect\w*Request/.test(name)) return "asks";
+  if (/^IGDThreadDetail/.test(name)) return `chat:${id(asked.variables.thread_fbid)}`;
   if (/ActivityFeed/.test(name)) return "activity";
   if (/KeywordSearch/.test(name)) return results(asked);
   return asked.url && /topical_explore/.test(asked.url.pathname) ? "explore" : "";

@@ -1,0 +1,306 @@
+import type { Command, CommandContext } from "@moksha/page";
+import { chatOf, ordered, ownNote, type Chat, type Message } from "./direct.ts";
+import { locate } from "./dom.ts";
+import { begin, mark, pick, settled, type Call } from "./evidence.ts";
+import { viewer } from "./identity.ts";
+import { replies } from "./store.ts";
+import { text, type Json } from "./values.ts";
+
+const ROW = '[role="group"]:has([role="article"][aria-roledescription="message"])';
+const EDITOR = '[role="textbox"][data-lexical-editor="true"]';
+const DIALOG = '[role="dialog"]';
+
+interface Said extends Call { chat: string; id: string }
+
+/** The chat whose address the page is at. */
+function here(doc: Document, name: string): Chat {
+  const chat = chatOf(name);
+  if (!chat || chatOf(/^\/direct\/t\/(\d+)\//.exec(doc.location.pathname)?.[1]) !== chat) throw new Error("The chat is not on the page");
+  return chat;
+}
+
+const label = (element: Element) => element.getAttribute("aria-label") ?? element.querySelector("svg[aria-label]")?.getAttribute("aria-label") ?? "";
+const button = (root: ParentNode, name: string | RegExp) => [...root.querySelectorAll('[role="button"],button')].find(element => {
+  const said = label(element) || (element.textContent?.trim() ?? "");
+  return typeof name === "string" ? said === name : name.test(said);
+}) ?? null;
+
+const plain = (words: string) => words.replace(/[\s\ufe0f]+/g, "");
+
+/** The details of a chat cover it. They have a Back of their own, over the chat's, which would leave the chat. */
+function closeDetails(doc: Document) {
+  if (!doc.querySelector('[role="switch"]')) return;
+  const back = [...doc.querySelectorAll<HTMLElement>('[role="button"]:has([aria-label="Back"])')].find(element => {
+    const at = element.getBoundingClientRect();
+    return at.width > 0 && element.contains(doc.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2));
+  });
+  back?.click();
+}
+
+/** Whether a row on the page can be this message: the same side, and its words. */
+function fits(row: Element, message: Message, me: string): boolean {
+  const react = button(row, /^React to message from /);
+  if (react && (label(react).slice("React to message from ".length) === me) !== message.mine) return false;
+  return !message.face || plain(row.querySelector('[role="article"]')!.textContent ?? "").includes(plain(message.face));
+}
+
+function pane(doc: Document): Element | null {
+  let at = doc.querySelector(ROW)?.parentElement ?? null;
+  while (at && !(at.scrollHeight > at.clientHeight + 4 && /auto|scroll/.test(doc.defaultView!.getComputedStyle(at).overflowY))) at = at.parentElement;
+  return at;
+}
+
+/**
+ * Where the rows on the page stand among the messages known here. Rows have no id, so the whole run of them has to match.
+ * When it matches in several places, only a list at its end tells which.
+ */
+function standing(doc: Document, chat: Chat): { rows: Element[]; known: Message[]; start: number } | null {
+  const me = (viewer(doc) || null)?.handle ?? "";
+  const rows = [...doc.querySelectorAll(ROW)];
+  const known = ordered(chat).filter(message => !message.system && !message.row.gone);
+  const starts: number[] = [];
+  for (let start = known.length - rows.length; start >= 0 && starts.length < 2; start--) {
+    if (rows.every((row, index) => fits(row, known[start + index]!, me))) starts.push(start);
+  }
+  if (!rows.length || !starts.length) return null;
+  if (starts.length > 1 && Math.abs(pane(doc)?.scrollTop ?? 0) > 40) return null;
+  return { rows, known, start: starts[0]! };
+}
+
+function rowOf(doc: Document, chat: Chat, id: string): Element | null {
+  const found = standing(doc, chat);
+  if (!found) return null;
+  return found.rows[found.known.findIndex(message => message.id === id) - found.start] ?? null;
+}
+
+function rowButton(doc: Document, chat: Chat, id: string, name: RegExp): Element {
+  const row = rowOf(doc, chat, id);
+  const found = row && button(row, name);
+  if (!found) throw new Error("The message is not on the page");
+  return found;
+}
+
+const composer = (doc: Document) => doc.querySelector<HTMLElement>(EDITOR);
+const written = (doc: Document) => plain(composer(doc)?.innerText ?? "");
+const press = (element: Element) => ({ op: "click" as const, target: locate(element) });
+/** The buttons beside a message take no pointer until a mouse is over it, and there is none here. */
+const pressBeside = (element: Element) => ({ ...press(element), force: true });
+/** How long the website may take to show the next control of an action. */
+const SOON = { timeoutMs: 4_000 };
+const option = (text: string) => ({ op: "click" as const, target: { css: `${DIALOG} [role="button"],${DIALOG} button`, text, exact: true }, ...SOON });
+/** An item of a message's menu. The title of its icon doubles its text, so it is found by name. */
+const item = (name: string) => ({ op: "click" as const, target: { within: { css: DIALOG }, role: "button", name }, ...SOON });
+const SEND = { op: "click" as const, target: { role: "button", name: "Send" }, ...SOON };
+const isSend = (element: Element | null) => !!element && (label(element) || element.textContent?.trim()) === "Send";
+/** The website's editors take typing only. What was there is selected first, so the words take its place. */
+const write = (css: string, text: string) => [{ op: "press" as const, target: { css }, key: "a", modifiers: ["Control" as const], ...SOON }, { op: "type" as const, target: { css }, text, ...SOON }];
+const says = (variables: Json, value: string) => JSON.stringify(variables).includes(JSON.stringify(value).slice(1, -1));
+
+/** Leaves the composer empty and answering nobody, whatever an action that broke off had left there. */
+const reset = (doc: Document) => [button(doc, "Cancel reply"), button(doc, "Cancel edit")].filter(one => one !== null).map(press);
+
+/** Presses "See more options" of one message, and then one of its choices. */
+function choice(word: string, question: RegExp, confirm?: string): Command<Said> {
+  return ({ document }: CommandContext, args: Said) => {
+    const chat = here(document, args.chat);
+    const more = rowButton(document, chat, args.id, /^See more options for message/);
+    const steps = [pressBeside(more), item(word), ...(confirm ? [option(confirm)] : [])];
+    return {
+      steps,
+      guard: (_: Element | null, completed: number) => {
+        if (completed === 0) return rowOf(document, chat, args.id)?.contains(more) === true;
+        if (completed === steps.length - 1) begin({ ...pick(args), question, names: variables => says(variables, args.id) });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 14_000,
+    };
+  };
+}
+
+export const chat: Record<string, Command<any>> = {
+  sendMessage: ({ document }: CommandContext, args: Call & { chat: string; text: string; reply?: string }) => {
+    const found = here(document, args.chat);
+    const text = args.text.trim();
+    if (!composer(document)) throw new Error("Instagram shows no message box here");
+    const before = [...reset(document), ...(args.reply ? [pressBeside(rowButton(document, found, args.reply, /^Reply to message/))] : [])];
+    const steps = [...before, ...write(EDITOR, text), SEND];
+    return {
+      steps,
+      guard: (element: Element | null, completed: number) => {
+        if (completed < steps.length - 1) return true;
+        if (!isSend(element) || written(document) !== plain(text) || !!button(document, "Cancel reply") !== !!args.reply) return false;
+        begin({ ...pick(args), question: /^IGDirectTextSendMutation$/, proof: reply => !!reply.data?.xig_direct_text_send_with_slide_messaging_response?.message_id,
+          names: variables => plain(variables.text?.sensitive_string_value ?? "") === plain(text) && chatOf(variables.ig_thread_igid) === found && (variables.reply_to_message_id ?? "") === (args.reply ?? "") });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 14_000,
+    };
+  },
+
+  editMessage: ({ document }: CommandContext, args: Said & { text: string }) => {
+    const found = here(document, args.chat);
+    const text = args.text.trim();
+    const steps = [...reset(document), pressBeside(rowButton(document, found, args.id, /^See more options for message/)), item("Edit"),
+      { op: "wait" as const, for: { target: { css: '[role="button"]:has([aria-label="Cancel edit"]),[role="button"][aria-label="Cancel edit"]' }, state: "visible" as const }, timeoutMs: 4_000 },
+      ...write(EDITOR, text), SEND];
+    return {
+      steps,
+      guard: (element: Element | null, completed: number) => {
+        if (completed < steps.length - 1) return true;
+        if (!isSend(element) || written(document) !== plain(text)) return false;
+        begin({ ...pick(args), question: /^IGDirectEditMessageMutation$/, names: variables => variables.target_message_id === args.id });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 14_000,
+    };
+  },
+
+  unsendMessage: choice("Unsend", /UnsendDialog\w*Mutation$/, "Unsend"),
+  pinMessage: choice("Pin", /IGDPinMessage\w*Mutation$/),
+  unpinMessage: choice("Unpin", /IGDUnpinMessage\w*Mutation$/),
+
+  /** Instagram offers six hearts and faces. Pressing the one that is there already takes it away. */
+  setReaction: ({ document }: CommandContext, args: Said & { emoji: string; on: boolean }) => {
+    const found = here(document, args.chat);
+    const react = rowButton(document, found, args.id, /^React to message/);
+    return {
+      steps: [pressBeside(react), option(args.emoji)],
+      guard: (_: Element | null, completed: number) => {
+        if (completed === 0) return rowOf(document, found, args.id)?.contains(react) === true;
+        begin({ ...pick(args), question: /^IGDirectReactionSendMutation$/, names: ({ input }) => input?.message_id === args.id && (input.reaction_status === "created") === args.on });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 14_000,
+    };
+  },
+
+  /** Looks for someone to write to, on the page for a new chat. */
+  findPeople: (_: CommandContext, args: Call & { query: string }) => {
+    const list = `recipients:${args.query}`;
+    return { steps: [{ op: "fill", target: { css: 'input[type="text"],input[type="search"],input:not([type])' }, value: args.query }], until: () => replies(list) > 0, deadlineMs: 10_000 };
+  },
+
+  /** Brings a message into the page, which keeps only a screen or two of them. */
+  showMessage: ({ document }: CommandContext, args: Said) => {
+    const found = here(document, args.chat);
+    const list = pane(document);
+    const any = document.querySelector(ROW);
+    if (!any || !found.messages.has(args.id)) throw new Error("The message is not in this chat");
+    let moved = 0;
+    return {
+      steps: [{ op: "scroll", target: locate(rowOf(document, found, args.id) ?? any), to: "intoView" }],
+      until: () => {
+        if (rowOf(document, found, args.id)) { mark(args); return true; }
+        if (!list || Date.now() - moved < 250) return false;
+        moved = Date.now();
+        const now = standing(document, found);
+        const newer = now !== null && now.known.findIndex(message => message.id === args.id) >= now.start + now.rows.length;
+        list.scrollTop += newer ? 500 : -500;
+        return false;
+      },
+      deadlineMs: 13_000,
+    };
+  },
+
+  /** Goes back in a chat until the website asks for the page before. Its list grows upwards from 0. */
+  loadOlder: ({ document }: CommandContext, args: Call & { chat: string; list: string }) => {
+    here(document, args.chat);
+    const list = pane(document);
+    const first = document.querySelector(ROW);
+    if (!list || !first) throw new Error("The chat has no messages on the page");
+    const before = replies(args.list);
+    let moved = 0;
+    let away = false;
+    return {
+      steps: [{ op: "scroll", target: locate(first), to: "intoView" }],
+      until: () => {
+        if (replies(args.list) > before) return true;
+        if (Date.now() - moved < 500) return false;
+        moved = Date.now();
+        list.scrollTop = away ? list.scrollTop + 900 : -list.scrollHeight;
+        away = !away;
+        return false;
+      },
+      deadlineMs: 13_000,
+    };
+  },
+
+  /** [seconds] is -1 until it is changed, and 0 takes the mute away. */
+  muteChat: ({ document }: CommandContext, args: Call & { chat: string; seconds: number }) => {
+    const found = here(document, args.chat);
+    const info = button(document, "Conversation information");
+    if (!info) throw new Error("The chat has no details on the page");
+    const toggle = { css: '[role="switch"]' };
+    const time = ({ 3600: "For 1 hour", 28800: "For 8 hours", 86400: "For 24 hours", [-1]: "Until I change it" } as Record<number, string>)[args.seconds];
+    const steps = [...(document.querySelector(toggle.css) ? [] : [press(info)]), { op: "click" as const, target: toggle, ...SOON }, ...(time ? [option(time)] : [])];
+    return {
+      steps,
+      guard: (element: Element | null, completed: number) => {
+        if (completed === steps.length - 1) {
+          if (!time && element?.getAttribute("aria-checked") === "false") return false;
+          begin({ ...pick(args), question: /MuteToggle\w*Mutation$/, names: variables => chatOf(variables.thread_fbid) === found && (Number(variables.mute_seconds) !== 0) === (args.seconds !== 0) });
+        }
+        return true;
+      },
+      // Closed any earlier, the details would drop the change.
+      until: () => { const done = settled(args.submissionId); if (done) closeDetails(document); return done; },
+      deadlineMs: 14_000,
+    };
+  },
+
+  /** Shares a note, in place of the one there is. */
+  saveNote: ({ document }: CommandContext, args: Call & { text: string; close: boolean }) => {
+    const tile = noteTile(document);
+    if (!tile) throw new Error("The notes are not on the page");
+    const text = args.text.trim();
+    const box = '[role="textbox"][contenteditable="true"],textarea';
+    const steps = [press(tile), ...(ownNote() ? [{ op: "click" as const, target: { css: '[role="button"],button', text: "Leave a new note", exact: true }, ...SOON }] : []),
+      ...write(box, text),
+      ...(args.close ? [{ op: "click" as const, target: { css: '[role="button"]', text: "Shared with followers you follow back", exact: true }, ...SOON }, { op: "click" as const, target: { css: `${DIALOG} input[type="radio"][aria-label="1"]` }, ...SOON }] : []),
+      { op: "click" as const, target: { css: '[role="button"]', text: "Share", exact: true }, ...SOON }];
+    return {
+      steps,
+      guard: (_: Element | null, completed: number) => {
+        if (completed < steps.length - 1) return true;
+        const shown = document.querySelector<HTMLElement>(box);
+        if (plain(shown instanceof HTMLTextAreaElement ? shown.value : shown?.innerText ?? "") !== plain(text)) return false;
+        // Choosing an audience closes its dialog, and the button then names the choice.
+        if (args.close && ![...document.querySelectorAll('[role="button"]')].some(button => /close friends/i.test(button.textContent ?? ""))) return false;
+        begin({ ...pick(args), question: /CreateInboxTrayItem\w*Mutation$/, proof: reply => !!reply.data?.xdt_create_inbox_tray_item?.inbox_tray_item,
+          names: ({ input }) => plain(input?.additional_params?.note_create_params?.text ?? "") === plain(text) && Number(input?.audience) === (args.close ? 1 : 0) });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 14_000,
+    };
+  },
+
+  deleteNote: ({ document }: CommandContext, args: Call) => {
+    const note = ownNote();
+    const tile = note && noteTile(document);
+    if (!tile) throw new Error("The note is not on the page");
+    return {
+      steps: [press(tile), { op: "click", target: { css: '[role="button"],button', text: "Delete note", exact: true }, ...SOON }],
+      guard: (_: Element | null, completed: number) => {
+        // Instagram answers with nothing in place of the note.
+        if (completed) begin({ ...pick(args), question: /DeleteInboxTrayItem\w*Mutation$/, names: variables => variables.inbox_tray_item_id === note.key, proof: reply => !!reply.data && !reply.errors });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 14_000,
+    };
+  },
+};
+
+/** The viewer's own tile is the first above the list. It says so until it holds a note, and then shows the note and their name. */
+function noteTile(doc: Document): Element | null {
+  const words = plain(text(ownNote()?.text, 300));
+  return [...doc.querySelectorAll('li [role="button"]')].find(element => {
+    const shown = plain(element.textContent ?? "");
+    return words ? shown.startsWith(words) : /Your note$/.test(shown);
+  }) ?? null;
+}

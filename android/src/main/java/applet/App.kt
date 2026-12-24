@@ -176,7 +176,7 @@ enum class Tab(val label: String, val line: Glyph, val fill: Glyph, val place: P
     HOME("Home", Icons.Home, Icons.HomeFill, Site.home, { HomeScreen() }),
     DISCOVER("Discover", Icons.Search, Icons.SearchFill, Site.explore, { DiscoverScreen() }),
     REELS("Reels", Icons.Reels, Icons.ReelsFill, Site.reels, { ReelsScreen() }),
-    INBOX("Inbox", Icons.Plane, Icons.PlaneFill, Site.inbox, null),
+    INBOX("Inbox", Icons.Plane, Icons.PlaneFill, Site.inbox, { InboxScreen() }),
     ME("Me", Icons.Person, Icons.PersonFill, Site.settings, { ProfileScreen() })
 }
 
@@ -206,6 +206,9 @@ class Visits(private val scope: CoroutineScope) {
             cover.animateTo(1f, Motion.page())
         }
     }
+
+    /** Puts [screen] where the top page is, which only led to it. */
+    fun swap(screen: Screen) { if (stack.isNotEmpty()) stack[stack.lastIndex] = screen }
 
     fun pop(): Boolean {
         if (stack.size < 2) return false

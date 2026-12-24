@@ -51,7 +51,8 @@ let marks = 0;
 
 /** A locator for one element already found. A place in the page's order would name another button once the page adds or drops some. */
 export function locate(element: Element) {
-  const mark = String(++marks);
+  // Two steps of one action may name the same element, so a mark stays.
+  const mark = element.getAttribute("data-moksha") ?? String(++marks);
   element.setAttribute("data-moksha", mark);
   return { css: `[data-moksha="${mark}"]` };
 }
