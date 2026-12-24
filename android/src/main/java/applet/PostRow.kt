@@ -70,7 +70,7 @@ private fun Head(app: App, post: Post, from: Place) = Row(Modifier.fillMaxWidth(
             }
         }
     }
-    if (post.pinned) Icon(Icons.Pin, colors.quiet, Modifier.padding(horizontal = 4.dp), 16.dp, "Pinned")
+    if (post.pinned && from.list.startsWith("posts:")) Icon(Icons.Pin, colors.quiet, Modifier.padding(horizontal = 4.dp), 16.dp, "Pinned")
     Tap(Icons.Dots, "Post options", tint = colors.quiet, size = 22.dp) { app.options(post, from) }
 }
 

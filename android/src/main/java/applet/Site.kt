@@ -62,7 +62,8 @@ object Site {
             "" -> Place("/$handle/", "posts:$key")
             "reels" -> Place("/$handle/reels/", "reels:$key")
             "tagged" -> Place("/$handle/tagged/", "tagged:$key")
-            "saved" -> Place("/$handle/saved/all-posts/", "saved")
+            "reposts" -> Place("/$handle/reposts/", "reposts:$key")
+            "saved" -> Place("/$handle/saved/", "saved")
             else -> throw IllegalArgumentException(part)
         }
     }

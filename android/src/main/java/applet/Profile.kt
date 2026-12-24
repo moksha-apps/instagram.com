@@ -37,6 +37,7 @@ import org.json.JSONObject
 private enum class Part(val label: String, val glyph: Glyph, val path: String, val ratio: Float) {
     POSTS("Posts", Icons.Grid, "", .8f),
     REELS("Reels", Icons.Reels, "reels", .5625f),
+    REPOSTS("Reposts", Icons.Repost, "reposts", .8f),
     TAGGED("Tagged", Icons.Tag, "tagged", .8f),
     SAVED("Saved", Icons.Bookmark, "saved", .8f)
 }
@@ -92,7 +93,7 @@ class ProfileScreen(private val given: String = "") : Screen {
     private val name get() = handle.lowercase()
     override val key = "profile:${given.lowercase()}"
     override val tall = true
-    private var parts by mutableStateOf(Part.entries.take(3))
+    private var parts by mutableStateOf(Part.entries - Part.SAVED)
     private val pager = PagerState { parts.size }
     private val lists = Part.entries.associateWith { LazyListState() }
     private val fold = Fold()
@@ -139,7 +140,7 @@ class ProfileScreen(private val given: String = "") : Screen {
         Layout({
             Box(Modifier.background(colors.page)) {
                 when {
-                    missing -> Blank("This profile didn’t load", "The name may have changed, or the account may be gone.", action = "Try again") { late = false; scope.launch { live.web.again(place(Part.POSTS)) } }
+                    missing -> Blank("This profile didn’t load", if (own) "Check the connection and try again." else "The name may have changed, or the account may be gone.", action = "Try again") { late = false; scope.launch { live.web.again(place(Part.POSTS)) } }
                     shut -> Blank("This account is private", "Follow it to see its photos and videos.")
                     else -> HorizontalPager(pager, Modifier.fillMaxSize(), key = { parts[it].name }) { page -> Shelf(app, live, parts[page], own) }
                 }
@@ -174,11 +175,12 @@ class ProfileScreen(private val given: String = "") : Screen {
         val empty = when (part) {
             Part.POSTS -> "No posts yet" to if (own) "Your photos and videos will show here." else ""
             Part.REELS -> "No reels yet" to ""
+            Part.REPOSTS -> "No reposts yet" to if (own) "Posts you repost will show here." else ""
             Part.TAGGED -> "No tagged posts" to if (own) "Posts that others tag you in will show here." else ""
             Part.SAVED -> "Nothing saved yet" to "Tap the bookmark on a post to keep it here. Only you can see it."
         }
         Stated(live, listing, place, Modifier.verticalScroll(rememberScrollState()), empty, { Tiles(ratio = part.ratio) }) {
-            Mosaic(app, live, listing, lists.getValue(part), place, padding, if (part == Part.SAVED) "Saved" else handle, part.ratio, part == Part.REELS)
+            Mosaic(app, live, listing, lists.getValue(part), place, padding, if (part == Part.SAVED || part == Part.REPOSTS) part.label else handle, part.ratio, part == Part.REELS, part == Part.POSTS)
         }
     }
 

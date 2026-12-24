@@ -180,7 +180,7 @@ class Feeds(private val session: Session, private val account: Account, private 
 
     /** Lists that are different on every visit, so new rows go to the end. */
     private fun endless(key: String) = key == "clips" || key == "explore"
-    private fun paged(key: String) = key.substringBefore(':') in setOf("posts", "reels", "tagged", "saved", "comments", "thread", "followers", "following", "results")
+    private fun paged(key: String) = key.substringBefore(':') in setOf("posts", "reels", "tagged", "reposts", "saved", "comments", "thread", "followers", "following", "results")
 
     private suspend fun read(key: String): List<Entry>? = reading.withPermit {
         val rows = withTimeoutOrNull(5_000) {

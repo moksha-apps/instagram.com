@@ -109,7 +109,11 @@ export const handlers: Record<string, Handler> = {
   xdt_api__v1__usertags__user_id__feed_connection: (value, asked) => connection(`tagged:${profileName(asked)}`, value, asked, posts(nodes(value))),
   fetch__XDTUserDict: (value, asked) => {
     if (value.clips_connection) connection(`reels:${profileName(asked)}`, value.clips_connection, asked, posts(nodes(value.clips_connection).map(node => node.media)));
+    const again = value.user_reposts_timeline;
+    if (again) accept(`reposts:${profileName(asked)}`, { rows: posts(list(again.repost_grid_items).map(item => item.media)), append: !!asked.variables.max_id, more: again.repost_more_available === true });
   },
+  /** The phone site keeps everything saved in one list. */
+  viewer: (value: Json, asked) => { if (value.saved_media) connection("saved", value.saved_media, asked, posts(nodes(value.saved_media))); },
   user: (value: Json) => { if (typeof value.biography === "string") profile(value); },
   highlights: (value, asked) => {
     if (!value.edges) return;
@@ -202,6 +206,8 @@ export function failedList(name: string, asked: Asked): string {
   if (/^PolarisStories/.test(name)) return failedStory(asked.variables);
   if (/^PolarisClips(Home|Tab)/.test(name)) return "clips";
   if (/^PolarisProfilePosts/.test(name)) return `posts:${profileName(asked)}`;
+  if (/^PolarisProfileReposts/.test(name)) return `reposts:${profileName(asked)}`;
+  if (/^PolarisProfileSaved/.test(name)) return "saved";
   if (/ChildComments/.test(name)) return `thread:${id(asked.variables.parent_comment_id)}`;
   if (/Comments/.test(name) && id(asked.variables.media_id)) return `comments:${id(asked.variables.media_id)}`;
   if (/LikedBy/.test(name)) return `likers:${id(asked.variables.media_id)}`;

@@ -44,7 +44,7 @@ fun blocks(rows: List<Entry>): List<Block> {
 
 /** Posts as pictures, three to a line. [films] opens a video among the other videos of the list instead of among its posts. */
 @Composable
-fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, title: String, ratio: Float = 1f, films: Boolean = false, head: LazyListScope.() -> Unit = {}) {
+fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, title: String, ratio: Float = 1f, films: Boolean = false, pins: Boolean = false, head: LazyListScope.() -> Unit = {}) {
     val lines = remember(listing.rows) { blocks(listing.rows) }
     val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() } / 3
     Ahead(live, listing, place) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
@@ -57,7 +57,7 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
     val open = { post: Post -> if (films && post.film) app.open(ReelsScreen(listing.key, place, title, post.id)) else app.open(PostsScreen(title, listing.key, place, post.id)) }
     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
-        items(lines, { it.key }, { if (it.tall < 0) "line" else "block" }) { line -> Line(app, live, line, width, ratio, open) }
+        items(lines, { it.key }, { if (it.tall < 0) "line" else "block" }) { line -> Line(app, live, line, width, ratio, pins, open) }
         foot(live, listing, place)
     }
 }
@@ -65,31 +65,31 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
 private val Gap = 2.dp
 
 @Composable
-private fun Line(app: App, live: Live, line: Block, width: Int, ratio: Float, open: (Post) -> Unit) = Row(Modifier.fillMaxWidth().padding(bottom = Gap), Arrangement.spacedBy(Gap)) {
+private fun Line(app: App, live: Live, line: Block, width: Int, ratio: Float, pins: Boolean, open: (Post) -> Unit) = Row(Modifier.fillMaxWidth().padding(bottom = Gap), Arrangement.spacedBy(Gap)) {
     if (line.tall < 0) {
-        for (tile in line.tiles) tile.post?.let { Tile(app, live, it, width, Modifier.weight(1f).aspectRatio(ratio), open) }
+        for (tile in line.tiles) tile.post?.let { Tile(app, live, it, width, Modifier.weight(1f).aspectRatio(ratio), pins, open) }
         repeat(3 - line.tiles.size) { Spacer(Modifier.weight(1f)) }
         return@Row
     }
     // The tall tile covers two small ones and the gap between them.
     val small = @Composable {
         for (column in 0..1) Column(Modifier.weight(1f), Arrangement.spacedBy(Gap)) {
-            for (row in 0..1) line.tiles[1 + column + row * 2].post?.let { Tile(app, live, it, width, Modifier.fillMaxWidth().aspectRatio(ratio), open) }
+            for (row in 0..1) line.tiles[1 + column + row * 2].post?.let { Tile(app, live, it, width, Modifier.fillMaxWidth().aspectRatio(ratio), pins, open) }
         }
     }
     val side: Dp = (LocalConfiguration.current.screenWidthDp.dp - Gap * 2) / 3
-    val tall = @Composable { line.tiles[0].post?.let { Tile(app, live, it, width * 2, Modifier.weight(1f).height(side / ratio * 2 + Gap), open) } }
+    val tall = @Composable { line.tiles[0].post?.let { Tile(app, live, it, width * 2, Modifier.weight(1f).height(side / ratio * 2 + Gap), pins, open) } }
     if (line.tall == 0) { tall(); small() } else { small(); tall() }
 }
 
 @Composable
-private fun Tile(app: App, live: Live, post: Post, width: Int, modifier: Modifier, open: (Post) -> Unit) {
+private fun Tile(app: App, live: Live, post: Post, width: Int, modifier: Modifier, pins: Boolean, open: (Post) -> Unit) {
     val cover = post.cover ?: return
     val label = remember(post) { (if (post.film) "Video" else if (post.shots.size > 1) "Album" else "Photo") + " by " + post.author.handle + if (cover.alt.isNotEmpty()) ". " + cover.alt else "" }
     Box(modifier.combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = "Post options", onLongClick = { app.options(post, Site.post(post.code)) }) { open(post) }
         .clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { open(post); true } }) {
         Picture(cover.url(width), width, Modifier.fillMaxSize())
-        val mark = when { post.pinned -> Icons.Pin; post.film -> Icons.Reels; post.shots.size > 1 -> Icons.Album; else -> null }
+        val mark = when { pins && post.pinned -> Icons.Pin; post.film -> Icons.Reels; post.shots.size > 1 -> Icons.Album; else -> null }
         if (mark != null) Icon(mark, Color.White, Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color.Black.copy(.45f), CircleShape).padding(4.dp), 15.dp)
         if (post.film && post.plays > 0 && !post.hidden) Row(Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color.Black.copy(.55f), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Play, Color.White, size = 11.dp)
