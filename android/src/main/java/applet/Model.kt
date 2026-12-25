@@ -143,6 +143,8 @@ class Mark {
     /** Which picture of an album is shown, kept while the row is off screen. */
     var slide by mutableIntStateOf(0)
     var busy by mutableStateOf(emptySet<String>())
+    /** Null while the post is in the feed. Empty once the reader does not want it, and then why. */
+    var out by mutableStateOf<String?>(null)
 
     fun take(post: Post) {
         comments = maxOf(comments, post.comments)

@@ -23,6 +23,7 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place) {
         SheetRow(if (post.hidden) "Show like count to others" else "Hide like count from others", Icons.Heart) { app.hide(); live.actions.quiet(post, !post.hidden) }
         SheetRow(if (post.noComments) "Turn on commenting" else "Turn off commenting", Icons.Comment) { app.hide(); live.actions.closed(post, !post.noComments) }
     } else SheetRow("Open profile", Icons.Person) { app.hide(); app.person(post.author.handle) }
+    if (post.suggested && from == Site.home) SheetRow("Not interested", Icons.EyeOff) { app.hide(); live.actions.unwanted(post, true, from) }
     SheetRow(if (own) "More on Instagram" else "Report and more on Instagram", Icons.Globe) { app.reveal(Site.post(post.code), "Post") }
     if (own) SheetRow("Delete", Icons.Trash, colors.danger) { app.ask("Delete this ${if (post.film) "reel" else "post"}?", "Its likes and comments go with it.", "Delete") { live.actions.scope.launch { app.delete(live, post) } } }
 }

@@ -30,7 +30,7 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
     Ahead(live, listing, place) { listing.rows.size - scroll.firstVisibleItemIndex < AHEAD }
     // Looked up for every frame of a fling, so never by walking the list.
     val places = remember(listing.rows) { HashMap<Any, Int>(listing.rows.size * 2).apply { listing.rows.forEachIndexed { at, row -> put(row.key, at) } } }
-    AutoPlay(app, live, scroll) { key -> places[key]?.let(listing.rows::getOrNull)?.post?.let(live.feeds::now) }
+    AutoPlay(app, live, scroll) { key -> places[key]?.let(listing.rows::getOrNull)?.post?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
     Coming(app, scroll, listing, places)
     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
@@ -65,7 +65,7 @@ private fun Coming(app: App, scroll: LazyListState, listing: Listing, places: Ma
 fun LazyListScope.posts(app: App, live: Live, rows: List<Entry>, place: Place) =
     items(rows, { it.key }, { it.post?.let { post -> if (post.shots.size > 1) "album" else if (post.film) "film" else "photo" } ?: it.kind }) { row ->
         when (row.kind) {
-            "post", "ad" -> row.post?.let { PostRow(app, live, it, place) }
+            "post", "ad" -> row.post?.let { if (live.feeds.mark(it).out == null) PostRow(app, live, it, place) else Unwanted(live, it, place) }
             "people" -> Suggested(app, live, row)
         }
     }

@@ -5,6 +5,7 @@ import { comments, deskComments } from "./comments.ts";
 import { compose } from "./compose.ts";
 import { begin, pick, settled, type Call } from "./evidence.ts";
 import { desk } from "./desk.ts";
+import { hiding } from "./hiding.ts";
 import { own } from "./own.ts";
 import { people } from "./people.ts";
 import { replies } from "./store.ts";
@@ -93,6 +94,7 @@ export const commands: Record<string, Command<any>> = {
   ...shelving,
   ...compose,
   ...own,
+  ...hiding,
   ...settings,
   setLiked: toggle("like", /LikeMutation$/, /UnlikeMutation$/),
   setSaved: toggle("save", /SaveMutation$|SavePostMutation$/, /UnsaveMutation$|UnsavePostMutation$/),
