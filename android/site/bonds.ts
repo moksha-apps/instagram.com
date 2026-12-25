@@ -36,8 +36,9 @@ const unblock = (doc: Document, handle: string) => [...header(doc, handle)?.quer
 /** What it is now for [id], or null while the page does not show it, or shows somebody else. */
 export function tieNow(doc: Document, kind: string, id: string, handle: string): boolean | null {
   if (!theirs(doc, { id, handle })) return null;
-  // Whether someone is blocked shows without opening a panel: Unblock stands in place of Follow.
-  if (kind === "blocked") return unblock(doc, handle) ? true : followButton(doc, handle) ? false : null;
+  // A block shows without opening a panel: Unblock stands in place of Follow. Only "blocked" takes Follow as its absence.
+  if ((kind === "block" || kind === "blocked") && unblock(doc, handle)) return true;
+  if (kind === "blocked") return followButton(doc, handle) ? false : null;
   return Object.hasOwn(QUESTIONS, kind) ? row(doc, kind as Kind)?.on ?? null : null;
 }
 

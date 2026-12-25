@@ -41,7 +41,7 @@ export function header(doc: Document, handle: string): Element | null {
 
 const holders = new Map<string, string>();
 const handles = new Map<string, string>();
-/** Instagram has just said who has this handle. The last word counts, and whoever moved to another handle no longer has the old one. */
+/** The profile of this handle has just been answered, and it is this person’s. The last answer counts, and whoever moved to another handle no longer has the old one. */
 export function holds(handle: string, id: string) {
   const name = handle.toLowerCase();
   const before = handles.get(id);

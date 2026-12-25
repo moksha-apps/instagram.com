@@ -44,7 +44,10 @@ export function owns(doc: Document, name: string, who = ""): boolean {
   if (!named(bar, chat)) return false;
   // Two groups, or a group and a person, can be called the same. Only their messages tell them apart then, and without that nothing is sent.
   const alike = others(chat).filter(other => named(bar!, other));
-  return !alike.length || !!standing(doc, chat) && !alike.some(other => standing(doc, other));
+  if (!alike.length) return true;
+  const mine = standing(doc, chat);
+  // Photos without words look the same in any chat, so some of the words have to be there.
+  return !!mine && mine.rows.some((_, index) => mine.known[mine.start + index]!.face) && !alike.some(other => places(doc, other).starts.length);
 }
 
 /** Whether the bar over the messages can be this chat's, going by what it is called. */
@@ -116,11 +119,8 @@ function pane(doc: Document): Element | null {
   return at;
 }
 
-/**
- * Where the rows on the page stand among the messages known here. Rows have no id, so the whole run of them has to match.
- * When it matches in several places, only a list at its end tells which.
- */
-function standing(doc: Document, chat: Chat): { rows: Element[]; known: Message[]; start: number } | null {
+/** Up to two places where the rows on the page fit the messages known here. Rows have no id, so the whole run of them has to match. */
+function places(doc: Document, chat: Chat): { rows: Element[]; known: Message[]; starts: number[] } {
   const me = (viewer(doc) || null)?.handle ?? "";
   const rows = [...doc.querySelectorAll(ROW)];
   const known = ordered(chat).filter(message => !message.system && !message.row.gone);
@@ -128,6 +128,12 @@ function standing(doc: Document, chat: Chat): { rows: Element[]; known: Message[
   for (let start = known.length - rows.length; start >= 0 && starts.length < 2; start--) {
     if (rows.every((row, index) => fits(row, known[start + index]!, me))) starts.push(start);
   }
+  return { rows, known, starts };
+}
+
+/** Where the rows stand. When they fit in several places, only a list at its end tells which. */
+function standing(doc: Document, chat: Chat): { rows: Element[]; known: Message[]; start: number } | null {
+  const { rows, known, starts } = places(doc, chat);
   if (!rows.length || !starts.length) return null;
   if (starts.length > 1 && Math.abs(pane(doc)?.scrollTop ?? 0) > 40) return null;
   return { rows, known, start: starts[0]! };
