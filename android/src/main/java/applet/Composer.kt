@@ -49,7 +49,10 @@ class Composer(private val live: Live) {
     }
 
     private suspend fun mate(who: Author, on: Boolean) =
-        step("deskMate", JSONObject().put("handle", who.handle)) && step("deskInvite", JSONObject().put("handle", who.handle).put("on", on))
+        step("deskMate", name(who)) && step("deskInvite", name(who).put("on", on))
+
+    /** The composer takes a person only while Instagram says that the handle is still theirs. */
+    fun name(who: Author): JSONObject = JSONObject().put("handle", who.handle).put("id", who.id)
 
     /** Null leaves the description Instagram has. */
     suspend fun describe(texts: List<String?>) {

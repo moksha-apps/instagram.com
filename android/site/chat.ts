@@ -91,13 +91,12 @@ export const button = (root: ParentNode, name: string | RegExp) => [...root.quer
 export const plain = (words: string) => words.replace(/[\s\ufe0f]+/g, "");
 
 /** The details of a chat cover it. They have a Back of their own, over the chat's, which would leave the chat. */
-function closeDetails(doc: Document) {
-  if (!doc.querySelector('[role="switch"]')) return;
-  const back = [...doc.querySelectorAll<HTMLElement>('[role="button"]:has([aria-label="Back"])')].find(element => {
+function detailsBack(doc: Document) {
+  if (!doc.querySelector('[role="switch"]')) return null;
+  return [...doc.querySelectorAll<HTMLElement>('[role="button"]:has([aria-label="Back"])')].find(element => {
     const at = element.getBoundingClientRect();
     return at.width > 0 && element.contains(doc.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2));
-  });
-  back?.click();
+  }) ?? null;
 }
 
 /** What the website calls a message in its row, where that is certain. */
@@ -182,12 +181,13 @@ export const reset = (doc: Document) => [button(doc, "Cancel reply"), button(doc
 /** Presses "See more options" of one message, and then one of its choices. */
 function choice(word: string, question: RegExp, confirm?: string): Command<Said> {
   return ({ document }: CommandContext, args: Said) => {
-    const chat = here(document, args.chat);
+    const chat = open(document, args.chat);
     const more = rowButton(document, chat, args.id, /^See more options for message/);
     const steps = [pressBeside(more), item(word), ...(confirm ? [option(confirm)] : [])];
     return {
       steps,
       guard: (_: Element | null, completed: number) => {
+        if (!owns(document, args.chat)) return false;
         if (completed === 0) return rowOf(document, chat, args.id)?.contains(more) === true;
         if (completed === steps.length - 1) begin({ ...pick(args), question, names: variables => says(variables, args.id) });
         return true;
@@ -247,11 +247,12 @@ export const chat: Record<string, Command<any>> = {
 
   /** Instagram offers six hearts and faces. Pressing the one that is there already takes it away. */
   setReaction: ({ document }: CommandContext, args: Said & { emoji: string; on: boolean }) => {
-    const found = here(document, args.chat);
+    const found = open(document, args.chat);
     const react = rowButton(document, found, args.id, /^React to message/);
     return {
       steps: [pressBeside(react), { ...option(args.emoji), force: true }],
       guard: (_: Element | null, completed: number) => {
+        if (!owns(document, args.chat)) return false;
         if (completed === 0) return rowOf(document, found, args.id)?.contains(react) === true;
         begin({ ...pick(args), question: /^IGDirectReactionSendMutation$/, names: ({ input }) => input?.message_id === args.id && (input.reaction_status === "created") === args.on });
         return true;
@@ -317,15 +318,19 @@ export const chat: Record<string, Command<any>> = {
 
   /** [seconds] is -1 until it is changed, and 0 takes the mute away. */
   muteChat: ({ document }: CommandContext, args: Call & { chat: string; seconds: number }) => {
-    const found = here(document, args.chat);
+    const found = open(document, args.chat);
     const info = button(document, "Conversation information");
     if (!info) throw new Error("The chat has no details on the page");
     const toggle = { css: '[role="switch"]' };
     const time = ({ 3600: "For 1 hour", 28800: "For 8 hours", 86400: "For 24 hours", [-1]: "Until I change it" } as Record<number, string>)[args.seconds];
-    const steps = [...(document.querySelector(toggle.css) ? [] : [press(info)]), { op: "click" as const, target: toggle, ...SOON }, ...(time ? [option(time)] : [])];
+    // Details left open may be those of the chat before, so they are opened anew.
+    const back = detailsBack(document);
+    if (!back && document.querySelector(toggle.css)) throw new Error("Other details are open");
+    const steps = [...(back ? [press(back), { op: "wait" as const, for: { target: toggle, state: "detached" as const }, timeoutMs: 4_000 }] : []), press(info), { op: "click" as const, target: toggle, ...SOON }, ...(time ? [option(time)] : [])];
     return {
       steps,
       guard: (element: Element | null, completed: number) => {
+        if (!owns(document, args.chat)) return false;
         if (completed === steps.length - 1) {
           if (!time && element?.getAttribute("aria-checked") === "false") return false;
           begin({ ...pick(args), question: /MuteToggle\w*Mutation$/, names: variables => chatOf(variables.thread_fbid) === found && (Number(variables.mute_seconds) !== 0) === (args.seconds !== 0) });
@@ -333,7 +338,7 @@ export const chat: Record<string, Command<any>> = {
         return true;
       },
       // Closed any earlier, the details would drop the change.
-      until: () => { const done = settled(args.submissionId); if (done) closeDetails(document); return done; },
+      until: () => { const done = settled(args.submissionId); if (done) detailsBack(document)?.click(); return done; },
       deadlineMs: 14_000,
     };
   },

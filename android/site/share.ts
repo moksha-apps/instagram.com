@@ -2,7 +2,7 @@ import type { Command, CommandContext } from "@moksha/page";
 import { control, locate } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { person } from "./media.ts";
-import { accept, info, replies, type Row } from "./store.ts";
+import { accept, info, isListed, replies, type Row } from "./store.ts";
 import { id, list, text, type Json } from "./values.ts";
 
 const SHEET = '[role="dialog"][aria-label="Share"]';
@@ -15,9 +15,14 @@ const CLOSE = `${SHEET} [role="button"]:is([aria-label="Close"],:has(svg[aria-la
 
 const sheet = (doc: Document) => doc.querySelector(SHEET);
 const ticks = (doc: Document) => doc.querySelectorAll(TICK).length;
-/** The row of someone, told by the username under the name. */
-const option = (doc: Document, handle: string) =>
-  [...doc.querySelectorAll(OPTION)].find(row => [...row.querySelectorAll("span")].some(part => !part.childElementCount && part.textContent?.trim() === handle));
+/** The row of someone, told by the username under the name. A name above a username can be somebody else's username. */
+function option(doc: Document, handle: string): Element | undefined {
+  const found = [...doc.querySelectorAll(OPTION)].filter(row => {
+    const words = [...row.querySelectorAll("span")].filter(part => !part.childElementCount).map(part => part.textContent?.trim()).filter(Boolean);
+    return words.lastIndexOf(handle) > 0 || words.length === 1 && words[0] === handle;
+  });
+  return found.length === 1 ? found[0] : undefined;
+}
 
 /** The post, or the slide of a story, the open sheet belongs to. */
 let opened = "";
@@ -76,7 +81,9 @@ export const share: Record<string, Command<any>> = {
 
   /** Sends what the open sheet belongs to to one person, whose row is listed there now, with a few words when given. */
   share: ({ document }: CommandContext, args: Call & { ask: string; id: string; fbid: string; handle: string; code: string; text: string }) => {
-    const row = option(document, args.handle);
+    // The rows on the page are those found for the handle, and that answer has to give it to this person.
+    const theirs = () => isListed(`recipients:${args.handle}`, args.handle, args.id) ? option(document, args.handle) : undefined;
+    const row = theirs();
     if (!row || opened !== args.code || ticks(document)) throw new Error("The person is not in the share sheet");
     const words = args.text.trim();
     // The words go as a message of their own, after the post or the story.
@@ -93,7 +100,7 @@ export const share: Record<string, Command<any>> = {
         { op: "click", target: { css: `${SHEET} [role="button"]`, text: "Send", exact: true } },
       ],
       guard: (element: Element | null, completed: number) => {
-        if (completed === 0) return !!element && option(document, args.handle) === element;
+        if (completed === 0) return !!element && theirs() === element;
         if (completed < chosen) return true;
         if (ticks(document) !== 1) return false;
         if (completed < last) return true;

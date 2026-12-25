@@ -13,7 +13,7 @@ const words = (root: ParentNode, start: string) => [...root.querySelectorAll(BUT
 const REASONS: Record<string, string> = { author: "Don't suggest posts from", snooze: "Snooze all suggested posts", uneasy: "This post made me uncomfortable" };
 
 /** What stood around a post when it was hidden, and the note that took its place. The note does not say whose it is once a reason was given. */
-interface Spot { before: Element | null; after: Element | null; note: Element | null }
+interface Spot { handle: string; before: Element | null; after: Element | null; note: Element | null }
 const SPOTS_MAX = 30;
 const spots = new Map<string, Spot>();
 
@@ -26,8 +26,12 @@ function notes(doc: Document): Element[] {
 function note(doc: Document, { id, handle }: Hidden): Element | null {
   const all = notes(doc);
   const spot = spots.get(id);
-  const near = [spot?.note, spot?.before?.nextElementSibling, spot?.after?.previousElementSibling].find(one => one && all.includes(one));
-  const named = all.filter(one => said(one).includes(`${REASONS.author} ${handle}`));
+  // The whole name has to be there: "ann" is also the start of "anna".
+  const whose = (one: Element) => { const why = words(one, REASONS.author!); return why && said(why).slice(REASONS.author!.length).trim(); };
+  const near = [spot?.note, spot?.before?.nextElementSibling, spot?.after?.previousElementSibling].find(one => one && all.includes(one) && (whose(one) ?? handle) === handle);
+  // Another hidden post of the same person has a note with the same words.
+  const single = !!spot && [...spots.values()].filter(other => other.handle === handle).length === 1;
+  const named = single ? all.filter(one => whose(one) === handle) : [];
   return near ?? (named.length === 1 ? named[0]! : null);
 }
 
@@ -69,7 +73,7 @@ export const hiding: Record<string, Command<any>> = {
       guard: (element: Element | null, completed: number) => {
         if (completed === 0) return !!element && !!holder(document, args.code)?.contains(element);
         spots.delete(args.id);
-        spots.set(args.id, { before: article.previousElementSibling, after: article.nextElementSibling, note: null });
+        spots.set(args.id, { handle: args.handle, before: article.previousElementSibling, after: article.nextElementSibling, note: null });
         if (spots.size > SPOTS_MAX) spots.delete(spots.keys().next().value!);
         begin({ ...pick(args), question: /HidePostHideMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
         return true;

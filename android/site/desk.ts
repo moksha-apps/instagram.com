@@ -73,6 +73,21 @@ function talk(data: Json, asked: Asked) {
   }
 }
 
+/** Whose handle it is, as Instagram's own search on this page last said. The page keeps its answers, so these are kept as long. */
+const met = new Map<string, string>();
+/** The composer looks people up by their handle and draws no more than that. The document itself says who the answers named, so that a press can wait for the right person. */
+function meet(data: Json) {
+  let news = false;
+  for (const value of Object.values(data)) for (const one of list((value as Json | null)?.users)) {
+    const person = (one?.user ?? one) as Json;
+    const handle = text(person?.username, 60).toLowerCase(), id = text(person?.pk ?? person?.id, 40);
+    if (!handle || !/^\d+$/.test(id) || met.get(handle) === id) continue;
+    met.set(handle, id);
+    news = true;
+  }
+  if (news) document.documentElement.dataset.met = [...met].map(pair => pair.join("/")).join(" ");
+}
+
 function read(response: NetResponse) {
   const path = new URL(response.url, location.origin).pathname;
   const reply: Json | null = (() => { try { return JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { return null; } })();
@@ -106,6 +121,7 @@ function read(response: NetResponse) {
   const asked: Asked = { name, variables, url: new URL(response.url, location.origin), path: location.pathname };
   if (reply?.data) talk(reply.data, asked);
   else { const key = failedList(name, asked); if (key?.startsWith("tiles:")) reject(key, "failed"); }
+  if (reply?.data) meet(reply.data);
   if (reply?.data) { shelves(reply.data, variables, location.pathname); plans(reply.data); }
   if (name !== "PolarisAPILocationSearchQuery") return;
   tell({
@@ -157,6 +173,11 @@ const lines = (value: string) => value.replace(/\u00a0/g, " ").replace(/\n+/g, "
 const found = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')];
 const first = (element: Element) => (element as HTMLElement).innerText.split("\n")[0]!.trim();
 
+/** A handle can pass to somebody else, so the reader's choice is a person and not a name. */
+interface Person { handle: string; id: string }
+const isMet = ({ handle, id }: Person) => !!id && met.get(handle.toLowerCase()) === id;
+/** The row of this person, and nothing at all until Instagram says that the handle is theirs. */
+const choose = ({ handle, id }: Person): Step => ({ op: "click", target: { css: `html[data-met~="${CSS.escape(`${handle.toLowerCase()}/${id}`)}"] button :is(span, div)`, text: handle, exact: true }, ...SOON });
 const mate = (handle: string) => found().find(button => first(button) === handle);
 /** True once the same words were seen for [ms] on end. No words never count. */
 const steady = (ms: number) => {
@@ -218,39 +239,39 @@ export const desk: Record<string, Command<any>> = {
   deskUnplace: ({ document }: CommandContext, args: Call) => work(args, [press(UNPLACE)], () => document.querySelector<HTMLInputElement>(PLACE)?.disabled === false),
 
   /** Looks a person up. Instagram draws the list again when its answer comes, and that takes a tick away, so the list has to stay the same for a moment. */
-  deskMate: (_: CommandContext, args: Call & { handle: string }) => {
+  deskMate: (_: CommandContext, args: Call & Person) => {
     const still = steady(900);
-    return work(args, enter(MATES, args.handle), () => still(mate(args.handle) ? found().map(first).join("\n") : ""));
+    return work(args, enter(MATES, args.handle), () => still(isMet(args) && mate(args.handle) ? found().map(first).join("\n") : ""));
   },
   /** Asks the person who was looked up to share the post as its author, or takes that back. */
-  deskInvite: (_: CommandContext, args: Call & { handle: string; on: boolean }) => {
+  deskInvite: (_: CommandContext, args: Call & Person & { on: boolean }) => {
     const still = steady(700);
-    const right = () => mate(args.handle)?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked === args.on;
-    return work(args, [{ op: "click", target: { css: "button :is(span, div)", text: args.handle, exact: true }, ...SOON }], () => still(right() ? "right" : ""), right);
+    const right = () => isMet(args) && mate(args.handle)?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked === args.on;
+    return work(args, [choose(args)], () => still(right() ? "right" : ""), right);
   },
   /** The window of a post that is edited has a Done of its own, which would save the post and close it. The field must not keep the focus, or the list opens again. */
   deskInvited: ({ document }: CommandContext, args: Call) => work(args, [word(PEOPLE, "Done"), { op: "blur", target: { css: MATES } }], () => shows(document, MATES) && !shows(document, PEOPLE)),
 
   /** Names one person at a point of the photo that is shown, after moving on by [turns] photos. */
-  deskTag: ({ document }: CommandContext, args: Call & { turns: number; x: number; y: number; handle: string }) => {
+  deskTag: ({ document }: CommandContext, args: Call & { turns: number; x: number; y: number } & Person) => {
     const field = 'input[name="userSearchInput"]';
     return work(args, [
       ...Array.from({ length: Math.min(19, args.turns) }, () => press(icon(LAST, "Right chevron"))),
       { op: "click", target: { css: `${LAST} button[aria-label="Tag people"]` }, gesture: "mouse", at: { x: args.x, y: args.y }, ...SOON },
       ...enter(field, args.handle),
-      { op: "click", target: { css: "button :is(span, div)", text: args.handle, exact: true }, ...SOON },
+      choose(args),
     ], () => !shows(document, field), () => false);
   },
 
   /** Names one person in a reel, where nobody has a point on the picture. After the [first], Instagram shows a list of them before it. */
-  deskName: ({ document }: CommandContext, args: Call & { first: boolean; handle: string }) => {
+  deskName: ({ document }: CommandContext, args: Call & Person & { first: boolean }) => {
     const field = 'input[name="userSearchInput"]';
     return work(args, [
       // The button closes the list again when it is open, as it is after the first name.
       ...(another(document) ? [] : [press(`${LAST} button:has(svg[aria-label="Tags"])`)]),
       ...(args.first ? [] : [{ op: "click", target: { css: "button", text: "Add tag", exact: true }, ...SOON } as Step]),
       ...enter(field, args.handle),
-      { op: "click", target: { css: "button :is(span, div)", text: args.handle, exact: true }, ...SOON },
+      choose(args),
     ], () => !shows(document, field), () => false);
   },
 

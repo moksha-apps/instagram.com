@@ -207,7 +207,7 @@ class NewChatScreen(private val to: Author?) : Screen {
         var kept by remember { mutableStateOf<List<Entry>>(emptyList()) }
         LaunchedEffect(listing.rows, listing.known) { if (listing.known) kept = listing.rows }
         LaunchedEffect(listing.known, asked) {
-            if (to != null && asked == to.handle && listing.known) listing.rows.find { it.person?.handle == to.handle }?.let { open(app, live, it, true) } ?: run { failed = true }
+            if (to != null && asked == to.handle && listing.known) listing.rows.find { it.person?.id == to.id }?.let { open(app, live, it, true) } ?: run { failed = true }
         }
         val rows = if (listing.known) listing.rows else kept
         val chats = live.feeds.live("inbox")

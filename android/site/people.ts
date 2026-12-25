@@ -1,7 +1,7 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { followButton, isHolder, locate, mentions } from "./dom.ts";
 import { begin, pick, settled, type Call } from "./evidence.ts";
-import { replies } from "./store.ts";
+import { isListed, replies } from "./store.ts";
 
 export const people: Record<string, Command<any>> = {
   /** Follows or unfollows the person whose profile the page shows. Unfollow sits in the sheet behind Following. */
@@ -36,14 +36,19 @@ export const people: Record<string, Command<any>> = {
 
   /** Takes one name off the recent searches, with the cross in its row. */
   forgetRecent: ({ document }: CommandContext, args: Call & { id: string; handle: string }) => {
-    const name = [...document.querySelectorAll(`a[href="/${CSS.escape(args.handle)}/"]`)].at(-1);
-    let row: Element | null | undefined = name;
-    while (row && !row.querySelector('[aria-label="Close"]')) row = row.parentElement;
-    const cross = row?.querySelector('[aria-label="Close"]')?.closest('[role="button"],button');
-    if (!cross || row!.querySelectorAll('[aria-label="Close"]').length !== 1) throw new Error("The name is not on the page");
+    const find = () => {
+      if (!isListed("recent", args.handle, args.id)) return null;
+      let row: Element | null | undefined = [...document.querySelectorAll(`a[href="/${CSS.escape(args.handle)}/"]`)].at(-1);
+      while (row && !row.querySelector('[aria-label="Close"]')) row = row.parentElement;
+      const crosses = row?.querySelectorAll('[aria-label="Close"]') ?? [];
+      return crosses.length === 1 ? crosses[0]!.closest('[role="button"],button') : null;
+    };
+    const cross = find();
+    if (!cross) throw new Error("The name is not on the page");
     return {
       steps: [{ op: "click", target: locate(cross) }],
-      guard: () => {
+      guard: (element: Element | null) => {
+        if (!element || find() !== element) return false;
         begin({ ...pick(args), question: /DismissItemMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
         return true;
       },

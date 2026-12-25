@@ -133,10 +133,10 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         var shown = 0
         // A reel names people without a point on the picture.
         if (reel) draft.items[0].people.forEachIndexed { index, one ->
-            if (!composer.step("deskName", JSONObject().put("first", index == 0).put("handle", one.who.handle), once = true)) throw Stop("Couldn’t tag ${one.who.handle}")
+            if (!composer.step("deskName", composer.name(one.who).put("first", index == 0), once = true)) throw Stop("Couldn’t tag ${one.who.handle}")
         } else draft.items.forEachIndexed { index, item ->
             for (one in item.people) {
-                if (!composer.step("deskTag", JSONObject().put("turns", index - shown).put("x", one.x.toDouble()).put("y", one.y.toDouble()).put("handle", one.who.handle), once = true)) throw Stop("Couldn’t tag ${one.who.handle}")
+                if (!composer.step("deskTag", composer.name(one.who).put("turns", index - shown).put("x", one.x.toDouble()).put("y", one.y.toDouble()), once = true)) throw Stop("Couldn’t tag ${one.who.handle}")
                 shown = index
             }
         }
