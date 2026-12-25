@@ -37,26 +37,32 @@ export function owns(doc: Document, name: string, who = ""): boolean {
   if (!bar || !composer(doc)) return false;
   while (bar.parentElement && !bar.parentElement.querySelector(EDITOR) && !bar.parentElement.querySelector(ROW)) bar = bar.parentElement;
   const users = list(chat?.head.users);
-  if (!chat?.head.group) {
+  const links = [...bar.querySelectorAll("a[href]")].map(link => link.getAttribute("href")!.toLowerCase());
+  if (!chat || !chat.head.group && !alone(doc, chat)) {
     const handle = chat ? text(users[0]?.handle, 60) : who;
-    return !!handle && [...bar.querySelectorAll("a[href]")].some(link => link.getAttribute("href")?.toLowerCase() === `/${handle.toLowerCase()}/`);
+    return !!handle && links.includes(`/${handle.toLowerCase()}/`);
   }
-  if (!named(bar, chat)) return false;
+  // Only a chat with one other person has a link in its bar, to that person.
+  if (links.some(link => /^\/[\w.]+\/$/.test(link)) || !named(doc, bar, chat)) return false;
   // Two groups, or a group and a person, can be called the same. Only their messages tell them apart then, and without that nothing is sent.
-  const alike = others(chat).filter(other => named(bar!, other));
+  const alike = others(chat).filter(other => named(doc, bar!, other));
   if (!alike.length) return true;
   const mine = standing(doc, chat);
   // Photos without words look the same in any chat, so some of the words have to be there.
   return !!mine && mine.rows.some((_, index) => mine.known[mine.start + index]!.face) && !alike.some(other => places(doc, other).starts.length);
 }
 
+/** The reader's chat with themselves. */
+const alone = (doc: Document, chat: Chat) => !chat.head.group && list(chat.head.users)[0]?.id === (viewer(doc) || null)?.id;
+
 /** Whether the bar over the messages can be this chat's, going by what it is called. */
-function named(bar: Element, chat: Chat): boolean {
+function named(doc: Document, bar: Element, chat: Chat): boolean {
   const { group, title } = chat.head;
+  const self = alone(doc, chat);
   // The whole name has to be there: "Family" is also the start of "Family trip".
-  const called = (group && !title ? [] : group ? [title] : list(chat.head.users).slice(0, 1).flatMap(user => [user.nick, user.name, user.handle])).map(name => plain(text(name, 200))).filter(Boolean);
-  if (called.length || !group) return [bar, ...bar.querySelectorAll("*")].some(part => called.includes(plain(part.textContent ?? "")));
-  // A group without a name of its own is called by its people, of whom only the first few fit.
+  const called = (self || group && !title ? [] : group ? [title] : list(chat.head.users).slice(0, 1).flatMap(user => [user.nick, user.name, user.handle])).map(name => plain(text(name, 200))).filter(Boolean);
+  if (called.length || !group && !self) return [bar, ...bar.querySelectorAll("*")].some(part => called.includes(plain(part.textContent ?? "")));
+  // A group without a name of its own is called by its people, of whom only the first few fit. The chat with oneself may have a word after the name.
   const words = (bar.textContent ?? "").replace(/\s+/g, " ");
   const says = (value: unknown) => {
     const name = text(value, 200).replace(/\s+/g, " ").trim();
