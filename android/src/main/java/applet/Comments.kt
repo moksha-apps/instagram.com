@@ -296,7 +296,10 @@ class CommentsScreen(private val post: Post) : Screen {
         if (comment.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.hearts(post, comment) }
         if (post.author.id == self && comment.thread.isEmpty()) SheetRow(if (comment.pinned) "Unpin" else "Pin to the top", Icons.Pin) { app.hide(); pin(live, comment, !comment.pinned) }
         if (comment.by.id == self || post.author.id == self) SheetRow("Delete", Icons.Trash, colors.danger) { app.ask("Delete this comment?", if (comment.replies > 0) "Its replies are deleted too." else "It can’t be brought back.", "Delete") { delete(live, comment) } }
-        if (comment.by.id != self) SheetRow("Report or block", Icons.Flag, colors.danger) { app.reveal(place, "Comments") }
+        if (comment.by.id != self) {
+            TieRows(app, live, comment.by)
+            SheetRow("Report on Instagram", Icons.Flag, colors.danger) { app.reveal(place, "Comments") }
+        }
     }
 
     /** The reader's own words, until Instagram has them. */

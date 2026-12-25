@@ -256,7 +256,9 @@ class Feeds(private val session: Session, private val account: Account, private 
             fresh -> { listing.rows = below; listing.waiting = emptyList() }
             below.isNotEmpty() -> listing.rows = join(listing.rows, below)
         }
-        if (fresh && below.isNotEmpty()) listing.asked = false
+        // A list that is empty and has nothing more to come is an answer too.
+        val empty = meta.optInt("replies") > 0 && !meta.optBoolean("more") && meta.optString("problem").isEmpty()
+        if (fresh && (below.isNotEmpty() || empty)) listing.asked = false
         listing.run = run
         listing.held = batches
         listing.more = meta.optBoolean("more")

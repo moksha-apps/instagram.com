@@ -465,7 +465,19 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         }
         else {
             if (reel.highlight) SheetRow("Open on Instagram", Icons.Globe) { app.reveal(place, reel.name) }
-            SheetRow("Mute or report on Instagram", Icons.Flag, colors.danger) { app.reveal(place, reel.name) }
+            val who = remember(reel.handle) { live.feeds.person(reel.handle) ?: Author(reel.place.list.substringAfter(':'), reel.handle, reel.name, reel.face, false, false, 0, "", null) }
+            if (!reel.highlight) {
+                val bond = remember(who.id, live) { live.feeds.bond(who) }
+                // The row over Home only has people the reader follows, and only those can be muted.
+                if (bond.following || !bond.known) SheetRow(if (bond.mutedStories) "Unmute their stories" else "Mute their stories", if (bond.mutedStories) Icons.SoundOn else Icons.Mute) {
+                    app.hide()
+                    val on = !bond.mutedStories
+                    live.actions.tie(who, Tie.STORIES, on)
+                    if (on) app.tell("${who.handle}’s stories are muted", "Undo") { live.actions.tie(who, Tie.STORIES, false) }
+                }
+                TieRows(app, live, who)
+            }
+            SheetRow("Report on Instagram", Icons.Flag, colors.danger) { app.reveal(place, reel.name) }
         }
     }
 
