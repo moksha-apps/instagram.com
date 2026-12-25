@@ -251,6 +251,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                             } else {
                                 Ringed(reel.face, 92.dp, !reel.highlight)
                                 Label(reel.name, Modifier.padding(top = 12.dp), 17, Color.White, FontWeight.SemiBold, 1)
+                                if (!app.net.on) Label("There’s no connection", Modifier.padding(top = 4.dp), 15, Color.White.copy(alpha = .7f))
                             }
                         }
                         Head(app, live, reel, null, Modifier.align(Alignment.TopCenter))
