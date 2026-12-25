@@ -125,7 +125,8 @@ fun ToastHost(app: App) {
         if (current != null) {
             last = current
             shown.animateTo(1f, Motion.rise())
-            delay(if (current.action == null) 3_000 else 6_000)
+            // One that ends in an ellipsis is replaced by its result.
+            delay(when { current.action != null -> 8_000; current.text.endsWith("…") -> 30_000; else -> 3_000 })
             app.quiet(current)
         } else {
             shown.animateTo(0f, Motion.fall())
