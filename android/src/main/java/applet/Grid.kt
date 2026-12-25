@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** One line of a grid: up to three tiles, or a tall tile beside four small ones. [tall] is its side, or -1 without one. */
@@ -109,6 +111,7 @@ class PostsScreen(private val title: String, private val list: String, private v
     private val filler = Filler(from)
     override val place get() = filler.place
     private var scroll: LazyListState? = null
+    private var moved = false
 
     override suspend fun top(app: App) { scroll?.let { glide(it) } }
 
@@ -116,6 +119,14 @@ class PostsScreen(private val title: String, private val list: String, private v
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(list)
         val scroll = scroll ?: LazyListState(listing.rows.indexOfFirst { it.key == start }.coerceAtLeast(0)).also { scroll = it }
+        // Fresh rows can replace the stored ones a few at a time. The tapped post stays in place until the reader scrolls.
+        LaunchedEffect(listing) {
+            if (moved) return@LaunchedEffect
+            val hold = launch { snapshotFlow { listing.rows.indexOfFirst { it.key == start } }.drop(1).collect { if (it >= 0) scroll.requestScrollToItem(it) } }
+            snapshotFlow { scroll.isScrollInProgress }.first { it }
+            moved = true
+            hold.cancel()
+        }
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         Box(Modifier.fillMaxSize()) {
