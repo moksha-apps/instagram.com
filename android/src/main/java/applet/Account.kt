@@ -26,7 +26,7 @@ enum class Phase { STARTING, SIGN_IN, READY, STUCK }
  * Every move of the website ends the proof. [proof] is 0 without one and a new number with each fresh one, so
  * whatever reads private data collects it and starts again on each number.
  */
-class Account(private val session: Session, private val scope: CoroutineScope, private val signedIn: suspend () -> Unit, private val belongs: (String?) -> Unit, private val changed: () -> Unit) {
+class Account(private val session: Session, private val scope: CoroutineScope, private val net: Net, private val signedIn: suspend () -> Unit, private val belongs: (String?) -> Unit, private val changed: () -> Unit) {
     var phase by mutableStateOf(Phase.STARTING)
         private set
     var self by mutableStateOf<Self?>(null)
@@ -68,6 +68,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
             }
         }
         scope.launch {
+            if (!net.on) phase = Phase.STUCK
             delay(20_000)
             // A first load that broke off mostly works the second time.
             if (phase == Phase.STARTING) retry()
@@ -90,7 +91,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         // The applet moved it. A quick answer is not worth a flicker, but the wait has an end.
         if (grace?.isActive != true) grace = scope.launch {
             delay(if (moving > 0) 10_000 else 1_500)
-            if (current.value == 0L && !visiting && phase == Phase.READY) covered = true
+            if (current.value == 0L && !visiting && phase == Phase.READY && net.on) covered = true
         }
     }
     private var grace: Job? = null
@@ -111,6 +112,8 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         }
         if (found == null) {
             if (phase == Phase.READY && !visiting && !stopped) {
+                // The applet's own move broke off with the connection. Nobody can sign in without one, so what is shown may stay.
+                if (!net.on && !covered) return false
                 // A busy phone gets a second chance, but nothing private stays on screen meanwhile.
                 if (covered) phase = Phase.STUCK else { covered = true; scope.launch { delay(1_000); prove() } }
             }
@@ -154,7 +157,17 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         return Self(id, value.optString("handle"), value.optString("name").ifEmpty { value.optString("handle") }, value.optString("avatar"), value.optInt("activity"), value.optInt("messages"))
     }
 
+    /** The connection is back. [reload] brings the website to life when it broke off meanwhile. */
+    suspend fun again(reload: suspend () -> Unit) {
+        when (phase) {
+            Phase.STUCK, Phase.STARTING -> retry()
+            Phase.READY -> if (!visiting && !stopped) reload()
+            Phase.SIGN_IN -> Unit
+        }
+    }
+
     fun retry() {
+        if (!net.on) return
         phase = if (self == null) Phase.STARTING else Phase.READY
         scope.launch {
             // The page itself may never have loaded, and then asking it again would never help.

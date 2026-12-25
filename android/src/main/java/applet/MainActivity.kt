@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
         app.speaker.stop()
         app.playback.release()
         session?.close()
+        app.net.close()
         super.onDestroy()
     }
 }

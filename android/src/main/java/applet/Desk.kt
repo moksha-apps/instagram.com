@@ -22,7 +22,7 @@ const val DESK = "desk"
  *
  * It costs as much memory as the first page, so it is opened for one piece of work with [use] and closed soon after.
  */
-class Desk(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val floor: FrameLayout) {
+class Desk(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val net: Net, private val floor: FrameLayout) {
     private val lane = Mutex()
     private var leaving: Job? = null
     private var open = false
@@ -49,7 +49,7 @@ class Desk(private val session: Session, private val account: Account, private v
     suspend fun <T> use(place: Place = Site.editProfile, keep: Boolean = false, anew: Boolean = false, work: suspend () -> T): T? = lane.withLock {
         leaving?.cancel()
         try {
-            val there = enter() && (!anew && (keep && at == place || !used && place == Site.editProfile) || fresh(place))
+            val there = net.on && enter() && (!anew && (keep && at == place || !used && place == Site.editProfile) || fresh(place))
             at = null
             if (!there) return@withLock null
             used = true

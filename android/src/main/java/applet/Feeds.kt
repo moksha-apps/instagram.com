@@ -130,6 +130,8 @@ class Feeds(private val session: Session, private val account: Account, private 
     /** A record published with `info(key, …)` on the page. Followed until [drop]. */
     fun info(key: String): Info = infos.getOrPut(key) { Info(key).also { info -> watches["info $key"] = scope.launch { watch(info) } } }
 
+    fun again() { for (listing in listings.values) if (listing.problem == "failed" || listing.problem == "stopped") listing.problem = "" }
+
     fun drop(key: String) {
         watches.remove("info $key")?.cancel()
         infos.remove(key)

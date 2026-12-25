@@ -33,7 +33,7 @@ enum class Outcome { DONE, FAILED, UNSURE, CHANGED }
  * Each part of the applet adds its own actions as extensions in its own file, over [write], [submit], [view] and [revision].
  * [submit] and [view] act on the page the website shows now, so call them inside [WebPage.at].
  */
-class Actions(val session: Session, private val account: Account, val web: WebPage, val desk: Desk, val feeds: Feeds,
+class Actions(val session: Session, private val account: Account, private val net: Net, val web: WebPage, val desk: Desk, val feeds: Feeds,
               private val journal: Journal, private val base: CoroutineScope, val tell: (String, String?, () -> Unit) -> Unit,
               private val check: (Post) -> Unit) {
     /** Whose work a coroutine is. It is set at the gesture and never read again. */
@@ -207,6 +207,8 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
 
     /** Null when the page had nothing to press, so nothing happened. */
     private suspend fun attempt(command: String, target: String, args: JSONObject, context: String): Outcome? {
+        // Without a connection a press would only leave everyone guessing.
+        if (!net.on) return Outcome.FAILED
         val owner = owner() ?: return Outcome.FAILED
         val before = baseline(command, target, context).ifEmpty { return Outcome.FAILED }
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
@@ -332,6 +334,7 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
     /** Asks the website for the next part of a list. A chat grows at its other end, with a [command] of its own. */
     fun more(listing: Listing, place: Place, command: String = "loadMore", args: () -> JSONObject = { JSONObject() }) {
         if (listing.loading || !listing.more) return
+        if (!net.on) { listing.problem = "failed"; return }
         listing.loading = true
         listing.problem = ""
         scope.launch {

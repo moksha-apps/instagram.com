@@ -68,7 +68,7 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
 
     private fun tidy() { room?.deleteRecursively(); room = null; made = null }
 
-    private fun fail(why: String) { problem = why; stage = Stage.FAILED; if (asked) app.outbox.ended(this) }
+    private fun fail(why: String) { problem = if (app.net.on) why else "There’s no connection"; stage = Stage.FAILED; if (asked) app.outbox.ended(this) }
 
     private suspend fun files(room: File): List<File> {
         made?.let { return it }

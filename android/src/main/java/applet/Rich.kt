@@ -161,7 +161,7 @@ fun SongRow(speaker: Speaker, id: String, song: Song, modifier: Modifier = Modif
 fun MovingPicture(url: String, width: Int, modifier: Modifier, shape: Shape, label: String) {
     val images = LocalImages.current
     var moving by remember(url) { mutableStateOf<Drawable?>(null) }
-    if (Build.VERSION.SDK_INT >= 28 && ValueAnimator.areAnimatorsEnabled()) LaunchedEffect(url, width) { moving = images.moving(url, width) }
+    if (Build.VERSION.SDK_INT >= 28 && ValueAnimator.areAnimatorsEnabled()) LaunchedEffect(url, width, images.round) { if (moving == null) moving = images.moving(url, width) }
     Box(modifier.clip(shape).semantics { contentDescription = label }) {
         val now = moving
         if (now == null) Picture(url, width, Modifier.fillMaxSize(), back = Color.Transparent, fit = true)
@@ -184,7 +184,7 @@ fun Flicker(url: String, width: Int, modifier: Modifier, label: String) {
     val images = LocalImages.current
     var frames by remember(url) { mutableStateOf(images.frames(url)) }
     var at by remember(url) { mutableIntStateOf(0) }
-    LaunchedEffect(url) { if (frames.isEmpty()) frames = images.frames(url, width) }
+    LaunchedEffect(url, images.round) { if (frames.isEmpty()) frames = images.frames(url, width) }
     if (ValueAnimator.areAnimatorsEnabled()) LaunchedEffect(frames) { while (frames.size > 1) { kotlinx.coroutines.delay(180); at = (at + 1) % frames.size } }
     Canvas(modifier.background(colors.field).semantics { contentDescription = label }) { frames.getOrNull(at)?.let { place(it, 1f, false) } }
 }

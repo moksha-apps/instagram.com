@@ -30,6 +30,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
             app.ended -> Blank("Instagram was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", reconnect)
             live == null || live.account.phase == Phase.STARTING -> Opening()
             live.account.phase == Phase.SIGN_IN -> SignIn(app)
+            live.account.phase == Phase.STUCK && !app.net.on -> Blank("There’s no connection", "Instagram opens by itself once you are connected.", Modifier.align(Alignment.Center))
             live.account.phase == Phase.STUCK -> Column(Modifier.align(Alignment.Center)) {
                 Blank("Couldn’t reach your account", "Check the connection, then try again.", action = "Try again") { live.account.retry() }
                 Pill("Open Instagram", Modifier.padding(start = 24.dp), quiet = true, height = 44.dp) { app.signIn() }
@@ -75,12 +76,17 @@ private fun Signed(app: App, live: Live) {
         }
         val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         if (!visits.top.bare && !visits.top.tall) Spacer(Modifier.fillMaxWidth().height(status).background(colors.page))
-        if (!visits.top.bare) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { Themed(if (visits.top.dark) colors.night else colors) { Column { Departing(app); BottomBar(app, live.account.self) } } }
+        if (!visits.top.bare) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { Themed(if (visits.top.dark) colors.night else colors) { Column { Departing(app); if (!app.net.on) Offline(); BottomBar(app, live.account.self) } } }
         SheetHost(app)
         AskHost(app)
         }
         if (covered) Box(Modifier.fillMaxSize().background(colors.page).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
     }
+}
+
+@Composable
+private fun Offline() = Row(Modifier.fillMaxWidth().background(colors.card).pointerInput(Unit) { detectTapGestures { } }.padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center) {
+    Label("No connection", size = 13, color = colors.quiet, weight = FontWeight.Medium, lines = 1)
 }
 
 /** The post on its way out, above the bottom bar until it is there. */

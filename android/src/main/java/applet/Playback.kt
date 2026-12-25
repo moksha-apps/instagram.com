@@ -89,6 +89,8 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
             player.prepare()
         }
 
+        internal fun resume() { failed = false; tries = 0; player.prepare() }
+
         internal fun clear() {
             if (id.isEmpty()) return
             places[id] = player.currentPosition
@@ -144,6 +146,9 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
             prepare()
         }
     }
+    /** The connection is back, so a film that broke off goes on where it was. */
+    fun again() { for (slot in slots) if (slot.failed) slot.resume() }
+
     /** A player for sound alone. Whoever asks for it releases it. */
     fun sounds(): ExoPlayer = builder().build().apply {
         setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)

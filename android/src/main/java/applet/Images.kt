@@ -49,7 +49,10 @@ class Drawer(private val root: File) {
 }
 
 /** Loads pictures from Instagram's image servers, without cookies, at the size they are drawn. */
-class Images(context: Context, private val scope: CoroutineScope) {
+class Images(context: Context, private val scope: CoroutineScope, private val net: Net) {
+    /** Goes up when pictures that did not come may be asked for again. */
+    val round get() = net.round
+
     private val memory = object : LruCache<String, ImageBitmap>(((context.getSystemService(ActivityManager::class.java).memoryClass / 8).coerceAtMost(48)) shl 20) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
@@ -250,7 +253,7 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
     val picture = remember(url, width) { mutableStateOf(images.ready(url, width)) }
     val small = remember(url) { if (before.isNotEmpty() && picture.value == null) images.ready(before, beforeWidth) else null }
     val shown = remember(url) { androidx.compose.animation.core.Animatable(if (picture.value == null) 0f else 1f) }
-    LaunchedEffect(url, width, again) {
+    LaunchedEffect(url, width, again, images.round) {
         val late = picture.value == null
         if (late && url.isNotEmpty()) try { picture.value = images.load(url, width) } finally { if (picture.value == null) images.later(url) }
         done?.invoke(picture.value != null)

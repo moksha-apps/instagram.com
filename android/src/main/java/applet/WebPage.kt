@@ -15,7 +15,7 @@ import kotlinx.coroutines.sync.withLock
  * A screen says where it wants the page with [want] and does not wait. An action borrows the page with [at],
  * and the page then returns to where the screen wants it. One lock keeps moves and actions from crossing.
  */
-class WebPage(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val known: (String) -> Boolean) {
+class WebPage(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val net: Net, private val known: (String) -> Boolean) {
     private val lane = Mutex()
     private val wanted = MutableStateFlow(Site.home)
     val wants: StateFlow<Place> get() = wanted
@@ -54,7 +54,7 @@ class WebPage(private val session: Session, private val account: Account, privat
         if (place.list.isEmpty() || retried == place) return
         checking = scope.launch {
             delay(10_000)
-            if (wanted.value == place && !known(place.list) && !account.visiting) { retried = place; again(place) }
+            if (wanted.value == place && !known(place.list) && !account.visiting && net.on) { retried = place; again(place) }
         }
     }
 
@@ -62,6 +62,13 @@ class WebPage(private val session: Session, private val account: Account, privat
     suspend fun again(place: Place): Boolean = lane.withLock { withContext(NonCancellable) {
         moving { recover(place.path) && account.prove() }
     } }
+
+    /** The connection is back. A page that broke off, or never got its rows, is loaded again. */
+    suspend fun back() {
+        val place = wanted.value
+        val whole = account.proof.value != 0L && place.path !in stale && (place.list.isEmpty() || known(place.list))
+        if (!whole) again(place)
+    }
 
     /** A move lasts until the account is proven again, because the website may still correct its address after it has loaded. */
     private suspend fun <T> moving(work: suspend () -> T): T {
@@ -148,6 +155,12 @@ class WebPage(private val session: Session, private val account: Account, privat
 
     /** The website ignored the move, so the address is loaded from the start. Its back entries are then unknown. */
     private suspend fun recover(path: String): Boolean {
+        if (!net.on) {
+            // Loading would only lose what the website still holds. The place counts as out of date until the connection is back.
+            if (trail.last() != path) { trail.clear(); trail.addLast("") }
+            stale += path
+            return false
+        }
         trail.clear()
         trail.addLast(path)
         return try { session.loadPath(PRIMARY, path) } catch (_: ClientFailure) { false }

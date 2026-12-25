@@ -51,17 +51,18 @@ class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: (
 /** What the applet holds while one session is open. */
 @Stable
 class Live(app: App, val session: Session, scope: CoroutineScope, floor: android.widget.FrameLayout) {
-    val account: Account = Account(session, scope, { app.closeWebsite() }, app::belongs) { app.forget() }
-    val desk = Desk(session, account, scope, floor)
+    val account: Account = Account(session, scope, app.net, { app.closeWebsite() }, app::belongs) { app.forget() }
+    val desk = Desk(session, account, scope, app.net, floor)
     val feeds = Feeds(session, account, desk.proof, scope)
-    val web = WebPage(session, account, scope, feeds::known)
+    val web = WebPage(session, account, scope, app.net, feeds::known)
     val journal = Journal(session)
-    val actions = Actions(session, account, web, desk, feeds, journal, scope, { text, action, run -> app.tell(text, action, run = run) }) { app.reveal(Site.post(it.code), "Post") }
+    val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.tell(text, action, run = run) }) { app.reveal(Site.post(it.code), "Post") }
 }
 
 @Stable
 class App(val context: Context, val appearance: Appearance, val scope: CoroutineScope) {
-    val images = Images(context.applicationContext, scope)
+    val net = Net(context)
+    val images = Images(context.applicationContext, scope, net)
     val visits = Visits(scope)
     val bars = Bars()
     val playback = Playback(context.applicationContext, scope)
@@ -105,6 +106,14 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         scope.launch { snapshotFlow { visits.top.place }.filterNotNull().filter { !it.desk }.collect { live.web.want(it) } }
         scope.launch { snapshotFlow { sheet != null || question != null || visits.top.run { clear && rises } }.collect(playback::veil) }
         scope.launch { snapshotFlow { live.account.phase }.collect { if (it == Phase.READY) { live.actions.recover(); warn(live) } } }
+        // The connection is back. What could not be read meanwhile is asked for again.
+        scope.launch {
+            snapshotFlow { net.round }.filter { it > 0 }.collect {
+                playback.again()
+                live.feeds.again()
+                live.account.again { live.web.back() }
+            }
+        }
         // The website lost its line for messages for a while. What came meanwhile is read again, but no other chat is opened.
         scope.launch {
             snapshotFlow { live.feeds.info("socket").value?.optLong("again") ?: 0L }.filter { it > began }.collect {
