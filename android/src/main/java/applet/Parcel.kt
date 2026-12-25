@@ -142,7 +142,7 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         val end = try { withTimeoutOrNull(wait) { live.desk.upload.first { it.optString("stage") in setOf("done", "failed") } } } finally { watch.cancel() }
         when (end?.optString("stage")) {
             "done" -> { live.actions.redeem(listOf(pledge)); finish(end.optString("code")) }
-            "failed" -> { live.actions.redeem(listOf(pledge)); throw Stop("Instagram refused the post") }
+            "failed" -> { live.actions.redeem(listOf(pledge)); throw Stop(if (end.optBoolean("refused")) "Instagram refused the post" else "Instagram wasn’t reached. Check your connection.") }
             else -> unsure(pledge)
         }
     }
