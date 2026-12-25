@@ -424,7 +424,7 @@ export const chat: Record<string, Command<any>> = {
       steps: [press(tile), { op: "click", target: { css: '[role="button"],button', text: "Delete note", exact: true }, ...SOON }],
       guard: (_: Element | null, completed: number) => {
         // Instagram answers with nothing in place of the note.
-        if (completed) begin({ ...pick(args), question: /DeleteInboxTrayItem\w*Mutation$/, names: variables => variables.inbox_tray_item_id === note.key, proof: reply => Object.hasOwn(reply.data ?? {}, "xdt_delete_inbox_tray_item") });
+        if (completed) begin({ ...pick(args), question: /DeleteInboxTrayItem\w*Mutation$/, names: variables => variables.inbox_tray_item_id === note.key, proof: reply => reply.data?.xdt_delete_inbox_tray_item === null });
         return true;
       },
       until: () => settled(args.submissionId),

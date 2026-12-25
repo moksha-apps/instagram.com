@@ -1,5 +1,6 @@
 import type { SocketEvent, PageRuntime } from "@moksha/page";
 import { viewer } from "./identity.ts";
+import { denies, holdsAny } from "./evidence.ts";
 import { person } from "./media.ts";
 import { setBadge } from "./self.ts";
 import { accept, hasMore, info, type Row } from "./store.ts";
@@ -376,10 +377,10 @@ export function directWrote(name: string, variables: Json, reply: Json | null, p
   const data = reply?.data;
   const chat = chatOf(variables.metadata?.ig_thread_igid ?? variables.ig_thread_igid ?? variables.thread_fbid ?? variables.thread_id ?? variables.input?.thread_id ?? variables.send_data?.thread_id);
   if (/^IGDirect\w*SendMutation$/.test(name) && chat) {
-    const refused = number(list(reply?.errors)[0]?.code);
+    const refused = holdsAny(reply) ? 0 : number(list(reply?.errors)[0]?.code);
     if (refused || chat.head.refused) { chat.head = { ...chat.head, refused }; publishHead(chat); }
   }
-  if (!data || reply.errors) return;
+  if (!data || denies(reply)) return;
   if (data.xdt_create_inbox_tray_item?.inbox_tray_item) {
     notes = [...note(data.xdt_create_inbox_tray_item.inbox_tray_item), ...notes.filter(one => !one.mine)];
     publishNotes();
@@ -387,7 +388,7 @@ export function directWrote(name: string, variables: Json, reply: Json | null, p
   if (proven && name === "usePolarisDeleteInboxTrayItemSubmitMutation") { notes = notes.filter(one => one.key !== text(variables.inbox_tray_item_id, 60)); publishNotes(); }
   if (!chat) return;
   const sent = data.xig_direct_text_send_with_slide_messaging_response;
-  if (sent?.message_id && !chat.messages.has(sent.message_id)) {
+  if (proven && sent?.message_id && !chat.messages.has(sent.message_id)) {
     const words = text(variables.text?.sensitive_string_value, 4000);
     const to = chat.messages.get(text(variables.reply_to_message_id, 200));
     fresh(chat, { message_id: sent.message_id, timestamp_ms: sent.timestamp_ms, sender_fbid: chat.me, text_body: words, igd_snippet: `You: ${words}`, content: { __typename: "SlideMessageText" },

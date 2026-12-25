@@ -18,7 +18,7 @@ const open = (doc: Document): Step[] => shown(doc, /^Delete$/) ? [] : [{ op: "cl
 interface Turn { row: string; question: RegExp; proof: (id: string) => (reply: Json) => boolean }
 /** Instagram answers the same to hiding the count and to showing it. */
 const counted = () => made(/like_and_view_counts_visibility$/, typed("XDTUpdateLikeAndViewCountsVisibilityResponse"));
-const closed = (on: boolean) => (id: string) => made(on ? /disable_comments$/ : /enable_comments$/, value => names(id)(value) && (value.media?.comments_disabled === true) === on);
+const closed = (on: boolean) => (id: string) => made(on ? /disable_comments$/ : /enable_comments$/, value => names(id)(value) && value.media?.comments_disabled === on);
 
 /** One row of the menu that turns something [on] and off, with a different word for each. */
 function turn(on: Turn, off: Turn): Command<Own> {

@@ -53,10 +53,11 @@ export const names = (id: string) => (value: any) => {
 /** For a part that holds nothing but the name Instagram gives to an answer that went well. */
 export const typed = (name: string) => (value: any) => value?.__typename === name;
 /** Whether an answer says anywhere that something went wrong, whatever else it holds. */
-const denies = (value: unknown): boolean => value !== null && typeof value === "object" && Object.entries(value).some(([name, part]) =>
+export const denies = (value: unknown): boolean => value !== null && typeof value === "object" && Object.entries(value).some(([name, part]) =>
   part === false && /^(success|ok|did_\w+)$/.test(name) || name === "status" && part === "fail" || name === "__typename" && /error|fail/i.test(String(part))
   || /^errors?$/.test(name) && (Array.isArray(part) ? part.length > 0 : !!part) || denies(part));
-const holdsAny = (reply: Json | null) => !!reply?.data && Object.values(reply.data).some(fills);
+/** Whether an answer holds a result, so that a no beside it proves nothing. */
+export const holdsAny = (reply: Json | null) => [reply?.data, reply?.media, reply?.did_delete, reply?.payload?.media, reply?.payload?.did_delete].some(part => part !== undefined && fills(part));
 
 /** Records a move of the website that asks Instagram to change nothing, such as opening one of its panels. Without [there] it did not work, or not yet. */
 export const mark = (call: Call, there = true) => record(pick(call), there);
@@ -75,11 +76,11 @@ function record(call: Call, accepted: boolean) {
 }
 
 const failed = (reply: Json | null) => Array.isArray(reply?.errors) && reply.errors.length > 0;
-/** These say that an answer took too long, or that the question met another one like it. The change may have been made all the same. */
-const UNCLEAR = [408, 409, 425];
+/** These say that an answer took too long, that the question met another one like it, or that it came too soon after others. The change may have been made all the same. */
+const UNCLEAR = [408, 409, 425, 429];
 /** Whether Instagram said no. An answer that is merely unfamiliar says nothing, since the change may well have been made. The same goes for one with both a result and an error. */
 export const refusal = (response: NetResponse, reply: Json | null) =>
-  response.status >= 400 && response.status < 500 && !UNCLEAR.includes(response.status) || failed(reply) && !holdsAny(reply) || reply?.status === "fail";
+  !UNCLEAR.includes(response.status) && !holdsAny(reply) && (response.status >= 400 && response.status < 500 || failed(reply) || reply?.status === "fail");
 
 /** Records an answer only when it names the same thing and was sent after the press. Returns whether it proves that the change was made. */
 export function settle(name: string, variables: Json, response: NetResponse, reply: Json | null): boolean {

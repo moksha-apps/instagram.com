@@ -18,6 +18,8 @@ export interface Asked {
   path: string;
   /** What an older address was sent. */
   form?: URLSearchParams;
+  /** Whether the answer says somewhere that something went wrong. */
+  denied?: boolean;
 }
 
 type Handler = (value: any, asked: Asked, whole: Json) => void;
@@ -237,7 +239,7 @@ export const handlers: Record<string, Handler> = {
       }))] : [];
     }), append: false, more: false,
   }),
-  xdt_api__v1__create__delete: (value, asked) => info("gone", { id: id(asked.variables.mediaId), ok: value.did_delete === true, at: Date.now() }),
+  xdt_api__v1__create__delete: (value, asked) => info("gone", { id: id(asked.variables.mediaId), ok: !asked.denied && value.did_delete === true, at: Date.now() }),
   xdt_fbsearch__top_serp_graphql: (value, asked) => connection(results(asked), value, asked, posts(nodes(value).flatMap(node => list(node.items)).map(item => item.media ?? item))),
 };
 
@@ -281,7 +283,7 @@ export const rest: { path: RegExp; read: (whole: Json, asked: Asked, match: RegE
     const refused = whole.status === "fail" || state >= 400 && state < 500;
     if (made || refused || whole.status === "ok" && state !== 202) info("story sent", { ok: !refused, at: Date.now() });
   } },
-  { path: /\/web\/create\/(\d+)_\d+\/delete\//, read: (whole, _, match) => info("gone", { id: match[1], ok: (whole.payload as Json)?.did_delete === true || whole.did_delete === true, at: Date.now() }) },
+  { path: /\/web\/create\/(\d+)_\d+\/delete\//, read: (whole, asked, match) => info("gone", { id: match[1], ok: !asked.denied && ((whole.payload as Json)?.did_delete === true || whole.did_delete === true), at: Date.now() }) },
   { path: /\/clips\/music\//, read: audio },
   { path: /\/feed\/saved\/posts\//, read: (whole, asked) =>
     accept("saved", { rows: kept(list(whole.items).map(item => item.media)), append: !!asked.url?.searchParams.get("max_id"), more: whole.more_available === true }) },

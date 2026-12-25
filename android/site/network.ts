@@ -1,7 +1,7 @@
 import type { NetResponse, PageRuntime } from "@moksha/page";
 import { directWrote, emptyChat } from "./direct.ts";
 import { answers, routed } from "./embedded.ts";
-import { settle } from "./evidence.ts";
+import { denies, settle } from "./evidence.ts";
 import { UPLOADS, uploaded } from "./tray.ts";
 import { dated } from "./media.ts";
 import { failedList, handlers, rest, unlist, type Asked } from "./replies.ts";
@@ -28,12 +28,13 @@ function read(response: NetResponse) {
   let reply: any = null;
   if (response.status === 200) try { reply = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
   const proven = settle(name, variables, response, reply);
+  asked.denied = denies(reply);
   if (/Mutation$/.test(name)) {
     if (/StoriesV\d+SeenMutation$/.test(name)) info("seen", { id: id(variables.reelMediaId), at: Date.now() });
     directWrote(name, variables, reply, proven);
     if (/DismissItemMutation$/.test(name) && proven) unlist(variables);
     // The other answers to a change hold only parts of what they changed.
-    for (const field of ["xig_comment_create", "xig_web_set_profile_picture", "xdt_api__v1__create__delete"]) if (reply?.data?.[field]) dispatch({ [field]: reply.data[field] }, asked);
+    for (const field of [...asked.denied ? [] : ["xig_comment_create", "xig_web_set_profile_picture"], "xdt_api__v1__create__delete"]) if (reply?.data?.[field]) dispatch({ [field]: reply.data[field] }, asked);
     return;
   }
   if (!reply || reply.errors && !reply.data) {
