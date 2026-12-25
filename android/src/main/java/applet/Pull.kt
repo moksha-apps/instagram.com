@@ -1,6 +1,9 @@
 package applet
 
 import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,7 +24,8 @@ fun Pulled(pull: Pull, top: Dp, content: @Composable BoxScope.() -> Unit) {
     val pulled by remember(pull) { derivedStateOf { pull.offset > 1f } }
     Box(Modifier.fillMaxSize().nestedScroll(pull)) {
         Box(Modifier.fillMaxWidth().padding(top = top + 12.dp).graphicsLayer { alpha = (pull.offset / 60.dp.toPx()).coerceIn(0f, 1f) }, Alignment.TopCenter) { if (pulled) Ring() }
-        Box(Modifier.fillMaxSize().graphicsLayer { translationY = pull.offset }, content = content)
+        // An empty page has nothing that scrolls, so this passes its drags on to the pull.
+        Box(Modifier.fillMaxSize().scrollable(rememberScrollableState { 0f }, Orientation.Vertical).graphicsLayer { translationY = pull.offset }, content = content)
     }
 }
 
