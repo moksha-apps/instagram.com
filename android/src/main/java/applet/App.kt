@@ -89,8 +89,12 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         return live
     }
 
+    /** Ends typing. The page below a new one stays composed, so its cursor would otherwise show through. */
+    var rest: () -> Unit = {}
+
     fun open(screen: Screen) {
         if (visits.top.key == screen.key) return
+        rest()
         sheet = null
         bars.show()
         visits.push(screen)

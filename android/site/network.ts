@@ -28,8 +28,8 @@ function read(response: NetResponse) {
   settle(name, variables, response, reply);
   if (/Mutation$/.test(name)) {
     directWrote(name, variables, reply);
-    const made = reply?.data?.xig_comment_create;
-    if (made) handlers.xig_comment_create!(made, asked, reply.data);
+    // The other answers to a change hold only parts of what they changed.
+    for (const field of ["xig_comment_create", "xig_web_set_profile_picture"]) if (reply?.data?.[field]) dispatch({ [field]: reply.data[field] }, asked);
     return;
   }
   if (!reply || reply.errors && !reply.data) {

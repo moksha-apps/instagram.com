@@ -44,6 +44,8 @@ fun Shell(app: App, reconnect: () -> Unit) {
 private fun Signed(app: App, live: Live) {
     key(live.account.self?.id) {
         val visits = app.visits
+        val keys = androidx.compose.ui.platform.LocalFocusManager.current
+        androidx.compose.runtime.SideEffect { app.rest = { keys.clearFocus() } }
         val leaving = visits.leaving
         // The page below stays composed, so Back shows it at once.
         val pages = visits.stack.takeLast(if (leaving == null) 2 else 1) + listOfNotNull(leaving)

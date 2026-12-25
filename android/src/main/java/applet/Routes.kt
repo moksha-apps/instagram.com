@@ -15,8 +15,8 @@ fun App.follows(handle: String, id: String, part: String) = open(PeopleScreen(if
 fun App.requests() = open(PeopleScreen("Follow requests", Site.activity.copy(list = "requests"), "No requests", "People who ask to follow you will show here."))
 fun App.likers(post: Post) = open(PeopleScreen("Likes", Site.likers(post.code, post.id), "No likes yet"))
 fun App.message(who: Author) = write(who)
-fun App.editProfile() = reveal(Site.editProfile, "Edit profile")
-fun App.settings() = reveal(Site.settings, "Settings")
+fun App.editProfile() = open(EditProfileScreen(this))
+fun App.settings() = open(SettingsScreen())
 
 // Posts
 fun App.post(post: Post) = open(PostScreen(post.code, post))

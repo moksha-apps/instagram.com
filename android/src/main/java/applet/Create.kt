@@ -48,6 +48,8 @@ class Picker(activity: ComponentActivity) {
         if (make == Make.POST && most > 1) many.launch(PickVisualMediaRequest(type, most, isOrderedSelection = true)) else one.launch(PickVisualMediaRequest(type))
         return next.await().take(most)
     }
+
+    suspend fun photo(): Uri? = pick(Make.STORY, 1).firstOrNull()
 }
 
 /** What to make, then at once the phone's photos. */
@@ -394,7 +396,7 @@ fun Toggle(label: String, detail: String, on: Boolean, enabled: Boolean = true, 
         .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
             Label(label, size = 16, color = if (enabled) colors.text else colors.quiet)
-            if (detail.isNotEmpty()) Label(detail, size = 13, color = colors.quiet, height = 18f)
+            if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, height = 18f)
         }
         val part by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, Motion.quick(), label = "toggle")
         val off = colors.divider; val fill = colors.action; val dot = colors.onAction

@@ -27,7 +27,7 @@ object Site {
     /** Where Instagram's own search field is. It lists the last searches until something is typed. */
     val typing = Place("/explore/search/", "recent")
     val settings = Place("/accounts/settings/")
-    val editProfile = Place("/accounts/edit/")
+    val editProfile = Place("/accounts/edit/", "info form:edit")
 
     private val name = Regex("[A-Za-z0-9._]{1,30}")
     private val code = Regex("[A-Za-z0-9_-]{5,40}")

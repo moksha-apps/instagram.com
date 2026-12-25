@@ -95,6 +95,7 @@ function explore(whole: Json, asked: Asked) {
  * shared by its phone and desktop pages.
  */
 export const handlers: Record<string, Handler> = {
+  xig_web_set_profile_picture: value => info("picture sent", { ok: !!(value.user as Json)?.id, at: Date.now() }),
   xdt_api__v1__feed__timeline__connection: (value, asked) =>
     connection(`home:${text(asked.variables.variant, 20) || new URLSearchParams(location.search).get("variant") || "home"}`, value, asked, nodes(value).map(homeRow).filter(item => item !== null)),
   xdt_api__v1__feed__reels_tray: value => {

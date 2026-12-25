@@ -8,6 +8,7 @@ import { desk } from "./desk.ts";
 import { own } from "./own.ts";
 import { people } from "./people.ts";
 import { replies } from "./store.ts";
+import { settings } from "./settings.ts";
 import { shelving } from "./shelves.ts";
 import { share } from "./share.ts";
 import { stories } from "./stories.ts";
@@ -65,6 +66,7 @@ export const commands: Record<string, Command<any>> = {
   ...shelving,
   ...compose,
   ...own,
+  ...settings,
   setLiked: toggle("like", /LikeMutation$/, /UnlikeMutation$/),
   setSaved: toggle("save", /SaveMutation$|SavePostMutation$/, /UnsaveMutation$|UnsavePostMutation$/),
   setReposted: toggle("repost", /CreateMediaRepostMutation$/, /DeleteMediaRepost\w*Mutation$/),

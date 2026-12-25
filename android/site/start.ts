@@ -5,6 +5,7 @@ import { startDirect } from "./direct.ts";
 import { viewer } from "./identity.ts";
 import { images, readDocument, startNetwork } from "./network.ts";
 import { publishSelf } from "./self.ts";
+import { readSettings } from "./settings.ts";
 import { connect } from "./store.ts";
 
 export const feeds = {
@@ -51,6 +52,7 @@ export function start(page: PageRuntime) {
     if (!current) return;
     publishSelf(page);
     readDocument(page);
+    readSettings(page.document);
   };
   const batch = readBatch(look, 120, 400);
   const observer = new MutationObserver(() => batch.schedule());

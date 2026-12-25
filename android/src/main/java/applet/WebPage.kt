@@ -73,9 +73,9 @@ class WebPage(private val session: Session, private val account: Account, privat
         }
     }
 
-    /** Lends the website to a story in the making, which takes it to addresses of its own. It is loaded again afterwards. */
-    suspend fun <T> compose(work: suspend () -> T): T? = lane.withLock {
-        try { if (go(Site.home)) work() else null }
+    /** Lends the website to something that needs its pictures, such as a story in the making, which also takes it to addresses of its own. It is loaded again afterwards. */
+    suspend fun <T> compose(place: Place = Site.home, work: suspend () -> T): T? = lane.withLock {
+        try { if (go(place)) work() else null }
         finally {
             withContext(NonCancellable) {
                 account.moving = true
