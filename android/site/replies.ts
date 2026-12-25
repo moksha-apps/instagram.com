@@ -89,7 +89,8 @@ function explore(whole: Json, asked: Asked) {
     const rest = [...list(layout.fill_items), ...list(layout.medias)].map(item => post(item.media));
     return [...tall, ...rest].filter(item => item?.id) as Json[];
   });
-  const append = number(asked.url?.searchParams.get("max_id")) > 0;
+  // The place to go on from is a number or a long text. A first page has none, or 0.
+  const append = !/^0?$/.test(asked.url?.searchParams.get("max_id") ?? "");
   accept("explore", { rows: found.map(item => row(item.id, "post", item)), append, more: whole.more_available === true });
 }
 

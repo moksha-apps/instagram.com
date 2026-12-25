@@ -346,6 +346,7 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
                     withTimeoutOrNull(1_500) { while (listing.held == held && listing.more && listing.problem.isEmpty()) delay(30) }
                     if (listing.held != held || !listing.more || listing.problem.isNotEmpty()) break
                     if (!place.desk && web.wants.value.path != place.path) break
+                    if (!place.desk) web.doubt()
                     if (last) listing.problem = if (moved) "stopped" else "failed"
                 }
             } finally { listing.loading = false }

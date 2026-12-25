@@ -27,6 +27,8 @@ class WebPage(private val session: Session, private val account: Account, privat
     private val stale = HashSet<String>()
     private var signing = false
     private var moved = 0L
+    /** The account proof that was current when the website was last known to be at [path]. 0 when that is in doubt. */
+    private var stood = 0L
 
     /** The website was just brought somewhere, so what belongs there may not be drawn yet. */
     val filling: Boolean get() = SystemClock.elapsedRealtime() - moved < 5_000
@@ -106,8 +108,25 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** What the website holds of [place] is out of date, so the next time it is shown it is loaded again. */
     fun outdate(place: Place) { stale += place.path }
 
+    /** Nothing came from where the website should be, so its address is looked at again before the next step. */
+    fun doubt() { stood = 0L }
+
     private suspend fun go(place: Place): Boolean = withContext(NonCancellable) {
-        if (trail.last() == place.path && place.path !in stale) account.prove() else moving { move(place.path) && account.prove() }
+        val there = if (trail.last() == place.path && place.path !in stale) account.prove() && (stands(place.path) || moving { recover(place.path) && account.prove() })
+            else moving { move(place.path) && account.prove() }
+        if (there) stood = account.proof.value
+        there
+    }
+
+    /**
+     * Whether the website is still at [path]. Every change of address ends the account proof, so an unbroken proof is answer enough.
+     * Reels and stories change their own address while they play, which is only looked into when they are in doubt.
+     */
+    private suspend fun stands(path: String): Boolean {
+        if (stood == account.proof.value) return true
+        val own = path.startsWith("/reels/") || path.startsWith("/stories/")
+        if (own && stood != 0L) return true
+        return moving { try { session.openPath(PRIMARY, path, back = own) && account.prove() } catch (_: ClientFailure) { false } }
     }
 
     private suspend fun move(path: String): Boolean = moving {
