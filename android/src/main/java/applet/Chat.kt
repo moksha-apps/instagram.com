@@ -310,7 +310,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         if (line.id in felt) return
         val on = line.reactions.none { it.second == me && same(it.first, emoji) }
         felt[line.id] = if (on) emoji else ""
-        act(live, line, "setReaction", "react", { put("emoji", emoji).put("on", on) }) { felt.remove(line.id) }
+        act(live, line, "setReaction", "react to", { put("emoji", emoji).put("on", on) }) { felt.remove(line.id) }
     }
 
     private fun mute(live: Live, seconds: Int) = live.actions.scope.launch {

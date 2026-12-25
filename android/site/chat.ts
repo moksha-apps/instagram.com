@@ -48,11 +48,23 @@ function closeDetails(doc: Document) {
   back?.click();
 }
 
-/** Whether a row on the page can be this message: the same side, and its words. */
+/** What the website calls a message in its row, where that is certain. */
+function called(message: Message): string {
+  const { kind, shots, moving } = message.row;
+  if (kind === "text") return "message";
+  if (kind === "voice") return "voice message";
+  if (kind === "moving") return moving?.sticker ? "sticker" : "GIF";
+  return kind === "media" && shots?.length === 1 ? (shots[0].video ? "video" : "photo") : "";
+}
+
+/** Whether a row on the page can be this message: the same side, the same sort, and its words. */
 function fits(row: Element, message: Message, me: string): boolean {
   const react = button(row, /^React to message from /);
   if (react && (label(react).slice("React to message from ".length) === me) !== message.mine) return false;
-  return !message.face || plain(row.querySelector('[role="article"]')!.textContent ?? "").includes(plain(message.face));
+  const words = row.querySelector('[role="article"]')!.textContent ?? "";
+  const sort = /^(?:Un)?like (message|photo|video|voice message|sticker|GIF)(?:: | from )/i.exec(words)?.[1];
+  const name = called(message);
+  return (!sort || !name || sort === name) && (!message.face || plain(words).includes(plain(message.face)));
 }
 
 function pane(doc: Document): Element | null {
@@ -99,8 +111,10 @@ export const pressBeside = (element: Element) => ({ ...press(element), force: tr
 /** How long the website may take to show the next control of an action. */
 export const SOON = { timeoutMs: 4_000 };
 const option = (text: string) => ({ op: "click" as const, target: { css: `${DIALOG} [role="button"],${DIALOG} button`, text, exact: true }, ...SOON });
-/** An item of a message's menu. The title of its icon doubles its text, so it is found by name. */
-const item = (name: string) => ({ op: "click" as const, target: { within: { css: DIALOG }, role: "button", name }, ...SOON });
+/**
+ * An item of a message's menu. Every second time the website opens such a menu without a size, though it works, so it is pressed unseen.
+ * The title of its icon doubles its text, so it is found by name. */
+const item = (name: string) => ({ op: "click" as const, target: { within: { css: DIALOG }, role: "button", name }, force: true, ...SOON });
 export const SEND = { op: "click" as const, target: { role: "button", name: "Send" }, ...SOON };
 export const isSend = (element: Element | null) => !!element && (label(element) || element.textContent?.trim()) === "Send";
 /** The website's editors take typing only. What was there is selected first, so the words take its place. */
@@ -178,7 +192,7 @@ export const chat: Record<string, Command<any>> = {
     const found = here(document, args.chat);
     const react = rowButton(document, found, args.id, /^React to message/);
     return {
-      steps: [pressBeside(react), option(args.emoji)],
+      steps: [pressBeside(react), { ...option(args.emoji), force: true }],
       guard: (_: Element | null, completed: number) => {
         if (completed === 0) return rowOf(document, found, args.id)?.contains(react) === true;
         begin({ ...pick(args), question: /^IGDirectReactionSendMutation$/, names: ({ input }) => input?.message_id === args.id && (input.reaction_status === "created") === args.on });
@@ -202,6 +216,7 @@ export const chat: Record<string, Command<any>> = {
     const any = document.querySelector(ROW);
     if (!any || !found.messages.has(args.id)) throw new Error("The message is not in this chat");
     let moved = 0;
+    let lost = false;
     return {
       steps: [{ op: "scroll", target: locate(rowOf(document, found, args.id) ?? any), to: "intoView" }],
       until: () => {
@@ -209,6 +224,8 @@ export const chat: Record<string, Command<any>> = {
         if (!list || Date.now() - moved < 250) return false;
         moved = Date.now();
         const now = standing(document, found);
+        // Where nothing tells the place, the end of the chat does. The way up starts there.
+        if (!now && !lost) { lost = true; if (list.scrollTop < -40) { list.scrollTop = 0; return false; } }
         const newer = now !== null && now.known.findIndex(message => message.id === args.id) >= now.start + now.rows.length;
         list.scrollTop += newer ? 500 : -500;
         return false;
