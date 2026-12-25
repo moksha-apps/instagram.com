@@ -204,8 +204,20 @@ const choosing = <T extends { steps: Step[] }>(who: Person, plan: T) => {
   return { ...plan, guard: (element: Element | null, completed: number) => plan.steps[completed] !== choose || !!element && element === rowOf(who) };
 };
 const choose = press(WANTED);
-/** The photo that the composer shows, counted from 0. */
-let photo = 0;
+const TAG = `${LAST} button[aria-label="Tag people"]`;
+/** The photo that the composer shows, counted from 0, as the page itself has it. -1 when that is not certain. */
+function shownPhoto(doc: Document): number {
+  const box = doc.querySelector(LAST);
+  if (!box?.querySelector(TAG)) return -1;
+  // The first photo has no arrow back, and the last none onwards.
+  if (!box.querySelector('svg[aria-label="Left chevron"]')) return 0;
+  const dots = [...box.querySelectorAll("div")].find(row => row.children.length > 1 && [...row.children].every(dot => !dot.childNodes.length && dot.getBoundingClientRect().width > 0 && dot.getBoundingClientRect().width < 12));
+  if (!dots) return -1;
+  if (!box.querySelector('svg[aria-label="Right chevron"]')) return dots.children.length - 1;
+  const looks = [...dots.children].map(dot => dot.className);
+  const odd = looks.filter(look => looks.indexOf(look) === looks.lastIndexOf(look));
+  return odd.length === 1 ? looks.indexOf(odd[0]!) : -1;
+}
 /** Whether the row of the person who is being named was pressed. */
 let pressed = false;
 /** Opens the field for a name with [open], unless it is open already, and looks a person up in it. As with those who are invited, the list has to stay the same for a moment. */
@@ -226,7 +238,6 @@ const steady = (ms: number) => {
 export const desk: Record<string, Command<any>> = {
   /** Opens Instagram's own composer. */
   deskOpen: ({ document }: CommandContext, args: Call) => {
-    photo = 0;
     tell({ query: "", places: [], stage: "", speech: false, ai: false, sent: 0, refused: false, id: "", code: "" });
     return work(args, [press('a:has(svg[aria-label="New post"]), a:has(svg[aria-label="Post"])', { timeoutMs: 10_000 })], () => shows(document, FILES));
   },
@@ -288,14 +299,16 @@ export const desk: Record<string, Command<any>> = {
   /** The window of a post that is edited has a Done of its own, which would save the post and close it. The field must not keep the focus, or the list opens again. */
   deskInvited: ({ document }: CommandContext, args: Call) => work(args, [word(PEOPLE, "Done"), { op: "blur", target: { css: MATES } }], () => shows(document, MATES) && !shows(document, PEOPLE)),
 
-  /** Looks a person up for a point of the [photo] with that number. Moving on to a photo is counted, so this may be asked for again. */
+  /** Looks a person up for a point of the [photo] with that number. An earlier try may have moved on to a photo without hearing so, so the page is asked which one it shows. */
   deskTag: ({ document }: CommandContext, args: Call & { photo: number; x: number; y: number } & Person) => {
-    const from = photo, turns = Math.max(0, Math.min(19, args.photo - from));
+    const from = shownPhoto(document);
+    if (from < 0) throw new Error("The page does not say which photo it shows");
+    const turns = args.photo - from;
     const plan = naming(document, args, [
-      ...Array.from({ length: turns }, () => press(icon(LAST, "Right chevron"))),
-      { op: "click", target: { css: `${LAST} button[aria-label="Tag people"]` }, gesture: "mouse", at: { x: args.x, y: args.y }, ...SOON },
+      ...Array.from({ length: Math.min(19, Math.abs(turns)) }, () => press(icon(LAST, `${turns > 0 ? "Right" : "Left"} chevron`))),
+      { op: "click", target: { css: TAG }, gesture: "mouse", at: { x: args.x, y: args.y }, ...SOON },
     ]);
-    return { ...plan, guard: (_: Element | null, completed: number) => { photo = Math.max(photo, from + Math.min(completed, turns)); return true; } };
+    return { ...plan, guard: (element: Element | null) => !element?.matches(`${TAG}, ${NAMES}`) || shownPhoto(document) === args.photo };
   },
 
   /** Looks a person up for a reel, where nobody has a point on the picture. After the [first], Instagram shows a list of them before it. */
