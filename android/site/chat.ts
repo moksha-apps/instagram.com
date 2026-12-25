@@ -7,31 +7,36 @@ import { replies } from "./store.ts";
 import { text, type Json } from "./values.ts";
 
 const ROW = '[role="group"]:has([role="article"][aria-roledescription="message"])';
-const EDITOR = '[role="textbox"][data-lexical-editor="true"]';
+/** The cross on a file that waits beside the words. */
+export const REMOVE = '[role="button"][aria-label^="Remove attachment"],button[aria-label^="Remove attachment"],[role="button"]:has(svg[aria-label^="Remove attachment"])';
+/** The panel of stickers, GIFs and songs. */
+export const TRAY = "Choose a GIF or sticker";
+export const TRAY_TAB = '[role="dialog"] [role="tab"]';
+export const EDITOR = '[role="textbox"][data-lexical-editor="true"]';
 const DIALOG = '[role="dialog"]';
 
 interface Said extends Call { chat: string; id: string }
 
 /** The chat whose address the page is at. */
-function here(doc: Document, name: string): Chat {
+export function here(doc: Document, name: string): Chat {
   const chat = chatOf(name);
   if (!chat || chatOf(/^\/direct\/t\/(\d+)\//.exec(doc.location.pathname)?.[1]) !== chat) throw new Error("The chat is not on the page");
   return chat;
 }
 
 /** The same for a first message, before which Instagram has no chat to speak of. */
-function hereOrNew(doc: Document, name: string): Chat | null {
+export function hereOrNew(doc: Document, name: string): Chat | null {
   if (isEmpty(name) && doc.location.pathname === `/direct/t/${name}/`) return null;
   return here(doc, name);
 }
 
-const label = (element: Element) => element.getAttribute("aria-label") ?? element.querySelector("svg[aria-label]")?.getAttribute("aria-label") ?? "";
-const button = (root: ParentNode, name: string | RegExp) => [...root.querySelectorAll('[role="button"],button')].find(element => {
+export const label = (element: Element) => element.getAttribute("aria-label") ?? element.querySelector("svg[aria-label]")?.getAttribute("aria-label") ?? "";
+export const button = (root: ParentNode, name: string | RegExp) => [...root.querySelectorAll('[role="button"],button')].find(element => {
   const said = label(element) || (element.textContent?.trim() ?? "");
   return typeof name === "string" ? said === name : name.test(said);
 }) ?? null;
 
-const plain = (words: string) => words.replace(/[\s\ufe0f]+/g, "");
+export const plain = (words: string) => words.replace(/[\s\ufe0f]+/g, "");
 
 /** The details of a chat cover it. They have a Back of their own, over the chat's, which would leave the chat. */
 function closeDetails(doc: Document) {
@@ -79,31 +84,31 @@ function rowOf(doc: Document, chat: Chat, id: string): Element | null {
   return found.rows[found.known.findIndex(message => message.id === id) - found.start] ?? null;
 }
 
-function rowButton(doc: Document, chat: Chat, id: string, name: RegExp): Element {
+export function rowButton(doc: Document, chat: Chat, id: string, name: RegExp): Element {
   const row = rowOf(doc, chat, id);
   const found = row && button(row, name);
   if (!found) throw new Error("The message is not on the page");
   return found;
 }
 
-const composer = (doc: Document) => doc.querySelector<HTMLElement>(EDITOR);
-const written = (doc: Document) => plain(composer(doc)?.innerText ?? "");
-const press = (element: Element) => ({ op: "click" as const, target: locate(element) });
+export const composer = (doc: Document) => doc.querySelector<HTMLElement>(EDITOR);
+export const written = (doc: Document) => plain(composer(doc)?.innerText ?? "");
+export const press = (element: Element) => ({ op: "click" as const, target: locate(element) });
 /** The buttons beside a message take no pointer until a mouse is over it, and there is none here. */
-const pressBeside = (element: Element) => ({ ...press(element), force: true });
+export const pressBeside = (element: Element) => ({ ...press(element), force: true });
 /** How long the website may take to show the next control of an action. */
-const SOON = { timeoutMs: 4_000 };
+export const SOON = { timeoutMs: 4_000 };
 const option = (text: string) => ({ op: "click" as const, target: { css: `${DIALOG} [role="button"],${DIALOG} button`, text, exact: true }, ...SOON });
 /** An item of a message's menu. The title of its icon doubles its text, so it is found by name. */
 const item = (name: string) => ({ op: "click" as const, target: { within: { css: DIALOG }, role: "button", name }, ...SOON });
-const SEND = { op: "click" as const, target: { role: "button", name: "Send" }, ...SOON };
-const isSend = (element: Element | null) => !!element && (label(element) || element.textContent?.trim()) === "Send";
+export const SEND = { op: "click" as const, target: { role: "button", name: "Send" }, ...SOON };
+export const isSend = (element: Element | null) => !!element && (label(element) || element.textContent?.trim()) === "Send";
 /** The website's editors take typing only. What was there is selected first, so the words take its place. */
 const write = (css: string, text: string) => [{ op: "press" as const, target: { css }, key: "a", modifiers: ["Control" as const], ...SOON }, { op: "type" as const, target: { css }, text, ...SOON }];
 const says = (variables: Json, value: string) => JSON.stringify(variables).includes(JSON.stringify(value).slice(1, -1));
 
 /** Leaves the composer empty and answering nobody, whatever an action that broke off had left there. */
-const reset = (doc: Document) => [button(doc, "Cancel reply"), button(doc, "Cancel edit")].filter(one => one !== null).map(press);
+export const reset = (doc: Document) => [button(doc, "Cancel reply"), button(doc, "Cancel edit"), ...doc.querySelectorAll(REMOVE), doc.querySelector(TRAY_TAB) && button(doc, TRAY)].filter(one => one !== null).map(press);
 
 /** Presses "See more options" of one message, and then one of its choices. */
 function choice(word: string, question: RegExp, confirm?: string): Command<Said> {

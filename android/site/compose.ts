@@ -6,9 +6,9 @@ const FIELD = 'input[type="file"][accept*="avif"]';
 
 const STORY = '[role="button"]:has(svg[aria-label="Story"])';
 
-/** Instagram draws the chosen photo itself, so pictures are let through until the page is loaded anew. */
-export let pictures = () => {};
-export const whenComposing = (letThrough: () => void) => { pictures = letThrough; };
+/** Instagram draws the chosen photo itself, so pictures are let through until this is called with false or the page is loaded anew. */
+export let pictures = (_on = true) => {};
+export const whenComposing = (letThrough: (on?: boolean) => void) => { pictures = letThrough; };
 
 export const compose: Record<string, Command<any>> = {
   /** Ends at another address, which ends the command too. The applet then looks where the page is. */

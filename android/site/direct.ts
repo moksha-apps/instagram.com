@@ -89,6 +89,52 @@ function publishMessages(chat: Chat) {
 
 const entry = (message: Message): Row => ({ key: message.id, kind: "message", data: message.row });
 
+const SHOTS_MAX = 14;
+
+/** The kinds of message that hold a file, a sticker or a song. */
+function held(content: Json): { kind: string; body: Json } | null {
+  const size = (item: Json) => ({ w: number(item.preview_width), h: number(item.preview_height) });
+  switch (content.__typename) {
+    case "SlideMessageImageContent":
+    case "SlideMessageVideosContent": {
+      const all = list(content.attachments ?? content.videos);
+      const shots = all.slice(0, SHOTS_MAX).map(item => {
+        const file = media(item.attachment_cdn_url);
+        const film = content.__typename === "SlideMessageVideosContent";
+        return slim({ id: text(item.attachment_fbid, 40), u: media(item.preview_cdn_url) || (film ? "" : file), full: film ? "" : file, video: film ? file : "", ...size(item) });
+      });
+      return shots.length ? { kind: "media", body: { shots, left: all.length - shots.length } } : null;
+    }
+    case "SlideMessageAudiosContent": {
+      const one = list(content.audio_attachments)[0];
+      const u = media(one?.attachment_cdn_url);
+      const wave = Array.isArray(one?.waveform_data) ? one.waveform_data.filter((level: unknown) => typeof level === "number") : [];
+      return u ? { kind: "voice", body: { voice: { u, ms: number(one!.playable_duration_ms), wave: thin(wave, 40) } } } : null;
+    }
+    case "SlideMessageAnimatedMediaContent": {
+      const one = list(content.animated_media)[0];
+      const u = media(one?.attachment_webp_url) || media(one?.preview_cdn_url);
+      return u ? { kind: "moving", body: { moving: slim({ u, ...size(one!), alt: text(one!.alt_text, 200), sticker: one!.is_sticker === true }) } } : null;
+    }
+    case "SlideMessageStoreStickerContent": {
+      const u = media(content.preview_url);
+      return u ? { kind: "moving", body: { moving: slim({ u, ...size(content), alt: text(content.alt_text, 200), sticker: true }) } } : null;
+    }
+    case "SlideMessageMusicStickerXMAContent": {
+      const title = text(content.audio_track?.title, 200);
+      return title ? { kind: "song", body: { song: slim({ title, by: text(content.audio_track.display_artist, 200), cover: media(content.preview_url), u: media(content.audio_track.web_30s_preview_download_url) }) } } : null;
+    }
+  }
+  return null;
+}
+
+/** At most [most] of the levels, each the loudest of its stretch, as whole numbers up to 100. */
+function thin(levels: number[], most: number): number[] {
+  const loudest = Math.max(...levels, 0) || 1;
+  const step = Math.max(1, levels.length / most);
+  return Array.from({ length: Math.min(most, levels.length) }, (_, at) => Math.round(Math.max(...levels.slice(Math.floor(at * step), Math.max(Math.floor((at + 1) * step), Math.floor(at * step) + 1))) / loudest * 100));
+}
+
 /** The first picture and film anywhere in a kind of message that has no reader of its own. */
 function files(value: unknown, found: Json = {}, depth = 0): Json {
   if (!value || typeof value !== "object" || depth > 6) return found;
@@ -133,8 +179,9 @@ function message(chat: Chat, source: Json): Message | null {
     body = { text: text(content.xma_text_body, 1000) || text(xma.xma_text_body, 1000) || said,
       card: slim({ u: media(preview.url) || media(preview.fallback_url), w: number(preview.width), h: number(preview.height), icon: media(xma.header_icon?.url), title, about, label, to: outside(xma.target_url) }) };
   } else if (type !== "SlideMessageText" || !said) {
-    kind = "other";
-    body = { text: said || text(source.igd_snippet, 300), type: text(source.content_type, 60), files: slim(files(content)) };
+    const known = held(content);
+    kind = known?.kind ?? "other";
+    body = known ? { text: said, ...known.body } : { text: said || text(source.igd_snippet, 300), type: text(source.content_type, 60), files: slim(files(content)) };
   }
   const to = source.replied_to_message;
   const mine = by === chat.me;
@@ -180,11 +227,14 @@ function meet(source: Json | null | undefined, folder?: Chat["folder"]): Chat | 
     const nicknames = new Map(list(source.nicknames).map(one => [text(one.participant_fbid ?? one.contact_id, 40), text(one.nickname, 80)]));
     // A short answer names people by their handle alone.
     const known = new Map(list(chat.head.users).map(one => [one.id, one]));
-    const users = list(source.users).slice(0, 60).flatMap(user => {
+    const users: Json[] = list(source.users).slice(0, 60).flatMap(user => {
       const who = person(user);
       const fbid = text(user.interop_messaging_user_fbid, 40);
       return who ? [{ ...known.get(who.id), ...who, fbid, nick: nicknames.get(fbid) || undefined }] : [];
     });
+    // Instagram names nobody in the chat that people have with themselves.
+    const self = !users.length && source.is_group !== true && page ? viewer(page.document) : null;
+    if (self) users.push({ id: self.id, handle: self.handle, name: self.name, pic: self.avatar, fbid: chat.me, nick: undefined });
     chat.head = { ...chat.head, title: text(source.thread_title, 200), users, group: source.is_group === true, image: media(source.thread_image_url) };
   }
   if (typeof source.is_muted === "boolean") chat.head.muted = source.is_muted;

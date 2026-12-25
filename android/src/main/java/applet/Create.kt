@@ -49,6 +49,17 @@ class Picker(activity: ComponentActivity) {
         return next.await().take(most)
     }
 
+    private var answer: CompletableDeferred<Boolean>? = null
+    private val permit = activity.registerForActivityResult(RequestPermission()) { answer?.complete(it) }
+
+    /** Asks the reader for a permission of the phone, which answers by itself when it was given before. */
+    suspend fun allow(permission: String): Boolean {
+        answer?.cancel()
+        val next = CompletableDeferred<Boolean>().also { answer = it }
+        permit.launch(permission)
+        return next.await()
+    }
+
     suspend fun photo(): Uri? = pick(Make.STORY, 1).firstOrNull()
 }
 

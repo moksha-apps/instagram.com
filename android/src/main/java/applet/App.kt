@@ -64,6 +64,7 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
     val visits = Visits(scope)
     val bars = Bars()
     val playback = Playback(context.applicationContext)
+    val speaker = Speaker(playback)
     val outbox = Outbox(this)
     lateinit var picker: Picker
     var live by mutableStateOf<Live?>(null)
@@ -165,6 +166,7 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         outbox.clear()
         live?.actions?.stop()
         live?.feeds?.clear()
+        speaker.stop()
         playback.forget()
         images.forget()
         sheet = null

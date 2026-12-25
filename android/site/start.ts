@@ -35,7 +35,7 @@ export function start(page: PageRuntime) {
   let open = false;
   let composing = false;
   images(page, open);
-  whenComposing(() => { composing = true; images(page, open = true); });
+  whenComposing((on = true) => { composing = on; images(page, open = on); });
   page.net.holdMedia(true);
   startNetwork(page);
   startDirect(page);

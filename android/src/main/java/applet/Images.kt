@@ -31,7 +31,7 @@ import kotlinx.coroutines.sync.withPermit
 /** Instagram keeps its pictures and films on these servers and nowhere else. */
 fun onServer(uri: Uri?): Boolean {
     val host = uri?.host?.lowercase() ?: return false
-    return uri.scheme == "https" && uri.userInfo == null && (host.endsWith(".cdninstagram.com") || host.endsWith(".fbcdn.net"))
+    return uri.scheme == "https" && uri.userInfo == null && (host.endsWith(".cdninstagram.com") || host.endsWith(".fbcdn.net") || host == "cdn.fbsbx.com")
 }
 
 /** Loads pictures from Instagram's image servers, without cookies, at the size they are drawn. */
@@ -70,18 +70,50 @@ class Images(context: Context, private val scope: CoroutineScope) {
     /** The picture's place left the screen before it came: the ones on screen go first. */
     fun later(url: String) = fetching.move(url, false)
 
-    fun trim() = memory.evictAll()
+    fun trim() { memory.evictAll(); flicks.evictAll() }
 
     /** Nothing that one account saw may stay for the next. */
     fun forget() {
-        memory.evictAll()
+        trim()
         scope.launch(Dispatchers.IO) { folder.listFiles()?.forEach { it.delete() } }
+    }
+
+    /** A sticker or GIF whose picture moves. Each place needs one of its own. */
+    @androidx.annotation.RequiresApi(28)
+    suspend fun moving(url: String, width: Int): android.graphics.drawable.Drawable? = withContext(Dispatchers.IO) {
+        val bytes = bytes(url, true) ?: return@withContext null
+        decoding.withPermit { runCatching { moving(bytes, width) }.getOrNull() }
+    }
+
+    private val flicks = LruCache<String, List<ImageBitmap>>(48)
+
+    /** The frames of a short film that were read before. */
+    fun frames(url: String): List<ImageBitmap> = flicks.get(name(url)).orEmpty()
+
+    suspend fun frames(url: String, width: Int): List<ImageBitmap> = withContext(Dispatchers.IO) {
+        val file = File(folder, ownerKey(name(url)))
+        bytes(url, true) ?: return@withContext emptyList()
+        decoding.withPermit {
+            runCatching {
+                val film = android.media.MediaMetadataRetriever()
+                try {
+                    film.setDataSource(file.path)
+                    val long = film.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    (0 until FLICKS).mapNotNull { at -> ensureActive(); shot(film, long * at / FLICKS * 1_000, width, true)?.asImageBitmap() }
+                } finally { film.release() }
+            }.getOrDefault(emptyList())
+        }.also { if (it.isNotEmpty()) flicks.put(name(url), it) }
+    }
+
+    private suspend fun bytes(url: String, seen: Boolean): ByteArray? {
+        val file = File(folder, ownerKey(name(url)))
+        val kept = runCatching { file.takeIf { it.exists() }?.readBytes()?.also { file.setLastModified(System.currentTimeMillis()) } }.getOrNull()
+        return kept ?: fetching.pass(url, seen) { fetch(url) }?.also { keep(file, it) }
     }
 
     private suspend fun read(url: String, width: Int, seen: Boolean): ImageBitmap? = withContext(Dispatchers.IO) {
         val file = File(folder, ownerKey(name(url)))
-        val kept = runCatching { file.takeIf { it.exists() }?.readBytes()?.also { file.setLastModified(System.currentTimeMillis()) } }.getOrNull()
-        val bytes = kept ?: fetching.pass(url, seen) { fetch(url) }?.also { keep(file, it) } ?: return@withContext null
+        val bytes = bytes(url, seen) ?: return@withContext null
         decoding.withPermit { runCatching { decode(bytes, width).asImageBitmap() }.onFailure { file.delete() }.getOrNull() }
     }
 
@@ -131,6 +163,7 @@ class Images(context: Context, private val scope: CoroutineScope) {
     }
 
     private companion object {
+        const val FLICKS = 6
         const val DISK_MAX = 64L shl 20
         const val BYTES_MAX = 12L shl 20
         /** An address without its signature, which changes with every answer. `stp` says which cut of the picture it is. */
@@ -181,7 +214,7 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
     }
 }
 
-private fun DrawScope.place(image: ImageBitmap, alpha: Float, fit: Boolean) {
+fun DrawScope.place(image: ImageBitmap, alpha: Float, fit: Boolean) {
     if (fit) {
         val scale = minOf(size.width / image.width, size.height / image.height)
         val drawn = IntSize((image.width * scale).roundToInt(), (image.height * scale).roundToInt())

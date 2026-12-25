@@ -9,7 +9,7 @@ export const id = (value: unknown) => { const found = text(value, 40); return /^
 /** An address on Instagram's own media servers, or nothing. */
 export function media(value: unknown): string {
   if (typeof value !== "string" || !value.startsWith("https://")) return "";
-  try { return /(^|\.)(cdninstagram\.com|fbcdn\.net)$/.test(new URL(value).hostname) ? value : ""; } catch { return ""; }
+  try { return /(^|\.)(cdninstagram\.com|fbcdn\.net)$|^cdn\.fbsbx\.com$/.test(new URL(value).hostname) ? value : ""; } catch { return ""; }
 }
 export const https = (value: unknown, max = 600) => (typeof value === "string" && value.startsWith("https://") && value.length <= max ? value : "");
 

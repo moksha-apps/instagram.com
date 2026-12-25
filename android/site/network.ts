@@ -2,8 +2,9 @@ import type { NetResponse, PageRuntime } from "@moksha/page";
 import { directWrote, emptyChat } from "./direct.ts";
 import { answers } from "./embedded.ts";
 import { settle } from "./evidence.ts";
+import { UPLOADS, uploaded } from "./tray.ts";
 import { failedList, handlers, rest, type Asked } from "./replies.ts";
-import { reject } from "./store.ts";
+import { info, reject } from "./store.ts";
 import type { Json } from "./values.ts";
 
 /** The name and the variables of a question. Instagram sends both in a form. */
@@ -22,7 +23,7 @@ function dispatch(data: Json, asked: Asked) {
 
 function read(response: NetResponse) {
   const { name, variables } = question(response.requestBody);
-  const asked: Asked = { variables, url: new URL(response.url, location.origin), path: location.pathname };
+  const asked: Asked = { name, variables, url: new URL(response.url, location.origin), path: location.pathname };
   let reply: any = null;
   if (response.status === 200) try { reply = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
   settle(name, variables, response, reply);
@@ -46,6 +47,10 @@ function read(response: NetResponse) {
 }
 
 export function startNetwork(page: PageRuntime) {
+  page.net.tap(UPLOADS, response => {
+    const id = uploaded(response);
+    if (id) info("attached", { id, at: Date.now() });
+  });
   page.net.tap(["/graphql", "/api/v1/"], response => {
     try { read(response); } catch (error) { console.warn("Instagram: an answer did not read", error); }
   }, { requestBody: true });

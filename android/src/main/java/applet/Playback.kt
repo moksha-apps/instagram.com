@@ -135,6 +135,16 @@ class Playback(private val context: Context) {
             prepare()
         }
     }
+    /** A player for sound alone. Whoever asks for it releases it. */
+    fun sounds(): ExoPlayer = builder().build().apply {
+        setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
+        setHandleAudioBecomingNoisy(true)
+    }
+
+    /** Sound from Instagram, or from a file this applet recorded. */
+    fun sound(uri: Uri): androidx.media3.exoplayer.source.MediaSource =
+        ProgressiveMediaSource.Factory(if (uri.scheme == "file") androidx.media3.datasource.FileDataSource.Factory() else source).createMediaSource(MediaItem.fromUri(uri))
+
     private val places = HashMap<String, Long>()
     private var slots by mutableStateOf(emptyList<Slot>())
     private var cache: SimpleCache? = null

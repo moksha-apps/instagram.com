@@ -1,18 +1,22 @@
 import { readBatch, type Command, type CommandContext, type NetResponse, type PageRuntime, type Step } from "@moksha/page";
-import { mark, settled, type Call } from "./evidence.ts";
+import { EDITOR } from "./chat.ts";
+import { chatOf, directAnswers } from "./direct.ts";
 import { answers } from "./embedded.ts";
+import { mark, settle, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { question } from "./network.ts";
 import { nothing, shelved, shelves, type Shelved } from "./shelves.ts";
-import { connect } from "./store.ts";
+import { failedList, handlers, type Asked } from "./replies.ts";
+import { connect, reject } from "./store.ts";
+import { UPLOADS, uploaded } from "./tray.ts";
 import { list, text, type Json } from "./values.ts";
 
 /** The second page is laid out for a desktop. It carries out one piece of work, and lists the collections, which the phone layout lacks. */
 export const isDesk = () => !/Android/.test(navigator.userAgent);
 
-/** What the applet may know of a post on its way out: the places found for it, and how far its files are. */
-interface Upload { query: string; places: Json[]; stage: "" | "sharing" | "done" | "failed"; at: "" | "open" | "crop" | "edit" | "last"; speech: boolean; ai: boolean; sent: number; id: string; code: string; shelf: Shelved }
-let upload: Upload = { query: "", places: [], stage: "", at: "", speech: false, ai: false, sent: 0, id: "", code: "", shelf: nothing };
+/** What the applet may know of a post on its way out: the places found for it, and how far its files are. [chat] is the one that is ready for a message, and [file] the last thing Instagram took for one. */
+interface Upload { query: string; places: Json[]; stage: "" | "sharing" | "done" | "failed"; at: "" | "open" | "crop" | "edit" | "last"; speech: boolean; ai: boolean; sent: number; id: string; code: string; shelf: Shelved; chat: string; file: { id: string; at: number } | null }
+let upload: Upload = { query: "", places: [], stage: "", at: "", speech: false, ai: false, sent: 0, id: "", code: "", shelf: nothing, chat: "", file: null };
 let publish = () => {};
 export const tell = (change: Partial<Upload>) => { upload = { ...upload, ...change }; publish(); };
 
@@ -23,6 +27,10 @@ export function startDesk(page: PageRuntime) {
   page.net.tap(["/graphql", "/api/v1/media/configure", "/rupload_ig", "/edit_media"], response => {
     try { read(response); } catch (error) { console.warn("Instagram: an answer did not read", error); }
   }, { requestBody: true });
+  page.net.tap(UPLOADS, response => {
+    const id = uploaded(response);
+    if (id) tell({ file: { id, at: Date.now() } });
+  });
   let phase = "";
   const look = () => {
     // A failed upload gets no last answer, only these words in the composer.
@@ -32,13 +40,19 @@ export function startDesk(page: PageRuntime) {
     // Only some films get words written down by Instagram. Those have a part of their own in the composer.
     const speech = at === "last" && [...page.document.querySelectorAll(`${LAST} [role="button"], ${LAST} button`)].some(button => button.textContent?.trim() === "Accessibility");
     if (at !== upload.at || speech !== upload.speech) tell({ at, speech });
+    const chat = /^\/direct\/t\/(\d+)\//.exec(page.location.pathname)?.[1] ?? "";
+    const ready = chat && chatOf(chat) && page.document.querySelector(EDITOR) && page.document.querySelector('input[type="file"]') ? chat : "";
+    if (ready !== upload.chat) tell({ chat: ready });
     const current = viewer(page.document);
     const next = current ? "ready" : current === false ? "signin" : "pending";
     if (next !== phase) {
       page.feed("deskSession").set({ phase: phase = next });
       if (current) publish();
     }
-    if (current) for (const { data, variables } of answers(page.document)) shelves(data, variables, page.location.pathname);
+    if (current) for (const { data, variables } of answers(page.document)) {
+      shelves(data, variables, page.location.pathname);
+      talk(data, { variables, url: null, path: page.location.pathname });
+    }
   };
   const batch = readBatch(look, 120, 400);
   const observer = new MutationObserver(() => batch.schedule());
@@ -46,6 +60,13 @@ export function startDesk(page: PageRuntime) {
     look();
     observer.observe(page.document.body, { childList: true, subtree: true });
   });
+}
+
+/** What a chat needs before something can be sent in it: who and what is in it, and the stickers, GIFs and songs. */
+function talk(data: Json, asked: Asked) {
+  for (const [field, value] of Object.entries(data)) if (value && (field in directAnswers || /^xig_igd_stickers|^xfb_ig_audio/.test(field))) {
+    try { handlers[field]?.(value, asked, data); } catch (error) { console.warn("Instagram: an answer did not read", field, error); }
+  }
 }
 
 function read(response: NetResponse) {
@@ -64,7 +85,11 @@ function read(response: NetResponse) {
   }
   if (path.endsWith("/edit_media/")) return tell({ stage: response.status === 200 && reply?.status === "ok" ? "done" : "failed" });
   const { name, variables } = question(response.requestBody);
+  settle(name, variables, response, reply);
   if (/Mutation$/.test(name)) return shelved(name, reply);
+  const asked: Asked = { name, variables, url: new URL(response.url, location.origin), path: location.pathname };
+  if (reply?.data) talk(reply.data, asked);
+  else { const key = failedList(name, asked); if (key?.startsWith("tiles:")) reject(key, "failed"); }
   if (reply?.data) shelves(reply.data, variables, location.pathname);
   if (name !== "PolarisAPILocationSearchQuery") return;
   tell({

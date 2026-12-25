@@ -12,6 +12,7 @@ import { settings } from "./settings.ts";
 import { shelving } from "./shelves.ts";
 import { share } from "./share.ts";
 import { stories } from "./stories.ts";
+import { tray } from "./tray.ts";
 
 interface Toggle extends Call { id: string; code: string; on: boolean }
 
@@ -58,6 +59,7 @@ const loadMore: Command<Call & { list: string }> = ({ document }: CommandContext
 
 export const commands: Record<string, Command<any>> = {
   ...chat,
+  ...tray,
   ...comments,
   ...people,
   ...stories,

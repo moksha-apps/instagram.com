@@ -1,5 +1,6 @@
 package applet
 
+import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -19,19 +20,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.io.File
 import java.util.Calendar
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Someone in a chat. [fbid] is the number Direct knows them by. */
@@ -85,6 +95,12 @@ class Line(row: Entry) {
     val words = Words.of(text)
     val card = row.data.optJSONObject("card")?.let(::Card)
     val files = row.data.optJSONObject("files")
+    val shots = shots(row.data)
+    /** Photos of the same message that did not fit in the answer. */
+    val left = row.data.optInt("left")
+    val spoken = row.data.optJSONObject("voice")?.let(::Spoken)
+    val moving = row.data.optJSONObject("moving")?.let(::Moving)
+    val song = row.data.optJSONObject("song")?.let(::Song)
     val reactions: List<Pair<String, String>> = row.data.optJSONArray("reactions").items { it.optString("e") to it.optString("by") }
     val forwarded = row.data.optBoolean("forwarded")
     val pinned = row.data.optBoolean("pinned")
@@ -94,11 +110,26 @@ class Line(row: Entry) {
     val replyBy: String = row.data.optJSONObject("reply")?.optString("by").orEmpty()
     val replyText: String = row.data.optJSONObject("reply")?.optString("text").orEmpty()
     /** What a quote of it says. */
-    val brief get() = text.ifEmpty { card?.title.orEmpty().ifEmpty { "Attachment" } }
+    val brief get() = text.ifEmpty { card?.title.orEmpty().ifEmpty { when {
+        shots.isNotEmpty() -> if (shots.size > 1) "${shots.size + left} photos and videos" else if (shots[0].video.isEmpty()) "Photo" else "Video"
+        spoken != null -> "Voice message"
+        moving != null -> if (moving.sticker) "Sticker" else "GIF"
+        song != null -> "Song: ${song.title}"
+        else -> "Attachment"
+    } } }
 }
 
-/** Words on their way. [before] holds the messages that were there already, to tell the new one from them. */
-private class Unsent(val key: String, val text: String, val to: Line?, val before: Set<String>) { var state by mutableStateOf(Outcome.CHANGED) }
+/**
+ * A message on its way: words, or one [item], recording or [tile]. [before] holds the messages that were there already when it was sent,
+ * to tell the new one from them. It is null until then.
+ */
+private class Unsent(val key: String, val text: String, val to: Line?, val item: Item? = null, val spoken: Pair<Spoken, File>? = null, val tile: Tile? = null) {
+    var before: Set<String>? = null
+    var state by mutableStateOf(Outcome.CHANGED)
+    var stage by mutableStateOf(if (item != null || spoken != null) "Waiting…" else "Sending…")
+    /** What its message is called when it comes back. */
+    val kind = if (item != null) "media" else if (spoken != null) "voice" else if (tile?.kind == Shelfful.SONG) "song" else if (tile != null) "moving" else "text"
+}
 
 /** A message in its place: whether it opens or ends a run by one person, and the time above it. */
 private class Spot(val line: Line, val first: Boolean, val last: Boolean, val time: String)
@@ -124,6 +155,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     private val gone = mutableStateMapOf<String, Boolean>()
     private var draft = TextFieldState()
     private var count = 0
+    private val files = Mutex()
+    private lateinit var context: Context
     private var closed = false
     private var lit by mutableStateOf("")
 
@@ -135,12 +168,16 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
 
     override fun close(live: Live) {
         closed = true
+        voice?.drop()
+        leave()
         if (editing != null) draft.clearText()
         live.feeds.mute("chat:$real")
         live.feeds.forget("chat:$real")
         live.feeds.drop("chat:$real")
         if (real != address) live.feeds.drop("chat:$address")
     }
+
+    private var leave: () -> Unit = {}
 
     private fun held(live: Live) = live.feeds.lines.getOrPut(real) { HashMap() }
 
@@ -150,11 +187,80 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val edit = editing
         draft.clearText()
         if (edit != null) { editing = null; if (text != edit.text) reword(live, edit, text); return }
-        val item = Unsent("sending ${count++}", text, to, held(live).keys.toSet())
+        add(live, Unsent("sending ${count++}", text, to).also { it.before = held(live).keys.toSet() })
+    }
+
+    private fun add(live: Live, item: Unsent) {
         to = null
         unsent += item
         push(live, item)
     }
+
+    /** Photos and videos go one after another, each as a message of its own, which is also what the website makes of them. */
+    private fun attach(app: App, live: Live) = app.scope.launch {
+        val items = app.items(Make.POST, 10)
+        items.forEachIndexed { at, item -> add(live, Unsent("sending ${count++}", "", to.takeIf { at == 0 }, item)) }
+    }
+
+    private fun record(app: App) = app.scope.launch {
+        when {
+            !app.picker.allow(android.Manifest.permission.RECORD_AUDIO) -> app.tell("To record, let this applet use the microphone in the phone’s settings")
+            closed -> {}
+            else -> { app.speaker.stop(); app.playback.stop(); if (!recorder(app).begin()) app.tell("The microphone is busy or missing") }
+        }
+    }
+
+    private var voice by mutableStateOf<Recorder?>(null)
+    private fun recorder(app: App) = voice ?: Recorder(app.context.applicationContext).also { voice = it }
+
+    /** Hands one file to the website, waits until Instagram has it all, and only then sends it. */
+    private suspend fun deliver(live: Live, item: Unsent): Outcome {
+        val export = Export(context)
+        val room = export.room()
+        try {
+            item.stage = "Preparing…"
+            val file = item.spoken?.second?.let { File(it, "voice.m4a") } ?: item.item!!.let { one ->
+                val ratio = one.width.toFloat() / one.height.coerceAtLeast(1)
+                if (one.film) export.film(one, ratio, Export.rate(listOf(one)).coerceAtMost(3_000_000), room) { item.stage = "Preparing ${(it * 100).toInt()}%" }
+                else export.photo(one, ratio, 0, Export.POST, room)
+            }
+            item.stage = "Uploading…"
+            // The website's phone layout takes photos and nothing else.
+            val photo = item.item?.film == false
+            val work: suspend () -> Outcome = work@{
+                if (photo && item.to != null && !show(live, item.to)) return@work Outcome.FAILED
+                val since = System.currentTimeMillis()
+                val args = JSONObject().put("chat", real)
+                item.to?.let { args.put("reply", it.id) }
+                val lent = live.session.offerFiles(if (photo) PRIMARY else DESK, listOf(file)).single().handle
+                fun taken() = (if (photo) live.feeds.info("attached").value else live.desk.upload.value.optJSONObject("file"))?.takeIf { it.optLong("at") >= since }
+                if (live.actions.submit(if (photo) "attachMedia" else "deskFile", "attach $real", JSONObject(args.toString()).put("files", JSONArray().put(lent)), if (photo) PRIMARY else DESK) != Outcome.DONE) return@work Outcome.FAILED
+                withTimeoutOrNull(if (item.item?.film == true) 120_000 else 60_000) { while (taken() == null) delay(50) }
+                val attached = taken() ?: return@work Outcome.FAILED
+                item.stage = "Sending…"
+                item.before = held(live).keys.toSet()
+                live.actions.submit(if (photo) "sendMedia" else "deskFileSend", "message $real", args.put("media", attached.optString("id")), if (photo) PRIMARY else DESK)
+            }
+            return (if (photo) live.web.at(place, work) else desk(live, work)) ?: Outcome.FAILED
+        } catch (gone: CancellationException) { throw gone } catch (_: Exception) { return Outcome.FAILED } catch (_: OutOfMemoryError) { return Outcome.FAILED }
+        finally { room.deleteRecursively() }
+    }
+
+    private suspend fun place(live: Live, item: Unsent, tile: Tile): Outcome = desk(live) {
+        item.before = held(live).keys.toSet()
+        live.actions.submit("deskTile", "message $real", JSONObject().put("chat", real).put("kind", tile.kind.word).put("query", tile.query).put("id", tile.id).put("file", tile.file).put("title", tile.song?.title.orEmpty()), DESK)
+    } ?: Outcome.FAILED
+
+    /** Runs [work] with this chat open and ready on the website's desktop page, which takes a few seconds the first time. */
+    private suspend fun <T> desk(live: Live, work: suspend () -> T): T? {
+        for (anew in listOf(false, true)) live.desk.use(Place(place.path, desk = true), keep = true, anew = anew) {
+            if (withTimeoutOrNull(20_000) { live.desk.upload.first { it.optString("chat").isNotEmpty() } } == null) null else Done(work())
+        }?.let { return it.value }
+        return null
+    }
+    private class Done<T>(val value: T)
+
+    private fun discard(item: Unsent) { unsent -= item; item.spoken?.second?.deleteRecursively() }
 
     private fun push(live: Live, item: Unsent) {
         item.state = Outcome.CHANGED
@@ -162,17 +268,18 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             val args = JSONObject().put("chat", real).put("text", item.text)
             item.to?.let { args.put("reply", it.id) }
             val target = "message $real"
-            val result = live.web.at(place) { if (item.to == null || show(live, item.to)) live.actions.submit("sendMessage", target, args) else Outcome.FAILED } ?: Outcome.FAILED
+            val result = if (item.item != null || item.spoken != null) files.withLock { deliver(live, item) } else if (item.tile != null) place(live, item, item.tile) else live.web.at(place) { if (item.to == null || show(live, item.to)) live.actions.submit("sendMessage", target, args) else Outcome.FAILED } ?: Outcome.FAILED
             item.state = result
-            if (result == Outcome.DONE) { withTimeoutOrNull(4_000) { while (!arrived(live, item)) delay(50) }?.let { unsent -= item } }
-            else if (closed) {
-                if (result == Outcome.FAILED && draft.text.isEmpty()) draft.setTextAndPlaceCursorAtEnd(item.text)
-                live.actions.tell(if (result == Outcome.FAILED) "Your message wasn’t sent. It’s kept in the chat." else "A message was not confirmed by Instagram", null) {}
+            if (result == Outcome.DONE) { withTimeoutOrNull(4_000) { while (!arrived(live, item)) delay(50) }?.let { discard(item) } }
+            if (closed) item.spoken?.second?.deleteRecursively()
+            if (result != Outcome.DONE && closed) {
+                if (result == Outcome.FAILED && draft.text.isEmpty() && item.text.isNotEmpty()) draft.setTextAndPlaceCursorAtEnd(item.text)
+                live.actions.tell(if (result == Outcome.FAILED) if (item.text.isEmpty()) "What you sent in a chat didn’t go through" else "Your message wasn’t sent. It’s kept in the chat." else "A message was not confirmed by Instagram", null) {}
             }
         }
     }
 
-    private fun arrived(live: Live, item: Unsent) = held(live).values.any { it.mine && it.id !in item.before && it.text.trim() == item.text }
+    private fun arrived(live: Live, item: Unsent) = item.before?.let { before -> held(live).values.any { it.mine && it.id !in before && (if (item.kind == "text") it.text.trim() == item.text else it.kind == item.kind) } } == true
 
     /** The website keeps only the messages near its own scroll, so it is brought to this one before it is touched. */
     private suspend fun show(live: Live, line: Line) = live.actions.view("showMessage", "show ${line.id}", JSONObject().put("chat", real).put("id", line.id))
@@ -210,6 +317,10 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
 
     @Composable
     override fun Draw(app: App, live: Live) {
+        context = app.context.applicationContext
+        leave = app.speaker::stop
+        val front = LocalFront.current && !app.away
+        LaunchedEffect(front) { if (!front) { app.speaker.pause(); voice?.end() } }
         remember { live.feeds.drafts.getOrPut(address) { draft }.also { draft = it } }
         val named = live.feeds.info("chat:$address").value
         LaunchedEffect(named) { named?.optString("key")?.takeIf { it.isNotEmpty() && it != real }?.let { live.feeds.forget("chat:$real"); real = it } }
@@ -241,7 +352,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                 val late = late(older)
                 when {
                     spots.isNotEmpty() || waiting.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(vertical = 12.dp), reverseLayout = true) {
-                        items(waiting, { it.key }, { "unsent" }) { Waiting(live, it, talk, me) }
+                        items(waiting, { it.key }, { "unsent" }) { Waiting(app, live, it, talk, me) }
                         val read = spots.firstOrNull { it.line.mine && it.line.kind != "system" }?.line?.takeIf { it === newest && talk != null && !talk.group && saw(talk, it) }
                         if (read != null && waiting.isEmpty()) item("seen") { Label("Seen", Modifier.fillMaxWidth().padding(end = 18.dp, top = 2.dp), 12, colors.quiet, align = TextAlign.End) }
                         items(spots, { it.line.id }, { if (it.line.kind == "system") "system" else "line" }) { spot -> One(app, live, talk, spot, me, answer) { id -> scope.launch { jump(app, spots, id) } } }
@@ -260,7 +371,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                     Label("Latest", Modifier.padding(start = 8.dp), 14, colors.onAction, FontWeight.SemiBold)
                 }
             }
-            if (ask) Asked(app, talk) else Bar(live, talk, me, focus)
+            if (ask) Asked(app, talk) else Bar(app, live, talk, me, focus, lines.any { it.kind != "system" })
         }
     }
 
@@ -337,10 +448,10 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                         if (spot.first && talk?.group == true && by != null) Label(by.name, Modifier.padding(start = 12.dp, bottom = 2.dp), 12, colors.quiet, lines = 1)
                         val marks = listOfNotNull("Pinned".takeIf { line.pinned }, "Forwarded".takeIf { line.forwarded })
                         if (marks.isNotEmpty()) Label(marks.joinToString(" · "), Modifier.padding(horizontal = 12.dp, vertical = 2.dp), 12, colors.quiet)
-                        if (line.replyTo.isNotEmpty()) Quote(line.replyBy, line.replyText, talk, me) { jump(line.replyTo) }
+                        if (line.replyTo.isNotEmpty()) Quote(line.replyBy, line.replyText.ifEmpty { held(live)[line.replyTo]?.brief.orEmpty() }, talk, me) { jump(line.replyTo) }
                         val menu = { if (!ask) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.show { Options(app, live, talk, line, me, answer) } } }
-                        Bubble(app, line, spot, Modifier.combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Message options", onLongClick = menu,
-                            onDoubleClick = { if (!ask) feel(live, line, me, FACES[0]) }) { line.card?.to?.takeIf(String::isNotEmpty)?.let(app::link) ?: if (line.kind == "other") app.reveal(place, talk?.title ?: "Chat") else Unit })
+                        Bubble(app, line, spot) { tap -> Modifier.combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Message options", onLongClick = menu,
+                            onDoubleClick = { if (!ask) feel(live, line, me, FACES[0]) }) { tap?.invoke() ?: line.card?.to?.takeIf(String::isNotEmpty)?.let(app::link) ?: if (line.kind == "other") app.reveal(place, talk?.title ?: "Chat") else Unit } }
                         Felt(app, talk, line, me)
                         val note = when (line.id) { in reworded -> "Saving…"; else -> if (line.edited) "Edited" else "" }
                         if (note.isNotEmpty()) Label(note, Modifier.padding(horizontal = 12.dp, vertical = 2.dp), 12, colors.quiet)
@@ -351,13 +462,18 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     }
 
     @Composable
-    private fun Bubble(app: App, line: Line, spot: Spot, touch: Modifier) {
+    private fun Bubble(app: App, line: Line, spot: Spot, touching: @Composable ((() -> Unit)?) -> Modifier) {
+        val touch = touching(null)
         val shape = shape(line.mine, spot.first, spot.last)
         val fill = if (line.mine) colors.action else colors.field
         val text = reworded[line.id] ?: line.text
         val card = line.card
         val pic = line.files?.optString("u").orEmpty()
         when {
+            line.shots.isNotEmpty() -> Shots(line, shape) { at -> touching { app.open(MediaScreen(asPost(line.id, line.shots), at)) } }
+            line.spoken != null -> SpokenRow(app.speaker, line.id, line.spoken, if (line.mine) colors.onAction else colors.strong, Modifier.width(240.dp).clip(shape).background(fill).then(touch))
+            line.moving != null -> MovingPicture(line.moving.url, 480, Modifier.width(if (line.moving.sticker) 140.dp else 200.dp).aspectRatio(line.moving.ratio).then(touch), if (line.moving.sticker) RectangleShape else shape, line.moving.alt.ifEmpty { line.brief })
+            line.song != null -> SongRow(app.speaker, line.id, line.song, Modifier.width(260.dp).clip(shape).background(colors.field).then(touch).padding(start = 10.dp, top = 8.dp, bottom = 8.dp))
             card != null -> Column(horizontalAlignment = if (line.mine) Alignment.End else Alignment.Start) {
                 Column(Modifier.width(240.dp).clip(shape).background(colors.field).then(touch)) {
                     if (card.title.isNotEmpty()) Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -378,6 +494,26 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             else -> Box(Modifier.clip(shape).background(fill).then(touch).padding(horizontal = 14.dp, vertical = 9.dp)) {
                 if (line.mine) Label(text.ifEmpty { "Open this message on Instagram" }, size = 16, color = colors.onAction, height = 22f)
                 else Linked(if (text == line.text && text.isNotEmpty()) line.words else Words.of(text.ifEmpty { "Open this message on Instagram" }), 16, 22f) { app.link(it) }
+            }
+        }
+    }
+
+    /** One photo keeps its own shape. Several stand in rows of two, and the fourth says how many more there are. */
+    @Composable
+    private fun Shots(line: Line, shape: RoundedCornerShape, touch: @Composable (Int) -> Modifier) {
+        val all = line.shots
+        val single = all.size == 1
+        Column(Modifier.width(if (single && all[0].ratio < 1f) 200.dp else 240.dp).clip(shape), Arrangement.spacedBy(2.dp)) {
+            for (row in all.take(4).chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (shot in row) {
+                    val at = all.indexOf(shot)
+                    val more = if (at == 3) all.size + line.left - 4 else 0
+                    Box(touch(at).weight(1f).aspectRatio(if (single) shot.ratio.coerceIn(.6f, 1.91f) else row.size.toFloat()), Alignment.Center) {
+                        Picture(shot.url(640), 640, Modifier.fillMaxSize(), label = (if (shot.video.isEmpty()) "Photo" else "Video") + if (single) "" else ", ${at + 1} of ${all.size + line.left}")
+                        if (more > 0) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0x99000000)), Alignment.Center) { Label("+$more", size = 24, color = androidx.compose.ui.graphics.Color.White, weight = FontWeight.SemiBold) }
+                        else if (shot.video.isNotEmpty()) FilmMark()
+                    }
+                }
             }
         }
     }
@@ -450,16 +586,28 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     }
 
     @Composable
-    private fun Waiting(live: Live, item: Unsent, talk: Talk?, me: String) = Column(Modifier.fillMaxWidth().padding(start = 60.dp, end = 12.dp, top = 6.dp), horizontalAlignment = Alignment.End) {
+    private fun Waiting(app: App, live: Live, item: Unsent, talk: Talk?, me: String) = Column(Modifier.fillMaxWidth().padding(start = 60.dp, end = 12.dp, top = 6.dp), horizontalAlignment = Alignment.End) {
         item.to?.let { Quote(it.by, it.brief, talk, me) {} }
-        Box(Modifier.graphicsLayer { alpha = if (item.state == Outcome.CHANGED) .6f else 1f }.clip(shape(true, true, true)).background(colors.action).padding(horizontal = 14.dp, vertical = 9.dp)) { Label(item.text, size = 16, color = colors.onAction, height = 22f) }
+        val soft = Modifier.graphicsLayer { alpha = if (item.state == Outcome.CHANGED) .6f else 1f }
+        val shape = shape(true, true, true)
+        when {
+            item.item != null -> Box(soft.width(if (item.item.width < item.item.height) 200.dp else 240.dp).aspectRatio((item.item.width.toFloat() / item.item.height.coerceAtLeast(1)).coerceIn(.6f, 1.91f)).clip(shape), Alignment.Center) {
+                Image(remember(item) { item.item.thumb.asImageBitmap() }, "Your ${if (item.item.film) "video" else "photo"}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (item.item.film) FilmMark()
+            }
+            item.spoken != null -> SpokenRow(app.speaker, item.key, item.spoken.first, colors.onAction, soft.width(240.dp).clip(shape).background(colors.action))
+            item.tile?.song != null -> SongRow(app.speaker, item.key, item.tile.song, soft.width(260.dp).clip(shape).background(colors.field).padding(start = 10.dp, top = 8.dp, bottom = 8.dp))
+            item.tile?.kind == Shelfful.GIF -> Flicker(item.tile.url, 240, soft.width(200.dp).aspectRatio(item.tile.ratio).clip(shape), item.tile.alt.ifEmpty { "GIF" })
+            item.tile != null -> Picture(item.tile.url, 224, soft.width(140.dp).aspectRatio(item.tile.ratio), label = item.tile.alt.ifEmpty { "Sticker" }, back = androidx.compose.ui.graphics.Color.Transparent, fit = true)
+            else -> Box(soft.clip(shape).background(colors.action).padding(horizontal = 14.dp, vertical = 9.dp)) { Label(item.text, size = 16, color = colors.onAction, height = 22f) }
+        }
         when (item.state) {
-            Outcome.CHANGED -> Label("Sending…", Modifier.padding(horizontal = 6.dp, vertical = 2.dp), 12, colors.quiet)
+            Outcome.CHANGED -> Label(item.stage, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), 12, colors.quiet)
             Outcome.DONE -> Label("Sent", Modifier.padding(horizontal = 6.dp, vertical = 2.dp), 12, colors.quiet)
-            Outcome.UNSURE -> Label("Not confirmed. Check the chat before you send it again.", Modifier.clickable { unsent -= item }.padding(horizontal = 6.dp, vertical = 2.dp), 12, colors.quiet)
+            Outcome.UNSURE -> Label("Not confirmed. Check the chat before you send it again.", Modifier.clickable { discard(item) }.padding(horizontal = 6.dp, vertical = 2.dp), 12, colors.quiet)
             Outcome.FAILED -> {
                 Label("Not sent", Modifier.padding(horizontal = 6.dp, vertical = 2.dp), 12, colors.danger)
-                Row { Pill("Discard", quiet = true) { unsent -= item }; Pill("Send again", Modifier.padding(start = 8.dp)) { push(live, item) } }
+                Row { Pill("Discard", quiet = true) { discard(item) }; Pill("Send again", Modifier.padding(start = 8.dp)) { push(live, item) } }
             }
         }
     }
@@ -478,7 +626,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     }
 
     @Composable
-    private fun Bar(live: Live, talk: Talk?, me: String, focus: FocusRequester) {
+    private fun Bar(app: App, live: Live, talk: Talk?, me: String, focus: FocusRequester, begun: Boolean) {
         val edge = colors.divider
         val size by remember { derivedStateOf { draft.text.trim().length } }
         LaunchedEffect(editing) { if (editing != null) { delay(220); runCatching { focus.requestFocus() } } }
@@ -493,12 +641,22 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                 }
                 Tap(Icons.Close, "Cancel", size = 16.dp, tint = colors.quiet) { back() }
             }
-            Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(colors.field).heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 10.dp), Alignment.CenterStart) {
-                    Typing(draft, "Message", Modifier.fillMaxWidth(), 5, focus = focus)
+            val recorder = voice
+            if (recorder?.active == true) {
+                LaunchedEffect(recorder.on) { recorder.listen() }
+                return@Column VoiceBar(app.speaker, recorder) { app.speaker.stop(); recorder.take()?.let { add(live, Unsent("sending ${count++}", "", to, spoken = it)) } }
+            }
+            // The website takes files, stickers and songs only in a chat that has begun, and while Instagram takes messages at all.
+            val rich = begun && editing == null && talk?.refused.let { it == null || it == 0 }
+            Row(Modifier.padding(start = if (rich) 4.dp else 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+                if (rich) Tap(Icons.Photo, "Send photos or videos") { attach(app, live) }
+                Row(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(colors.field).heightIn(min = 44.dp).padding(start = 16.dp, end = if (rich) 0.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Typing(draft, "Message", Modifier.weight(1f).padding(vertical = 10.dp), 5, focus = focus)
+                    if (rich) Tap(Icons.Smile, "Stickers, GIFs and songs", tint = colors.quiet) { app.show { TileSheet(app, live, real, { work -> desk(live, work) }) { tile -> app.hide(); add(live, Unsent("sending ${count++}", "", null, tile = tile)) } } }
                 }
                 val ready = size in 1..LONGEST
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (rich && size == 0) Tap(Icons.Mic, "Record a voice message", tint = colors.action) { record(app) }
+                else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     if (size > LONGEST - 100) Label((LONGEST - size).toString(), size = 12, color = if (size > LONGEST) colors.danger else colors.quiet)
                     Tap(if (editing != null) Icons.Check else Icons.ArrowUp, if (editing != null) "Save message" else "Send message", Modifier.graphicsLayer { alpha = if (ready) 1f else .35f }, colors.action) { if (ready) send(live) }
                 }

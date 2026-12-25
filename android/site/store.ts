@@ -33,22 +33,24 @@ const lists = new Map<string, List>();
 const told = new Map<string, string>();
 let runs = 0;
 let page: PageRuntime | null = null;
+let first = true;
 let names = { list: "timeline", rows: "batch" };
 
 /** The desktop page has lists of its own, since a feed belongs to one page. */
 export function connect(runtime: PageRuntime, desk = false) {
   page = runtime;
+  first = !desk;
   if (desk) names = { list: "deskTimeline", rows: "deskBatch" };
 }
 
-/** Publishes one record of its own. The same value twice is sent once. It is always one row, so an album may lose its last pages here. */
+/** Publishes one record of its own, from the first page only. The same value twice is sent once. It is always one row, so an album may lose its last pages here. */
 export function info(key: string, { rest, ...value }: Json) {
   const encoded = JSON.stringify(value);
   if (told.get(key) === encoded) return;
   told.delete(key);
   told.set(key, encoded);
   if (told.size > LISTS_MAX) told.delete(told.keys().next().value!);
-  page?.feed("info", key).set(value);
+  if (first) page?.feed("info", key).set(value);
 }
 
 export const replies = (key: string) => lists.get(key)?.replies ?? 0;
@@ -59,7 +61,7 @@ function open(key: string, first = ""): List {
   lists.delete(key);
   lists.set(key, fresh);
   // Stories and searches come in numbers and are read once, so they go before the lists of a whole page.
-  if (lists.size > LISTS_MAX) lists.delete([...lists.keys()].find(name => name !== key && /^(story|highlight|search|thread|recipients):/.test(name)) ?? lists.keys().next().value!);
+  if (lists.size > LISTS_MAX) lists.delete([...lists.keys()].find(name => name !== key && /^(story|highlight|search|thread|recipients|tiles):/.test(name)) ?? lists.keys().next().value!);
   return fresh;
 }
 

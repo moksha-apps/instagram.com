@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
             is SessionSignal.Website -> if (signal.context == PRIMARY) {
                 app.away = signal.visible
                 live.account.visiting = signal.visible
-                if (signal.visible) app.playback.stop()
+                if (signal.visible) { app.speaker.pause(); app.playback.stop() }
                 when (live.account.phase) {
                     Phase.READY -> { live.account.cover(); if (!signal.visible) live.web.returned() }
                     Phase.STUCK -> if (!signal.visible) live.account.retry()
@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        app.speaker.pause()
         app.playback.stop()
         app.live?.account?.let { if (it.phase == Phase.READY) it.cover() }
         super.onStop()
@@ -116,6 +117,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         scope.cancel()
+        app.speaker.stop()
         app.playback.release()
         session?.close()
         super.onDestroy()
