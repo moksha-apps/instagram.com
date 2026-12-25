@@ -214,8 +214,8 @@ export const desk: Record<string, Command<any>> = {
     const right = () => mate(args.handle)?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked === args.on;
     return work(args, [{ op: "click", target: { css: "button :is(span, div)", text: args.handle, exact: true }, ...SOON }], () => still(right() ? "right" : ""), right);
   },
-  /** The window of a post that is edited has a Done of its own, which would save the post and close it. */
-  deskInvited: ({ document }: CommandContext, args: Call) => work(args, [word(PEOPLE, "Done")], () => shows(document, MATES) && !shows(document, PEOPLE)),
+  /** The window of a post that is edited has a Done of its own, which would save the post and close it. The field must not keep the focus, or the list opens again. */
+  deskInvited: ({ document }: CommandContext, args: Call) => work(args, [word(PEOPLE, "Done"), { op: "blur", target: { css: MATES } }], () => shows(document, MATES) && !shows(document, PEOPLE)),
 
   /** Names one person at a point of the photo that is shown, after moving on by [turns] photos. */
   deskTag: ({ document }: CommandContext, args: Call & { turns: number; x: number; y: number; handle: string }) => {

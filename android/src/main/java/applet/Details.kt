@@ -68,8 +68,21 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
                     }
                     Typing(draft.words, "Write a caption", Modifier.weight(1f).padding(start = 12.dp, top = 4.dp).heightIn(min = 84.dp), lines = 9, top = true)
                 }
-                Label("${WORDS - size}", Modifier.align(Alignment.End).padding(end = 16.dp, bottom = 8.dp), 13, if (size > WORDS) colors.danger else colors.quiet)
-                Status()
+                // In the line of the count, so the rows below stay where they are when it goes.
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (sending?.stage == Stage.PREPARING) {
+                        Ring(size = 16.dp)
+                        Label("Getting ${if (draft.items.size > 1) "the files" else if (draft.reel) "the video" else "the photo"} ready", Modifier.padding(start = 10.dp), 13, colors.quiet)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Label("${WORDS - size}", Modifier, 13, if (size > WORDS) colors.danger else colors.quiet)
+                }
+                sending?.takeIf { it.stage == Stage.FAILED }?.let { now ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Label(now.problem, Modifier.weight(1f), 15, colors.danger)
+                        Pill("Try again", quiet = true) { now.start() }
+                    }
+                }
                 Divider()
                 if (draft.items.any { !it.film }) {
                     val count = draft.items.sumOf { it.people.size }
@@ -96,24 +109,6 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
         override val excuse = "Getting your files ready first"
         override suspend fun places(words: String) = sending?.places(words)
     }
-
-    /** How far the files are. Sharing does not wait for this. */
-    @Composable
-    private fun Status() {
-        val now = sending ?: return
-        when (now.stage) {
-            Stage.PREPARING -> Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Ring(size = 18.dp)
-                Label("Getting ${if (draft.items.size > 1) "the files" else if (draft.reel) "the video" else "the photo"} ready", Modifier.padding(start = 10.dp), 14, colors.quiet)
-            }
-            Stage.FAILED -> Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Label(now.problem, Modifier.weight(1f), 15, colors.danger)
-                Pill("Try again", quiet = true) { sending?.start() }
-            }
-            else -> Unit
-        }
-    }
-
 }
 
 /** A row that leads to a page of its own, with what is chosen there now. */

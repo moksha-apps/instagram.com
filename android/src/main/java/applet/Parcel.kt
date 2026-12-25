@@ -184,7 +184,12 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
     private fun finish(code: String) {
         progress = 1f
         stage = Stage.DONE
-        live.account.self?.let { live.web.outdate(Site.profile(it.handle)) }
+        live.account.self?.let {
+            val mine = Site.profile(it.handle)
+            live.web.outdate(mine)
+            // It may have been shared from there, and nothing else would load that page again while it is shown.
+            if (live.web.wants.value.path == mine.path) live.actions.scope.launch { live.actions.refresh(live.feeds.follow(mine.list), mine) }
+        }
         app.outbox.ended(this, code)
     }
 
