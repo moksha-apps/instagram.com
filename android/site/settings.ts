@@ -3,7 +3,7 @@ import { pictures } from "./compose.ts";
 import { locate } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { info } from "./store.ts";
-import { text, type Json } from "./values.ts";
+import type { Json } from "./values.ts";
 
 /** Which question saves a setting, whether it asks for the wanted value, and whether the answer says that Instagram has it. */
 interface Saved { question: RegExp; asks: (variables: Json, wanted: boolean | string, body: URLSearchParams) => boolean; has: (reply: Json, variables: Json) => boolean }
@@ -13,19 +13,18 @@ interface Switch extends Saved { label: string; nth?: number; confirm?: { on: st
 interface Choice extends Saved { ask: string; values: string[]; confirm?: string }
 type Control = Switch | Choice;
 
-/** Most settings are one named value. Some switches say the opposite of what is stored, so a switch is told by its name and its value by the answer. */
-const stored = (names: string): Saved => ({
+/** Most settings are one named value, which a switch shows as it is stored. The answer repeats the value that Instagram kept. */
+const stored = (id: string): Saved => ({
   question: /Settings2Update\w+StorageMutation$/,
-  asks: ({ storage_id, value }, wanted) => text(storage_id, 200).includes(names) && (typeof wanted === "boolean" ? typeof value === "boolean" : String(value) === wanted),
-  has: ({ data }, { value }) => [data?.xdt_api__v1__settings__set_bool, data?.xdt_api__v1__settings__set_string].some(kept => kept && kept.value === value),
+  asks: ({ storage_id, value }, wanted) => storage_id === id && value === wanted,
+  has: ({ data }, { value }) => [data?.xdt_api__v1__settings__set_bool, data?.xdt_api__v1__settings__set_string].some(kept => kept?.value === value && !kept.error_name_value),
 });
-const fine = ({ data }: Json) => Object.values<Json>(data ?? {}).some(value => value && typeof value === "object" && value.success !== false && value.status !== "fail");
 const PEOPLE = ["everyone", "people_you_follow", "off"];
 
 /** Every page of settings the applet draws itself, by its address, with the controls it holds. */
 const PAGES: Record<string, Record<string, Control>> = {
   "/accounts/settings/v2/account_privacy": { private: { label: "Private profile", confirm: { on: "Switch to private", off: "Switch to public" }, ...stored("account_privacy_setting") } },
-  "/accounts/activity_status": { active: { label: "", question: /ActivityStatus\w*Mutation$/, asks: ({ disabled }, wanted) => Number(disabled) === (wanted ? 0 : 1), has: fine } },
+  "/accounts/activity_status": { active: { label: "", question: /ActivityStatus\w*Mutation$/, asks: ({ disabled }, wanted) => disabled === (wanted ? 0 : 1), has: ({ data }) => data?.xig_set_presence_disabled?.status === true } },
   "/accounts/settings/v2/tags_and_mentions": {
     tag: { ask: "Who can tag you", values: PEOPLE, ...stored("tags_mentions_who_can_tag") },
     mention: { ask: "Who can @mention you", values: PEOPLE, ...stored("tags_mentions_who_can_mention") },
@@ -35,7 +34,7 @@ const PAGES: Record<string, Record<string, Control>> = {
     stories: { label: "Story shares", ...stored("allow_story_sharing_in_messages") },
     posts: { label: "Posts and reels to stories", ...stored("allow_post_and_reel_sharing_to_stories") },
     reposts: { label: "Reposts on posts and reels", ...stored("allow_reposts_on_posts_and_reels") },
-    embeds: { ask: "Website embeds", values: ["1", "2"], ...stored("") },
+    embeds: { ask: "Website embeds", values: ["1", "2"], ...stored("allow_website_embeds") },
     products: { label: "Allow your reels and posts to be featured with products", ...stored("allow_requests_to_feature_your_posts_in_shops") },
     approveProducts: { label: "Automatically approve featured content requests", ...stored("featured_content_approval_mode") },
   },
@@ -53,7 +52,7 @@ const PAGES: Record<string, Record<string, Control>> = {
     write: { ask: "Who can send you message requests", values: ["everyone", "people_i_may_know", "nobody"], ...stored("message_reachability_one_on_one_message") },
     group: { ask: "Who can add you to group chats", values: ["everyone", "people_i_follow"], ...stored("message_reachability_group_message") },
   },
-  "/accounts/accessibility": { motion: { label: "Reduce motion", question: /AccessibilitySection\w*Mutation$/, asks: ({ input }, wanted) => input?.is_enabled === wanted, has: fine } },
+  "/accounts/accessibility": { motion: { label: "Reduce motion", question: /AccessibilitySection\w*Mutation$/, asks: ({ input }, wanted) => input?.is_enabled === wanted, has: ({ data }, { input }) => data?.set_is_reduce_motion_setting_enabled_user?.user?.is_reduce_motion_setting_enabled === input.is_enabled } },
 };
 
 const EDIT = "/accounts/edit";
