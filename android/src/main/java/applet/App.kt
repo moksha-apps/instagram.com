@@ -50,7 +50,7 @@ class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: (
 /** What the applet holds while one session is open. */
 @Stable
 class Live(app: App, val session: Session, scope: CoroutineScope, floor: android.widget.FrameLayout) {
-    val account: Account = Account(session, scope, { app.closeWebsite() }) { app.forget() }
+    val account: Account = Account(session, scope, { app.closeWebsite() }, app::belongs) { app.forget() }
     val desk = Desk(session, account, scope, floor)
     val feeds = Feeds(session, account, desk.proof, scope)
     val web = WebPage(session, account, scope, feeds::known)
@@ -173,6 +173,16 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         question = null
         toast = null
         visits.clear()
+    }
+
+    /** Empties the stored pictures and films when they are not [owner]'s. The account can also change while the applet is closed. */
+    fun belongs(owner: String?) {
+        val store = context.getSharedPreferences("media", Context.MODE_PRIVATE)
+        val name = owner?.let(::ownerKey).orEmpty()
+        if (store.getString("owner", null) == name) return
+        playback.forget()
+        images.forget()
+        store.edit().putString("owner", name).apply()
     }
 
     fun end() {

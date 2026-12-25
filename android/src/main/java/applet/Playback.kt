@@ -229,6 +229,8 @@ class Playback(private val context: Context) {
     fun forget() {
         stop()
         places.clear()
+        // Films of an earlier run are only known once the store is open.
+        source
         cache?.let { kept -> kept.keys.toList().forEach { runCatching { kept.removeResource(it) } } }
     }
 

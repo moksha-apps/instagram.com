@@ -26,7 +26,7 @@ enum class Phase { STARTING, SIGN_IN, READY, STUCK }
  * Every move of the website ends the proof. [proof] is 0 without one and a new number with each fresh one, so
  * whatever reads private data collects it and starts again on each number.
  */
-class Account(private val session: Session, private val scope: CoroutineScope, private val signedIn: suspend () -> Unit, private val changed: () -> Unit) {
+class Account(private val session: Session, private val scope: CoroutineScope, private val signedIn: suspend () -> Unit, private val belongs: (String?) -> Unit, private val changed: () -> Unit) {
     var phase by mutableStateOf(Phase.STARTING)
         private set
     var self by mutableStateOf<Self?>(null)
@@ -56,7 +56,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                     if (state !is FeedState.Rows) return@collectLatest
                     when (state.items.singleOrNull()?.value?.optJSONObject("value")?.optString("phase")) {
                         "ready" -> { if (phase == Phase.SIGN_IN) signedIn(); prove() }
-                        "signin" -> { forget(); phase = Phase.SIGN_IN }
+                        "signin" -> { forget(); belongs(null); phase = Phase.SIGN_IN }
                     }
                 }
             }
@@ -101,6 +101,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         misses = 0
         val before = self
         if (before != null && before.id != found.id) forget()
+        if (before?.id != found.id) belongs(found.id)
         self = found
         phase = Phase.READY
         covered = false
