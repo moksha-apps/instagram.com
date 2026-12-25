@@ -25,9 +25,11 @@ function dispatch(data: Json, asked: Asked) {
 function read(response: NetResponse) {
   const { name, variables } = question(response.requestBody);
   const asked: Asked = { name, variables, url: new URL(response.url, location.origin), path: location.pathname, form: new URLSearchParams(response.requestBody) };
-  let reply: any = null;
-  if (response.status === 200) try { reply = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
-  const proven = settle(name, variables, response, reply);
+  let whole: any = null;
+  try { whole = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
+  // An error can still hold a result, and then it is no clear no.
+  const proven = settle(name, variables, response, whole);
+  const reply = response.status === 200 ? whole : null;
   asked.denied = denies(reply);
   if (/Mutation$/.test(name)) {
     if (/StoriesV\d+SeenMutation$/.test(name)) info("seen", { id: id(variables.reelMediaId), at: Date.now() });
