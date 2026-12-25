@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.client.Codec
+import computer.nirvana.moksha.contracts.FailureCode
 import computer.nirvana.moksha.runtime.Submission
 import computer.nirvana.moksha.sdk.Session
 import java.util.UUID
@@ -191,7 +192,8 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
         begun += identity.submissionId
         if (!journal.open(owner, identity)) return Outcome.FAILED
         if (owner() != owner) { withContext(NonCancellable) { journal.close(owner, identity) }; return Outcome.FAILED }
-        val status = try { session.perform(identity, args.put("owner", owner), Json).await().status } catch (_: ClientFailure) { "uncertain" }
+        args.put("owner", owner)
+        val status = send(identity, args) ?: if (cleared(owner, identity)) send(identity, args) ?: "cancelled" else "cancelled"
         val outcome = when (status) {
             "confirmed" -> Outcome.DONE
             "cancelled", "rejected" -> Outcome.FAILED
@@ -201,20 +203,34 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
         return outcome
     }
 
+    /** How [identity] ended. Null when an older write for its target, never cleared, held it back: then nothing was sent. */
+    private suspend fun send(identity: Submission, args: JSONObject): String? =
+        try { session.perform(identity, args, Json).await().status }
+        catch (failure: ClientFailure) { if (failure.code == FailureCode.conflict) null else "uncertain" }
+
+    /** Clears what is left of older writes for the target of [next], such as one the applet was closed in the middle of. */
+    private suspend fun cleared(owner: String, next: Submission): Boolean {
+        val old = journal.left(owner).filter { it.context == next.context && it.command == next.command && it.target == next.target && it.submissionId != next.submissionId }
+        for (identity in old) if (reviewed(identity)) journal.close(owner, identity)
+        return old.isNotEmpty()
+    }
+
     /** Clears a finished write, which would otherwise hold back the next one for its target. While Instagram moves its page, the account has to be proven again first. */
     private suspend fun reviewed(identity: Submission): Boolean {
         repeat(10) {
-            if (runCatching { session.markReviewed(identity) }.isSuccess) return true
+            // One that was refused before it began left nothing to clear.
+            if (runCatching { session.markReviewed(identity) }.isSuccess || runCatching { session.lookup(identity) }.let { it.isSuccess && it.getOrNull() == null }) return true
             delay(100)
         }
         return false
     }
 
-    /** Runs one [view], and gives it up when nobody waits for it any more. */
-    private suspend fun read(identity: Submission, args: JSONObject): String {
+    /** Runs one [view], and gives it up when nobody waits for it any more. Null as in [send]. */
+    private suspend fun read(identity: Submission, args: JSONObject): String? {
         val action = session.perform(identity, args, Json)
-        try { return action.await().status }
-        catch (left: CancellationException) { withContext(NonCancellable) { withTimeoutOrNull(1_000) { runCatching { action.cancel(); action.await() } }; reviewed(identity) }; throw left }
+        return try { action.await().status }
+        catch (failure: ClientFailure) { if (failure.code == FailureCode.conflict) null else "uncertain" }
+        catch (left: CancellationException) { withContext(NonCancellable) { withTimeoutOrNull(1_000) { runCatching { action.cancel(); action.await() } } }; throw left }
     }
 
     /** Moves the website without changing anything there, so a lost answer needs no care. */
@@ -222,8 +238,16 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
         val owner = owner() ?: return false
         val before = revision(command, target, context).ifEmpty { return false }
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
-        val status = try { read(identity, args.put("owner", owner)) } catch (_: ClientFailure) { "uncertain" }
-        if (status != "confirmed") reviewed(identity)
+        begun += identity.submissionId
+        if (!journal.open(owner, identity, quiet = true)) return false
+        args.put("owner", owner)
+        var status: String? = null
+        try { status = read(identity, args) ?: if (cleared(owner, identity)) read(identity, args) else null }
+        finally {
+            // Moksha keeps every result until it is cleared, and takes no more commands when too many are left.
+            val clearing = base.launch { if (reviewed(identity)) journal.close(owner, identity) }
+            if (status != "confirmed") withContext(NonCancellable) { clearing.join() }
+        }
         return status == "confirmed"
     }
 
@@ -286,9 +310,9 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
                 if (identity.submissionId in begun) continue
                 // The desktop page is closed now, so nobody can say how something sent from it ended.
                 val status = if (identity.context == DESK) "uncertain".takeIf { identity.command in SENDS } else try { session.lookup(identity)?.status } catch (_: ClientFailure) { continue }
-                if (status == "uncertain") unknown++
-                runCatching { session.markReviewed(identity) }
-                journal.close(owner, identity)
+                if (status == "uncertain" && journal.mention(owner, identity)) unknown++
+                // On the desktop page it can only be cleared while that is open. The next write there does it.
+                if (identity.context != DESK && reviewed(identity)) journal.close(owner, identity)
             }
             if (unknown > 0) tell("Your last action was not confirmed by Instagram", null) {}
         }

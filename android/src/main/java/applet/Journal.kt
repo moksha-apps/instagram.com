@@ -11,16 +11,24 @@ import org.json.JSONObject
 /** A name for what is stored for one account, which does not say whose it is. */
 fun ownerKey(owner: String) = MessageDigest.getInstance("SHA-256").digest(owner.toByteArray()).joinToString("") { "%02x".format(it) }
 
-/** Writes on their way to Instagram, by account. It holds identifiers only: no text and no names. */
+/** What the website was asked to do and has not been cleared yet, by account. It holds identifiers only: no text and no names. */
 class Journal(private val session: Session) {
     private val lock = Mutex()
 
-    suspend fun open(owner: String, identity: Submission): Boolean = change(OPERATIONS, owner) {
+    /** A [quiet] one changes nothing on Instagram, so the reader never hears of it. */
+    suspend fun open(owner: String, identity: Submission, quiet: Boolean = false): Boolean = change(OPERATIONS, owner) {
         it.put(identity.submissionId, JSONObject().put("context", identity.context).put("command", identity.command).put("target", identity.target)
-            .put("attempt", identity.attemptId).put("revision", identity.beforeRevision))
+            .put("attempt", identity.attemptId).put("revision", identity.beforeRevision).put("told", quiet))
     }
 
     suspend fun close(owner: String, identity: Submission) { change(OPERATIONS, owner) { it.remove(identity.submissionId) } }
+
+    /** Notes that the reader has been told about [identity]. False when that was so already. */
+    suspend fun mention(owner: String, identity: Submission): Boolean {
+        var first = false
+        change(OPERATIONS, owner) { stored -> stored.optJSONObject(identity.submissionId)?.let { first = !it.optBoolean("told"); it.put("told", true) } }
+        return first
+    }
 
     suspend fun left(owner: String): List<Submission> = lock.withLock {
         val stored = read(OPERATIONS, owner) ?: return emptyList()
