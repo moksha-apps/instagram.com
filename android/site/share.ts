@@ -74,7 +74,7 @@ export const share: Record<string, Command<any>> = {
   },
 
   /** Sends the post of the open sheet to one person, whose row is listed there now, with a few words when given. */
-  share: ({ document }: CommandContext, args: Call & { id: string; fbid: string; handle: string; code: string; text: string }) => {
+  share: ({ document }: CommandContext, args: Call & { ask: string; id: string; fbid: string; handle: string; code: string; text: string }) => {
     const row = option(document, args.handle);
     if (!row || opened !== args.code || ticks(document)) throw new Error("The person is not in the share sheet");
     const words = args.text.trim();
@@ -107,7 +107,7 @@ export const share: Record<string, Command<any>> = {
           // One of the two may be refused while the other arrives, and only the one that failed may be sent again.
           part: accepted => {
             told[answer] = accepted;
-            info("shared", { who: args.id, ...told, at: Date.now() });
+            info("shared", { ask: args.ask, ...told, at: Date.now() });
             return told.post === undefined || words && told.words === undefined ? undefined : told.post && told.words !== false;
           },
         });

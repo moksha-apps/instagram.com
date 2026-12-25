@@ -176,18 +176,23 @@ private fun Actions.share(post: Post, from: Place, people: List<Rest>) {
             val row = one.row
             val who = row.person ?: continue
             var result = Outcome.FAILED
-            val since = System.currentTimeMillis()
             val told = feeds.info("shared")
+            // The website says this again with how each part went, so that an earlier answer is never taken for this one.
+            val ask = java.util.UUID.randomUUID().toString()
+            var begun = false
             openShare(post, from) {
                 view("findShare", "share", JSONObject().put("query", who.handle).put("handle", who.handle)) && run {
-                    result = submit("share", "sent ${post.id} ${who.id}", JSONObject().put("id", who.id).put("fbid", row.data.optString("fbid")).put("handle", who.handle).put("code", post.code).put("text", one.words))
+                    begun = true
+                    result = submit("share", "sent ${post.id} ${who.id}", JSONObject().put("ask", ask).put("id", who.id).put("fbid", row.data.optString("fbid")).put("handle", who.handle).put("code", post.code).put("text", one.words))
                     true
                 }
             }
             if (result == Outcome.DONE) continue
-            val parts = if (one.words.isEmpty()) null else withTimeoutOrNull(1_000) { snapshotFlow { told.value }.first { it != null && it.optString("who") == who.id && it.optLong("at") >= since && it.has("post") && it.has("words") } }
+            val both = one.words.isNotEmpty() && begun
+            val parts = if (!both) null else withTimeoutOrNull(2_000) { snapshotFlow { told.value }.first { it != null && it.optString("ask") == ask && it.has("post") && it.has("words") } }
             when {
-                parts == null -> if (result == Outcome.UNSURE) unsure += row else failed += one
+                // Of two messages, one may have arrived. Only what Instagram refused is offered again.
+                parts == null -> if (both || result == Outcome.UNSURE) unsure += row else failed += one
                 parts.optBoolean("post") && parts.optBoolean("words") -> { }
                 parts.optBoolean("post") -> wordless += row
                 parts.optBoolean("words") -> { postless += row; failed += Rest(row, "") }
