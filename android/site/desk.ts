@@ -3,7 +3,7 @@ import { owns } from "./chat.ts";
 import { directAnswers } from "./direct.ts";
 import { answers } from "./embedded.ts";
 import { locate } from "./dom.ts";
-import { mark, refusal, settle, settled, type Call } from "./evidence.ts";
+import { mark, refusal, settle, settled, unclear, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { dated } from "./media.ts";
 import { question } from "./network.ts";
@@ -107,7 +107,7 @@ function read(response: NetResponse) {
     // Only a clear no is a failure: after an answer nobody here can read, the post may be there all the same.
     // Being told to come back later is no such answer either, since Instagram may ask again by itself.
     const code = number(reply?.payload?.statusCode);
-    if ([response.status, code].some(status => status === 408 || status === 429)) return;
+    if ([response.status, code].some(unclear)) return;
     if (refusal(response, reply) || refusal({ ...response, status: code }, reply?.payload ?? null)) tell({ stage: "failed", refused: true });
     return;
   }

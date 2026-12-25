@@ -77,7 +77,7 @@ function record(call: Call, accepted: boolean) {
 
 const failed = (reply: Json | null) => Array.isArray(reply?.errors) && reply.errors.length > 0;
 /** These say that an answer took too long, that the question met another one like it, that it came too soon after others, or that Instagram itself broke down. The change may have been made all the same. */
-const unclear = (status: number) => status >= 500 || [408, 409, 425, 429].includes(status);
+export const unclear = (status: number) => status >= 500 || [408, 409, 425, 429].includes(status);
 /** Whether Instagram said no. An answer that is merely unfamiliar says nothing, since the change may well have been made. The same goes for one with both a result and an error. */
 export const refusal = (response: NetResponse, reply: Json | null) =>
   !unclear(response.status) && !holdsAny(reply) && (response.status >= 400 && response.status < 500 || failed(reply) || reply?.status === "fail");
