@@ -190,7 +190,7 @@ class CommentsScreen(private val post: Post) : Screen {
                     val left = comment.replies - rows.size
                     if (asking[comment.id] == true) item("wait ${row.key}") { Box(Modifier.padding(start = 64.dp).height(40.dp), Alignment.CenterStart) { Ring(size = 18.dp) } }
                     else if (comment.replies > 0 && (below == null || below.known && below.more && left > 0)) item("more ${row.key}") {
-                        Box(Modifier.padding(start = 56.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { open(live, comment) }.padding(horizontal = 8.dp), Alignment.CenterStart) {
+                        Box(Modifier.padding(start = 56.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { open(live, comment) }.padding(start = 8.dp, top = 4.dp, end = 8.dp), Alignment.TopStart) {
                             Label(if (below == null) "View $left ${if (left == 1) "reply" else "replies"}" else "View $left more", size = 14, color = colors.action, weight = FontWeight.SemiBold)
                         }
                     }
