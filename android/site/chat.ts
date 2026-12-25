@@ -63,7 +63,11 @@ function named(doc: Document, bar: Element, chat: Chat): boolean {
   const called = (self || group && !title ? [] : group ? [title] : list(chat.head.users).slice(0, 1).flatMap(user => [user.nick, user.name, user.handle])).map(name => plain(text(name, 200))).filter(Boolean);
   if (called.length || !group && !self) return [bar, ...bar.querySelectorAll("*")].some(part => called.includes(plain(part.textContent ?? "")));
   // A group without a name of its own is called by its people, of whom only the first few fit. The chat with oneself may have a word after the name.
-  const words = (bar.textContent ?? "").replace(/\s+/g, " ");
+  // The titles of the icons stand right against it, so every piece of text counts as words of its own.
+  const pieces: string[] = [];
+  const texts = doc.createTreeWalker(bar, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) pieces.push(texts.currentNode.nodeValue ?? "");
+  const words = pieces.join(" ").replace(/\s+/g, " ");
   const says = (value: unknown) => {
     const name = text(value, 200).replace(/\s+/g, " ").trim();
     for (let at = name ? words.indexOf(name) : -1; at >= 0; at = words.indexOf(name, at + 1)) {

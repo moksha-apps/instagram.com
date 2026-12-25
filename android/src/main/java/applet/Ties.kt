@@ -24,6 +24,22 @@ private operator fun Bond.set(tie: Tie, on: Boolean) = when (tie) {
     Tie.BLOCK -> blocking = on
 }
 
+/**
+ * Opens the panel of the profile on the page that has [word], and says what it is there: 0 when it is nowhere, then 1 for off and 2 for on.
+ * A page that was just loaded shows its buttons before they work, and a panel can open after its own step gave up, so it tries again and
+ * asks the page and not the step. Without [args] there is nothing to open and it only waits.
+ */
+suspend fun Actions.panel(word: String, who: Author, args: JSONObject?): Int {
+    suspend fun state() = revision("look", "tie:$word:${who.id} ${who.handle}").toIntOrNull() ?: 0
+    var state = state()
+    for (turn in 1..6) {
+        if (state > 0) break
+        if (args == null) delay(700) else submit("openTie", "open $word ${who.id}", args)
+        state = state()
+    }
+    return state
+}
+
 /** Sets one of them on the person's own profile, wherever the reader is. */
 fun Actions.tie(who: Author, tie: Tie, on: Boolean) {
     val bond = feeds.bond(who)
@@ -34,17 +50,8 @@ fun Actions.tie(who: Author, tie: Tie, on: Boolean) {
         // The handle may have passed to somebody else since, so the profile is loaded afresh and has to say whose it is.
         web.outdate(place)
         web.at(place) {
-            // 0 while the page does not show it, then 1 for off and 2 for on. A panel can open after its own step gave up, so the page is asked and not the step.
-            val shown = if (tie == Tie.BLOCK && !now) "blocked" else tie.word
-            suspend fun state() = revision("look", "tie:$shown:${who.id} ${who.handle}").toIntOrNull() ?: 0
-            var state = state()
-            for (turn in 1..6) {
-                if (state > 0) break
-                // Only a button in place of Follow unblocks, so there is no panel to open.
-                if (tie == Tie.BLOCK && !now) delay(700) else submit("openTie", "open $key", args(now))
-                state = state()
-            }
-            val result = when (state) {
+            // Only a button in place of Follow unblocks, so there is no panel to open.
+            val result = when (if (tie == Tie.BLOCK && !now) panel("blocked", who, null) else panel(tie.word, who, args(now))) {
                 0 -> Outcome.FAILED
                 if (now) 2 else 1 -> Outcome.DONE
                 else -> submit("setTie", key, args(now))

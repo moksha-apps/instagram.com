@@ -34,7 +34,12 @@ fun Actions.follow(who: Author, on: Boolean) {
             when (state) {
                 0 -> Outcome.FAILED
                 if (now) 2 else 1 -> Outcome.DONE
-                else -> submit("setFollowed", "follow ${who.id}", JSONObject().put("id", who.id).put("handle", who.handle).put("on", now))
+                else -> {
+                    val args = JSONObject().put("id", who.id).put("handle", who.handle).put("kind", "follow").put("on", now)
+                    if (now) submit("setFollowed", "follow ${who.id}", args)
+                    else if (panel("follow", who, args) == 0) Outcome.FAILED
+                    else submit("setTie", "follow ${who.id}", args)
+                }
             }
         } ?: Outcome.FAILED
     }) { result, held ->
