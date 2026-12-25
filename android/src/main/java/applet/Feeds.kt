@@ -54,6 +54,8 @@ class Feeds(private val session: Session, private val account: Account, private 
     private val changes = androidx.compose.runtime.mutableStateMapOf<String, Post>()
     /** The whole of posts that a list only sent in part. */
     private val wholes = androidx.compose.runtime.mutableStateMapOf<String, Post>()
+    /** Counts [clear], so that what was asked for one person is never kept for the next. */
+    private var age = 0
     private val gone = HashSet<String>()
     private val bonds = HashMap<String, Bond>()
     private val people = HashMap<String, Author>()
@@ -78,8 +80,10 @@ class Feeds(private val session: Session, private val account: Account, private 
 
     /** Waits for the rest of a scant [post], which its own page brings. */
     suspend fun fill(post: Post) {
+        val age = age
         val key = "whole:${post.code}"
         val full = Read.post(snapshotFlow { info(key).value }.filterNotNull().first())
+        if (age != this.age) return
         drop(key)
         posts[post.id] = full
         wholes[post.id] = full
@@ -140,6 +144,7 @@ class Feeds(private val session: Session, private val account: Account, private 
     }
 
     fun clear() {
+        age++
         watches.values.forEach { it.cancel() }
         watches.clear()
         listings.clear()
@@ -153,6 +158,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         people.clear()
         posts.clear()
         changes.clear()
+        wholes.clear()
         gone.clear()
         looked.clear()
     }
