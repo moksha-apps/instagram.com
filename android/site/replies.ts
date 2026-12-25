@@ -39,6 +39,14 @@ const posts = (items: (Json | null | undefined)[]) => items.map(post).filter(ite
 const kept = (items: Parameters<typeof posts>[0]) => posts(items).map(item => ({ ...item, data: { ...item.data, saved: true } }));
 const people = (users: Json[]) => users.map(user => person(user.user ?? user)).filter(item => item !== null).map(item => row(item.id, "person", item));
 
+let searched: Row[] = [];
+const recent = (rows: Row[]) => accept("recent", { rows: searched = rows, append: false, more: false });
+/** Takes the name a change was about off the recent searches. Instagram asks for that list only when its search page loads. */
+export const unlist = (variables: Json) => {
+  const ids = JSON.stringify(variables).match(/\d+/g) ?? [];
+  if (searched.some(row => ids.includes(row.key))) recent(searched.filter(row => !ids.includes(row.key)));
+};
+
 function homeRow(node: Json): Row | null {
   const plain = post(node.media ?? node.explore_story?.media);
   if (plain) return row(plain.id, "post", node.explore_story?.media ? { ...plain, suggested: true } : plain);
@@ -167,7 +175,7 @@ export const handlers: Record<string, Handler> = {
     const made = value.comment && comment(value.comment);
     if (made) info("said", { ...made.data, to: String(asked.variables.data?.replied_to_comment_id ?? "") });
   },
-  xig_recent_searches: (value: Json) => accept("recent", { rows: people(list(value.recent_searches)), append: false, more: false }),
+  xig_recent_searches: (value: Json) => recent(people(list(value.recent_searches))),
   ...shareAnswers,
   ...directAnswers,
   fetch__XDTMediaDict: (value: Json, asked) => {

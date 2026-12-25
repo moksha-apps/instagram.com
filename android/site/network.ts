@@ -3,7 +3,7 @@ import { directWrote, emptyChat } from "./direct.ts";
 import { answers, routed } from "./embedded.ts";
 import { settle } from "./evidence.ts";
 import { UPLOADS, uploaded } from "./tray.ts";
-import { failedList, handlers, rest, type Asked } from "./replies.ts";
+import { failedList, handlers, rest, unlist, type Asked } from "./replies.ts";
 import { info, reject } from "./store.ts";
 import { id, type Json } from "./values.ts";
 
@@ -30,6 +30,7 @@ function read(response: NetResponse) {
   if (/Mutation$/.test(name)) {
     if (/StoriesV\d+SeenMutation$/.test(name)) info("seen", { id: id(variables.reelMediaId), at: Date.now() });
     directWrote(name, variables, reply);
+    if (/DismissItemMutation$/.test(name) && reply?.data && !reply.errors) unlist(variables);
     // The other answers to a change hold only parts of what they changed.
     for (const field of ["xig_comment_create", "xig_web_set_profile_picture", "xdt_api__v1__create__delete"]) if (reply?.data?.[field]) dispatch({ [field]: reply.data[field] }, asked);
     return;
