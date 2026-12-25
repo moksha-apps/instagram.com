@@ -206,8 +206,8 @@ class EditProfileScreen(private val app: App) : Screen {
                     Label("${BIO - size}", size = 13, color = if (size > BIO) colors.danger else colors.quiet)
                 }
                 Field(bio, "Say something about yourself", 6)
-                Step("Name, username, links and pronouns", "", Icons.Globe) { app.reveal(Site.settings, "Accounts Center") }
-                Label("Instagram changes these in Accounts Center or in its own app.", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), 13, colors.quiet)
+                Step("Name, username, links and pronouns", "", Icons.Globe) { app.reveal(Site.settings, "Meta Account") }
+                Label("Instagram changes these in your Meta Account or in its own app.", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), 13, colors.quiet)
                 Divider()
                 Label("Gender", Modifier.padding(start = 16.dp, top = 16.dp), 14, colors.quiet, FontWeight.Bold)
                 for (one in GENDERS) Option(one, gender == one, !saving) { gender = one }

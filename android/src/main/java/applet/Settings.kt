@@ -83,7 +83,7 @@ private fun site(label: String, glyph: Glyph, path: String, words: String = "") 
 private val GROUPS = listOf(
     "Your account" to listOf(
         Way("Edit profile", Icons.Edit, "bio photo picture gender website links name username pronouns") { it.editProfile() },
-        site("Accounts Center", Icons.People, "/accounts/settings/", "meta password security email phone two-factor personal details delete deactivate ads payments"),
+        site("Meta Account", Icons.People, "/accounts/settings/", "accounts center password security email phone two-factor personal details delete deactivate ads payments"),
         site("Log in to another account or log out", Icons.Person, "/accounts/settings/", "switch account log out sign out")),
     "How you use Instagram" to listOf(
         Way("Saved", Icons.Bookmark, "collections") { it.shelves() },
@@ -113,10 +113,12 @@ private val GROUPS = listOf(
     "App and website" to listOf(way(Settings.ARCHIVE), way(Settings.MOTION),
         site("Language", Icons.Globe, "/language/preferences/"),
         site("Professional account", Icons.Star, "/accounts/convert_to_professional_account/", "creator business account type switch"),
-        site("Supervision for teens", Icons.Shield, "/dashboard/", "parents family"),
+        site("Supervision for teens", Icons.Shield, "/accounts/supervision/?supervision_entrypoint=main_settings_screen", "parents family center"),
         site("Website permissions", Icons.Link, "/accounts/website_permissions/", "apps websites access")),
     "Help" to listOf(
-        site("Help and support", Icons.Info, "/settings/help/", "report a problem privacy security support requests")),
+        site("Help and support", Icons.Info, "/settings/help/", "report a problem privacy security support requests"),
+        site("Profile status", Icons.Shield, "/settings/help/account_status/", "account removed content limits"),
+        site("About Instagram", Icons.Globe, "/accounts/more/", "terms privacy policy press jobs api")),
 )
 
 /** Every setting in one place, with a field that also finds what is inside the pages. */
