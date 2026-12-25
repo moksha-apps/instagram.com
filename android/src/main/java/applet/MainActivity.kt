@@ -119,7 +119,10 @@ class MainActivity : ComponentActivity() {
         app.recording?.end()
         app.speaker.pause()
         app.playback.stop()
-        app.live?.account?.let { it.stopped = true; if (it.phase == Phase.READY) it.cover() }
+        app.live?.let { live ->
+            live.account.stopped = true
+            if (live.account.phase == Phase.READY) { live.account.cover(); live.web.shelter() }
+        }
         super.onStop()
     }
 

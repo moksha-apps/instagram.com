@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -123,6 +124,8 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     override val place get() = where
     override val clear get() = pull.value != 0f
     private var where by mutableStateOf(reels[first].place)
+    /** Ends the website's visit to a story. It does not hang on what is drawn, so nothing can keep it from ending. */
+    private var leaving: Job? = null
     private val pager = PagerState(first) { reels.size }
     private val pull = Animatable(0f)
     private var held by mutableStateOf(false)
@@ -138,6 +141,23 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         bubble != null -> { bubble = null; true }
         else -> false
     }
+
+    /**
+     * Brings the website to [place], where it says that this story was seen. After a photo it plays on by itself and would
+     * report slides nobody has seen, so it leaves as soon as [done] returns, or a moment later in any case. Films are kept
+     * from it, so there it stands still and may [stay].
+     */
+    private fun visit(app: App, live: Live, place: Place, stay: Boolean, most: Long = 3_000, done: suspend () -> Unit) {
+        leaving?.cancel()
+        where = place
+        leaving = if (stay) null else live.actions.scope.launch {
+            while (live.web.path != place.path && where == place) delay(50)
+            withTimeoutOrNull(most) { done() }
+            if (where == place) leave(app)
+        }
+    }
+
+    private fun leave(app: App) { where = app.visits.stack.getOrNull(app.visits.stack.lastIndex - 1)?.place?.takeIf { !it.desk && !it.path.startsWith("/stories/") } ?: Site.home }
 
     private suspend fun next(app: App, reel: Reel, count: Int) {
         val page = reels.indexOf(reel)
@@ -205,7 +225,8 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         var late by remember { mutableStateOf(false) }
         LaunchedEffect(active, front, slide == null, late) {
             if (!active || !front || slide != null) return@LaunchedEffect
-            where = reel.place
+            // The website is asked for the slides here, and starts to play once it has them. A slide drawn soon takes over.
+            visit(app, live, reel.place, false, 25_000) { snapshotFlow { listing.known }.first { it }; delay(1_000) }
             if (!late) { delay(25_000); late = true }
         }
         // Gone since the ring was drawn. The next person's story follows.
@@ -273,19 +294,16 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 if (!active || !ready) return@LaunchedEffect
                 if (!reel.highlight) live.feeds.looked.see(reel.place.list.substringAfter(':'), slide.at)
                 // Only the first slide of a highlight has an address.
-                if (!reel.highlight || slide === slides.first()) where = place
+                if (!reel.highlight || slide === slides.first()) {
+                    val since = System.currentTimeMillis()
+                    val receipt = live.feeds.info("seen")
+                    visit(app, live, place, slide.film) { snapshotFlow { receipt.value }.first { it != null && it.optString("id") == slide.id && it.optLong("at") >= since } }
+                }
                 // Only what the same person shows next. The next person's story would count as seen.
                 slides.getOrNull(slides.indexOf(slide) + 1)?.let { next ->
                     app.images.soon(next.shot.url(width), width)
                     if (next.film) playback.prepare(next.shot.id, next.shot.video)
                 }
-                // The website plays on by itself after a photo and would report slides nobody has seen. Films are kept from it, so there it stands still.
-                if (slide.film || where != place) return@LaunchedEffect
-                val since = System.currentTimeMillis()
-                val receipt = live.feeds.info("seen")
-                while (live.web.path != place.path) delay(100)
-                withTimeoutOrNull(4_000) { snapshotFlow { receipt.value }.first { it != null && it.optString("id") == slide.id && it.optLong("at") >= since } }
-                where = app.visits.stack.getOrNull(app.visits.stack.lastIndex - 1)?.place?.takeIf { !it.desk } ?: Site.home
             }
             LaunchedEffect(slide.id, active, still || !ready, again) {
                 if (!active || still || !ready) return@LaunchedEffect

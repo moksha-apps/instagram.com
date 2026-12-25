@@ -93,9 +93,11 @@ export const stories: Record<string, Command<any>> = {
   /** The website asks once more, and only that second press deletes. It then goes to another slide, which may end this command unheard. */
   deleteStory: ({ document }: CommandContext, args: Call & { id: string }) => {
     if (!at(document, args.id)) throw new Error("The story is not on the page");
+    // One that is open already may have been opened for another slide.
+    if (document.querySelector('[role="dialog"]')) throw new Error("Another dialog is open");
     return {
       steps: [
-        ...document.querySelector(OPTIONS) ? [] : [{ op: "click", target: { css: '[role="button"][aria-label="Menu"], [role="button"]:has([aria-label="Menu"])' } }],
+        { op: "click", target: { css: '[role="button"][aria-label="Menu"], [role="button"]:has([aria-label="Menu"])' } },
         { op: "click", target: { css: `${OPTIONS} [role="button"]`, text: "Delete", exact: true }, timeoutMs: 6_000 },
         { op: "click", target: { css: '[role="dialog"] button', text: "Delete", exact: true }, timeoutMs: 6_000 },
       ],

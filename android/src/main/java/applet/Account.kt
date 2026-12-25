@@ -43,7 +43,10 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     private var epoch = 0L
 
     /** The applet itself is moving the page. A lost proof is expected and is taken again at the end of the move. */
-    var moving = false
+    var moving = 0
+
+    /** Works that press something on the page, which may move it as well. */
+    var pressing = 0
 
     /** The reader is on the website itself, where nothing can be proven until they come back. */
     var visiting = false
@@ -78,15 +81,19 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     }
 
     fun lost() {
+        epoch++
         current.value = 0
-        if (moving || visiting || phase != Phase.READY) return
-        scope.launch { prove() }
-        // The website moved by itself, so somebody else may be signed in. A quick answer is not worth a flicker.
-        scope.launch {
-            delay(1_500)
-            if (current.value == 0L && !moving && phase == Phase.READY) covered = true
+        if (visiting || phase != Phase.READY) return
+        if (moving == 0) scope.launch { prove() }
+        // The website moved by itself, so somebody else may be signed in. Nothing private is shown until that is known.
+        if (moving == 0 && pressing == 0) { covered = true; return }
+        // The applet moved it. A quick answer is not worth a flicker, but the wait has an end.
+        if (grace?.isActive != true) grace = scope.launch {
+            delay(if (moving > 0) 10_000 else 1_500)
+            if (current.value == 0L && !visiting && phase == Phase.READY) covered = true
         }
     }
+    private var grace: Job? = null
 
     /** Proves the account again and returns whether it is still the same person. */
     suspend fun prove(): Boolean = proving.withLock {
@@ -114,6 +121,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         if (before?.id != found.id) belongs(found.id)
         self = found
         phase = Phase.READY
+        grace?.cancel()
         covered = false
         current.value = ++count
         before == null || before.id == found.id

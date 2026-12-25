@@ -1,5 +1,6 @@
 package applet
 
+import android.os.SystemClock
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.Session
@@ -25,6 +26,10 @@ class WebPage(private val session: Session, private val account: Account, privat
     private var retried: Place? = null
     private val stale = HashSet<String>()
     private var signing = false
+    private var moved = 0L
+
+    /** The website was just brought somewhere, so what belongs there may not be drawn yet. */
+    val filling: Boolean get() = SystemClock.elapsedRealtime() - moved < 5_000
 
     /** The address the website is at. */
     val path: String get() = trail.last()
@@ -53,14 +58,28 @@ class WebPage(private val session: Session, private val account: Account, privat
 
     /** Loads [place] from the start, for a refresh or after a failure. */
     suspend fun again(place: Place): Boolean = lane.withLock { withContext(NonCancellable) {
-        account.moving = true
-        val loaded = try { recover(place.path) } finally { account.moving = false }
-        loaded && account.prove()
+        moving { recover(place.path) && account.prove() }
     } }
+
+    /** A move lasts until the account is proven again, because the website may still correct its address after it has loaded. */
+    private suspend fun <T> moving(work: suspend () -> T): T {
+        account.moving++
+        try { return work() } finally { account.moving--; moved = SystemClock.elapsedRealtime() }
+    }
+
+    private suspend fun <T> pressing(work: suspend () -> T): T {
+        account.pressing++
+        try { return work() } finally { account.pressing-- }
+    }
+
+    /** Takes the website off a story when the applet leaves the screen, since a story plays on by itself. What the screen wants is brought back later. */
+    fun shelter() {
+        scope.launch { lane.withLock { if (account.stopped && trail.last().startsWith("/stories/")) move(Site.home.path) } }
+    }
 
     /** Runs [work] with the website at [place]. Null when it could not be brought there. */
     suspend fun <T> at(place: Place, work: suspend () -> T): T? = lane.withLock {
-        try { if (go(place)) work() else null }
+        try { if (go(place)) pressing(work) else null }
         finally { if (wanted.value.path != place.path) scope.launch { lane.withLock { if (!account.visiting) go(wanted.value) } } }
     }
 
@@ -68,7 +87,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     suspend fun <T> here(place: Place, work: suspend () -> T): T? = lane.withLock {
         if (wanted.value.path != place.path || !go(place)) return null
         coroutineScope {
-            val job = async { work() }
+            val job = async { pressing(work) }
             val leave = launch { wanted.first { it.path != place.path }; job.cancel() }
             try { job.await() } catch (left: CancellationException) { currentCoroutineContext().ensureActive(); null } finally { leave.cancel() }
         }
@@ -76,12 +95,10 @@ class WebPage(private val session: Session, private val account: Account, privat
 
     /** Lends the website to something that needs its pictures, such as a story in the making, which also takes it to addresses of its own. It is loaded again afterwards. */
     suspend fun <T> compose(place: Place = Site.home, work: suspend () -> T): T? = lane.withLock {
-        try { if (go(place)) work() else null }
+        try { if (go(place)) pressing(work) else null }
         finally {
             withContext(NonCancellable) {
-                account.moving = true
-                try { recover(wanted.value.path) } finally { account.moving = false }
-                account.prove()
+                moving { recover(wanted.value.path); account.prove() }
             }
         }
     }
@@ -89,25 +106,24 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** What the website holds of [place] is out of date, so the next time it is shown it is loaded again. */
     fun outdate(place: Place) { stale += place.path }
 
-    private suspend fun go(place: Place): Boolean = withContext(NonCancellable) { (trail.last() == place.path && place.path !in stale || move(place.path)) && account.prove() }
+    private suspend fun go(place: Place): Boolean = withContext(NonCancellable) {
+        if (trail.last() == place.path && place.path !in stale) account.prove() else moving { move(place.path) && account.prove() }
+    }
 
-    private suspend fun move(path: String): Boolean {
-        account.moving = true
+    private suspend fun move(path: String): Boolean = moving {
         try {
-            if (stale.remove(path)) return recover(path)
+            if (stale.remove(path)) return@moving recover(path)
             // Each step back is a move of its own, so a place far behind is gone to again instead. The way back from a story leads past its first address, which would show the next slide.
             while (!trail.last().startsWith("/stories/") && trail.size > 1 && trail.last() != path && trail.lastIndexOf(path) >= maxOf(0, trail.size - 3)) {
                 trail.removeLast()
-                if (!session.openPath(PRIMARY, trail.last(), back = true)) return recover(path)
+                if (!session.openPath(PRIMARY, trail.last(), back = true)) return@moving recover(path)
             }
-            if (trail.last() == path) return true
-            if (!session.openPath(PRIMARY, path)) return recover(path)
+            if (trail.last() == path) return@moving true
+            if (!session.openPath(PRIMARY, path)) return@moving recover(path)
             trail.addLast(path)
-            return true
+            return@moving true
         } catch (_: ClientFailure) {
-            return recover(path)
-        } finally {
-            account.moving = false
+            return@moving recover(path)
         }
     }
 
