@@ -11,6 +11,8 @@ import java.util.UUID
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 object Json : Codec<JSONObject> {
@@ -168,8 +170,14 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
     suspend fun write(command: String, target: String, args: JSONObject, place: Place): Outcome =
         web.at(place) { submit(command, target, args) } ?: Outcome.FAILED
 
-    /** Writes and publications begun since the applet started. What is left of others is from before. */
+    /** Publications begun since the applet started. What is left of others is from before. */
     private val begun = mutableSetOf<String>()
+    /** What the website is doing for the applet right now. Anything else in the journal is left over. */
+    private val running = mutableSetOf<String>()
+    /** Leftovers are looked at by one piece of work at a time, so the reader hears of each once. */
+    private val tidying = Mutex()
+
+    init { desk.opened = { owner()?.let { tidy(it, DESK) } } }
 
     /** Notes that a [name] is about to be made public. Null when that cannot be stored, and then nothing may be pressed. */
     suspend fun pledge(name: String): String? {
@@ -184,35 +192,92 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
     /** What was being made public when the applet was closed, and never got an answer. */
     suspend fun pledges(): Map<String, String> = owner()?.let { journal.pledges(it) }.orEmpty().filterKeys { it !in begun }
 
-    /** Sends one write once. Its identity is stored first, so a restart can still learn how it ended. */
+    /**
+     * Sends one write once. Its identity is stored first, so a restart can still learn how it ended. [Outcome.UNSURE] also
+     * comes back, with nothing sent, when an older write for the same target ended unknown and the reader has not heard of it.
+     */
     suspend fun submit(command: String, target: String, args: JSONObject, context: String = PRIMARY): Outcome {
+        while (true) {
+            val outcome = attempt(command, target, args, context)
+            // A page that was just moved draws its rows a moment later. Nothing was pressed, so it can be tried again.
+            if (outcome != null || context != PRIMARY || !web.filling) return outcome ?: Outcome.FAILED
+            delay(400)
+        }
+    }
+
+    /** Null when the page had nothing to press, so nothing happened. */
+    private suspend fun attempt(command: String, target: String, args: JSONObject, context: String): Outcome? {
         val owner = owner() ?: return Outcome.FAILED
         val before = baseline(command, target, context).ifEmpty { return Outcome.FAILED }
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
-        begun += identity.submissionId
-        if (!journal.open(owner, identity)) return Outcome.FAILED
-        if (owner() != owner) { withContext(NonCancellable) { journal.close(owner, identity) }; return Outcome.FAILED }
-        args.put("owner", owner)
-        val status = send(identity, args) ?: if (cleared(owner, identity)) send(identity, args) ?: "cancelled" else "cancelled"
-        val outcome = when (status) {
-            "confirmed" -> Outcome.DONE
-            "cancelled", "rejected" -> Outcome.FAILED
-            else -> Outcome.UNSURE
-        }
-        if (reviewed(identity)) journal.close(owner, identity)
-        return outcome
+        running += identity.submissionId
+        try {
+            if (!journal.open(owner, identity)) return Outcome.FAILED
+            if (owner() != owner) { withContext(NonCancellable) { journal.close(owner, identity) }; return Outcome.FAILED }
+            args.put("owner", owner)
+            val outcome = when (cleanly(owner, identity) { answer(identity, args) }) {
+                "confirmed" -> Outcome.DONE
+                "cancelled" -> null
+                "rejected", BLOCKED, FULL -> Outcome.FAILED
+                else -> Outcome.UNSURE
+            }
+            // Whoever asked for it tells the reader now, so it is not news after a restart.
+            if (reviewed(identity)) journal.close(owner, identity) else if (outcome == Outcome.UNSURE) journal.mention(owner, identity)
+            return outcome
+        } finally { running -= identity.submissionId }
     }
 
-    /** How [identity] ended. Null when an older write for its target, never cleared, held it back: then nothing was sent. */
-    private suspend fun send(identity: Submission, args: JSONObject): String? =
-        try { session.perform(identity, args, Json).await().status }
-        catch (failure: ClientFailure) { if (failure.code == FailureCode.conflict) null else "uncertain" }
+    /** Runs [send], and once more when older leftovers held it back and could be cleared. A write held back sends nothing. */
+    private suspend fun cleanly(owner: String, identity: Submission, send: suspend () -> String): String {
+        val status = send()
+        val clear = when (status) {
+            BLOCKED -> cleared(owner, identity) ?: return "uncertain"
+            FULL -> { tidy(owner, identity.context); true }
+            else -> return status
+        }
+        return if (clear) send() else status
+    }
 
-    /** Clears what is left of older writes for the target of [next], such as one the applet was closed in the middle of. */
-    private suspend fun cleared(owner: String, next: Submission): Boolean {
-        val old = journal.left(owner).filter { it.context == next.context && it.command == next.command && it.target == next.target && it.submissionId != next.submissionId }
-        for (identity in old) if (reviewed(identity)) journal.close(owner, identity)
-        return old.isNotEmpty()
+    private suspend fun answer(identity: Submission, args: JSONObject): String =
+        try { session.perform(identity, args, Json).await().status } catch (failure: ClientFailure) { ending(identity, failure) }
+
+    /** What [failure] says about [identity]. Only one that Moksha never let begin is known to have sent nothing. */
+    private suspend fun ending(identity: Submission, failure: ClientFailure): String = when {
+        failure.code == FailureCode.conflict -> BLOCKED
+        failure.code == FailureCode.serviceFailure && runCatching { session.lookup(identity) }.let { it.isSuccess && it.getOrNull() == null } -> FULL
+        else -> "uncertain"
+    }
+
+    /**
+     * Clears what is left of older writes for the target of [next], such as one the applet was closed in the middle of.
+     * False when there was none. Null when one may have reached Instagram and the reader does not know yet: they have to look first.
+     */
+    private suspend fun cleared(owner: String, next: Submission): Boolean? = tidying.withLock {
+        val old = journal.left(owner).filter { with(it.identity) { context == next.context && command == next.command && target == next.target && submissionId !in running } }
+        var news = false
+        for (one in old) {
+            if (one.matters && !ended(one.identity)) { news = true; journal.mention(owner, one.identity) }
+            if (reviewed(one.identity)) journal.close(owner, one.identity, one.quiet)
+        }
+        if (news) null else old.isNotEmpty()
+    }
+
+    /** Whether Instagram is known to have answered [identity], or it never began. */
+    private suspend fun ended(identity: Submission): Boolean =
+        try { session.lookup(identity)?.status.let { it == null || it in ENDED } } catch (failure: ClientFailure) { failure.code == FailureCode.conflict }
+
+    /** Clears every leftover of one page, which has to be open and proven. The reader is told once of those that ended unknown. */
+    private suspend fun tidy(owner: String, context: String) {
+        var unknown = 0
+        tidying.withLock {
+            for (one in journal.left(owner)) {
+                val identity = one.identity
+                if (identity.context != context || identity.submissionId in running) continue
+                if (one.matters && !ended(identity) && journal.mention(owner, identity)) unknown++
+                if (reviewed(identity)) journal.close(owner, identity, one.quiet)
+            }
+        }
+        if (unknown > 0) tell("Your last action was not confirmed by Instagram", null) {}
     }
 
     /** Clears a finished write, which would otherwise hold back the next one for its target. While Instagram moves its page, the account has to be proven again first. */
@@ -225,11 +290,11 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
         return false
     }
 
-    /** Runs one [view], and gives it up when nobody waits for it any more. Null as in [send]. */
-    private suspend fun read(identity: Submission, args: JSONObject): String? {
+    /** Runs one [view], and gives it up when nobody waits for it any more. */
+    private suspend fun read(identity: Submission, args: JSONObject): String {
         val action = session.perform(identity, args, Json)
         return try { action.await().status }
-        catch (failure: ClientFailure) { if (failure.code == FailureCode.conflict) null else "uncertain" }
+        catch (failure: ClientFailure) { ending(identity, failure) }
         catch (left: CancellationException) { withContext(NonCancellable) { withTimeoutOrNull(1_000) { runCatching { action.cancel(); action.await() } } }; throw left }
     }
 
@@ -238,14 +303,14 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
         val owner = owner() ?: return false
         val before = revision(command, target, context).ifEmpty { return false }
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
-        begun += identity.submissionId
-        if (!journal.open(owner, identity, quiet = true)) return false
+        running += identity.submissionId
+        if (!journal.open(owner, identity, quiet = true)) { running -= identity.submissionId; return false }
         args.put("owner", owner)
-        var status: String? = null
-        try { status = read(identity, args) ?: if (cleared(owner, identity)) read(identity, args) else null }
+        var status = "cancelled"
+        try { status = cleanly(owner, identity) { read(identity, args) } }
         finally {
             // Moksha keeps every result until it is cleared, and takes no more commands when too many are left.
-            val clearing = base.launch { if (reviewed(identity)) journal.close(owner, identity) }
+            val clearing = base.launch { try { if (reviewed(identity)) journal.close(owner, identity, quiet = true) } finally { running -= identity.submissionId } }
             if (status != "confirmed") withContext(NonCancellable) { clearing.join() }
         }
         return status == "confirmed"
@@ -305,20 +370,24 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
     fun recover() {
         val owner = account.self?.id ?: return
         scope.launch {
-            var unknown = 0
-            for (identity in journal.left(owner)) {
-                if (identity.submissionId in begun) continue
-                // The desktop page is closed now, so nobody can say how something sent from it ended.
-                val status = if (identity.context == DESK) "uncertain".takeIf { identity.command in SENDS } else try { session.lookup(identity)?.status } catch (_: ClientFailure) { continue }
-                if (status == "uncertain" && journal.mention(owner, identity)) unknown++
-                // On the desktop page it can only be cleared while that is open. The next write there does it.
-                if (identity.context != DESK && reviewed(identity)) journal.close(owner, identity)
-            }
-            if (unknown > 0) tell("Your last action was not confirmed by Instagram", null) {}
+            tidy(owner, PRIMARY)
+            // The desktop page is closed now, so nobody can say how something sent from it ended. It is cleared when that page is next open.
+            val sent = journal.left(owner).filter { it.identity.context == DESK && it.matters && it.identity.submissionId !in running }
+            if (sent.count { journal.mention(owner, it.identity) } > 0) tell("Your last action was not confirmed by Instagram", null) {}
         }
     }
 
-    private companion object { val SENDS = setOf("deskFileSend", "deskTile", "postDone") }
+    private companion object {
+        /** What the desktop page does that lasts. Its other commands only fill in a form, and a new post has its own note in the journal. */
+        val LASTING = setOf("deskFileSend", "deskTile", "postDone", "shelfDone", "shelfRename", "shelfDelete")
+        /** The reader has to hear of this one if it ended unknown. */
+        val Journal.Left.matters get() = !told && (identity.context != DESK || identity.command in LASTING)
+        val ENDED = setOf("confirmed", "rejected", "cancelled")
+        /** An older command for the same target is in the way, and nothing was sent. */
+        const val BLOCKED = "blocked"
+        /** Moksha keeps no more results until some are cleared, and nothing was sent. */
+        const val FULL = "full"
+    }
 
     /** Somebody else, or nobody, is signed in. Nothing that was started may go on. */
     fun stop() {

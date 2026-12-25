@@ -16,12 +16,12 @@ class Journal(private val session: Session) {
     private val lock = Mutex()
 
     /** A [quiet] one changes nothing on Instagram, so the reader never hears of it. */
-    suspend fun open(owner: String, identity: Submission, quiet: Boolean = false): Boolean = change(OPERATIONS, owner) {
+    suspend fun open(owner: String, identity: Submission, quiet: Boolean = false): Boolean = change(if (quiet) VIEWS else OPERATIONS, owner) {
         it.put(identity.submissionId, JSONObject().put("context", identity.context).put("command", identity.command).put("target", identity.target)
             .put("attempt", identity.attemptId).put("revision", identity.beforeRevision).put("told", quiet))
     }
 
-    suspend fun close(owner: String, identity: Submission) { change(OPERATIONS, owner) { it.remove(identity.submissionId) } }
+    suspend fun close(owner: String, identity: Submission, quiet: Boolean = false) { change(if (quiet) VIEWS else OPERATIONS, owner) { it.remove(identity.submissionId) } }
 
     /** Notes that the reader has been told about [identity]. False when that was so already. */
     suspend fun mention(owner: String, identity: Submission): Boolean {
@@ -30,12 +30,18 @@ class Journal(private val session: Session) {
         return first
     }
 
-    suspend fun left(owner: String): List<Submission> = lock.withLock {
-        val stored = read(OPERATIONS, owner) ?: return emptyList()
-        stored.keys().asSequence().map { id ->
-            val entry = stored.getJSONObject(id)
-            Submission(entry.optString("context", PRIMARY), entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision"))
-        }.toList()
+    /** Something the website was asked and that was not cleared. [told] says that the reader knows of it, or never needs to. */
+    class Left(val identity: Submission, val told: Boolean, val quiet: Boolean)
+
+    suspend fun left(owner: String): List<Left> = lock.withLock {
+        listOf(OPERATIONS, VIEWS).flatMap { collection ->
+            val stored = read(collection, owner) ?: return@flatMap emptyList()
+            stored.keys().asSequence().map { id ->
+                val entry = stored.getJSONObject(id)
+                Left(Submission(entry.optString("context", PRIMARY), entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision")),
+                    entry.optBoolean("told"), collection == VIEWS)
+            }.toList()
+        }
     }
 
     /** Something is about to be made public. Instagram answers long after the press, so this stays until it has, or the reader was told. */
@@ -58,5 +64,10 @@ class Journal(private val session: Session) {
         } catch (_: ClientFailure) { false }
     }
 
-    private companion object { const val OPERATIONS = "operations"; const val PLEDGES = "publications" }
+    private companion object {
+        const val OPERATIONS = "operations"
+        /** Apart from the writes, so that many of these can never leave a write without a place. */
+        const val VIEWS = "views"
+        const val PLEDGES = "publications"
+    }
 }

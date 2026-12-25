@@ -35,6 +35,8 @@ class Desk(private val session: Session, private val account: Account, private v
     /** A new number each time the page has proven whose it is, and 0 while it is closed. */
     val proof: StateFlow<Long> = proven.asStateFlow()
     private var watch: Job? = null
+    /** Runs each time the page is open and proven, before anything is done on it. */
+    var opened: suspend () -> Unit = {}
     private val state = MutableStateFlow(JSONObject())
     /** What the page last said about the post it is making. */
     val upload: StateFlow<JSONObject> = state.asStateFlow()
@@ -52,6 +54,7 @@ class Desk(private val session: Session, private val account: Account, private v
             if (!there) return@withLock null
             used = true
             stays = keep
+            opened()
             work().also { if (stays) at = place }
         }
         finally { leaving = scope.launch { delay(if (keep) 90_000 else 30_000); lane.withLock { leave() } } }
