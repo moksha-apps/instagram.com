@@ -24,6 +24,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** The place that was already loaded again for want of an answer. */
     private var retried: Place? = null
     private val stale = HashSet<String>()
+    private var signing = false
 
     /** The address the website is at. */
     val path: String get() = trail.last()
@@ -125,6 +126,14 @@ class WebPage(private val session: Session, private val account: Account, privat
             catch (_: ClientFailure) { false }
         account.visiting = shown
         shown
+    }
+
+    /** Instagram first offers its own app, so the form is opened directly. A second try goes on where the first one stopped, such as at a code. */
+    suspend fun signIn(sheet: WebsiteSheet): Boolean = lane.withLock {
+        try {
+            if (!signing) signing = session.loadPath(PRIMARY, "/accounts/login/")
+            session.showWebsite(PRIMARY, sheet)
+        } catch (_: ClientFailure) { false }
     }
 
     /** The reader may have gone anywhere on the website, so its place is taken as unknown. */

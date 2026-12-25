@@ -140,10 +140,10 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         scope.launch { if (!live.web.reveal(place, title, palette)) tell("Couldn’t open Instagram") }
     }
 
-    /** Signing in happens on Instagram, in the page that already asks for it. */
+    /** Signing in happens on Instagram. */
     fun signIn() {
-        val session = live?.session ?: return
-        scope.launch { try { session.showWebsite(PRIMARY, website("Sign in to Instagram")) } catch (_: ClientFailure) { tell("Couldn’t open Instagram") } }
+        val live = live ?: return
+        scope.launch { if (!live.web.signIn(website("Sign in to Instagram"))) tell("Couldn’t open Instagram") }
     }
 
     suspend fun closeWebsite() { if (away) try { live?.session?.showWebsite(PRIMARY, false) } catch (_: ClientFailure) { } }
