@@ -258,7 +258,7 @@ class ShelfScreen(private val handle: String, private val folder: Folder) : Scre
     }
 
     private fun delete(app: App, live: Live, now: Folder) {
-        app.tell("Deleting")
+        app.tell("Deleting…")
         live.actions.scope.launch {
             try { Shelver(live, handle).remove(now.id) } catch (stop: Stop) { return@launch app.tell("Not deleted. ${stop.message}", "Try again") { delete(app, live, now) } }
             if (app.visits.top === this@ShelfScreen) app.back()

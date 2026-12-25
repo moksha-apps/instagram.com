@@ -75,7 +75,7 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
                     val count = draft.items.sumOf { it.people.size }
                     Step("Tag people", if (count == 0) "" else "$count", Icons.Person) { app.open(TagScreen(app, draft)) }
                 }
-                Step("Add a location", draft.place?.name.orEmpty(), Icons.Location) { app.open(SpotScreen(app, Spot(draft))) }
+                Step(if (draft.place == null) "Add a location" else "Location", draft.place?.name.orEmpty(), Icons.Location) { app.open(SpotScreen(app, Spot(draft))) }
                 Step("Invite others to share it", draft.mates.joinToString { it.handle }, Icons.PersonAdd) { app.open(MatesScreen(app, draft.mates)) }
                 if (draft.items.any { !it.film }) Step("Describe the photos", draft.items.count { it.alt.text.isNotBlank() }.let { if (it == 0) "" else "$it of ${draft.items.size}" }, Icons.Eye) { app.open(AltScreen(app, draft.items.filter { !it.film }.map { item -> Described(item.alt) { Thumb(item, draft.ratio, 72.dp) } })) }
                 Divider(Modifier.padding(vertical = 8.dp))
@@ -278,7 +278,7 @@ class SpotScreen(private val app: App, private val post: Placed) : Screen {
     private var busy by mutableStateOf(false)
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Add a location", { if (post.spot != null) Pill("Remove", Modifier.padding(end = 8.dp), quiet = true) { post.spot = null; app.back() } }) {
+    override fun Draw(app: App, live: Live) = Page(app, if (post.spot == null) "Add a location" else "Location", { if (post.spot != null) Pill("Remove", Modifier.padding(end = 8.dp), quiet = true) { post.spot = null; app.back() } }) {
         val focus = remember { FocusRequester() }
         val keys = LocalFocusManager.current
         LaunchedEffect(Unit) { delay(250); runCatching { focus.requestFocus() } }
