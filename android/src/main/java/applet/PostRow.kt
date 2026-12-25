@@ -12,6 +12,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
@@ -86,8 +87,11 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
     val touch = Modifier.pointerInput(post.id, whole) { detectTapGestures(onDoubleTap = { like(it) }, onLongPress = { app.options(post, from) }, onTap = { if (whole) app.media(post, mark.slide) else app.post(post) }) }
         .semantics { onClick("Open") { if (whole) app.media(post, mark.slide) else app.post(post); true } }
     var names by remember(post.id) { mutableStateOf(false) }
-    Column {
-        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(frame)) {
+    // On a screen wider than high, a picture is as high as what is free between the bars, so all of it can be seen.
+    val screen = LocalConfiguration.current
+    val most = if (screen.screenWidthDp > screen.screenHeightDp) (screen.screenHeightDp * .72f * frame).dp else Dp.Infinity
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        BoxWithConstraints(Modifier.widthIn(max = most).fillMaxWidth().aspectRatio(frame)) {
             val width = constraints.maxWidth
             if (post.shots.size == 1) Slide(app, post.shots[0], width, touch, false, frame, names) { names = !names }
             else if (post.shots.size > 1) {
