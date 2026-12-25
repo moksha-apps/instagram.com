@@ -15,6 +15,8 @@ export interface Asked {
   url: URL | null;
   /** The address the page was at. */
   path: string;
+  /** What an older address was sent. */
+  form?: URLSearchParams;
 }
 
 type Handler = (value: any, asked: Asked, whole: Json) => void;
@@ -204,6 +206,26 @@ export const handlers: Record<string, Handler> = {
 
 let bonds: Json = {};
 
+/** The page of one sound: what it is, and the reels made with it. Instagram asks for it by either of two numbers. */
+function audio(whole: Json, asked: Asked) {
+  const key = id(asked.form?.get("audio_cluster_id")) || id(asked.form?.get("original_sound_audio_asset_id"));
+  const found = whole.payload as Json | undefined;
+  if (!key || !found) return;
+  const about = found.metadata ?? {};
+  const song = about.music_info?.music_asset_info;
+  const own = about.original_sound_info;
+  const use = (about.music_info?.music_consumption_info ?? own?.consumption_info) as Json | undefined;
+  const next = asked.form?.get("max_id");
+  if (song || own) info(`audio:${key}`, slim({
+    title: text(song?.title ?? own?.original_audio_title, 100), by: text(song?.display_artist ?? own?.ig_artist?.username, 100),
+    handle: text(own?.ig_artist?.username ?? about.music_info?.music_consumption_info?.ig_artist?.username, 40),
+    cover: media(song?.cover_artwork_uri ?? song?.cover_artwork_thumbnail_uri ?? own?.ig_artist?.profile_pic_url),
+    u: media(song?.progressive_download_url ?? own?.progressive_download_url),
+    saved: use?.is_bookmarked === true, count: text(found.formatted_media_count, 20),
+  }));
+  accept(`audio:${key}`, { rows: posts(list(found.items).map(item => item.media ?? item)), append: !!next, more: (found.paging_info as Json)?.more_available === true });
+}
+
 /** Answers of the older addresses, told apart by the address. */
 export const rest: { path: RegExp; read: (whole: Json, asked: Asked, match: RegExpExecArray) => void }[] = [
   { path: /\/discover\/topical_explore/, read: explore },
@@ -223,6 +245,7 @@ export const rest: { path: RegExp; read: (whole: Json, asked: Asked, match: RegE
     if (made || refused || whole.status === "ok" && state !== 202) info("story sent", { ok: !refused, at: Date.now() });
   } },
   { path: /\/web\/create\/(\d+)_\d+\/delete\//, read: (whole, _, match) => info("gone", { id: match[1], ok: (whole.payload as Json)?.did_delete === true || whole.did_delete === true, at: Date.now() }) },
+  { path: /\/clips\/music\//, read: audio },
   { path: /\/feed\/saved\/posts\//, read: (whole, asked) =>
     accept("saved", { rows: kept(list(whole.items).map(item => item.media)), append: !!asked.url?.searchParams.get("max_id"), more: whole.more_available === true }) },
   { path: /\/media\/(\d+)\/comments\/(\d+)\/child_comments\//, read: (whole, asked, match) =>
@@ -249,5 +272,6 @@ export function failedList(name: string, asked: Asked): string {
   if (/^IGDThreadDetail/.test(name)) return `chat:${id(asked.variables.thread_fbid)}`;
   if (/ActivityFeed/.test(name)) return "activity";
   if (/KeywordSearch/.test(name)) return results(asked);
+  if (asked.url && /\/clips\/music\//.test(asked.url.pathname)) return `audio:${id(asked.form?.get("audio_cluster_id")) || id(asked.form?.get("original_sound_audio_asset_id"))}`;
   return asked.url && /topical_explore/.test(asked.url.pathname) ? "explore" : "";
 }

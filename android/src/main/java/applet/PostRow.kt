@@ -66,9 +66,10 @@ private fun Head(app: App, post: Post, from: Place) = Row(Modifier.fillMaxWidth(
                 if (post.with.isNotEmpty()) Label(" and " + if (post.with.size == 1) post.with[0].handle else "${post.with.size} others", Modifier.weight(1f, false), 15, colors.quiet, lines = 1)
             }
             val under = post.offer?.label ?: if (post.paid) "Paid partnership" else if (post.suggested) "Suggested for you" else post.place.ifEmpty { post.sound?.let { listOf(it.by, it.title).filter(String::isNotEmpty).joinToString(" · ") }.orEmpty() }
-            if (under.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            val heard = post.sound?.takeIf { !post.paid && !post.suggested && post.offer == null && post.place.isEmpty() }
+            if (under.isNotEmpty()) Row(if (heard == null) Modifier else Modifier.clickable(onClickLabel = "See reels with this audio", role = Role.Button) { app.sound(heard) }, verticalAlignment = Alignment.CenterVertically) {
                 if (under == post.place) Icon(Icons.Location, colors.quiet, Modifier.padding(end = 3.dp), 13.dp)
-                else if (post.sound != null && !post.paid && !post.suggested && post.offer == null) Icon(Icons.Music, colors.quiet, Modifier.padding(end = 3.dp), 13.dp)
+                else if (heard != null) Icon(Icons.Music, colors.quiet, Modifier.padding(end = 3.dp), 13.dp)
                 Label(under, size = 13, color = colors.quiet, lines = 1, height = 18f)
             }
         }

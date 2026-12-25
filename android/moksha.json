@@ -131,6 +131,12 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "setAudioSaved": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "setPinned": {
       "context": "main",
       "actionClass": "toggle",

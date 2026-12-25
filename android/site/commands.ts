@@ -60,6 +60,26 @@ const loadMore: Command<Call & { list: string }> = ({ document }: CommandContext
   };
 };
 
+/** The button that keeps a sound says so in words, and says "Saved" afterwards. */
+const keeper = (doc: Document) => [...doc.querySelectorAll('[role="button"],button')].find(element => /^(Save audio|Saved)$/.test(element.textContent?.trim() ?? "") && element.getBoundingClientRect().width > 0) ?? null;
+const setAudioSaved: Command<Call & { id: string; on: boolean }> = ({ document }: CommandContext, args: Call & { id: string; on: boolean }) => {
+  if (!location.pathname.includes(`/audio/${args.id}/`)) throw new Error("Another page is open");
+  const kept = () => keeper(document)?.textContent?.trim() === "Saved";
+  const found = keeper(document);
+  if (!found) throw new Error("The page has no button for it");
+  if (kept() === args.on) return { satisfied: true };
+  return {
+    steps: [{ op: "click", target: locate(found) }],
+    guard: (element: Element | null) => {
+      if (!element || element !== keeper(document) || kept() === args.on) return false;
+      begin({ ...pick(args), question: /\/bookmark_music\/|\/unbookmark_music\//, names: (_, response) => decodeURIComponent(response.requestBody ?? "").includes(args.id), proof: reply => reply.payload?.success === true || reply.status === "ok" });
+      return true;
+    },
+    until: () => settled(args.submissionId),
+    deadlineMs: 14_000,
+  };
+};
+
 export const commands: Record<string, Command<any>> = {
   ...chat,
   ...tray,
@@ -76,6 +96,7 @@ export const commands: Record<string, Command<any>> = {
   ...settings,
   setLiked: toggle("like", /LikeMutation$/, /UnlikeMutation$/),
   setSaved: toggle("save", /SaveMutation$|SavePostMutation$/, /UnsaveMutation$|UnsavePostMutation$/),
+  setAudioSaved,
   setReposted: toggle("repost", /CreateMediaRepostMutation$/, /DeleteMediaRepost\w*Mutation$/),
 
   /** Reads nothing by itself. Its evidence says what the button of a post shows. */

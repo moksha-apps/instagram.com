@@ -26,6 +26,9 @@ fun App.media(post: Post, index: Int) = open(MediaScreen(post, index, keep = tru
 fun App.comments(post: Post) = open(CommentsScreen(live?.feeds?.now(post) ?: post))
 fun App.share(post: Post) = open(ShareScreen(Shared(post), visits.top.place?.takeIf { !it.desk } ?: Site.post(post.code)))
 
+/** The reels made with a sound. A sound without a number has no page. */
+fun App.sound(sound: Sound) { if (Site.hasSound(sound.id)) open(SoundScreen(sound)) }
+
 // Stories
 /** Instagram sends other people's stories only. One's own, and those of a highlight, which have no address each, go out as a link. */
 fun App.share(slide: String, reel: Reel, place: Place) {
@@ -80,6 +83,7 @@ fun App.link(address: String) {
         }
         inside.list.startsWith("info whole:") -> open(PostScreen(inside.list.substringAfter(':'), null))
         inside.list.startsWith("chat:") -> open(ChatScreen(inside.list.substringAfter(':'), null))
+        inside.list.startsWith("audio:") -> sound(Sound(inside.list.substringAfter(':'), "", "", ""))
         inside.list.startsWith("results:") -> search(address.substringAfter("/tags/", "").trim('/').let { "#" + android.net.Uri.decode(it) })
         else -> person(inside.path.trim('/'))
     }

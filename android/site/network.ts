@@ -23,7 +23,7 @@ function dispatch(data: Json, asked: Asked) {
 
 function read(response: NetResponse) {
   const { name, variables } = question(response.requestBody);
-  const asked: Asked = { name, variables, url: new URL(response.url, location.origin), path: location.pathname };
+  const asked: Asked = { name, variables, url: new URL(response.url, location.origin), path: location.pathname, form: new URLSearchParams(response.requestBody) };
   let reply: any = null;
   if (response.status === 200) try { reply = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
   settle(name, variables, response, reply);

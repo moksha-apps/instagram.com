@@ -140,7 +140,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, sett
                     if (post.foreign && !low) Translate(version) { live.actions.translate(post, from) }
                     val under = listOfNotNull("Paid partnership".takeIf { post.paid }, post.place.ifEmpty { null }, post.ai.ifEmpty { null })
                     if (under.isNotEmpty()) Label(under.joinToString(" · "), Modifier.padding(top = 4.dp), 13, colors.text, lines = 1)
-                    post.sound?.let { Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    post.sound?.let { Row(Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "See reels with this audio", role = Role.Button) { app.sound(it) }.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Music, Color.White, size = 13.dp)
                         Label(listOf(it.by, it.title).filter(String::isNotEmpty).joinToString(" · ").ifEmpty { "Original audio" }, Modifier.padding(start = 6.dp), 13, colors.text, lines = 1)
                     } }
