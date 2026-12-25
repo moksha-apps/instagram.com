@@ -411,5 +411,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         works?.cancel()
         works = null
         wishes.clear()
+        // What was on its way is given up, so the next proof of the same person has to find it and warn.
+        begun.clear()
     }
 }

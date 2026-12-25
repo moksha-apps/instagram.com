@@ -17,7 +17,7 @@ import { list, number, text, type Json } from "./values.ts";
 export const isDesk = () => !/Android/.test(navigator.userAgent);
 
 /** What the applet may know of a post on its way out: the places found for it, and how far its files are. [chat] is the one that is ready for a message, and [file] the last thing Instagram took for one. */
-interface Upload { query: string; places: Json[]; stage: "" | "sharing" | "done" | "failed"; at: "" | "open" | "crop" | "edit" | "last"; speech: boolean; ai: boolean; sent: number; /** Instagram itself said no. Otherwise a failure means it was not reached. */ refused: boolean; id: string; code: string; shelf: Shelved; chat: string; file: { id: string; at: number } | null }
+interface Upload { query: string; places: Json[]; stage: "" | "sharing" | "done" | "failed"; at: "" | "open" | "crop" | "edit" | "last"; speech: boolean; ai: boolean; sent: number; /** Instagram itself said no to the post. After any other failure it may be there. */ refused: boolean; id: string; code: string; shelf: Shelved; chat: string; file: { id: string; at: number } | null }
 let upload: Upload = { query: "", places: [], stage: "", at: "", speech: false, ai: false, sent: 0, refused: false, id: "", code: "", shelf: nothing, chat: "", file: null };
 let publish = () => {};
 export const tell = (change: Partial<Upload>) => { upload = { ...upload, ...change }; publish(); };
@@ -78,7 +78,7 @@ function read(response: NetResponse) {
   const reply: Json | null = (() => { try { return JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { return null; } })();
   if (path.startsWith("/rupload_ig")) {
     if (upload.stage === "sharing" && reply?.upload_id) tell({ sent: upload.sent + 1 });
-    else if (refusal(response, reply)) tell({ refused: true });
+    // A refused file says nothing about the post: Instagram sends the file again by itself, and may share after that.
     return;
   }
   if (path.startsWith("/api/v1/media/configure")) {
@@ -87,7 +87,10 @@ function read(response: NetResponse) {
     if (media) return tell({ stage: "done", id: text(media.pk ?? media.id).split("_")[0], code: text(media.code) });
     // Instagram answers 202 while it still works on a film, and is then asked again.
     // Only a clear no is a failure: after an answer nobody here can read, the post may be there all the same.
-    if (refusal(response, reply) || refusal({ ...response, status: number(reply?.payload?.statusCode) }, reply?.payload ?? null)) tell({ stage: "failed", refused: true });
+    // Being told to come back later is no such answer either, since Instagram may ask again by itself.
+    const code = number(reply?.payload?.statusCode);
+    if ([response.status, code].some(status => status === 408 || status === 429)) return;
+    if (refusal(response, reply) || refusal({ ...response, status: code }, reply?.payload ?? null)) tell({ stage: "failed", refused: true });
     return;
   }
   if (path.endsWith("/edit_media/")) {
@@ -167,7 +170,7 @@ const steady = (ms: number) => {
 export const desk: Record<string, Command<any>> = {
   /** Opens Instagram's own composer. */
   deskOpen: ({ document }: CommandContext, args: Call) => {
-    tell({ query: "", places: [], stage: "", speech: false, ai: false, sent: 0, id: "", code: "" });
+    tell({ query: "", places: [], stage: "", speech: false, ai: false, sent: 0, refused: false, id: "", code: "" });
     return work(args, [press('a:has(svg[aria-label="New post"]), a:has(svg[aria-label="Post"])', { timeoutMs: 10_000 })], () => shows(document, FILES));
   },
 

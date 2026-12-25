@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 /** What can be set for a person besides following them, by the website's word for it. */
@@ -31,10 +32,20 @@ fun Actions.tie(who: Author, tie: Tie, on: Boolean) {
     val args = { now: Boolean -> JSONObject().put("id", who.id).put("handle", who.handle).put("kind", tie.word).put("on", now) }
     wish(key, on, { bond.pending += if (it) 1 else -1 }, { bond[tie] = it }, { now ->
         web.at(place) {
-            // Only a button in place of Follow unblocks, so there is no panel to open.
-            var ready = tie == Tie.BLOCK && !now
-            for (turn in 1..6) { if (ready) break; ready = submit("openTie", "open $key", args(now)) == Outcome.DONE }
-            val result = if (ready) submit("setTie", key, args(now)) else Outcome.FAILED
+            // 0 while the page does not show it, then 1 for off and 2 for on. A panel can open after its own step gave up, so the page is asked and not the step.
+            suspend fun state() = revision("look", "tie:${tie.word}:${who.id} ${who.handle}").toIntOrNull() ?: 0
+            var state = state()
+            for (turn in 1..6) {
+                if (state > 0) break
+                // Only a button in place of Follow unblocks, so there is no panel to open.
+                if (tie == Tie.BLOCK && !now) delay(700) else submit("openTie", "open $key", args(now))
+                state = state()
+            }
+            val result = when (state) {
+                0 -> Outcome.FAILED
+                if (now) 2 else 1 -> Outcome.DONE
+                else -> submit("setTie", key, args(now))
+            }
             // The website leaves its panel open and some of its words as they were.
             web.outdate(place)
             // A block ends following in both directions, and an unblock does not bring it back.

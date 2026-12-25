@@ -1,4 +1,5 @@
 import { directAnswers } from "./direct.ts";
+import { holds } from "./dom.ts";
 import { ad, person, post, relation } from "./media.ts";
 import { shareAnswers } from "./share.ts";
 import { setBadge } from "./self.ts";
@@ -75,6 +76,7 @@ function event(story: Json): Row | null {
 function profile(user: Json) {
   const who = person(user);
   if (!who) return;
+  holds(who.handle, who.id);
   info(`profile:${who.handle.toLowerCase()}`, slim({
     who, bio: text(user.biography, 600), category: user.should_show_category === false ? "" : text(user.category, 80), pronouns: list(user.pronouns).length ? "" : (Array.isArray(user.pronouns) ? user.pronouns.join("/").slice(0, 60) : ""),
     posts: number(user.media_count), followers: number(user.follower_count), following: number(user.following_count),

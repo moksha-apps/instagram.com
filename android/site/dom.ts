@@ -39,6 +39,17 @@ export function header(doc: Document, handle: string): Element | null {
   return [...doc.querySelectorAll("main header")].find(one => [...one.querySelectorAll("h1,h2")].some(name => name.textContent?.trim().toLowerCase() === wanted)) ?? null;
 }
 
+const holders = new Map<string, string>();
+/** Instagram has just said who has this handle. */
+export const holds = (handle: string, id: string) => { holders.set(handle.toLowerCase(), id); };
+/** Whether the profile of [handle] is still [id]'s. A handle can pass to somebody else while the applet remembers who had it. */
+export const isHolder = (handle: string, id: string) => !!id && holders.get(handle.toLowerCase()) === id;
+
+/** Whether what was asked of Instagram names exactly this number, and not a longer one that contains it. */
+export const mentions = (value: unknown, id: string): boolean => value !== null && typeof value === "object"
+  ? Object.values(value).some(part => mentions(part, id))
+  : String(value).split(/\D+/).includes(id);
+
 /** The follow button of [handle]. The people suggested below the header have the same one. */
 export function followButton(doc: Document, handle: string): { element: Element; on: boolean } | null {
   for (const element of header(doc, handle)?.querySelectorAll("button,[role=button]") ?? []) {

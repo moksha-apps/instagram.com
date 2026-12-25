@@ -1,5 +1,5 @@
 import type { Command, CommandContext } from "@moksha/page";
-import { chatOf, isEmpty, ordered, ownNote, type Chat, type Message } from "./direct.ts";
+import { chatOf, isEmpty, ordered, otherGroups, ownNote, type Chat, type Message } from "./direct.ts";
 import { locate } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
@@ -41,10 +41,28 @@ export function owns(doc: Document, name: string, who = ""): boolean {
     const handle = chat ? text(users[0]?.handle, 60) : who;
     return !!handle && [...bar.querySelectorAll("a[href]")].some(link => link.getAttribute("href")?.toLowerCase() === `/${handle.toLowerCase()}/`);
   }
-  const words = plain(bar.textContent ?? "");
-  const says = (name: unknown) => { const wanted = plain(text(name, 200)); return !!wanted && words.includes(wanted); };
+  if (!named(bar, chat)) return false;
+  // Two groups can be called the same. Only their messages tell them apart then, and without that nothing is sent.
+  const alike = otherGroups(chat).filter(other => named(bar!, other));
+  return !alike.length || !!standing(doc, chat) && !alike.some(other => standing(doc, other));
+}
+
+/** Whether the bar over the messages can be this group's. */
+function named(bar: Element, chat: Chat): boolean {
+  const title = plain(text(chat.head.title, 200));
+  // The whole name has to be there: "Family" is also the start of "Family trip".
+  if (title) return [bar, ...bar.querySelectorAll("*")].some(part => plain(part.textContent ?? "") === title);
   // A group without a name of its own is called by its people, of whom only the first few fit.
-  return chat.head.title ? says(chat.head.title) : users.filter(user => says(user.nick) || says(user.name) || says(user.handle)).length >= Math.min(2, users.length) && users.length > 0;
+  const words = (bar.textContent ?? "").replace(/\s+/g, " ");
+  const says = (value: unknown) => {
+    const name = text(value, 200).replace(/\s+/g, " ").trim();
+    for (let at = name ? words.indexOf(name) : -1; at >= 0; at = words.indexOf(name, at + 1)) {
+      if (!/[\p{L}\p{N}_]$/u.test(words.slice(0, at)) && !/^[\p{L}\p{N}_]/u.test(words.slice(at + name.length))) return true;
+    }
+    return false;
+  };
+  const users = list(chat.head.users);
+  return users.length > 0 && users.filter(user => says(user.nick) || says(user.name) || says(user.handle)).length >= Math.min(2, users.length);
 }
 
 /** The chat whose message box is on the page. Anything that is typed or sent needs this and not only the address. */

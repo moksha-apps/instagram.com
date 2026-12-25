@@ -1,4 +1,5 @@
 import type { NetResponse } from "@moksha/page";
+import { tieNow } from "./bonds.ts";
 import { BUTTONS, control, followButton, storyHeart, type Button } from "./dom.ts";
 import { replies } from "./store.ts";
 import type { Json } from "./values.ts";
@@ -94,6 +95,12 @@ export function buttonEvidence(doc: Document, args: unknown) {
   // Which document this is. The one before a reload can still answer for a moment.
   if (target === "document") return { target, submissionId, attemptId, revision: String(Math.round(performance.timeOrigin)), accepted: true };
   const [button = "", name = ""] = target.split(" ");
+  // What is set for a person, as `tie:<kind>:<id> <handle>`.
+  const [tie, kind = "", id = ""] = button.split(":");
+  if (tie === "tie") {
+    const on = /^[\w.]{1,40}$/.test(name) ? tieNow(doc, kind, id, name) : null;
+    return { target, submissionId, attemptId, revision: on === null ? "0" : on ? "2" : "1", accepted: on !== null };
+  }
   if (button !== "follow" && button !== "story" && !Object.hasOwn(BUTTONS, button) || !/^[\w.-]{1,40}$/.test(name)) return null;
   const found = button === "follow" ? followButton(doc, name) : button === "story" ? storyHeart(doc, name) : control(doc, name, button as Button);
   const revision = found ? (found.on ? 2 : 1) : 0;
