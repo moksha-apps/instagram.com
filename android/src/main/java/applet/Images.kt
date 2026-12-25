@@ -9,7 +9,6 @@ import android.net.Uri
 import android.os.Build
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -145,7 +144,7 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
 
     private suspend fun read(era: Era, url: String, width: Int, seen: Boolean): ImageBitmap? = withContext(Dispatchers.IO) {
         val file = file(era, url, seen) ?: return@withContext null
-        decoding.withPermit { runCatching { decode(file, width).asImageBitmap() }.onFailure { file.delete() }.getOrNull() }
+        decoding.withPermit { runCatching { decode(file, width).apply { prepareToDraw() }.asImageBitmap() }.onFailure { file.delete() }.getOrNull() }
     }
 
     private fun tidy() {
@@ -259,7 +258,9 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
         done?.invoke(picture.value != null)
         if (late && picture.value != null) shown.animateTo(1f, Motion.quick())
     }
-    Canvas(modifier.then(if (label.isNullOrEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape).background(back)) {
+    Canvas(modifier.then(if (label.isNullOrEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape)) {
+        // A picture that hides all of its bed is drawn without one.
+        if (fit || shown.value < 1f || picture.value?.asAndroidBitmap()?.hasAlpha() != false) drawRect(back)
         small?.let { if (shown.value < 1f) place(it, 1f, fit) }
         picture.value?.let { place(it, shown.value, fit) }
     }

@@ -25,7 +25,7 @@ val LocalFront = compositionLocalOf { true }
 fun Shell(app: App, reconnect: () -> Unit) {
     app.bars.travel = with(LocalDensity.current) { BarHeight.toPx() }
     val live = app.live
-    Box(Modifier.fillMaxSize().background(colors.page)) {
+    Box(Modifier.fillMaxSize()) {
         when {
             app.ended -> Blank("Instagram was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", reconnect)
             live == null || live.account.phase == Phase.STARTING -> Opening()
@@ -59,6 +59,8 @@ private fun Signed(app: App, live: Live) {
                 key(page) {
                     val upper = index == pages.lastIndex && pages.size > 1
                     val under = index < pages.lastIndex
+                    // The view behind all pages has this colour already. Only a page that moves over another one paints its own.
+                    val paper = colors.page
                     // Covered, it cannot be reached. It is still drawn when the page above lets it through.
                     val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
                     // Listening for touches, even without using them, keeps them from the page below.
@@ -68,7 +70,7 @@ private fun Signed(app: App, live: Live) {
                         if (page.rises && page.clear) return@graphicsLayer
                         if (page.rises) translationY = (1f - visits.cover.value) * size.height else alpha = visits.cover.value
                         if (!page.rises && !page.clear) translationX = (1f - visits.cover.value) * 24.dp.toPx()
-                    }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.then(if (covered) Modifier.clearAndSetSemantics { } else Modifier).then(if (page.clear) Modifier else Modifier.background(colors.page))) {
+                    }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.then(if (covered) Modifier.clearAndSetSemantics { } else Modifier).drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f)) drawRect(paper) }) {
                         CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === visits.stack.getOrNull(visits.stack.lastIndex - 1))) { page.Draw(app, live) }
                     }
                 }

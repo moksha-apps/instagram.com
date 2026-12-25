@@ -59,7 +59,7 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
         LaunchedEffect(Unit) { if (sending == null) sending = app.outbox.begin(live, draft) }
         val size by remember { derivedStateOf { draft.words.text.trim().length } }
         val failed = sending?.stage == Stage.FAILED
-        Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             TopBar(app, if (draft.reel) "New reel" else "New post") { Pill(if (draft.at == null) "Share" else "Schedule", Modifier.padding(end = 8.dp), enabled = size <= WORDS && !failed && sending != null) { share() } }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -181,7 +181,7 @@ private fun SearchField(words: TextFieldState, hint: String, focus: FocusRequest
 
 @Composable
 fun Page(app: App, title: String, end: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding().navigationBarsPadding().imePadding()) { TopBar(app, title, end); content() }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) { TopBar(app, title, end); content() }
 
 /** Others who are asked to put the post on their own page too. [held] are already on it. */
 @Stable

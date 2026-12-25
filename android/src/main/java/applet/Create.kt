@@ -146,7 +146,7 @@ class EditScreen(private val app: App, val draft: Draft) : Screen {
                 awaitCancellation()
             } finally { item.still = null }
         }
-        Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             TopBar(app, if (draft.make == Make.STORY) "Your story" else if (draft.reel) "New reel" else "New post") { Pill("Next", Modifier.padding(end = 8.dp)) { next() } }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Alignment.Center) {
                 val ratio = draft.ratio

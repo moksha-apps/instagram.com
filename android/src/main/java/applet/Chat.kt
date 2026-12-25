@@ -345,7 +345,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val focus = remember { FocusRequester() }
         val scope = rememberCoroutineScope()
         val answer = { line: Line -> editing = null; to = line; runCatching { focus.requestFocus() }; Unit }
-        Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Head(app, talk) { talk?.let { app.show { Details(app, live, it, lines.filter { line -> line.pinned }) { app, id -> scope.launchJump(app, id) } } } }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Older(live, older)

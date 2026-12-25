@@ -212,7 +212,7 @@ class NewChatScreen(private val to: Author?) : Screen {
         val rows = if (listing.known) listing.rows else kept
         val chats = live.feeds.live("inbox")
         val known = remember(chats.rows, asked) { if (asked.isEmpty()) emptyList() else chats.rows.map(::Talk).filter { talk -> talk.group && talk.title.contains(asked, true) } }
-        Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
             TopBar(app, to?.let { "Message ${it.handle}" } ?: "New message")
             if (to != null) Box(Modifier.fillMaxSize(), Alignment.Center) {
                 if (failed) Blank("Couldn’t open this chat", "Instagram didn’t offer ${to.handle} as someone to write to.", action = "Try on Instagram") { app.reveal(Site.profile(to.handle), to.handle) } else Ring()

@@ -223,6 +223,7 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
     fun end() {
         outbox.clear()
         live = null
+        away = false
         ended = true
         playback.stop()
     }
