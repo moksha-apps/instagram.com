@@ -1,6 +1,6 @@
 import type { NetResponse, PageRuntime } from "@moksha/page";
 import { directWrote, emptyChat } from "./direct.ts";
-import { answers } from "./embedded.ts";
+import { answers, routed } from "./embedded.ts";
 import { settle } from "./evidence.ts";
 import { UPLOADS, uploaded } from "./tray.ts";
 import { failedList, handlers, rest, type Asked } from "./replies.ts";
@@ -54,6 +54,17 @@ export function startNetwork(page: PageRuntime) {
   page.net.tap(["/graphql", "/api/v1/"], response => {
     try { read(response); } catch (error) { console.warn("Instagram: an answer did not read", error); }
   }, { requestBody: true });
+  page.net.tap(["/ajax/route-definition/"], response => {
+    try { moved(response); } catch (error) { console.warn("Instagram: a page did not read", error); }
+  }, { requestBody: true });
+}
+
+/** Instagram sends the first answers of a page it moves to with the page itself, and does not ask for them again. */
+function moved(response: NetResponse) {
+  const to = new URLSearchParams(response.requestBody).get("route_url");
+  if (response.status !== 200 || !to) return;
+  const path = new URL(to, location.origin).pathname;
+  for (const { data, variables } of routed(response.body)) dispatch(data, { variables, url: null, path });
 }
 
 /** Instagram writes its first answers into the document, where no request can be seen. */

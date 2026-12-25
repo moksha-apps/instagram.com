@@ -37,6 +37,23 @@ export function answers(doc: Document): { data: any; variables: Record<string, a
   return found.map(({ id, data }) => ({ data, variables: asked.get(id) ?? {} }));
 }
 
+/**
+ * The answers Instagram sends along with a page it moves to by itself. Each line is one JSON value: the page with its
+ * questions comes first, then every answer under the number of its question.
+ */
+export function routed(body: string): { data: any; variables: Record<string, any> }[] {
+  const asked = new Map<string, Record<string, any>>();
+  const found: { id: string; data: any }[] = [];
+  for (const line of body.split("\n")) {
+    if (!line.includes('"preloaderID"') && !line.includes('"data"')) continue;
+    let node: any;
+    try { node = JSON.parse(line.replace(/^for \(;;\);/, "")); } catch { continue; }
+    if (node?.result?.result?.data) found.push({ id: String(node.id), data: node.result.result.data });
+    else questions(node, asked, 0);
+  }
+  return found.map(({ id, data }) => ({ data, variables: asked.get(id) ?? {} }));
+}
+
 function questions(node: any, into: Map<string, Record<string, any>>, depth: number) {
   if (!node || typeof node !== "object" || depth > 12) return;
   if (typeof node.preloaderID === "string" && node.variables) into.set(node.preloaderID, node.variables);
