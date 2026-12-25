@@ -70,11 +70,14 @@ export const bonds: Record<string, Command<any>> = {
     const mute = () => kind === "posts" || kind === "stories" ? shown(document).findLast(one => said(one).startsWith("Mute")) : undefined;
     const further = mute();
     const first = further ?? (behind ? header(document, args.handle)?.querySelector('svg[aria-label="Options"]')?.closest(BUTTON) : followButton(document, args.handle)?.element);
-    if (!first || !behind && !further && !(kind === "follow" ? /^(Following|Requested)/ : /^Following/).test(said(first))) throw new Error("The button is not on the page");
+    const word = kind === "follow" ? /^(Following|Requested)/ : /^Following/;
+    if (!first || !behind && !further && !word.test(said(first))) throw new Error("The button is not on the page");
     const end = Date.now() + 3_500;
     return {
       steps: [{ op: "click", target: locate(first) }],
-      guard: (element: Element | null) => !!element && theirs(document, args),
+      // The button may have turned back into Follow since, and pressing that would follow them anew.
+      guard: (element: Element | null) => !!element && theirs(document, args)
+        && (behind || !!further || followButton(document, args.handle)?.element === element && word.test(said(element))),
       until: () => {
         const there = !!row(document, kind);
         if (!there && (further || !mute()) && Date.now() < end) return false;

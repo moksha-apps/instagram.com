@@ -388,6 +388,13 @@ class Actions(val session: Session, private val account: Account, private val ne
         return came
     }
 
+    /** What [listing] shows is out of date. It is read again at once if the reader is looking at it, and otherwise when they next do. */
+    suspend fun renew(listing: Listing, place: Place) {
+        listing.asked = true
+        web.outdate(place)
+        web.renew(place)
+    }
+
     /** After a restart: writes that never got an answer here are looked up once, and only an unknown one is mentioned. */
     fun recover() {
         val owner = account.self?.id ?: return

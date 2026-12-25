@@ -148,7 +148,7 @@ class FavoritesScreen(self: Self, private val feed: Place) : PeopleScreen("Choos
         if (!changed) return
         changed = false
         // A star taken back while the first tap was on its way is a second change, and the posts are only right after the last one.
-        live.actions.scope.launch { live.actions.settled(Tie.FAVORITE.word); live.actions.refresh(live.feeds.follow(feed.list), feed) }
+        live.actions.scope.launch { live.actions.settled(Tie.FAVORITE.word); live.actions.renew(live.feeds.follow(feed.list), feed) }
     }
 
     @Composable
