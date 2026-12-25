@@ -81,6 +81,7 @@ class Card(json: JSONObject) {
     val about: String = json.optString("about")
     val label: String = json.optString("label")
     val to: String = json.optString("to")
+    val blank get() = pic.isEmpty() && title.isEmpty() && about.isEmpty() && label.isEmpty()
 }
 
 /** One message. */
@@ -115,6 +116,7 @@ class Line(row: Entry) {
         spoken != null -> "Voice message"
         moving != null -> if (moving.sticker) "Sticker" else "GIF"
         song != null -> "Song: ${song.title}"
+        card?.blank == true -> "Unavailable"
         else -> "Attachment"
     } } }
 }
@@ -478,6 +480,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             line.song != null -> SongRow(app.speaker, line.id, line.song, Modifier.width(260.dp).clip(shape).background(colors.field).then(touch).padding(start = 10.dp, top = 8.dp, bottom = 8.dp))
             card != null -> Column(horizontalAlignment = if (line.mine) Alignment.End else Alignment.Start) {
                 Column(Modifier.width(240.dp).clip(shape).background(colors.field).then(touch)) {
+                    // Instagram empties the card once its post is deleted or hidden.
+                    if (card.blank) Label("This can’t be shown. It may be deleted, or only some people can see it.", Modifier.padding(horizontal = 12.dp, vertical = 10.dp), 14, colors.quiet, lines = 3)
                     if (card.title.isNotEmpty()) Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (card.icon.isNotEmpty()) Avatar(card.icon, 24.dp, Modifier.padding(end = 0.dp))
                         Label(card.title, Modifier.padding(start = if (card.icon.isNotEmpty()) 8.dp else 0.dp), 14, colors.strong, FontWeight.SemiBold, 1)
