@@ -581,7 +581,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         SheetRow("Reply", Icons.Reply) { app.hide(); answer(line) }
         if (line.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(line.text) }
         if (line.kind == "text" && !big(line.text)) SheetRow(if (live.feeds.version(line.id).shown) "Hide translation" else "Translate", Icons.Globe) { app.hide(); translate(live, line) }
-        if (line.mine && line.kind == "text") SheetRow("Edit", Icons.Edit) { app.hide(); to = null; editing = line; draft.setTextAndPlaceCursorAtEnd(line.text) }
+        // Instagram takes changes for 15 minutes.
+        if (line.mine && line.kind == "text" && System.currentTimeMillis() - line.at < 15 * 60_000) SheetRow("Edit", Icons.Edit) { app.hide(); to = null; editing = line; draft.setTextAndPlaceCursorAtEnd(line.text) }
         SheetRow(if (line.pinned) "Unpin" else "Pin", Icons.Pin) { app.hide(); act(live, line, if (line.pinned) "unpinMessage" else "pinMessage", if (line.pinned) "unpin" else "pin") {} }
         if (line.mine) SheetRow("Unsend", Icons.Trash, colors.danger) { app.ask("Unsend this message?", "It’s removed for everyone in the chat. They may have read it already.", "Unsend") { unsend(live, line) } }
         else SheetRow("Report", Icons.Flag, colors.danger) { app.reveal(place, talk?.title ?: "Chat") }
