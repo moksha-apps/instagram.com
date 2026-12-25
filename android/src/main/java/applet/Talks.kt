@@ -27,7 +27,7 @@ fun Actions.alter(talk: Talk, how: Alter, seconds: Int = 0) {
             // A page that was used before can have something open on it, so a second try starts from a new one.
             for (anew in listOf(false, true)) {
                 result = desk.use(list, keep = true, anew = anew) {
-                    val there = withTimeoutOrNull(25_000) { while (!view("deskFind", "find ${talk.key}", JSONObject().put("chat", talk.key), DESK)) delay(400); true }
+                    val there = withTimeoutOrNull(40_000) { while (!view("deskFind", "find ${talk.key}", JSONObject().put("chat", talk.key), DESK)) delay(400); true }
                     if (there == null) Outcome.FAILED else submit("deskChat", "chat ${talk.key}", args, DESK, 4_000)
                 }
                 if (result != null && result != Outcome.FAILED) break
