@@ -2,7 +2,7 @@ import type { Command, CommandContext } from "@moksha/page";
 import { control, locate } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { person } from "./media.ts";
-import { accept, replies, type Row } from "./store.ts";
+import { accept, info, replies, type Row } from "./store.ts";
 import { id, list, text, type Json } from "./values.ts";
 
 const SHEET = '[role="dialog"][aria-label="Share"]';
@@ -79,8 +79,8 @@ export const share: Record<string, Command<any>> = {
     if (!row || opened !== args.code || ticks(document)) throw new Error("The person is not in the share sheet");
     const words = args.text.trim();
     // The words go as a message of their own, after the post.
-    const left = new Set(words ? ["post", "words"] : ["post"]);
-    let answer = "post";
+    const told: { post?: boolean; words?: boolean } = {};
+    let answer: keyof typeof told = "post";
     // Choosing someone swaps the rows for faces, and only then draws the tick and the message field.
     const chosen = 2;
     const last = words ? 3 : 2;
@@ -104,10 +104,11 @@ export const share: Record<string, Command<any>> = {
             const sent = JSON.stringify(variables);
             return sent.includes(args.id) || !!args.fbid && sent.includes(args.fbid);
           },
-          proof: reply => {
-            if (!Object.values(reply.data ?? {}).some(value => value !== null)) return false;
-            left.delete(answer);
-            return !left.size;
+          // One of the two may be refused while the other arrives, and only the one that failed may be sent again.
+          part: accepted => {
+            told[answer] = accepted;
+            info("shared", { who: args.id, ...told, at: Date.now() });
+            return told.post === undefined || words && told.words === undefined ? undefined : told.post && told.words !== false;
           },
         });
         return true;

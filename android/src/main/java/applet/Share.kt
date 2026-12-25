@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import kotlinx.coroutines.flow.first
 
 /** The people Instagram offers first. They stay for the next post. */
 private const val FIRST = "recipients"
@@ -156,29 +157,54 @@ suspend fun Actions.openShare(post: Post, from: Place, work: suspend () -> Boole
     return false
 }
 
+/** Someone to send to, and whether the post itself still has to go. */
+private class Rest(val row: Entry, val words: String)
+
 /** Sends [post] to each of [people] on its own, so one that fails leaves the others alone. */
-fun Actions.share(post: Post, from: Place, people: List<Entry>, words: String) {
+fun Actions.share(post: Post, from: Place, people: List<Entry>, words: String) = share(post, from, people.map { Rest(it, words) })
+
+private fun Actions.share(post: Post, from: Place, people: List<Rest>) {
     val names = { some: List<Entry> -> some.first().person!!.let { it.name.ifEmpty { it.handle } } + if (some.size > 1) " and ${some.size - 1} more" else "" }
     tell("Sending…", null) {}
     scope.launch {
-        val failed = mutableListOf<Entry>()
+        val failed = mutableListOf<Rest>()
         val unsure = mutableListOf<Entry>()
-        for (row in people) {
+        // The post and the words are two messages, and Instagram may take one and refuse the other.
+        val wordless = mutableListOf<Entry>()
+        val postless = mutableListOf<Entry>()
+        for (one in people) {
+            val row = one.row
             val who = row.person ?: continue
             var result = Outcome.FAILED
+            val since = System.currentTimeMillis()
+            val told = feeds.info("shared")
             openShare(post, from) {
                 view("findShare", "share", JSONObject().put("query", who.handle).put("handle", who.handle)) && run {
-                    result = submit("share", "sent ${post.id} ${who.id}", JSONObject().put("id", who.id).put("fbid", row.data.optString("fbid")).put("handle", who.handle).put("code", post.code).put("text", words))
+                    result = submit("share", "sent ${post.id} ${who.id}", JSONObject().put("id", who.id).put("fbid", row.data.optString("fbid")).put("handle", who.handle).put("code", post.code).put("text", one.words))
                     true
                 }
             }
-            if (result == Outcome.UNSURE) unsure += row else if (result != Outcome.DONE) failed += row
+            if (result == Outcome.DONE) continue
+            val parts = if (one.words.isEmpty()) null else withTimeoutOrNull(1_000) { snapshotFlow { told.value }.first { it != null && it.optString("who") == who.id && it.optLong("at") >= since && it.has("post") && it.has("words") } }
+            when {
+                parts == null -> if (result == Outcome.UNSURE) unsure += row else failed += one
+                parts.optBoolean("post") && parts.optBoolean("words") -> { }
+                parts.optBoolean("post") -> wordless += row
+                parts.optBoolean("words") -> { postless += row; failed += Rest(row, "") }
+                else -> failed += one
+            }
         }
+        val nothing = failed.map { it.row } - postless.toSet()
         if (failed.isNotEmpty()) web.at(from) { view("closeShare", "share", JSONObject()) }
+        val news = listOfNotNull(
+            nothing.ifEmpty { null }?.let { "Couldn’t send to ${names(it)}." },
+            postless.ifEmpty { null }?.let { "Only your message reached ${names(it)}, not the post." },
+            wordless.ifEmpty { null }?.let { "The post reached ${names(it)}, but your message didn’t." },
+            unsure.ifEmpty { null }?.let { "Not confirmed for ${names(it)}. Look at the chat before you send it again." })
         when {
-            failed.isNotEmpty() -> tell("Couldn’t send to ${names(failed)}", "Try again") { share(post, from, failed, words) }
-            unsure.isNotEmpty() -> tell("Not confirmed for ${names(unsure)}", null) {}
-            else -> tell("Sent to ${names(people)}", null) {}
+            news.isEmpty() -> tell("Sent to ${names(people.map { it.row })}", null) {}
+            failed.isNotEmpty() -> tell(news.joinToString(" "), "Try again") { share(post, from, failed) }
+            else -> tell(news.joinToString(" "), null) {}
         }
     }
 }

@@ -3,28 +3,34 @@ import { pictures } from "./compose.ts";
 import { locate } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { info } from "./store.ts";
-import type { Json } from "./values.ts";
+import { text, type Json } from "./values.ts";
 
-/** Which question saves a setting, and the word in its variables that names the setting. */
-interface Saved { question: RegExp; names: string }
+/** Which question saves a setting, whether it asks for the wanted value, and whether the answer says that Instagram has it. */
+interface Saved { question: RegExp; asks: (variables: Json, wanted: boolean | string, body: URLSearchParams) => boolean; has: (reply: Json, variables: Json) => boolean }
 /** A switch, found by its label. Some pages have two of the same name, one below the other. */
 interface Switch extends Saved { label: string; nth?: number; confirm?: { on: string; off: string } }
 /** One of several answers to a question. Instagram puts the question and the answer into the id. */
 interface Choice extends Saved { ask: string; values: string[]; confirm?: string }
 type Control = Switch | Choice;
 
-const stored = (names: string): Saved => ({ question: /Settings2Update\w+StorageMutation$/, names });
+/** Most settings are one named value. Some switches say the opposite of what is stored, so a switch is told by its name and its value by the answer. */
+const stored = (names: string): Saved => ({
+  question: /Settings2Update\w+StorageMutation$/,
+  asks: ({ storage_id, value }, wanted) => text(storage_id, 200).includes(names) && (typeof wanted === "boolean" ? typeof value === "boolean" : String(value) === wanted),
+  has: ({ data }, { value }) => [data?.xdt_api__v1__settings__set_bool, data?.xdt_api__v1__settings__set_string].some(kept => kept && kept.value === value),
+});
+const fine = ({ data }: Json) => Object.values<Json>(data ?? {}).some(value => value && typeof value === "object" && value.success !== false && value.status !== "fail");
 const PEOPLE = ["everyone", "people_you_follow", "off"];
 
 /** Every page of settings the applet draws itself, by its address, with the controls it holds. */
 const PAGES: Record<string, Record<string, Control>> = {
   "/accounts/settings/v2/account_privacy": { private: { label: "Private profile", confirm: { on: "Switch to private", off: "Switch to public" }, ...stored("account_privacy_setting") } },
-  "/accounts/activity_status": { active: { label: "", question: /ActivityStatus\w*Mutation$/, names: "" } },
+  "/accounts/activity_status": { active: { label: "", question: /ActivityStatus\w*Mutation$/, asks: ({ disabled }, wanted) => Number(disabled) === (wanted ? 0 : 1), has: fine } },
   "/accounts/settings/v2/tags_and_mentions": {
     tag: { ask: "Who can tag you", values: PEOPLE, ...stored("tags_mentions_who_can_tag") },
     mention: { ask: "Who can @mention you", values: PEOPLE, ...stored("tags_mentions_who_can_mention") },
   },
-  "/accounts/manually_approve_tags": { approve: { label: "Tag options", question: /\/usertags\/review_preference\//, names: "" } },
+  "/accounts/manually_approve_tags": { approve: { label: "Tag options", question: /\/usertags\/review_preference\//, asks: (_, wanted, body) => body.get("enabled") === (wanted ? "1" : "0"), has: reply => reply.status === "ok" } },
   "/accounts/settings/v2/sharing_and_reuse": {
     stories: { label: "Story shares", ...stored("allow_story_sharing_in_messages") },
     posts: { label: "Posts and reels to stories", ...stored("allow_post_and_reel_sharing_to_stories") },
@@ -47,7 +53,7 @@ const PAGES: Record<string, Record<string, Control>> = {
     write: { ask: "Who can send you message requests", values: ["everyone", "people_i_may_know", "nobody"], ...stored("message_reachability_one_on_one_message") },
     group: { ask: "Who can add you to group chats", values: ["everyone", "people_i_follow"], ...stored("message_reachability_group_message") },
   },
-  "/accounts/accessibility": { motion: { label: "Reduce motion", question: /AccessibilitySection\w*Mutation$/, names: "" } },
+  "/accounts/accessibility": { motion: { label: "Reduce motion", question: /AccessibilitySection\w*Mutation$/, asks: ({ input }, wanted) => input?.is_enabled === wanted, has: fine } },
 };
 
 const EDIT = "/accounts/edit";
@@ -124,7 +130,8 @@ export const settings: Record<string, Command<any>> = {
       guard: (element: Element | null, completed: number) => {
         if (here(document) !== page) return false;
         if (completed === 0 && (element !== found || now(document, control) === args.value)) return false;
-        begin({ ...pick(args), question: control.question, names: variables => JSON.stringify(variables).includes(control.names) });
+        let sent: Json = {};
+        begin({ ...pick(args), question: control.question, names: (variables, response) => control.asks(sent = variables, args.value, new URLSearchParams(response.requestBody ?? "")), proof: reply => control.has(reply, sent) });
         return true;
       },
       until: () => {

@@ -134,15 +134,16 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
 
     private suspend fun send() {
         if (!live.desk.prove()) throw Stop("Couldn’t reach your account")
-        if (live.actions.submit("deskShare", "desk", JSONObject(), DESK) == Outcome.FAILED) throw Stop("Couldn’t share the post")
+        val pledge = live.actions.pledge(draft.name) ?: throw Stop("Couldn’t share the post")
+        if (live.actions.submit("deskShare", "desk", JSONObject(), DESK) == Outcome.FAILED) { live.actions.redeem(listOf(pledge)); throw Stop("Couldn’t share the post") }
         val total = draft.items.sumOf { if (it.film) 2 else 1 }.toFloat()
         val watch = live.actions.scope.launch { live.desk.upload.map { it.optInt("sent") }.distinctUntilChanged().collect { progress = (it / total).coerceIn(0f, .95f) } }
         val wait = if (draft.items.any { it.film }) 600_000L else 180_000L
         val end = try { withTimeoutOrNull(wait) { live.desk.upload.first { it.optString("stage") in setOf("done", "failed") } } } finally { watch.cancel() }
         when (end?.optString("stage")) {
-            "done" -> finish(end.optString("code"))
-            "failed" -> throw Stop("Instagram refused the post")
-            else -> { stage = Stage.UNSURE; app.outbox.ended(this) }
+            "done" -> { live.actions.redeem(listOf(pledge)); finish(end.optString("code")) }
+            "failed" -> { live.actions.redeem(listOf(pledge)); throw Stop("Instagram refused the post") }
+            else -> unsure(pledge)
         }
     }
 
@@ -151,6 +152,7 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         stage = Stage.READY
         word.await()
         stage = Stage.SHARING
+        var pledge = ""
         val sent = live.web.compose {
             live.feeds.drop(SENT)
             val self = live.account.self?.id
@@ -158,15 +160,25 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
             val lent = live.session.offerFiles(PRIMARY, listOf(file)).single().handle
             // Instagram moves to an address of its own here, so this step never hears how it ended. The next one finds out.
             if (live.actions.submit("storyAttach", "story $self", JSONObject().put("files", JSONArray(listOf(lent)))) == Outcome.FAILED || !live.account.prove()) return@compose false
+            pledge = live.actions.pledge(draft.name) ?: return@compose false
             if (live.actions.submit("storyShare", "story $self", JSONObject().put("ai", draft.ai)) == Outcome.FAILED) return@compose false
             withTimeoutOrNull(60_000) { snapshotFlow { live.feeds.info(SENT).value }.first { it != null && it.optLong("at") >= since } }?.optBoolean("ok")
                 ?: run { stage = Stage.UNSURE; null }
         }
+        if (stage == Stage.UNSURE) return unsure(pledge)
+        if (pledge.isNotEmpty()) live.actions.redeem(listOf(pledge))
         when {
             sent == true -> finish("")
-            stage == Stage.UNSURE -> app.outbox.ended(this)
             else -> throw Stop("Couldn’t share the story")
         }
+    }
+
+    /** The note of it goes only once the reader has seen the warning. Until then the next start repeats the warning, never the press. */
+    private suspend fun unsure(pledge: String) {
+        stage = Stage.UNSURE
+        val seen = app.fronted
+        app.outbox.ended(this)
+        if (seen) live.actions.redeem(listOf(pledge))
     }
 
     private fun finish(code: String) {

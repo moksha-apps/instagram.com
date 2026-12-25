@@ -209,7 +209,9 @@ export const rest: { path: RegExp; read: (whole: Json, asked: Asked, match: RegE
   { path: /\/create\/configure_to_story\/|\/media\/configure_to_story\//, read: whole => {
     const made = whole.media ?? (whole.payload as Json)?.media;
     // Instagram answers 202 while it still works on it, and is then asked again.
-    if (made || (whole.payload as Json)?.statusCode !== 202) info("story sent", { ok: !!made || whole.status === "ok", at: Date.now() });
+    const state = Number((whole.payload as Json)?.statusCode ?? 0);
+    const refused = whole.status === "fail" || state >= 400 && state < 500;
+    if (made || refused || whole.status === "ok" && state !== 202) info("story sent", { ok: !refused, at: Date.now() });
   } },
   { path: /\/web\/create\/(\d+)_\d+\/delete\//, read: (whole, _, match) => info("gone", { id: match[1], ok: (whole.payload as Json)?.did_delete === true || whole.did_delete === true, at: Date.now() }) },
   { path: /\/feed\/saved\/posts\//, read: (whole, asked) =>

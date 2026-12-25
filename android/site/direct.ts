@@ -439,7 +439,15 @@ function frame(data: string | ArrayBuffer): Json[] {
 
 export function startDirect(runtime: PageRuntime) {
   page = runtime;
+  let dropped = false;
+  let asked = 0;
   page.net.tapSocket(["/ws/lightspeed"], ({ event, data }: SocketEvent) => {
+    if (event === "close") dropped = true;
+    // What came while the line was down is not sent again, so the applet reads the open chat and the list once more.
+    if (event === "open" && dropped) {
+      dropped = false;
+      if (Date.now() - asked > 60_000) info("socket", { again: asked = Date.now() });
+    }
     if (event !== "message" || data === undefined) return;
     let changes: Json[] = [];
     try { changes = frame(data); } catch { /* Frames that are not about chats have other forms. */ }

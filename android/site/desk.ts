@@ -2,14 +2,14 @@ import { readBatch, type Command, type CommandContext, type NetResponse, type Pa
 import { EDITOR } from "./chat.ts";
 import { chatOf, directAnswers } from "./direct.ts";
 import { answers } from "./embedded.ts";
-import { mark, settle, settled, type Call } from "./evidence.ts";
+import { mark, refusal, settle, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { question } from "./network.ts";
 import { nothing, shelved, shelves, type Shelved } from "./shelves.ts";
 import { failedList, handlers, type Asked } from "./replies.ts";
 import { connect, reject } from "./store.ts";
 import { UPLOADS, uploaded } from "./tray.ts";
-import { list, text, type Json } from "./values.ts";
+import { list, number, text, type Json } from "./values.ts";
 
 /** The second page is laid out for a desktop. It carries out one piece of work, and lists the collections, which the phone layout lacks. */
 export const isDesk = () => !/Android/.test(navigator.userAgent);
@@ -23,7 +23,8 @@ export const tell = (change: Partial<Upload>) => { upload = { ...upload, ...chan
 export function startDesk(page: PageRuntime) {
   page.net.block({ types: ["media", "font"] });
   connect(page, true);
-  publish = () => page.feed("upload").set({ ...upload });
+  // Whose page this is goes with every word of it, so that the applet can hold it against its own person.
+  publish = () => { const me = viewer(page.document); if (me) page.feed("upload").set({ ...upload, me: me.id }); };
   page.net.tap(["/graphql", "/api/v1/media/configure", "/rupload_ig", "/edit_media"], response => {
     try { read(response); } catch (error) { console.warn("Instagram: an answer did not read", error); }
   }, { requestBody: true });
@@ -34,7 +35,7 @@ export function startDesk(page: PageRuntime) {
   let phase = "";
   const look = () => {
     // A failed upload gets no last answer, only these words in the composer.
-    if (upload.stage === "sharing" && [...page.document.querySelectorAll('[role="dialog"]')].some(box => /couldn.t be shared|something went wrong/i.test(box.textContent ?? ""))) tell({ stage: "failed" });
+    if (upload.stage === "sharing" && [...page.document.querySelectorAll('[role="dialog"]')].some(box => /couldn.t be shared/i.test(box.textContent ?? ""))) tell({ stage: "failed" });
     // How far the composer is, for a step whose own time ran out before the page got there.
     const at = shows(page.document, CROP) ? "crop" : shows(page.document, EDIT) ? "edit" : shows(page.document, CAPTION) ? "last" : shows(page.document, FILES) ? "open" : "";
     // Only some films get words written down by Instagram. Those have a part of their own in the composer.
@@ -80,10 +81,15 @@ function read(response: NetResponse) {
     const media = reply?.media ?? reply?.payload?.media;
     if (media) return tell({ stage: "done", id: text(media.pk ?? media.id).split("_")[0], code: text(media.code) });
     // Instagram answers 202 while it still works on a film, and is then asked again.
-    if (reply?.payload?.statusCode !== 202 && response.status < 500) tell({ stage: "failed" });
+    // Only a clear no is a failure: after an answer nobody here can read, the post may be there all the same.
+    if (refusal(response, reply) || refusal({ ...response, status: number(reply?.payload?.statusCode) }, reply?.payload ?? null)) tell({ stage: "failed" });
     return;
   }
-  if (path.endsWith("/edit_media/")) return tell({ stage: response.status === 200 && reply?.status === "ok" ? "done" : "failed" });
+  if (path.endsWith("/edit_media/")) {
+    if (refusal(response, reply)) tell({ stage: "failed" });
+    else if (response.status === 200 && reply?.status === "ok") tell({ stage: "done" });
+    return;
+  }
   const { name, variables } = question(response.requestBody);
   settle(name, variables, response, reply);
   if (/Mutation$/.test(name)) return shelved(name, reply);

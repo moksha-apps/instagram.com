@@ -15,30 +15,40 @@ fun ownerKey(owner: String) = MessageDigest.getInstance("SHA-256").digest(owner.
 class Journal(private val session: Session) {
     private val lock = Mutex()
 
-    suspend fun open(owner: String, identity: Submission): Boolean = change(owner) {
+    suspend fun open(owner: String, identity: Submission): Boolean = change(OPERATIONS, owner) {
         it.put(identity.submissionId, JSONObject().put("context", identity.context).put("command", identity.command).put("target", identity.target)
             .put("attempt", identity.attemptId).put("revision", identity.beforeRevision))
     }
 
-    suspend fun close(owner: String, identity: Submission) { change(owner) { it.remove(identity.submissionId) } }
+    suspend fun close(owner: String, identity: Submission) { change(OPERATIONS, owner) { it.remove(identity.submissionId) } }
 
     suspend fun left(owner: String): List<Submission> = lock.withLock {
-        val stored = try { session.get(COLLECTION, ownerKey(owner), Json)?.value } catch (_: ClientFailure) { null } ?: return emptyList()
+        val stored = read(OPERATIONS, owner) ?: return emptyList()
         stored.keys().asSequence().map { id ->
             val entry = stored.getJSONObject(id)
             Submission(entry.optString("context", PRIMARY), entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision"))
         }.toList()
     }
 
-    private suspend fun change(owner: String, edit: (JSONObject) -> Unit): Boolean = lock.withLock {
+    /** Something is about to be made public. Instagram answers long after the press, so this stays until it has, or the reader was told. */
+    suspend fun pledge(owner: String, id: String, name: String): Boolean = change(PLEDGES, owner) { it.put(id, name) }
+
+    suspend fun redeem(owner: String, ids: Collection<String>) { change(PLEDGES, owner) { ids.forEach(it::remove) } }
+
+    /** What was on its way out, by identifier: the word for each, such as "post". */
+    suspend fun pledges(owner: String): Map<String, String> = lock.withLock { read(PLEDGES, owner)?.let { stored -> stored.keys().asSequence().associateWith(stored::getString) }.orEmpty() }
+
+    private suspend fun read(collection: String, owner: String) = try { session.get(collection, ownerKey(owner), Json)?.value } catch (_: ClientFailure) { null }
+
+    private suspend fun change(collection: String, owner: String, edit: (JSONObject) -> Unit): Boolean = lock.withLock {
         try {
-            val stored = session.get(COLLECTION, ownerKey(owner), Json)
+            val stored = session.get(collection, ownerKey(owner), Json)
             val value = stored?.value ?: JSONObject()
             edit(value)
-            session.put(COLLECTION, ownerKey(owner), value, stored?.revision, Json)
+            session.put(collection, ownerKey(owner), value, stored?.revision, Json)
             true
         } catch (_: ClientFailure) { false }
     }
 
-    private companion object { const val COLLECTION = "operations" }
+    private companion object { const val OPERATIONS = "operations"; const val PLEDGES = "publications" }
 }

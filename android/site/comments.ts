@@ -2,19 +2,30 @@ import type { Command, CommandContext } from "@moksha/page";
 import { locate } from "./dom.ts";
 import { begin, pick, settled, type Call } from "./evidence.ts";
 import { replies } from "./store.ts";
+import type { Json } from "./values.ts";
 
-/** A comment has no address of its own on the page. Its writer and its second tell it apart. */
-interface Named { handle: string; at: number }
+/** A comment shows its number only once somebody liked it. Its writer, its second and its words tell it apart before that. */
+interface Named { id: string; handle: string; at: number; text: string }
 
 const ROW = '[data-polaris-long-press="true"]';
 const BUTTON = '[role="button"],button';
 
-function row(doc: Document, { handle, at }: Named): Element | null {
-  for (const element of doc.querySelectorAll(ROW)) {
+const plain = (value: string) => value.replace(/\s+/g, "");
+/** Long comments are cut short on the page. */
+const holds = (element: Element, text: string) => plain(element.textContent ?? "").includes(plain(text).slice(0, 40));
+
+/** The one row of this comment. Null as well when more than one could be it, so that nothing is done to another. */
+function row(doc: Document, { id, handle, at, text }: Named): Element | null {
+  let found = [...doc.querySelectorAll(ROW)].filter(element => {
     const written = Date.parse(element.querySelector("time")?.getAttribute("datetime") ?? "") / 1000;
-    if (Math.floor(written) === at && [...element.querySelectorAll("a")].some(link => link.pathname === `/${handle}/`)) return element;
-  }
-  return null;
+    const links = [...element.querySelectorAll("a")].map(link => link.pathname);
+    // The writer comes first. A later link may be somebody the comment only mentions.
+    if (Math.floor(written) !== at || links.find(path => /^\/[\w.]+\/$/.test(path)) !== `/${handle}/`) return false;
+    const number = links.map(path => /\/c\/(\d+)\//.exec(path)?.[1]).find(Boolean);
+    return !number || number === id;
+  });
+  if (found.length > 1) found = found.filter(element => holds(element, text));
+  return found.length === 1 ? found[0]! : null;
 }
 
 const said = (element: Element) => element.textContent?.trim() ?? "";
@@ -43,9 +54,20 @@ const field = (doc: Document) => doc.querySelector<HTMLTextAreaElement>("form te
 /** Whether the comment box answers one comment, and whose. */
 const answers = (doc: Document) => /Replying to ([\w.]+)/.exec(field(doc)?.closest("form")?.parentElement?.innerText ?? "")?.[1] ?? "";
 
+/**
+ * Whether these are the words, the post and the comment that were asked for.
+ *
+ * Instagram sends the number of an answered comment as a JavaScript number, which rounds its last digits. When rounding
+ * changes it, Instagram does not find that comment and keeps the reply as an ordinary comment.
+ */
+function written(variables: Json, { text, post, to }: { text: string; post: string; to?: Named & { thread: string } }): boolean {
+  const sent = JSON.stringify(variables);
+  return sent.includes(JSON.stringify(text.trim()).slice(1, -1)) && sent.includes(post) && (!to || [to.id, to.thread].some(id => sent.includes(id) || sent.includes(String(Number(id)))));
+}
+
 export const comments: Record<string, Command<any>> = {
   /** Writes a comment. The words are read back from Instagram's own box just before Post is pressed. */
-  addComment: ({ document }: CommandContext, args: Call & { text: string; to?: Named }) => {
+  addComment: ({ document }: CommandContext, args: Call & { text: string; post: string; to?: Named & { thread: string } }) => {
     const box = field(document);
     if (!box) throw new Error("The comment box is not on the page");
     const { to } = args;
@@ -58,7 +80,7 @@ export const comments: Record<string, Command<any>> = {
       guard: (_: Element | null, completed: number) => {
         if (completed < first.length + 1) return true;
         if (field(document)?.value !== args.text || answers(document) !== (to?.handle ?? "")) return false;
-        begin({ ...pick(args), question: /PostCommentInput\w*Mutation$/, names: variables => JSON.stringify(variables).includes(JSON.stringify(args.text.trim()).slice(1, -1)), proof: reply => !!reply.data?.xig_comment_create?.comment?.pk });
+        begin({ ...pick(args), question: /PostCommentInput\w*Mutation$/, names: variables => written(variables, args), proof: reply => !!reply.data?.xig_comment_create?.comment?.pk });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -66,7 +88,7 @@ export const comments: Record<string, Command<any>> = {
     };
   },
 
-  setCommentLiked: ({ document }: CommandContext, args: Call & Named & { id: string; on: boolean }) => {
+  setCommentLiked: ({ document }: CommandContext, args: Call & Named & { on: boolean }) => {
     const found = heart(document, args);
     if (!found) throw new Error("The comment is not on the page");
     if (found.on === args.on) return { satisfied: true };
@@ -84,13 +106,14 @@ export const comments: Record<string, Command<any>> = {
   },
 
   /** Instagram offers Delete after a long press, only where the reader may use it. */
-  deleteComment: ({ document }: CommandContext, args: Call & Named & { id: string }) => {
-    const found = row(document, args);
+  deleteComment: ({ document }: CommandContext, args: Call & Named) => {
+    const mine = () => { const found = row(document, args); return found && holds(found, args.text) ? found : null; };
+    const found = mine();
     if (!found) throw new Error("The comment is not on the page");
     return {
       steps: [{ op: "longPress", target: locate(found), ms: 900 }, { op: "click", target: { css: '[role="dialog"] button', text: "Delete", exact: true } }],
       guard: (element: Element | null, completed: number) => {
-        if (completed === 0) return element !== null && row(document, args) === element;
+        if (completed === 0) return element !== null && mine() === element;
         begin({ ...pick(args), question: /DeleteCommentMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
         return true;
       },

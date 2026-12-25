@@ -17,12 +17,16 @@ const SEND_SONG = '[role="button"]:not(:has([role="button"])):has(path[d^="m22.8
 const KEPT_MAX = 12;
 
 let last = "";
+/** When the file that waits now was handed over. */
+let handed = 0;
 /** Rows of the latest lists, for when the website shows one again without asking Instagram. */
 const kept = new Map<string, Row[]>();
 
 /** Instagram names a file once it has all of it. The two layouts of the website upload to different addresses. */
 export const UPLOADS = ["/ajax/mercury/upload.php", "rupload.instagram.com/messenger_"];
-export function uploaded({ status, body }: NetResponse): string {
+export function uploaded({ status, body, sentAt }: NetResponse): string {
+  // A file of an earlier message may finish only now, and must not be taken for the one that waits.
+  if (sentAt === undefined || sentAt < handed) return "";
   const media = status === 200 ? /"(?:media_id|fbid)"\s*:\s*"?(\d+)/.exec(body)?.[1] : null;
   if (media) last = media;
   return media ?? "";
@@ -94,10 +98,13 @@ const files: Record<"attach" | "send", Command<any>> = {
     const found = here(document, args.chat);
     if (!document.querySelector(FILE) || !composer(document)) throw new Error("Instagram takes no files here");
     pictures(true);
+    last = "";
+    handed = Date.now();
     const clear = written(document) ? [{ op: "press" as const, target: { css: EDITOR }, key: "a", modifiers: ["Control" as const], ...SOON }, { op: "press" as const, target: { css: EDITOR }, key: "Backspace", ...SOON }] : [];
     return {
       steps: [...reset(document), ...clear, ...(args.reply ? [pressBeside(rowButton(document, found, args.reply, /^Reply to message/))] : []),
         { op: "attachFiles", target: { css: FILE }, files: args.files }],
+      guard: () => { handed = Date.now(); return true; },
       until: () => {
         if (document.querySelectorAll(REMOVE).length !== 1) return false;
         mark(args);

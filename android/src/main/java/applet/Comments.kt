@@ -46,7 +46,8 @@ class Said(json: JSONObject, val thread: String) {
     var likes by mutableLongStateOf(json.optLong("likes"))
     var busy by mutableStateOf(false)
 
-    fun args(): JSONObject = JSONObject().put("id", id).put("handle", by.handle).put("at", at)
+    /** What tells it apart on the website, where most comments do not show their number. */
+    fun args(): JSONObject = JSONObject().put("id", id).put("handle", by.handle).put("at", at).put("text", text)
 }
 
 /** What the reader wrote and Instagram has not shown yet. */
@@ -115,9 +116,9 @@ class CommentsScreen(private val post: Post) : Screen {
     private fun push(live: Live, item: Sending) {
         item.state = Outcome.CHANGED
         live.actions.scope.launch {
-            val args = JSONObject().put("text", item.text)
+            val args = JSONObject().put("text", item.text).put("post", post.id)
             val top = item.to
-            if (top != null) args.put("to", JSONObject().put("handle", top.by.handle).put("at", top.at))
+            if (top != null) args.put("to", top.args().put("thread", top.thread.ifEmpty { top.id }))
             val info = live.feeds.info("said")
             val result = live.actions.write("addComment", "say ${post.id}", args, place)
             if (result == Outcome.DONE) {

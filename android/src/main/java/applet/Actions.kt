@@ -7,6 +7,8 @@ import computer.nirvana.moksha.client.Codec
 import computer.nirvana.moksha.runtime.Submission
 import computer.nirvana.moksha.sdk.Session
 import java.util.UUID
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
@@ -29,8 +31,31 @@ enum class Outcome { DONE, FAILED, UNSURE, CHANGED }
  * [submit] and [view] act on the page the website shows now, so call them inside [WebPage.at].
  */
 class Actions(val session: Session, private val account: Account, val web: WebPage, val desk: Desk, val feeds: Feeds,
-              private val journal: Journal, val scope: CoroutineScope, val tell: (String, String?, () -> Unit) -> Unit,
+              private val journal: Journal, private val base: CoroutineScope, val tell: (String, String?, () -> Unit) -> Unit,
               private val check: (Post) -> Unit) {
+    /** Whose work a coroutine is. It is set at the gesture and never read again. */
+    private class Bearer(val id: String) : AbstractCoroutineContextElement(Bearer) { companion object Key : CoroutineContext.Key<Bearer> }
+    private var works: CoroutineScope? = null
+
+    /**
+     * Where a gesture's work runs. It carries the person who made the gesture and ends with [stop], so work that waits
+     * its turn, such as the next of several people to send to, can never go on as somebody else.
+     */
+    val scope: CoroutineScope get() {
+        val id = account.self?.id.orEmpty()
+        works?.let { if (it.coroutineContext[Bearer]?.id == id && it.isActive) return it; it.cancel() }
+        return CoroutineScope(base.coroutineContext + SupervisorJob(base.coroutineContext[Job]) + Bearer(id)).also { works = it }
+    }
+
+    /** The person this work was started for, or null when somebody else is signed in now. */
+    private suspend fun owner(): String? {
+        val context = currentCoroutineContext()
+        context.ensureActive()
+        val now = account.self?.id ?: return null
+        val asked = context[Bearer] ?: return now
+        return now.takeIf { it == asked.id }
+    }
+
     private class Wish(var on: Boolean, var job: Job?) { val done = mutableListOf<Pair<Boolean, (Outcome) -> Unit>>() }
     private val wishes = HashMap<String, Wish>()
 
@@ -142,12 +167,30 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
     suspend fun write(command: String, target: String, args: JSONObject, place: Place): Outcome =
         web.at(place) { submit(command, target, args) } ?: Outcome.FAILED
 
+    /** Writes and publications begun since the applet started. What is left of others is from before. */
+    private val begun = mutableSetOf<String>()
+
+    /** Notes that a [name] is about to be made public. Null when that cannot be stored, and then nothing may be pressed. */
+    suspend fun pledge(name: String): String? {
+        val owner = owner() ?: return null
+        val id = UUID.randomUUID().toString().also { begun += it }
+        return id.takeIf { journal.pledge(owner, id, name) }
+    }
+
+    /** Instagram has said how it ended, or the reader was told that it did not. */
+    suspend fun redeem(ids: Collection<String>) { journal.redeem(owner() ?: return, ids) }
+
+    /** What was being made public when the applet was closed, and never got an answer. */
+    suspend fun pledges(): Map<String, String> = owner()?.let { journal.pledges(it) }.orEmpty().filterKeys { it !in begun }
+
     /** Sends one write once. Its identity is stored first, so a restart can still learn how it ended. */
     suspend fun submit(command: String, target: String, args: JSONObject, context: String = PRIMARY): Outcome {
-        val owner = account.self?.id ?: return Outcome.FAILED
+        val owner = owner() ?: return Outcome.FAILED
         val before = baseline(command, target, context).ifEmpty { return Outcome.FAILED }
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
+        begun += identity.submissionId
         if (!journal.open(owner, identity)) return Outcome.FAILED
+        if (owner() != owner) { withContext(NonCancellable) { journal.close(owner, identity) }; return Outcome.FAILED }
         val status = try { session.perform(identity, args.put("owner", owner), Json).await().status } catch (_: ClientFailure) { "uncertain" }
         val outcome = when (status) {
             "confirmed" -> Outcome.DONE
@@ -176,7 +219,7 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
 
     /** Moves the website without changing anything there, so a lost answer needs no care. */
     suspend fun view(command: String, target: String, args: JSONObject, context: String = PRIMARY): Boolean {
-        val owner = account.self?.id ?: return false
+        val owner = owner() ?: return false
         val before = revision(command, target, context).ifEmpty { return false }
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
         val status = try { read(identity, args.put("owner", owner)) } catch (_: ClientFailure) { "uncertain" }
@@ -240,7 +283,9 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
         scope.launch {
             var unknown = 0
             for (identity in journal.left(owner)) {
-                val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) { continue }
+                if (identity.submissionId in begun) continue
+                // The desktop page is closed now, so nobody can say how something sent from it ended.
+                val status = if (identity.context == DESK) "uncertain".takeIf { identity.command in SENDS } else try { session.lookup(identity)?.status } catch (_: ClientFailure) { continue }
                 if (status == "uncertain") unknown++
                 runCatching { session.markReviewed(identity) }
                 journal.close(owner, identity)
@@ -249,8 +294,12 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
         }
     }
 
+    private companion object { val SENDS = setOf("deskFileSend", "deskTile", "postDone") }
+
+    /** Somebody else, or nobody, is signed in. Nothing that was started may go on. */
     fun stop() {
-        wishes.values.forEach { it.job?.cancel() }
+        works?.cancel()
+        works = null
         wishes.clear()
     }
 }

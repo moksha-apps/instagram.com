@@ -13,6 +13,8 @@ export interface Attempt {
   names: (variables: Json, response: NetResponse) => boolean;
   /** Whether the answer says it was done. Any answer with data and without errors, when left out. */
   proof?: (reply: Json) => boolean;
+  /** For a press that makes several changes: told how each went, and says how all of them did once the last is known. */
+  part?: (accepted: boolean) => boolean | undefined;
   startedAt: number;
 }
 
@@ -43,14 +45,23 @@ function record(call: Call, accepted: boolean) {
   if (entries.size > ENTRIES_MAX) entries.delete(entries.keys().next().value!);
 }
 
+/** Whether Instagram said no. An answer that is merely unfamiliar says nothing, since the change may well have been made. */
+export const refusal = (response: NetResponse, reply: Json | null) =>
+  response.status >= 400 && response.status < 500 || Array.isArray(reply?.errors) && reply.errors.length > 0 || reply?.status === "fail";
+
 /** Records an answer only when it names the same thing and was sent after the press. */
 export function settle(name: string, variables: Json, response: NetResponse, reply: Json | null) {
   const attempt = active;
   if (!attempt || !attempt.question.test(name || response.url) || !attempt.names(variables, response)) return;
   if (response.sentAt !== undefined && response.sentAt < attempt.startedAt - 50) return;
-  const refused = response.status >= 400 && response.status < 500 || Array.isArray(reply?.errors) && reply.errors.length > 0 || reply?.status === "fail";
-  const accepted = !refused && response.status === 200 && !!reply && (attempt.proof ?? answered)(reply);
+  const refused = refusal(response, reply);
+  let accepted = !refused && response.status === 200 && !!reply && (attempt.proof ?? answered)(reply);
   if (!accepted && !refused) return;
+  if (attempt.part) {
+    const all = attempt.part(accepted);
+    if (all === undefined) return;
+    accepted = all;
+  }
   active = null;
   record(pick(attempt), accepted);
 }
