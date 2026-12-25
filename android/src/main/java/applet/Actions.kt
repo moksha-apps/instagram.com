@@ -158,7 +158,7 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     /** 0 when the post is not on the page, 1 when its button is off, 2 when it is on. A page just opened draws it a moment later. */
     suspend fun find(button: String, code: String): Int {
-        repeat(if (code in web.path) 30 else 2) {
+        repeat(if (code in web.path) 60 else 2) {
             val state = revision("look", "$button $code").toIntOrNull() ?: 0
             if (state > 0) return state
             delay(120)

@@ -5,12 +5,15 @@ export type Button = keyof typeof BUTTONS;
 const CODE = /^\/(?:[\w.]+\/)?(?:p|reel|reels)\/([\w-]+)/;
 export const codeOf = (path: string) => CODE.exec(path)?.[1] ?? "";
 
-/** The part of the page that holds post [code]: its article in a list, or the whole page at its own address. */
+/**
+ * The article of post [code], in a list or at its own address. The address alone proves nothing: it changes a moment before the page does,
+ * and in Reels it names one of several reels on the page.
+ */
 export function holder(doc: Document, code: string): Element | null {
   for (const article of doc.querySelectorAll("article")) {
     for (const link of article.querySelectorAll<HTMLAnchorElement>('a[href*="/p/"],a[href*="/reel/"]')) if (codeOf(link.pathname) === code) return article;
   }
-  return codeOf(doc.location.pathname) === code ? doc.querySelector("main") : null;
+  return null;
 }
 
 /** Repost says the same word when it is on. Only its drawing changes, to one with a tick. */
@@ -29,10 +32,12 @@ export function control(doc: Document, code: string, button: Button): { element:
   return null;
 }
 
-/** The follow button in the header of the profile the page shows. The people suggested below it have the same button. */
+/** The follow button in the header that names [handle]. The people suggested below it have the same button, and so may the page shown just before. */
 export function followButton(doc: Document, handle: string): { element: Element; on: boolean } | null {
-  if (doc.location.pathname.toLowerCase() !== `/${handle.toLowerCase()}/`) return null;
-  for (const element of doc.querySelectorAll("main button,main header [role=button]")) {
+  const wanted = handle.toLowerCase();
+  if (doc.location.pathname.toLowerCase() !== `/${wanted}/`) return null;
+  const header = [...doc.querySelectorAll("main header")].find(one => [...one.querySelectorAll("h1,h2")].some(name => name.textContent?.trim().toLowerCase() === wanted));
+  for (const element of header?.querySelectorAll("button,[role=button]") ?? []) {
     const word = element.textContent?.trim() ?? "";
     if (/^(Following|Requested)/.test(word)) return { element, on: true };
     if (/^Follow( back)?$/i.test(word)) return { element, on: false };
@@ -45,7 +50,7 @@ export const storyHeart = (doc: Document, slide: string) => storyButton(doc, sli
 
 function storyButton(doc: Document, slide: string, off: string, on = off): { element: Element; on: boolean } | null {
   if (!new RegExp(`^/stories/[\\w.]+/${slide}/`).test(doc.location.pathname)) return null;
-  const drawing = [...doc.querySelectorAll(`svg[aria-label="${off}"],svg[aria-label="${on}"]`)].filter(one => one.getBoundingClientRect().width > 0).at(-1);
+  const drawing = [...doc.querySelectorAll(`svg[aria-label="${off}"],svg[aria-label="${on}"]`)].filter(one => !one.closest("article") && one.getBoundingClientRect().width > 0).at(-1);
   const element = drawing?.closest('[role="button"],button');
   return element ? { element, on: on !== off && drawing!.getAttribute("aria-label") === on } : null;
 }
