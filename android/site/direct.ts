@@ -46,6 +46,11 @@ const names = new Map<string, string>();
 const empty = new Set<string>();
 /** What people are called in the chats whose nicknames were asked for. */
 const calls = new Map<string, { setting: string; people: Json[] }>();
+/** The words of each message at the time its translation was asked for, since its writer may change them. */
+const foreign = new Map<string, { words: string; done: boolean }>();
+export const translating = (message: Message) => { if (foreign.get(message.id)?.words !== message.face) foreign.set(message.id, { words: message.face, done: false }); };
+export const translated = (message: Message) => { const of = foreign.get(message.id); return !!of?.done && of.words === message.face; };
+export const outdated = (message: Message) => foreign.get(message.id)?.done === true && !translated(message);
 let notes: Json[] = [];
 let page: PageRuntime | null = null;
 
@@ -336,7 +341,10 @@ export const directAnswers = {
   },
   igd_detect_and_translate_text_content_query: (value: Json, asked: { variables: Json }) => {
     const key = text(asked.variables.message_id, 200);
-    if (key) info(`translation:${key}`, { text: text(list(value)[0]?.translated_text, 4000) });
+    const of = foreign.get(key);
+    if (!of) return;
+    of.done = true;
+    info(`translation:${key}`, { of: of.words, text: text(list(value)[0]?.translated_text, 4000) });
   },
   response: (value: Json) => { if (Array.isArray(value.inbox_tray_items)) { notes = list(value.inbox_tray_items).flatMap(note); publishNotes(); } },
 };
@@ -432,7 +440,9 @@ function update(source: Json) {
   const by = text(source.reaction?.sender_fbid ?? source.sender_fbid, 40);
   if (source.message?.message_id) {
     receiptOf(chat, source.thread_read_state_effect ?? {});
-    if (!chat.messages.has(source.message.message_id) || !list(source.message.reactions).length) fresh(chat, source.message);
+    // The socket also repeats messages, at times without their reactions. Taking one back is news of its own, so that says nothing.
+    const known = chat.messages.get(source.message.message_id);
+    if (!known || !list(source.message.reactions).length && !list(known.row.reactions).length) fresh(chat, source.message);
     // Words sent from another device mean the chat was read there.
     if (text(source.message.sender_fbid, 40) === chat.me) { chat.read = Math.max(chat.read, number(source.message.timestamp_ms)); chat.marked = false; publishChats(); }
   } else if (type === "CreateReaction") react(chat, source.message_id, by, text(source.reaction?.reaction, 20));

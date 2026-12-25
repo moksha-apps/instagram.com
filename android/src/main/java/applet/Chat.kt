@@ -316,8 +316,16 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         act(live, line, "setReaction", "react to", { put("emoji", emoji).put("on", on) }) { felt.remove(line.id) }
     }
 
-    private fun translate(live: Live, line: Line) = live.actions.translate(line.id) {
-        live.web.at(place) { show(live, line) && live.actions.view("translateMessage", "translate ${line.id}", JSONObject().put("chat", real).put("id", line.id)) } == true
+    /** A message can be changed after it was sent, and then has a translation of its own. */
+    private fun version(live: Live, line: Line) = live.feeds.version("${line.id} ${line.text}")
+
+    private fun translate(live: Live, line: Line) = live.actions.translate(line.id, version(live, line), line.text) {
+        suspend fun ask() = live.web.at(place) { show(live, line) && live.actions.view("translateMessage", "translate ${line.id}", JSONObject().put("chat", real).put("id", line.id)) } == true
+        // Of a message that was changed, the website only gives the translation it has, until its page is loaded anew.
+        if (ask()) true
+        else if (!line.edited || !live.web.again(place)) false
+        // Its messages come a moment after the page itself.
+        else withTimeoutOrNull(12_000) { while (!ask()) delay(500); true } == true
     }
 
     private fun mute(live: Live, seconds: Int) = live.actions.scope.launch {
@@ -464,7 +472,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                         Bubble(app, line, spot) { tap -> Modifier.combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Message options", onLongClick = menu,
                             onDoubleClick = { if (!ask) feel(live, line, me, FACES[0]) }) { tap?.invoke() ?: line.card?.to?.takeIf(String::isNotEmpty)?.let(app::link) ?: if (line.kind == "other") app.reveal(place, talk?.title ?: "Chat") else Unit } }
                         Felt(app, talk, line, me)
-                        val version = live.feeds.version(line.id)
+                        val version = version(live, line)
                         if (version.shown) version.text?.let { Label(it, Modifier.padding(top = 2.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, colors.divider, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp), 15, colors.text) }
                         val note = when { line.id in reworded -> "Saving…"; version.busy -> "Translating…"; version.shown -> "Translated"; line.edited -> "Edited"; else -> "" }
                         if (note.isNotEmpty()) Label(note, Modifier.padding(horizontal = 12.dp, vertical = 2.dp), 12, colors.quiet)
@@ -580,7 +588,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         }
         SheetRow("Reply", Icons.Reply) { app.hide(); answer(line) }
         if (line.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(line.text) }
-        if (line.kind == "text" && !big(line.text)) SheetRow(if (live.feeds.version(line.id).shown) "Hide translation" else "Translate", Icons.Globe) { app.hide(); translate(live, line) }
+        if (line.kind == "text" && !big(line.text)) SheetRow(if (version(live, line).shown) "Hide translation" else "Translate", Icons.Globe) { app.hide(); translate(live, line) }
         // Instagram takes changes for 15 minutes.
         if (line.mine && line.kind == "text" && System.currentTimeMillis() - line.at < 15 * 60_000) SheetRow("Edit", Icons.Edit) { app.hide(); to = null; editing = line; draft.setTextAndPlaceCursorAtEnd(line.text) }
         SheetRow(if (line.pinned) "Unpin" else "Pin", Icons.Pin) { app.hide(); act(live, line, if (line.pinned) "unpinMessage" else "pinMessage", if (line.pinned) "unpin" else "pin") {} }

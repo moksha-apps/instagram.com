@@ -1,6 +1,6 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { holder, locate } from "./dom.ts";
-import { begin, mark, pick, settled, type Call } from "./evidence.ts";
+import { begin, made, mark, pick, settled, type Call } from "./evidence.ts";
 
 interface Hidden extends Call { id: string; code: string; handle: string }
 
@@ -75,7 +75,7 @@ export const hiding: Record<string, Command<any>> = {
         spots.delete(args.id);
         spots.set(args.id, { handle: args.handle, before: article.previousElementSibling, after: article.nextElementSibling, note: null });
         if (spots.size > SPOTS_MAX) spots.delete(spots.keys().next().value!);
-        begin({ ...pick(args), question: /HidePostHideMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
+        begin({ ...pick(args), question: /HidePostHideMutation$/, names: variables => JSON.stringify(variables).includes(args.id), proof: made(/explore_report$/) });
         return true;
       },
       until: () => {
@@ -97,7 +97,7 @@ export const hiding: Record<string, Command<any>> = {
       steps: [{ op: "click", target: locate(found) }],
       guard: (element: Element | null) => {
         if (element !== found) return false;
-        begin({ ...pick(args), question: /HidePostHideMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
+        begin({ ...pick(args), question: /HidePostHideMutation$/, names: variables => JSON.stringify(variables).includes(args.id), proof: made(/explore_report$/) });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -115,7 +115,7 @@ export const hiding: Record<string, Command<any>> = {
       steps: [{ op: "click", target: locate(found) }],
       guard: (element: Element | null) => {
         if (element !== found) return false;
-        begin({ ...pick(args), question: /HidePostUnhideMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
+        begin({ ...pick(args), question: /HidePostUnhideMutation$/, names: variables => JSON.stringify(variables).includes(args.id), proof: made(/explore_report_undo$/) });
         return true;
       },
       until: () => settled(args.submissionId),

@@ -1,6 +1,6 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { control, locate } from "./dom.ts";
-import { begin, mark, pick, settled, type Call } from "./evidence.ts";
+import { begin, made, mark, pick, settled, type Call } from "./evidence.ts";
 import { person } from "./media.ts";
 import { accept, info, isListed, replies, type Row } from "./store.ts";
 import { id, list, text, type Json } from "./values.ts";
@@ -112,6 +112,7 @@ export const share: Record<string, Command<any>> = {
             const sent = JSON.stringify(variables);
             return sent.includes(args.id) || !!args.fbid && sent.includes(args.fbid);
           },
+          proof: made(/share|text_send/),
           // One of the two may be refused while the other arrives, and only the one that failed may be sent again.
           part: accepted => {
             told[answer] = accepted;

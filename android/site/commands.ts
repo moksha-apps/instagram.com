@@ -4,7 +4,7 @@ import { chat } from "./chat.ts";
 import { control, locate, scroller, type Button } from "./dom.ts";
 import { comments, deskComments } from "./comments.ts";
 import { compose } from "./compose.ts";
-import { begin, pick, settled, type Call } from "./evidence.ts";
+import { begin, became, made, pick, settled, type Call } from "./evidence.ts";
 import { desk } from "./desk.ts";
 import { hiding } from "./hiding.ts";
 import { deskChats } from "./chats.ts";
@@ -18,11 +18,12 @@ import { shelving } from "./shelves.ts";
 import { share } from "./share.ts";
 import { stories } from "./stories.ts";
 import { tray } from "./tray.ts";
+import type { Json } from "./values.ts";
 
 interface Toggle extends Call { id: string; code: string; on: boolean }
 
 /** Presses one button of one post, and records the attempt only at the moment of the press. */
-function toggle(button: Button, on: RegExp, off: RegExp): Command<Toggle> {
+function toggle(button: Button, on: RegExp, off: RegExp, proof: (on: boolean) => (reply: Json) => boolean): Command<Toggle> {
   return ({ document }: CommandContext, args: Toggle) => {
     const found = control(document, args.code, button);
     if (!found) throw new Error("The post is not on the page");
@@ -32,7 +33,7 @@ function toggle(button: Button, on: RegExp, off: RegExp): Command<Toggle> {
       guard: (element: Element | null) => {
         const now = control(document, args.code, button);
         if (!element || now?.element !== element || now.on === args.on) return false;
-        begin({ ...pick(args), question: args.on ? on : off, names: variables => JSON.stringify(variables).includes(args.id) });
+        begin({ ...pick(args), question: args.on ? on : off, names: variables => JSON.stringify(variables).includes(args.id), proof: proof(args.on) });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -102,10 +103,10 @@ export const commands: Record<string, Command<any>> = {
   ...own,
   ...hiding,
   ...settings,
-  setLiked: toggle("like", /LikeMutation$/, /UnlikeMutation$/),
-  setSaved: toggle("save", /SaveMutation$|SavePostMutation$/, /UnsaveMutation$|UnsavePostMutation$/),
+  setLiked: toggle("like", /LikeMutation$/, /UnlikeMutation$/, on => became("has_liked", on)),
+  setSaved: toggle("save", /SaveMutation$|SavePostMutation$/, /UnsaveMutation$|UnsavePostMutation$/, on => made(on ? /media_save$/ : /media_unsave$/)),
   setAudioSaved,
-  setReposted: toggle("repost", /CreateMediaRepostMutation$/, /DeleteMediaRepost\w*Mutation$/),
+  setReposted: toggle("repost", /CreateMediaRepostMutation$/, /DeleteMediaRepost\w*Mutation$/, on => made(on ? /create_media_note/ : /delete_repost$/)),
 
   /** Reads nothing by itself. Its evidence says what the button of a post shows. */
   look: () => ({ satisfied: true }),

@@ -1,6 +1,7 @@
 import type { Command, CommandContext } from "@moksha/page";
+import { followed } from "./bonds.ts";
 import { followButton, isHolder, locate, mentions } from "./dom.ts";
-import { begin, pick, settled, type Call } from "./evidence.ts";
+import { begin, became, pick, settled, type Call } from "./evidence.ts";
 import { isListed, replies } from "./store.ts";
 
 export const people: Record<string, Command<any>> = {
@@ -14,7 +15,7 @@ export const people: Record<string, Command<any>> = {
       guard: (element: Element | null) => {
         const now = followButton(document, args.handle);
         if (!isHolder(args.handle, args.id) || !element || now?.element !== element || now.on) return false;
-        begin({ ...pick(args), question: /[^n]FollowMutation$/, names: variables => mentions(variables, args.id) });
+        begin({ ...pick(args), question: /[^n]FollowMutation$/, names: variables => mentions(variables, args.id), proof: followed(true) });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -44,7 +45,7 @@ export const people: Record<string, Command<any>> = {
       steps: [{ op: "click", target: locate(cross) }],
       guard: (element: Element | null) => {
         if (!element || find() !== element) return false;
-        begin({ ...pick(args), question: /DismissItemMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
+        begin({ ...pick(args), question: /DismissItemMutation$/, names: variables => JSON.stringify(variables).includes(args.id), proof: became("success", true) });
         return true;
       },
       until: () => settled(args.submissionId),

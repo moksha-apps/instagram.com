@@ -1,7 +1,7 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
 import { pictures } from "./compose.ts";
 import { locate } from "./dom.ts";
-import { begin, mark, pick, settled, type Call } from "./evidence.ts";
+import { begin, became, mark, pick, settled, type Call } from "./evidence.ts";
 import { info } from "./store.ts";
 import type { Json } from "./values.ts";
 
@@ -190,7 +190,7 @@ export const settings: Record<string, Command<any>> = {
     steps: [{ op: "click", target: { css: 'button, [role="button"]', text: "Save", exact: true }, timeoutMs: 10_000 }],
     guard: () => {
       if (!document.location.pathname.startsWith("/create/")) return false;
-      begin({ ...pick(args), question: PHOTO, names: () => true });
+      begin({ ...pick(args), question: PHOTO, names: () => true, proof: became("has_profile_pic", true) });
       return true;
     },
     until: () => settled(args.submissionId),
@@ -201,7 +201,7 @@ export const settings: Record<string, Command<any>> = {
     steps: [CHANGE, { op: "click", target: { css: '[role="dialog"] button', text: "Remove Current Photo", exact: true }, timeoutMs: 5_000 }],
     guard: (element: Element | null) => {
       if (here(document) !== EDIT) return false;
-      if (element?.closest('[role="dialog"]')) begin({ ...pick(args), question: PHOTO, names: () => true });
+      if (element?.closest('[role="dialog"]')) begin({ ...pick(args), question: PHOTO, names: () => true, proof: became("has_profile_pic", false) });
       return true;
     },
     until: () => settled(args.submissionId),

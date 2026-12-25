@@ -36,9 +36,8 @@ private suspend fun Actions.asks(post: Post, id: String, comment: JSONObject?, p
     came
 } == true
 
-/** Turns the words of [id] to the reader's language or back. [ask] has the page fetch them, the first time only. */
-fun Actions.translate(id: String, ask: suspend () -> Boolean) {
-    val version = feeds.version(id)
+/** Turns the words of [id] to the reader's language or back. [ask] has the page fetch them, the first time only. Only a translation of the words [of] counts, for words that can change. */
+fun Actions.translate(id: String, version: Version = feeds.version(id), of: String? = null, ask: suspend () -> Boolean) {
     if (version.busy) return
     if (version.text != null) { version.shown = !version.shown; return }
     version.busy = true
@@ -46,7 +45,7 @@ fun Actions.translate(id: String, ask: suspend () -> Boolean) {
         try {
             val key = "translation:$id"
             val info = feeds.info(key)
-            val text = if (ask()) withTimeoutOrNull(3_000) { while (info.value == null) delay(30); info.value?.optString("text") } else null
+            val text = if (ask()) withTimeoutOrNull(3_000) { while (info.value == null || of != null && info.value?.optString("of") != of) delay(30); info.value?.optString("text") } else null
             feeds.drop(key)
             when {
                 text == null -> tell("Couldn’t translate this", null) {}

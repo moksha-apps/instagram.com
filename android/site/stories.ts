@@ -1,6 +1,6 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { locate, storyHeart } from "./dom.ts";
-import { begin, pick, settled, type Call } from "./evidence.ts";
+import { begin, became, pick, settled, type Call } from "./evidence.ts";
 import { item, person } from "./media.ts";
 import { accept, type Row } from "./store.ts";
 import { id, list, media, number, outside, slim, text, type Json } from "./values.ts";
@@ -84,7 +84,7 @@ export const stories: Record<string, Command<any>> = {
       guard: (element: Element | null) => {
         const now = storyHeart(document, args.id);
         if (!element || now?.element !== element || now.on === args.on) return false;
-        begin({ ...pick(args), question: args.on ? /StoriesV\d+Like\w*LikeMutation$/ : /StoriesV\d+Like\w*UnlikeMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
+        begin({ ...pick(args), question: args.on ? /StoriesV\d+Like\w*LikeMutation$/ : /StoriesV\d+Like\w*UnlikeMutation$/, names: variables => JSON.stringify(variables).includes(args.id), proof: became("status", true) });
         return true;
       },
       until: () => settled(args.submissionId),

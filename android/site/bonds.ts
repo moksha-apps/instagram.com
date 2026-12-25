@@ -1,6 +1,10 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { followButton, header, isHolder, locate, mentions } from "./dom.ts";
-import { begin, mark, pick, settled, type Call } from "./evidence.ts";
+import { begin, became, made, mark, pick, settled, type Call } from "./evidence.ts";
+import type { Json } from "./values.ts";
+
+/** A private account gets a request first, which counts as following here. */
+export const followed = (on: boolean) => (reply: Json) => became("following", on)(reply) || on && became("outgoing_request", true)(reply);
 
 /** What can be set for a person in one of the panels of their profile. Following ends there too, though it starts on the profile itself. */
 type Kind = "follow" | "close" | "favorite" | "posts" | "stories" | "restrict" | "block";
@@ -46,6 +50,16 @@ export function tieNow(doc: Document, kind: string, id: string, handle: string):
 /** The page is the profile of exactly this person. */
 const theirs = (doc: Document, { id, handle }: { id: string; handle: string }) => isHolder(handle, id) && !!header(doc, handle);
 
+/** What the answer to each has to say. */
+const PROOFS: Record<Kind, (on: boolean) => (reply: Json) => boolean> = {
+  follow: followed,
+  close: on => became("is_bestie", on),
+  favorite: on => became("is_feed_favorite", on),
+  posts: on => became("muting", on),
+  stories: on => became("is_muting_reel", on),
+  restrict: on => became("is_restricted", on),
+  block: on => made(on ? /_block_many$/ : /unblock/),
+};
 /** The question that makes each change, on and then off. */
 const QUESTIONS: Record<Kind, [RegExp, RegExp]> = {
   follow: [/[^n]FollowMutation$/, /UnfollowMutation$/],
@@ -104,7 +118,7 @@ export const bonds: Record<string, Command<any>> = {
       steps,
       guard: (element: Element | null, completed: number) => {
         if (!element || !theirs(document, args)) return false;
-        if (completed === steps.length - 1) begin({ ...pick(args), question: QUESTIONS[kind][on ? 0 : 1], names: variables => mentions(variables, args.id) });
+        if (completed === steps.length - 1) begin({ ...pick(args), question: QUESTIONS[kind][on ? 0 : 1], names: variables => mentions(variables, args.id), proof: PROOFS[kind](on) });
         return true;
       },
       until: () => settled(args.submissionId),

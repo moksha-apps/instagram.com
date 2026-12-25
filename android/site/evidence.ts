@@ -12,8 +12,8 @@ export interface Attempt {
   /** The question that makes the change, by name, and whether its variables are the ones asked for. */
   question: RegExp;
   names: (variables: Json, response: NetResponse) => boolean;
-  /** Whether the answer says it was done. Any answer with data and without errors, when left out. */
-  proof?: (reply: Json) => boolean;
+  /** Whether the answer says that this very change was made. See `became` and `made`. */
+  proof: (reply: Json) => boolean;
   /** For a press that makes several changes: told how each went, and says how all of them did once the last is known. */
   part?: (accepted: boolean) => boolean | undefined;
   startedAt: number;
@@ -34,7 +34,15 @@ export function begin(attempt: Omit<Attempt, "startedAt">) { active = { ...attem
 
 export const settled = (submissionId: string) => [...entries.values()].some(entry => entry.submissionId === submissionId);
 
-const answered = (reply: Json) => reply.status === "ok" || !!reply.data && Object.values(reply.data).some(value => value !== null);
+/** Every value that an answer gives for [field], however deep. */
+const given = (value: unknown, field: string): unknown[] => value === null || typeof value !== "object" ? []
+  : Object.entries(value).flatMap(([name, part]) => name === field ? [part] : given(part, field));
+/** For a change whose answer repeats what it is now: [field] has to be there and be [value]. */
+export const became = (field: string, value: unknown) => (reply: Json) => { const all = given(reply.data, field); return all.length > 0 && all.every(one => one === value); };
+const fills = (value: unknown): boolean => value !== null && value !== false && (typeof value !== "object" || Object.values(value).some(fills));
+/** For a change whose answer only names what was changed: the part of the answer that belongs to it has to hold something, and no error. */
+export const made = (part: RegExp) => ({ data }: Json) => Object.entries<Json>(data ?? {}).some(([name, value]) => part.test(name) && fills(value) && !/error|fail/i.test(value.__typename ?? ""));
+const holdsAny = (reply: Json | null) => !!reply?.data && Object.values(reply.data).some(fills);
 
 /** Records a move of the website that asks Instagram to change nothing, such as opening one of its panels. Without [there] it did not work, or not yet. */
 export const mark = (call: Call, there = true) => record(pick(call), there);
@@ -52,9 +60,10 @@ function record(call: Call, accepted: boolean) {
   if (entries.size > ENTRIES_MAX) entries.delete(entries.keys().next().value!);
 }
 
-/** Whether Instagram said no. An answer that is merely unfamiliar says nothing, since the change may well have been made. */
+const failed = (reply: Json | null) => Array.isArray(reply?.errors) && reply.errors.length > 0;
+/** Whether Instagram said no. An answer that is merely unfamiliar says nothing, since the change may well have been made. The same goes for one with both a result and an error. */
 export const refusal = (response: NetResponse, reply: Json | null) =>
-  response.status >= 400 && response.status < 500 || Array.isArray(reply?.errors) && reply.errors.length > 0 || reply?.status === "fail";
+  response.status >= 400 && response.status < 500 || failed(reply) && !holdsAny(reply) || reply?.status === "fail";
 
 /** Records an answer only when it names the same thing and was sent after the press. */
 export function settle(name: string, variables: Json, response: NetResponse, reply: Json | null) {
@@ -62,7 +71,7 @@ export function settle(name: string, variables: Json, response: NetResponse, rep
   if (!attempt || !attempt.question.test(name || response.url) || !attempt.names(variables, response)) return;
   if (response.sentAt !== undefined && response.sentAt < attempt.startedAt - 50) return;
   const refused = refusal(response, reply);
-  let accepted = !refused && response.status === 200 && !!reply && (attempt.proof ?? answered)(reply);
+  let accepted = !refused && !failed(reply) && response.status === 200 && !!reply && attempt.proof(reply);
   if (!accepted && !refused) return;
   if (attempt.part) {
     const all = attempt.part(accepted);

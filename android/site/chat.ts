@@ -1,9 +1,9 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
-import { chatOf, isEmpty, ordered, others, ownNote, type Chat, type Message } from "./direct.ts";
+import { chatOf, isEmpty, ordered, others, outdated, ownNote, translated, translating, type Chat, type Message } from "./direct.ts";
 import { locate } from "./dom.ts";
-import { already, begin, mark, pick, settled, type Call } from "./evidence.ts";
+import { already, begin, became, made, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
-import { knows, replies } from "./store.ts";
+import { replies } from "./store.ts";
 import { list, text, type Json } from "./values.ts";
 
 const ROW = '[role="group"]:has([role="article"][aria-roledescription="message"])';
@@ -199,8 +199,11 @@ const says = (variables: Json, value: string) => JSON.stringify(variables).inclu
 /** Leaves the composer empty and answering nobody, whatever an action that broke off had left there. */
 export const reset = (doc: Document) => [button(doc, "Cancel reply"), button(doc, "Cancel edit"), ...doc.querySelectorAll(REMOVE), doc.querySelector(TRAY_TAB) && button(doc, TRAY)].filter(one => one !== null).map(press);
 
+/** The messages that are pinned after a change of that. */
+const pinned = ({ data }: Json) => { const now = data?.xig_direct_pin_message ?? data?.xig_direct_unpin_message; return now && Array.isArray(now.pinned_messages) ? list(now.pinned_messages).map(one => one.message_id) : null; };
+
 /** Presses "See more options" of one message, and then one of its choices. */
-function choice(word: string, question: RegExp, confirm?: string): Command<Said> {
+function choice(word: string, question: RegExp, proof: (id: string) => (reply: Json) => boolean, confirm?: string): Command<Said> {
   return ({ document }: CommandContext, args: Said) => {
     const chat = open(document, args.chat);
     const more = rowButton(document, chat, args.id, /^See more options for message/);
@@ -210,7 +213,7 @@ function choice(word: string, question: RegExp, confirm?: string): Command<Said>
       guard: (_: Element | null, completed: number) => {
         if (!owns(document, args.chat)) return false;
         if (completed === 0) return rowOf(document, chat, args.id)?.contains(more) === true;
-        if (completed === steps.length - 1) begin({ ...pick(args), question, names: variables => says(variables, args.id) });
+        if (completed === steps.length - 1) begin({ ...pick(args), question, names: variables => says(variables, args.id), proof: proof(args.id) });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -254,7 +257,7 @@ export const chat: Record<string, Command<any>> = {
         if (!owns(document, args.chat)) return false;
         if (completed < steps.length - 1) return true;
         if (!isSend(element) || written(document) !== plain(text)) return false;
-        begin({ ...pick(args), question: /^IGDirectEditMessageMutation$/, names: variables => variables.target_message_id === args.id });
+        begin({ ...pick(args), question: /^IGDirectEditMessageMutation$/, names: variables => variables.target_message_id === args.id, proof: made(/edit_message/) });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -262,20 +265,28 @@ export const chat: Record<string, Command<any>> = {
     };
   },
 
-  unsendMessage: choice("Unsend", /UnsendDialog\w*Mutation$/, "Unsend"),
-  pinMessage: choice("Pin", /IGDPinMessage\w*Mutation$/),
-  unpinMessage: choice("Unpin", /IGDUnpinMessage\w*Mutation$/),
+  unsendMessage: choice("Unsend", /UnsendDialog\w*Mutation$/, () => made(/unsend_message/), "Unsend"),
+  pinMessage: choice("Pin", /IGDPinMessage\w*Mutation$/, id => reply => pinned(reply)?.includes(id) === true),
+  unpinMessage: choice("Unpin", /IGDUnpinMessage\w*Mutation$/, id => reply => pinned(reply)?.includes(id) === false),
 
   /** Asks for the words in the reader's language. The website writes them under the message and leaves the message as it was. */
   translateMessage: ({ document }: CommandContext, args: Said) => {
-    const key = `translation:${args.id}`;
-    if (knows(key)) return already(args);
-    const found = open(document, args.chat);
-    const more = rowButton(document, found, args.id, /^See more options for message/);
+    const found = chatOf(args.chat)?.messages.get(args.id);
+    if (!found) throw new Error("The message is not known here");
+    // Words that were changed since need a translation of their own, and the website only has the old one until it is loaded anew.
+    if (outdated(found)) throw new Error("Only the words before have a translation here");
+    const ready = () => translated(found);
+    if (ready()) return already(args);
+    const chat = open(document, args.chat);
+    const more = rowButton(document, chat, args.id, /^See more options for message/);
     return {
       steps: [pressBeside(more), item("Translate")],
-      guard: (_: Element | null, completed: number) => owns(document, args.chat) && (completed > 0 || rowOf(document, found, args.id)?.contains(more) === true),
-      until: () => { if (!knows(key)) return false; mark(args); return true; },
+      guard: (_: Element | null, completed: number) => {
+        if (!owns(document, args.chat) || completed === 0 && rowOf(document, chat, args.id)?.contains(more) !== true) return false;
+        translating(found);
+        return true;
+      },
+      until: () => { if (!ready()) return false; mark(args); return true; },
       deadlineMs: 14_000,
     };
   },
@@ -289,7 +300,7 @@ export const chat: Record<string, Command<any>> = {
       guard: (_: Element | null, completed: number) => {
         if (!owns(document, args.chat)) return false;
         if (completed === 0) return rowOf(document, found, args.id)?.contains(react) === true;
-        begin({ ...pick(args), question: /^IGDirectReactionSendMutation$/, names: ({ input }) => input?.message_id === args.id && (input.reaction_status === "created") === args.on });
+        begin({ ...pick(args), question: /^IGDirectReactionSendMutation$/, names: ({ input }) => input?.message_id === args.id && (input.reaction_status === "created") === args.on, proof: became("success", true) });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -368,7 +379,7 @@ export const chat: Record<string, Command<any>> = {
           if (muted !== (time ? "false" : "true")) return false;
         }
         if (completed === steps.length - 1) {
-          begin({ ...pick(args), question: /MuteToggle\w*Mutation$/, names: variables => chatOf(variables.thread_fbid) === found && (Number(variables.mute_seconds) !== 0) === (args.seconds !== 0) });
+          begin({ ...pick(args), question: /MuteToggle\w*Mutation$/, names: variables => chatOf(variables.thread_fbid) === found && (Number(variables.mute_seconds) !== 0) === (args.seconds !== 0), proof: became("is_muted", args.seconds !== 0) });
         }
         return true;
       },

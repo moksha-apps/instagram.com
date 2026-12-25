@@ -1,3 +1,4 @@
+import type { Json } from "./values.ts";
 /** The words on Instagram's own buttons, off and then on. */
 export const BUTTONS = { like: ["Like", "Unlike"], save: ["Save", "Remove"], repost: ["Repost", "Undo repost"], share: ["Share", "Share"] } as const;
 export type Button = keyof typeof BUTTONS;
@@ -75,6 +76,21 @@ function storyButton(doc: Document, slide: string, off: string, on = off): { ele
   const drawing = [...doc.querySelectorAll(`svg[aria-label="${off}"],svg[aria-label="${on}"]`)].filter(one => !one.closest("article") && one.getBoundingClientRect().width > 0).at(-1);
   const element = drawing?.closest('[role="button"],button');
   return element ? { element, on: on !== off && drawing!.getAttribute("aria-label") === on } : null;
+}
+
+/**
+ * What the website itself keeps for a part of the page: the first thing [read] finds in the parts around [element]. Two rows can show the same words,
+ * and only this says for certain whom or what each stands for. Nothing is found when the website stops keeping it, and then nothing may be pressed.
+ */
+export function kept(element: Element | null, read: (props: Json) => unknown, far = 200): string {
+  const name = element && Object.keys(element).find(key => key.startsWith("__reactFiber$"));
+  let part: Json | null = name ? (element as unknown as Json)[name] : null;
+  for (; part && far > 0; part = part.return, far--) {
+    const props = part.memoizedProps;
+    const value = props && typeof props === "object" ? read(props) : null;
+    if (typeof value === "string" && value) return value;
+  }
+  return "";
 }
 
 let marks = 0;

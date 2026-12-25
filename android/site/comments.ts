@@ -1,7 +1,7 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
 import { isDesk } from "./desk.ts";
 import { holder, locate } from "./dom.ts";
-import { begin, mark, pick, settled, type Call } from "./evidence.ts";
+import { begin, made, mark, pick, settled, type Call } from "./evidence.ts";
 import { knows, replies } from "./store.ts";
 import type { Json } from "./values.ts";
 
@@ -138,7 +138,7 @@ export const comments: Record<string, Command<any>> = {
       guard: (element: Element | null) => {
         const now = heart(document, args);
         if (!element || now?.element !== element || now.on === args.on) return false;
-        begin({ ...pick(args), question: args.on ? /CommentLikeMutation$/ : /CommentUnlikeMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
+        begin({ ...pick(args), question: args.on ? /CommentLikeMutation$/ : /CommentUnlikeMutation$/, names: variables => JSON.stringify(variables).includes(args.id), proof: made(args.on ? /comment_like$/ : /comment_unlike$/) });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -157,7 +157,7 @@ export const comments: Record<string, Command<any>> = {
       steps: [...open, { op: "click", target: { css: '[role="dialog"] button', text: "Delete", exact: true } }],
       guard: (element: Element | null, completed: number) => {
         if (completed < open.length) return element !== null && !!row(document, args)?.contains(element);
-        begin({ ...pick(args), question: /DeleteCommentMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
+        begin({ ...pick(args), question: /DeleteCommentMutation$/, names: variables => JSON.stringify(variables).includes(args.id), proof: made(/comment_delete$/) });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -179,7 +179,7 @@ export const comments: Record<string, Command<any>> = {
       guard: (element: Element | null, completed: number) => {
         if (completed < open.length) return element !== null && !!row(document, args)?.contains(element);
         if (completed < open.length + presses.length - 1) return true;
-        begin({ ...pick(args), question: args.on ? /CommentPin\w*PinMutation$/ : /CommentPin\w*UnpinMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
+        begin({ ...pick(args), question: args.on ? /CommentPin\w*PinMutation$/ : /CommentPin\w*UnpinMutation$/, names: variables => JSON.stringify(variables).includes(args.id), proof: made(args.on ? /comment_pin$/ : /comment_unpin$/) });
         return true;
       },
       until: () => settled(args.submissionId),
