@@ -1,3 +1,39 @@
 # Decisions
 
-Record the date, choice, alternative, reason and consequence for each decision.
+Each entry gives the date, the choice, what else was considered, why, and what follows from it.
+
+## 2026-12-24
+
+**Two pages, one shown by default.** The applet works on Instagram's phone page. A second page with a desktop browser name opens only for what the phone page lacks: albums, reels, collections, and films, voice messages, stickers, GIFs and songs in a chat. Doing everything on the desktop page was the alternative. It would cost memory all the time for a few uses. The desktop page closes 90 seconds after its last use.
+
+**One owner for the page.** Every move of the website goes through `WebPage`. The newest wanted place wins, and a write borrows the page until it is answered. Letting each screen move the page itself ended writes halfway, because a new address ends the account proof.
+
+**A write counts only when Instagram's own answer says so.** A button that changed its look is not enough. When no clear answer comes the applet says that it is unsure and never sends again by itself.
+
+**Website-only pages are rows in Settings.** Password, two-step login, account deletion, professional tools and similar pages open on Instagram's own site. There is no separate website screen.
+
+## 2026-12-25
+
+**Files go through `Session.offerFiles`.** The plan used Android's file chooser. The applet crops, trims and shrinks files itself, so it needs to hand over its own results without asking again.
+
+**Chat photos go through the phone page, everything else through the desktop page.** The phone page accepts photos only. Each file is attached, uploaded and sent before the next one, so one that fails never holds back or doubles another.
+
+**Voice messages are sent as a recorded audio file.** Pressing Instagram's own record button would need the microphone inside the website.
+
+**Stickers, GIFs and songs come from the website's own panel.** The panel has no usable ids on its tiles. A tile is matched by its picture's file name, and a song also by its title because one album shares a cover.
+
+**The GIF wall shows a few frames of each GIF.** The wall can hold dozens, and playing them all would keep the phone decoding while the reader only browses.
+
+**Own photo filters.** Instagram's web filters cannot be applied outside its editor, so the applet has its own set under its own names. It does not claim to match Instagram's.
+
+**Limits taken from the website.** No tags on videos. A cover can be chosen only for a single video. Captions for a reel are offered only when the website offers them. Editing a post cannot change its tags or remove a slide. A story can be a photo only, without text or stickers.
+
+**A post in a collection can arrive in part.** Collection answers leave out fields that Home sends. Such a post never replaces a fuller copy, and the rest is read from the post's own page while the reader is on it.
+
+**Settings are read from the page's own controls.** A form is published only while it has no unsaved change. Some switches ask for confirmation on the website, and the applet asks the reader first.
+
+**No saved rows from the last visit.** The plan kept a few Home and Inbox rows encrypted on the phone to show them sooner. They may be shown only after the account is proven again. Measured over nine cold starts on the emulator, proof came after 4.4 to 5.4 seconds and the first live posts 0.2 to 0.9 seconds later. Private rows on disk are not worth that gain. The phone keeps pictures and films in its cache, the identifiers of writes still on their way, and nothing else from the website outside its own page. The cache is emptied when somebody else, or nobody, is signed in, also when that changed while the applet was closed.
+
+**No forwarding of messages yet.** The website has it, but Instagram refuses it to anyone who has not accepted the chat, and even to oneself. It waits until a second account can confirm one real delivery.
+
+**Accepting or declining message requests opens the website.** No request was available to prove the buttons with.
