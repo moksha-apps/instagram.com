@@ -1,5 +1,5 @@
 import type { Command, CommandContext, NetResponse } from "@moksha/page";
-import { button, composer, EDITOR, here, isSend, plain, press, pressBeside, REMOVE, reset, rowButton, SEND, SOON, TRAY, TRAY_TAB, written } from "./chat.ts";
+import { button, composer, EDITOR, here, isSend, open, owns, plain, press, pressBeside, REMOVE, reset, rowButton, SEND, SOON, TRAY, TRAY_TAB, written } from "./chat.ts";
 import { pictures } from "./compose.ts";
 import { locate } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
@@ -95,7 +95,7 @@ function reach(doc: Document, kind: Kind, query: string) {
 const files: Record<"attach" | "send", Command<any>> = {
   /** Hands one file to the website, which starts to upload it at once. Nothing is sent by this. */
   attach: ({ document }: CommandContext, args: Call & { chat: string; files: string[]; reply?: string }) => {
-    const found = here(document, args.chat);
+    const found = open(document, args.chat);
     if (!document.querySelector(FILE) || !composer(document)) throw new Error("Instagram takes no files here");
     pictures(true);
     last = "";
@@ -104,7 +104,7 @@ const files: Record<"attach" | "send", Command<any>> = {
     return {
       steps: [...reset(document), ...clear, ...(args.reply ? [pressBeside(rowButton(document, found, args.reply, /^Reply to message/))] : []),
         { op: "attachFiles", target: { css: FILE }, files: args.files }],
-      guard: () => { handed = Date.now(); return true; },
+      guard: () => { handed = Date.now(); return owns(document, args.chat); },
       until: () => {
         if (document.querySelectorAll(REMOVE).length !== 1) return false;
         mark(args);
@@ -116,8 +116,8 @@ const files: Record<"attach" | "send", Command<any>> = {
 
   /** Sends the file that was handed over, and only that one. */
   send: ({ document }: CommandContext, args: Call & { chat: string; media: string; reply?: string }) => {
-    here(document, args.chat);
-    const ready = () => document.querySelectorAll(REMOVE).length === 1 && last === args.media && !written(document) && !!button(document, "Cancel reply") === !!args.reply;
+    open(document, args.chat);
+    const ready = () => owns(document, args.chat) && document.querySelectorAll(REMOVE).length === 1 && last === args.media && !written(document) && !!button(document, "Cancel reply") === !!args.reply;
     if (!ready()) throw new Error("The file is no longer waiting on the page");
     return {
       steps: [SEND],
@@ -162,7 +162,7 @@ export const tray: Record<string, Command<any>> = {
 
   /** Pressing a sticker or a GIF sends it. A song is chosen first, and sent from its small player. */
   deskTile: ({ document }: CommandContext, args: Call & { chat: string; kind: Kind; query: string; id: string; file: string; title: string }) => {
-    here(document, args.chat);
+    open(document, args.chat);
     if (!/^[\w.-]{4,}$/.test(args.file)) throw new Error("The tile has no picture to find it by");
     const look = `[src*="/${args.file}"]`;
     const css = args.kind === "song" ? `[role="button"]:has(img${look})` : `${TILE}:has(img${look},video${look},source${look})`;
@@ -179,6 +179,7 @@ export const tray: Record<string, Command<any>> = {
     return {
       steps,
       guard: (element: Element | null, completed: number) => {
+        if (!owns(document, args.chat)) return false;
         if (songs && completed === steps.length - 2 || !songs && completed === steps.length - 1) { if (!right(element)) return false; }
         if (completed < steps.length - 1) return true;
         begin({ ...pick(args), question: songs ? /^IGDirectMusicStickerShareMutation$/ : /^IGDirect(StoreSticker|AnimatedMedia)SendMutation$/,

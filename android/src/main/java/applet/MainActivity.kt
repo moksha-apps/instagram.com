@@ -28,6 +28,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var app: App
     private var session: Session? = null
     private var night by mutableStateOf(false)
+    /** The applet's view fills the window, so nothing shows the window's own background. */
+    private var filled = false
+        set(value) { field = value; back() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +51,8 @@ class MainActivity : ComponentActivity() {
             setContent {
                 val palette = appearance.palette(night)
                 val dark = app.visits.run { top.dark || top.clear && stack.getOrNull(stack.lastIndex - 1)?.dark == true } && app.live?.account?.phase == Phase.READY && !app.away
+                // Its own opaque background is the only one the graphics chip has to paint.
+                SideEffect { setBackgroundColor(palette.page.argb()) }
                 LaunchedEffect(palette, dark) { paint(palette, dark) }
                 Themed(palette) { CompositionLocalProvider(LocalImages provides app.images) { Shell(app, ::recreate) } }
             }
@@ -56,6 +61,12 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { if (!app.back()) finish() }
         })
+        // A session that ends takes this view out of the window, so the screen that offers to start again needs it back.
+        fun ended() {
+            filled = false
+            app.end()
+            if (screen.parent == null) root.addView(screen)
+        }
         scope.launch {
             try {
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE)
@@ -64,12 +75,10 @@ class MainActivity : ComponentActivity() {
                 val live = app.begin(opened, floor)
                 opened.onSignal { signal -> scope.launch { react(live, signal) } }
                 opened.mount(PRIMARY, root, screen, app.palette.page.argb()) { }
-                opened.failure.collect { if (it != null) app.end() }
+                filled = true
+                opened.failure.collect { if (it != null) ended() }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) {
-                app.end()
-                if (screen.parent == null) root.addView(screen)
-            }
+            catch (_: Exception) { ended() }
         }
     }
 
@@ -102,8 +111,10 @@ class MainActivity : ComponentActivity() {
         app.palette = palette
         val bars = if (palette.dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
         (if (dark) SystemBarStyle.dark(0) else bars).let { enableEdgeToEdge(it, it) }
-        window.setBackgroundDrawable(ColorDrawable(palette.page.argb()))
+        back()
     }
+
+    private fun back() = window.setBackgroundDrawable(if (filled) null else ColorDrawable(app.palette.page.argb()))
 
     override fun onStart() {
         super.onStart()

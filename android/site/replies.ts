@@ -1,4 +1,5 @@
 import { directAnswers } from "./direct.ts";
+import { holds } from "./dom.ts";
 import { ad, person, post, relation } from "./media.ts";
 import { shareAnswers } from "./share.ts";
 import { setBadge } from "./self.ts";
@@ -29,6 +30,9 @@ const profileName = (asked: Asked) => (text(asked.variables.username, 40) || /^\
 const results = (asked: Asked) => `results:${text(asked.variables.query, 200).toLowerCase()}`;
 
 const spot = (asked: Asked) => `place:${id(asked.variables.location_id)}:${text(asked.variables.tab, 20)}`;
+
+/** Both numbers, or nothing: a missing one would read as 0 and put the place in the sea. */
+const spotOn = (lat: unknown, lng: unknown) => lat != null && lat !== "" && lng != null && lng !== "" && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180 ? `${lat},${lng}` : "";
 
 const posts = (items: (Json | null | undefined)[]) => items.map(post).filter(item => item !== null).map(item => row(item.id, "post", item));
 /** Not every answer says that what is on this list is saved. */
@@ -77,6 +81,8 @@ function event(story: Json): Row | null {
 function profile(user: Json) {
   const who = person(user);
   if (!who) return;
+  // Only the answer a profile is drawn from says whose it is. A late list can still name whoever had the handle before.
+  holds(who.handle, who.id);
   info(`profile:${who.handle.toLowerCase()}`, slim({
     who, bio: text(user.biography, 600), category: user.should_show_category === false ? "" : text(user.category, 80), pronouns: list(user.pronouns).length ? "" : (Array.isArray(user.pronouns) ? user.pronouns.join("/").slice(0, 60) : ""),
     posts: number(user.media_count), followers: number(user.follower_count), following: number(user.following_count),
@@ -209,7 +215,7 @@ export const handlers: Record<string, Handler> = {
     if (key) info(`place:${key}`, slim({
       name: text(about.name, 100), category: text(about.category, 60), posts: number(about.media_count), hours: text(about.hours?.status, 60), phone: text(about.phone, 40),
       address: [about.location_address, about.location_city, about.location_zip].map(part => text(part, 120)).filter(Boolean).join(", "),
-      at: number(about.lat) || number(about.lng) ? `${number(about.lat)},${number(about.lng)}` : "", handle: text(about.ig_business?.profile?.username, 40),
+      at: spotOn(about.lat, about.lng), handle: text(about.ig_business?.profile?.username, 40),
     }));
   },
   xdt_location_get_web_info_tab: (value, asked) => connection(spot(asked), value, asked, posts(nodes(value))),

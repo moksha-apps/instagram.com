@@ -1,10 +1,10 @@
 import type { Command, CommandContext } from "@moksha/page";
-import { chatOf, isEmpty, ordered, ownNote, type Chat, type Message } from "./direct.ts";
+import { chatOf, isEmpty, ordered, others, ownNote, type Chat, type Message } from "./direct.ts";
 import { locate } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { replies } from "./store.ts";
-import { text, type Json } from "./values.ts";
+import { list, text, type Json } from "./values.ts";
 
 const ROW = '[role="group"]:has([role="article"][aria-roledescription="message"])';
 /** The cross on a file that waits beside the words. */
@@ -24,10 +24,62 @@ export function here(doc: Document, name: string): Chat {
   return chat;
 }
 
-/** The same for a first message, before which Instagram has no chat to speak of. */
-export function hereOrNew(doc: Document, name: string): Chat | null {
-  if (isEmpty(name) && doc.location.pathname === `/direct/t/${name}/`) return null;
-  return here(doc, name);
+/**
+ * Whether the message box on the page is this chat’s. The address changes a moment before the page does, and until then the
+ * box still belongs to the chat before. The bar above the box names the people in it. [who] is the handle of the one
+ * a first message is for, before which Instagram has no chat to speak of.
+ */
+export function owns(doc: Document, name: string, who = ""): boolean {
+  const chat = chatOf(name);
+  const at = /^\/direct\/t\/(\d+)\//.exec(doc.location.pathname)?.[1];
+  if (chat ? chatOf(at) !== chat : !isEmpty(name) || at !== name || doc.querySelector(ROW)) return false;
+  let bar = button(doc, "Conversation information");
+  if (!bar || !composer(doc)) return false;
+  while (bar.parentElement && !bar.parentElement.querySelector(EDITOR) && !bar.parentElement.querySelector(ROW)) bar = bar.parentElement;
+  const users = list(chat?.head.users);
+  const links = [...bar.querySelectorAll("a[href]")].map(link => link.getAttribute("href")!.toLowerCase());
+  if (!chat || !chat.head.group && !alone(doc, chat)) {
+    const handle = chat ? text(users[0]?.handle, 60) : who;
+    return !!handle && links.includes(`/${handle.toLowerCase()}/`);
+  }
+  // Only a chat with one other person has a link in its bar, to that person.
+  if (links.some(link => /^\/[\w.]+\/$/.test(link)) || !named(doc, bar, chat)) return false;
+  // Two groups, or a group and a person, can be called the same. Only their messages tell them apart then, and without that nothing is sent.
+  const alike = others(chat).filter(other => named(doc, bar!, other));
+  if (!alike.length) return true;
+  const mine = standing(doc, chat);
+  // Photos without words look the same in any chat, so some of the words have to be there.
+  return !!mine && mine.rows.some((_, index) => mine.known[mine.start + index]!.face) && !alike.some(other => places(doc, other).starts.length);
+}
+
+/** The reader's chat with themselves. */
+const alone = (doc: Document, chat: Chat) => !chat.head.group && list(chat.head.users)[0]?.id === (viewer(doc) || null)?.id;
+
+/** Whether the bar over the messages can be this chat's, going by what it is called. */
+function named(doc: Document, bar: Element, chat: Chat): boolean {
+  const { group, title } = chat.head;
+  const self = alone(doc, chat);
+  // The whole name has to be there: "Family" is also the start of "Family trip".
+  const called = (self || group && !title ? [] : group ? [title] : list(chat.head.users).slice(0, 1).flatMap(user => [user.nick, user.name, user.handle])).map(name => plain(text(name, 200))).filter(Boolean);
+  if (called.length || !group && !self) return [bar, ...bar.querySelectorAll("*")].some(part => called.includes(plain(part.textContent ?? "")));
+  // A group without a name of its own is called by its people, of whom only the first few fit. The chat with oneself may have a word after the name.
+  const words = (bar.textContent ?? "").replace(/\s+/g, " ");
+  const says = (value: unknown) => {
+    const name = text(value, 200).replace(/\s+/g, " ").trim();
+    for (let at = name ? words.indexOf(name) : -1; at >= 0; at = words.indexOf(name, at + 1)) {
+      if (!/[\p{L}\p{N}_]$/u.test(words.slice(0, at)) && !/^[\p{L}\p{N}_]/u.test(words.slice(at + name.length))) return true;
+    }
+    return false;
+  };
+  const users = list(chat.head.users);
+  return users.length > 0 && users.filter(user => says(user.nick) || says(user.name) || says(user.handle)).length >= Math.min(2, users.length);
+}
+
+/** The chat whose message box is on the page. Anything that is typed or sent needs this and not only the address. */
+export function open(doc: Document, name: string): Chat {
+  const chat = here(doc, name);
+  if (!owns(doc, name)) throw new Error("The page still shows another chat");
+  return chat;
 }
 
 export const label = (element: Element) => element.getAttribute("aria-label") ?? element.querySelector("svg[aria-label]")?.getAttribute("aria-label") ?? "";
@@ -73,11 +125,8 @@ function pane(doc: Document): Element | null {
   return at;
 }
 
-/**
- * Where the rows on the page stand among the messages known here. Rows have no id, so the whole run of them has to match.
- * When it matches in several places, only a list at its end tells which.
- */
-function standing(doc: Document, chat: Chat): { rows: Element[]; known: Message[]; start: number } | null {
+/** Up to two places where the rows on the page fit the messages known here. Rows have no id, so the whole run of them has to match. */
+function places(doc: Document, chat: Chat): { rows: Element[]; known: Message[]; starts: number[] } {
   const me = (viewer(doc) || null)?.handle ?? "";
   const rows = [...doc.querySelectorAll(ROW)];
   const known = ordered(chat).filter(message => !message.system && !message.row.gone);
@@ -85,6 +134,12 @@ function standing(doc: Document, chat: Chat): { rows: Element[]; known: Message[
   for (let start = known.length - rows.length; start >= 0 && starts.length < 2; start--) {
     if (rows.every((row, index) => fits(row, known[start + index]!, me))) starts.push(start);
   }
+  return { rows, known, starts };
+}
+
+/** Where the rows stand. When they fit in several places, only a list at its end tells which. */
+function standing(doc: Document, chat: Chat): { rows: Element[]; known: Message[]; start: number } | null {
+  const { rows, known, starts } = places(doc, chat);
   if (!rows.length || !starts.length) return null;
   if (starts.length > 1 && Math.abs(pane(doc)?.scrollTop ?? 0) > 40) return null;
   return { rows, known, start: starts[0]! };
@@ -144,8 +199,9 @@ function choice(word: string, question: RegExp, confirm?: string): Command<Said>
 }
 
 export const chat: Record<string, Command<any>> = {
-  sendMessage: ({ document }: CommandContext, args: Call & { chat: string; text: string; reply?: string }) => {
-    const found = hereOrNew(document, args.chat);
+  sendMessage: ({ document }: CommandContext, args: Call & { chat: string; text: string; who?: string; reply?: string }) => {
+    const found = isEmpty(args.chat) ? null : open(document, args.chat);
+    if (!owns(document, args.chat, args.who)) throw new Error("The page still shows another chat");
     const text = args.text.trim();
     if (!composer(document)) throw new Error("Instagram shows no message box here");
     const before = [...reset(document), ...(args.reply && found ? [pressBeside(rowButton(document, found, args.reply, /^Reply to message/))] : [])];
@@ -153,6 +209,7 @@ export const chat: Record<string, Command<any>> = {
     return {
       steps,
       guard: (element: Element | null, completed: number) => {
+        if (!owns(document, args.chat, args.who)) return false;
         if (completed < steps.length - 1) return true;
         if (!isSend(element) || written(document) !== plain(text) || !!button(document, "Cancel reply") !== !!args.reply) return false;
         begin({ ...pick(args), question: /^IGDirectTextSendMutation$/, proof: reply => !!reply.data?.xig_direct_text_send_with_slide_messaging_response?.message_id,
@@ -165,7 +222,7 @@ export const chat: Record<string, Command<any>> = {
   },
 
   editMessage: ({ document }: CommandContext, args: Said & { text: string }) => {
-    const found = here(document, args.chat);
+    const found = open(document, args.chat);
     const text = args.text.trim();
     const steps = [...reset(document), pressBeside(rowButton(document, found, args.id, /^See more options for message/)), item("Edit"),
       { op: "wait" as const, for: { target: { css: '[role="button"]:has([aria-label="Cancel edit"]),[role="button"][aria-label="Cancel edit"]' }, state: "visible" as const }, timeoutMs: 4_000 },
@@ -173,6 +230,7 @@ export const chat: Record<string, Command<any>> = {
     return {
       steps,
       guard: (element: Element | null, completed: number) => {
+        if (!owns(document, args.chat)) return false;
         if (completed < steps.length - 1) return true;
         if (!isSend(element) || written(document) !== plain(text)) return false;
         begin({ ...pick(args), question: /^IGDirectEditMessageMutation$/, names: variables => variables.target_message_id === args.id });

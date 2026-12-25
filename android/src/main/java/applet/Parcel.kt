@@ -1,6 +1,8 @@
 package applet
 
 import androidx.compose.runtime.*
+import computer.nirvana.moksha.runtime.FileGrant
+import computer.nirvana.moksha.sdk.Session
 import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -10,6 +12,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** Files the website may read for one piece of work. Only so many can be out at once, so [back] always follows, even when the work was given up. */
+class Lent(private val session: Session) {
+    private val grants = mutableListOf<FileGrant>()
+    suspend fun give(context: String, files: List<File>): List<String> = session.offerFiles(context, files).also { grants += it }.map { it.handle }
+    suspend fun back() = withContext(NonCancellable) { for (one in grants) runCatching { session.release(one) }; grants.clear() }
+}
 
 enum class Stage { PREPARING, READY, SHARING, DONE, FAILED, UNSURE }
 
@@ -37,6 +46,9 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
     private val composer = Composer(live)
     private var job: Job? = null
     private val export = Export(app.context)
+    private var lent = Lent(live.session)
+    /** The note of a press whose end is not known yet. Whatever breaks off while it is set may have happened after the post went out. */
+    private var pressed = ""
     /** Instagram offers to write down what is said in this reel. */
     val speech get() = live.desk.upload.value.optBoolean("speech")
     val busy get() = asked && (stage == Stage.PREPARING || stage == Stage.READY || stage == Stage.SHARING)
@@ -50,15 +62,16 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         problem = ""
         progress = 0f
         stage = Stage.PREPARING
+        val lent = Lent(live.session).also { this.lent = it }
         job = live.actions.scope.launch {
             try {
                 val room = room ?: export.room().also { room = it }
                 if (draft.make == Make.STORY) story(room) else post(room)
             } catch (gone: CancellationException) { throw gone }
-            catch (stop: Stop) { fail(stop.message.orEmpty()) }
-            catch (_: Exception) { fail("Couldn’t prepare the files") }
-            catch (_: OutOfMemoryError) { fail("There was not enough memory for these files") }
-            finally { if (stage != Stage.FAILED) tidy() }
+            catch (stop: Stop) { broke(stop.message.orEmpty()) }
+            catch (_: Exception) { broke("Couldn’t prepare the files") }
+            catch (_: OutOfMemoryError) { broke("There was not enough memory for these files") }
+            finally { lent.back(); if (stage != Stage.FAILED) tidy() }
         }
     }
 
@@ -67,6 +80,8 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
     fun cancel() { job?.cancel(); tidy() }
 
     private fun tidy() { room?.deleteRecursively(); room = null; made = null }
+
+    private suspend fun broke(why: String) { if (pressed.isEmpty()) fail(why) else unsure() }
 
     private fun fail(why: String) { problem = if (app.net.on) why else "There’s no connection"; stage = Stage.FAILED; if (asked) app.outbox.ended(this) }
 
@@ -95,13 +110,11 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         } ?: throw Stop("Couldn’t open Instagram’s composer")
     }
 
-    private suspend fun lend(files: List<File>) = live.session.offerFiles(DESK, files).map { it.handle }
-
     private suspend fun open(files: List<File>, room: File): Boolean {
         if (!composer.step("deskOpen", place = "open")) return false
-        if (!composer.step("deskAttach", JSONObject().put("files", JSONArray(lend(files))), "crop") || !composer.step("deskCrop", place = "edit")) return false
+        if (!composer.step("deskAttach", JSONObject().put("files", JSONArray(lent.give(DESK, files))), "crop") || !composer.step("deskCrop", place = "edit")) return false
         val film = draft.items.singleOrNull()?.takeIf { it.film && it.cover >= 0 }
-        if (film != null && !composer.step("deskCover", JSONObject().put("file", lend(listOf(export.cover(film, draft.ratio, room))).single()))) return false
+        if (film != null && !composer.step("deskCover", JSONObject().put("file", lent.give(DESK, listOf(export.cover(film, draft.ratio, room))).single()))) return false
         return composer.step("deskNext", place = "last")
     }
 
@@ -138,16 +151,16 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
 
     private suspend fun send() {
         if (!live.desk.prove()) throw Stop("Couldn’t reach your account")
-        val pledge = live.actions.pledge(if (draft.at == null) draft.name else "$PLANNED ${draft.name}") ?: throw Stop("Couldn’t share the post")
-        if (live.actions.submit("deskShare", "desk", JSONObject().put("later", draft.at != null), DESK) == Outcome.FAILED) { live.actions.redeem(listOf(pledge)); throw Stop("Couldn’t share the post") }
+        pressed = live.actions.pledge(if (draft.at == null) draft.name else "$PLANNED ${draft.name}") ?: throw Stop("Couldn’t share the post")
+        if (live.actions.submit("deskShare", "desk", JSONObject().put("later", draft.at != null), DESK) == Outcome.FAILED) { redeem(); throw Stop("Couldn’t share the post") }
         val total = draft.items.sumOf { if (it.film) 2 else 1 }.toFloat()
         val watch = live.actions.scope.launch { live.desk.upload.map { it.optInt("sent") }.distinctUntilChanged().collect { progress = (it / total).coerceIn(0f, .95f) } }
         val wait = if (draft.items.any { it.film }) 600_000L else 180_000L
         val end = try { withTimeoutOrNull(wait) { live.desk.upload.first { it.optString("stage") in setOf("done", "failed") } } } finally { watch.cancel() }
         when (end?.optString("stage")) {
-            "done" -> { live.actions.redeem(listOf(pledge)); finish(end.optString("code")) }
-            "failed" -> { live.actions.redeem(listOf(pledge)); throw Stop(if (end.optBoolean("refused")) "Instagram refused the post" else "Instagram wasn’t reached. Check your connection.") }
-            else -> unsure(pledge)
+            "done" -> { redeem(); finish(end.optString("code")) }
+            // Only a refusal is a certain end. The website also says that it failed when the answer to a post that went out was lost.
+            else -> if (end?.optBoolean("refused") == true) { redeem(); throw Stop("Instagram refused the post") } else unsure()
         }
     }
 
@@ -156,34 +169,34 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         stage = Stage.READY
         word.await()
         stage = Stage.SHARING
-        var pledge = ""
         val sent = live.web.compose {
             live.feeds.drop(SENT)
             val self = live.account.self?.id
             val since = System.currentTimeMillis()
-            val lent = live.session.offerFiles(PRIMARY, listOf(file)).single().handle
+            val handle = lent.give(PRIMARY, listOf(file)).single()
             // Instagram moves to an address of its own here, so this step never hears how it ended. The next one finds out.
-            if (live.actions.submit("storyAttach", "story $self", JSONObject().put("files", JSONArray(listOf(lent)))) == Outcome.FAILED || !live.account.prove()) return@compose false
-            pledge = live.actions.pledge(draft.name) ?: return@compose false
-            if (live.actions.submit("storyShare", "story $self", JSONObject().put("ai", draft.ai)) == Outcome.FAILED) return@compose false
+            if (live.actions.submit("storyAttach", "story $self", JSONObject().put("files", JSONArray(listOf(handle)))) == Outcome.FAILED || !live.account.prove()) return@compose false
+            pressed = live.actions.pledge(draft.name) ?: return@compose false
+            if (live.actions.submit("storyShare", "story $self", JSONObject().put("ai", draft.ai)) == Outcome.FAILED) { redeem(); return@compose false }
             withTimeoutOrNull(60_000) { snapshotFlow { live.feeds.info(SENT).value }.first { it != null && it.optLong("at") >= since } }?.optBoolean("ok")
-                ?: run { stage = Stage.UNSURE; null }
         }
-        if (stage == Stage.UNSURE) return unsure(pledge)
-        if (pledge.isNotEmpty()) live.actions.redeem(listOf(pledge))
-        when {
-            sent == true -> finish("")
-            else -> throw Stop("Couldn’t share the story")
-        }
+        if (sent == null && pressed.isNotEmpty()) return unsure()
+        redeem()
+        if (sent == true) finish("") else throw Stop("Couldn’t share the story")
     }
 
     /** The note of it goes only once the reader has seen the warning. Until then the next start repeats the warning, never the press. */
-    private suspend fun unsure(pledge: String) {
+    private suspend fun unsure() {
+        val note = pressed
+        pressed = ""
         stage = Stage.UNSURE
         val seen = app.fronted
         app.outbox.ended(this)
-        if (seen) live.actions.redeem(listOf(pledge))
+        if (seen) live.actions.redeem(listOf(note))
     }
+
+    /** How the press ended is known, so nothing has to be said about it after a restart. */
+    private suspend fun redeem() { if (pressed.isNotEmpty()) live.actions.redeem(listOf(pressed)); pressed = "" }
 
     private fun finish(code: String) {
         progress = 1f

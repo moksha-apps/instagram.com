@@ -96,9 +96,10 @@ fun App.make(make: Make) {
         if (last.busy) return tell("Your last ${last.draft.name} is still being shared")
         if (last.asked) return ask("Discard the ${last.draft.name} that isn’t shared?", "Its pictures and what you wrote will be lost.", "Discard") { outbox.clear(); make(make) }
     }
-    scope.launch {
+    val actions = live?.actions ?: return
+    actions.scope.launch {
         val items = items(make, 20)
-        if (items.isNotEmpty() && live != null) open(EditScreen(this@make, Draft(make, items)))
+        if (items.isNotEmpty() && actions.same()) open(EditScreen(this@make, Draft(make, items)))
     }
 }
 
@@ -146,7 +147,7 @@ class EditScreen(private val app: App, val draft: Draft) : Screen {
                 awaitCancellation()
             } finally { item.still = null }
         }
-        Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             TopBar(app, if (draft.make == Make.STORY) "Your story" else if (draft.reel) "New reel" else "New post") { Pill("Next", Modifier.padding(end = 8.dp)) { next() } }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Alignment.Center) {
                 val ratio = draft.ratio

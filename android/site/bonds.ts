@@ -1,5 +1,5 @@
 import type { Command, CommandContext } from "@moksha/page";
-import { followButton, header, locate } from "./dom.ts";
+import { followButton, header, isHolder, locate, mentions } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 
 /** What can be set for a person besides following them. Each sits in one of the panels of their profile. */
@@ -33,6 +33,18 @@ function row(doc: Document, kind: Kind): { element: Element; on: boolean } | nul
 
 const unblock = (doc: Document, handle: string) => [...header(doc, handle)?.querySelectorAll(BUTTON) ?? []].find(one => said(one) === "Unblock") ?? null;
 
+/** What it is now for [id], or null while the page does not show it, or shows somebody else. */
+export function tieNow(doc: Document, kind: string, id: string, handle: string): boolean | null {
+  if (!theirs(doc, { id, handle })) return null;
+  // A block shows without opening a panel: Unblock stands in place of Follow. Only "blocked" takes Follow as its absence.
+  if ((kind === "block" || kind === "blocked") && unblock(doc, handle)) return true;
+  if (kind === "blocked") return followButton(doc, handle) ? false : null;
+  return Object.hasOwn(QUESTIONS, kind) ? row(doc, kind as Kind)?.on ?? null : null;
+}
+
+/** The page is the profile of exactly this person. */
+const theirs = (doc: Document, { id, handle }: { id: string; handle: string }) => isHolder(handle, id) && !!header(doc, handle);
+
 /** The question that makes each change, on and then off. */
 const QUESTIONS: Record<Kind, [RegExp, RegExp]> = {
   close: [/SetBestiesMutation$/, /SetBestiesMutation$/],
@@ -49,6 +61,7 @@ export const bonds: Record<string, Command<any>> = {
    * one panel further. A page that was just loaded shows its buttons before they work, so a step may have to be repeated.
    */
   openTie: ({ document }: CommandContext, args: Tie) => {
+    if (!theirs(document, args)) throw new Error("The profile is not on the page");
     if (row(document, args.kind)) return { satisfied: true };
     const behind = args.kind === "restrict" || args.kind === "block";
     const mute = () => args.kind === "posts" || args.kind === "stories" ? shown(document).findLast(one => said(one).startsWith("Mute")) : undefined;
@@ -58,6 +71,7 @@ export const bonds: Record<string, Command<any>> = {
     const end = Date.now() + 3_500;
     return {
       steps: [{ op: "click", target: locate(first) }],
+      guard: (element: Element | null) => !!element && theirs(document, args),
       until: () => {
         const there = !!row(document, args.kind);
         if (!there && (further || !mute()) && Date.now() < end) return false;
@@ -73,7 +87,7 @@ export const bonds: Record<string, Command<any>> = {
     const { kind, on } = args;
     const back = kind === "block" && !on ? unblock(document, args.handle) : null;
     const now = back ? { element: back, on: true } : row(document, kind);
-    if (!now || !header(document, args.handle)) throw new Error("The change is not on the page");
+    if (!now || !theirs(document, args)) throw new Error("The change is not on the page");
     if (now.on === on) return { satisfied: true };
     const next = kind === "block" ? { css: '[role="dialog"] button', text: on ? "Block" : "Unblock", exact: true, nth: -1 }
       : kind === "restrict" && on ? { css: BUTTON, text: "Restrict Account", exact: true, nth: -1 }
@@ -83,8 +97,8 @@ export const bonds: Record<string, Command<any>> = {
     return {
       steps,
       guard: (element: Element | null, completed: number) => {
-        if (!element) return false;
-        if (completed === steps.length - 1) begin({ ...pick(args), question: QUESTIONS[kind][on ? 0 : 1], names: variables => JSON.stringify(variables).includes(args.id) });
+        if (!element || !theirs(document, args)) return false;
+        if (completed === steps.length - 1) begin({ ...pick(args), question: QUESTIONS[kind][on ? 0 : 1], names: variables => mentions(variables, args.id) });
         return true;
       },
       until: () => settled(args.submissionId),

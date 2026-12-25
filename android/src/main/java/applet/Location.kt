@@ -25,14 +25,14 @@ enum class Around(val word: String, val label: String) { TOP("ranked", "Top"), R
 
 /** One place on the map with the posts made there. [name] is what the reader pressed. */
 @Stable
-class LocationScreen(private val id: String, private val name: String) : Screen {
+class LocationScreen(private val id: String, private val name: String, private val start: Around = Around.TOP) : Screen {
     override val key = "place:$id"
-    private var part by mutableStateOf(Around.TOP)
+    private var part by mutableStateOf(start)
     private val lists = Around.entries.associateWith { LazyListState() }
     override val place get() = Site.location(id, part)
 
     override suspend fun top(app: App) = glide(lists.getValue(part))
-    override fun back(): Boolean = (part != Around.TOP).also { part = Around.TOP }
+    override fun back(): Boolean = (part != start).also { part = start }
     override fun close(live: Live) {
         for (one in Around.entries) live.feeds.forget(Site.location(id, one).list)
         live.feeds.drop(key)

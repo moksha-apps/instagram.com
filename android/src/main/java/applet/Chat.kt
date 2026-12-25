@@ -199,8 +199,9 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     }
 
     /** Photos and videos go one after another, each as a message of its own, which is also what the website makes of them. */
-    private fun attach(app: App, live: Live) = app.scope.launch {
+    private fun attach(app: App, live: Live) = live.actions.scope.launch {
         val items = app.items(Make.POST, 10)
+        if (items.isEmpty() || !live.actions.same() || closed) return@launch
         items.forEachIndexed { at, item -> add(live, Unsent("sending ${count++}", "", to.takeIf { at == 0 }, item)) }
     }
 
@@ -220,6 +221,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     private suspend fun deliver(live: Live, item: Unsent): Outcome {
         val export = Export(context)
         val room = export.room()
+        val lent = Lent(live.session)
         try {
             item.stage = "Preparing…"
             val file = item.spoken?.second?.let { File(it, "voice.m4a") } ?: item.item!!.let { one ->
@@ -235,9 +237,9 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                 val since = System.currentTimeMillis()
                 val args = JSONObject().put("chat", real)
                 item.to?.let { args.put("reply", it.id) }
-                val lent = live.session.offerFiles(if (photo) PRIMARY else DESK, listOf(file)).single().handle
+                val handle = lent.give(if (photo) PRIMARY else DESK, listOf(file)).single()
                 fun taken() = (if (photo) live.feeds.info("attached").value else live.desk.upload.value.optJSONObject("file"))?.takeIf { it.optLong("at") >= since }
-                if (live.actions.submit(if (photo) "attachMedia" else "deskFile", "attach $real", JSONObject(args.toString()).put("files", JSONArray().put(lent)), if (photo) PRIMARY else DESK) != Outcome.DONE) return@work Outcome.FAILED
+                if (live.actions.submit(if (photo) "attachMedia" else "deskFile", "attach $real", JSONObject(args.toString()).put("files", JSONArray().put(handle)), if (photo) PRIMARY else DESK) != Outcome.DONE) return@work Outcome.FAILED
                 withTimeoutOrNull(if (item.item?.film == true) 120_000 else 60_000) { while (taken() == null) delay(50) }
                 val attached = taken() ?: return@work Outcome.FAILED
                 item.stage = "Sending…"
@@ -246,7 +248,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             }
             return (if (photo) live.web.at(place, work) else desk(live, work)) ?: Outcome.FAILED
         } catch (gone: CancellationException) { throw gone } catch (_: Exception) { return Outcome.FAILED } catch (_: OutOfMemoryError) { return Outcome.FAILED }
-        finally { room.deleteRecursively() }
+        finally { lent.back(); room.deleteRecursively() }
     }
 
     private suspend fun place(live: Live, item: Unsent, tile: Tile): Outcome = desk(live) {
@@ -268,7 +270,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     private fun push(live: Live, item: Unsent) {
         item.state = Outcome.CHANGED
         live.actions.scope.launch {
-            val args = JSONObject().put("chat", real).put("text", item.text)
+            // Before the first message only the reader’s choice says whose chat this is.
+            val args = JSONObject().put("chat", real).put("text", item.text).put("who", seed?.mates?.singleOrNull()?.who?.handle.orEmpty())
             item.to?.let { args.put("reply", it.id) }
             val target = "message $real"
             val result = if (item.item != null || item.spoken != null) files.withLock { deliver(live, item) } else if (item.tile != null) place(live, item, item.tile) else live.web.at(place) { if (item.to == null || show(live, item.to)) live.actions.submit("sendMessage", target, args) else Outcome.FAILED } ?: Outcome.FAILED
@@ -345,7 +348,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val focus = remember { FocusRequester() }
         val scope = rememberCoroutineScope()
         val answer = { line: Line -> editing = null; to = line; runCatching { focus.requestFocus() }; Unit }
-        Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Head(app, talk) { talk?.let { app.show { Details(app, live, it, lines.filter { line -> line.pinned }) { app, id -> scope.launchJump(app, id) } } } }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Older(live, older)

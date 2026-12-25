@@ -152,7 +152,7 @@ object Site {
             parts.size == 3 && parts[0] == "reels" && parts[1] == "audio" && number.matches(parts[2]) -> sound(parts[2])
             parts.size >= 2 && parts[0] in setOf("p", "reel", "reels", "tv") && code.matches(parts[1]) -> post(parts[1], true)
             parts.size >= 3 && parts[1] in setOf("p", "reel") && code.matches(parts[2]) -> post(parts[2], true)
-            parts.size >= 3 && parts[0] == "explore" && parts[1] == "locations" && number.matches(parts[2]) -> location(parts[2])
+            parts.size >= 3 && parts[0] == "explore" && parts[1] == "locations" && number.matches(parts[2]) -> location(parts[2], Around.entries.find { it.word == parts.getOrNull(4) } ?: Around.TOP)
             parts.size >= 3 && parts[0] == "explore" && parts[1] == "tags" -> search("#" + parts[2])
             parts.size == 3 && parts[0] == "direct" && parts[1] == "t" && number.matches(parts[2]) -> chat(parts[2])
             parts.size == 1 && name.matches(parts[0]) && parts[0] !in taken -> profile(parts[0])

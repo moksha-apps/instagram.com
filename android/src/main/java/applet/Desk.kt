@@ -6,6 +6,7 @@ import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.contracts.Bounds
 import computer.nirvana.moksha.contracts.Query
 import computer.nirvana.moksha.runtime.DesktopPage
+import computer.nirvana.moksha.runtime.SiteOptions
 import computer.nirvana.moksha.sdk.FeedState
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
@@ -122,7 +123,7 @@ class Desk(private val session: Session, private val account: Account, private v
 
     private suspend fun enter(): Boolean {
         if (!open) try {
-            session.mount(DESK, floor, View(floor.context), android.graphics.Color.BLACK, DesktopPage()) { }
+            session.mount(DESK, floor, View(floor.context), android.graphics.Color.BLACK, SiteOptions(desktop = DesktopPage())) { }
             open = true
         } catch (_: ClientFailure) { return false }
         return prove().also { if (it) { if (watch?.isActive != true) watch = scope.launch { follow() } } else leave() }

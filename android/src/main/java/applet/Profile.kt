@@ -139,7 +139,7 @@ class ProfileScreen(private val given: String = "") : Screen {
         }
         val drag = Modifier.scrollable(rememberScrollableState { by -> if (open) -lists.getValue(parts[pager.currentPage]).dispatchRawDelta(-by) else 0f }, Orientation.Vertical)
         Layout({
-            Box(Modifier.background(colors.page)) {
+            Box {
                 when {
                     missing -> Blank("This profile didn’t load", if (own) "Check the connection and try again." else "The name may have changed, or the account may be gone.", action = "Try again") { late = false; scope.launch { live.web.again(place(Part.POSTS)) } }
                     blocked -> Blank("You blocked $handle", "They can’t find your profile, posts or stories. You don’t see theirs.", action = "Unblock") { who?.let { app.unblock(live, it) } }
@@ -150,7 +150,7 @@ class ProfileScreen(private val given: String = "") : Screen {
             Head(app, live, who, bond, profile, own, Modifier.then(drag))
             if (open) Tabs(scope, drag) else Spacer(Modifier)
             Strip(app, live, who, own)
-        }, Modifier.fillMaxSize().background(colors.page).nestedScroll(pull).nestedScroll(link)) { found, limits ->
+        }, Modifier.fillMaxSize().nestedScroll(pull).nestedScroll(link)) { found, limits ->
             val wide = Constraints.fixedWidth(limits.maxWidth)
             val head = found[1].measure(wide)
             val tabs = found[2].measure(wide)

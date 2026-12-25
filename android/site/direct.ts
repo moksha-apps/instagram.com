@@ -48,6 +48,8 @@ let notes: Json[] = [];
 let page: PageRuntime | null = null;
 
 export const chatOf = (name: unknown): Chat | undefined => chats.get(names.get(text(name, 60)) ?? "");
+/** Every other chat known here. */
+export const others = (chat: Chat) => [...chats.values()].filter(other => other !== chat);
 export const isEmpty = (name: string) => empty.has(name) && !chatOf(name);
 export const ordered = (chat: Chat) => [...chat.messages.values()].sort((a, b) => a.at - b.at);
 export const ownNote = () => notes.find(note => note.mine === true);

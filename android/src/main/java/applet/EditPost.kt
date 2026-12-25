@@ -128,7 +128,7 @@ class EditPostScreen(private val app: App, private val post: Post) : Screen, Pla
     override fun Draw(app: App, live: Live) {
         LaunchedEffect(live) { if (job?.isActive != true && stage != Stage.DONE) start(live) }
         val size = caption.length
-        Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             TopBar(app, if (post.film) "Edit reel" else "Edit post") {
                 if (asked) Ring(Modifier.padding(end = 24.dp), 22.dp)
                 else Pill("Save", Modifier.padding(end = 8.dp), enabled = changed && size <= WORDS) { asked = true; if (stage == Stage.FAILED) start(live) else wanted.complete(Unit) }
