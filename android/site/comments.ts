@@ -11,20 +11,31 @@ const ROW = '[data-polaris-long-press="true"]';
 const BUTTON = '[role="button"],button';
 
 const plain = (value: string) => value.replace(/\s+/g, "");
-/** Long comments are cut short on the page. */
-const holds = (element: Element, text: string) => plain(element.textContent ?? "").includes(plain(text).slice(0, 40));
+/** Whether these are the words of the comment itself, and not of its buttons or its writer. Long comments are cut short on the page. */
+function holds(row: Element, text: string): boolean {
+  const wanted = plain(text);
+  if (!wanted) return false;
+  return [...row.querySelectorAll("span,div,h1,h2,h3")].some(part => {
+    // The writer and the words share one button of their own. Reply and Like are buttons without a link.
+    if (part.closest("a,time") || part.querySelector("time") || !part.closest(BUTTON)?.querySelector("a")) return false;
+    const shown = plain(part.textContent ?? "");
+    return shown === wanted || wanted.length > 60 && shown.startsWith(wanted.slice(0, 60));
+  });
+}
 
-/** The one row of this comment. Null as well when more than one could be it, so that nothing is done to another. */
+/**
+ * The one row of this comment, by its number, or else by its writer, its second and its words together. Null as well when
+ * more than one could be it, so that nothing is done to another. A comment without words, such as a GIF, needs its number.
+ */
 function row(doc: Document, { id, handle, at, text }: Named): Element | null {
-  let found = [...doc.querySelectorAll(ROW)].filter(element => {
+  const found = [...doc.querySelectorAll(ROW)].filter(element => {
     const written = Date.parse(element.querySelector("time")?.getAttribute("datetime") ?? "") / 1000;
     const links = [...element.querySelectorAll("a")].map(link => link.pathname);
     // The writer comes first. A later link may be somebody the comment only mentions.
     if (Math.floor(written) !== at || links.find(path => /^\/[\w.]+\/$/.test(path)) !== `/${handle}/`) return false;
     const number = links.map(path => /\/c\/(\d+)\//.exec(path)?.[1]).find(Boolean);
-    return !number || number === id;
+    return number ? number === id : holds(element, text);
   });
-  if (found.length > 1) found = found.filter(element => holds(element, text));
   return found.length === 1 ? found[0]! : null;
 }
 
@@ -71,13 +82,15 @@ export const comments: Record<string, Command<any>> = {
     const box = field(document);
     if (!box) throw new Error("The comment box is not on the page");
     const { to } = args;
-    const reply = to && words(row(document, to) ?? document.createElement("p"), "Reply");
+    const answer = () => { const found = to && row(document, to); return found ? words(found, "Reply") : null; };
+    const reply = answer();
     if (to && !reply) throw new Error("The comment is not on the page");
     if (!to && answers(document)) throw new Error("The comment box still answers someone");
     const first = reply ? [{ op: "click" as const, target: locate(reply) }] : [];
     return {
       steps: [...first, { op: "fill", target: { css: "form textarea" }, value: args.text }, { op: "click", target: { css: 'form [role="button"],form button', text: "Post", exact: true } }],
-      guard: (_: Element | null, completed: number) => {
+      guard: (element: Element | null, completed: number) => {
+        if (completed < first.length) return !!element && answer() === element;
         if (completed < first.length + 1) return true;
         if (field(document)?.value !== args.text || answers(document) !== (to?.handle ?? "")) return false;
         begin({ ...pick(args), question: /PostCommentInput\w*Mutation$/, names: variables => written(variables, args), proof: reply => !!reply.data?.xig_comment_create?.comment?.pk });
@@ -107,13 +120,14 @@ export const comments: Record<string, Command<any>> = {
 
   /** Instagram offers Delete after a long press, only where the reader may use it. */
   deleteComment: ({ document }: CommandContext, args: Call & Named) => {
-    const mine = () => { const found = row(document, args); return found && holds(found, args.text) ? found : null; };
-    const found = mine();
+    const found = row(document, args);
     if (!found) throw new Error("The comment is not on the page");
+    // A dialog that was open before belongs to something else.
+    if (document.querySelector('[role="dialog"] button')) throw new Error("Another dialog is open");
     return {
       steps: [{ op: "longPress", target: locate(found), ms: 900 }, { op: "click", target: { css: '[role="dialog"] button', text: "Delete", exact: true } }],
       guard: (element: Element | null, completed: number) => {
-        if (completed === 0) return element !== null && mine() === element;
+        if (completed === 0) return element !== null && row(document, args) === element;
         begin({ ...pick(args), question: /DeleteCommentMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
         return true;
       },

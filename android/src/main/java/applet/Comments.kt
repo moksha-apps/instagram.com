@@ -71,6 +71,7 @@ class CommentsScreen(private val post: Post) : Screen {
     private val gone = mutableStateMapOf<String, Boolean>()
     private val sending = mutableStateListOf<Sending>()
     private var count = 0
+    private var replied = false
 
     override fun back(): Boolean = (to != null).also { if (it) answer(null) }
 
@@ -78,6 +79,8 @@ class CommentsScreen(private val post: Post) : Screen {
         live.feeds.forget(place.list)
         for (id in opened) live.feeds.forget("thread:$id")
         live.feeds.drop("said")
+        // The page still counts the replies it had when it was read.
+        if (replied) live.web.outdate(place)
     }
 
     private fun said(row: Entry, thread: String) = made.getOrPut(row.key) { Said(row.data, thread) }
@@ -127,11 +130,20 @@ class CommentsScreen(private val post: Post) : Screen {
                 val copy = withTimeoutOrNull(3_000) { while (info.value?.optString("text")?.trim() != item.text) delay(30); info.value }
                 if (copy != null) {
                     val row = Entry(copy.getString("id"), "comment", null, null, copy)
-                    val list = live.feeds.follow(if (top == null) place.list else "thread:${top.thread.ifEmpty { top.id }}")
-                    if (top != null && list.key.substringAfter(':') !in opened) opened += list.key.substringAfter(':')
-                    if (list.rows.none { it.key == row.key }) list.rows = if (top == null) listOf(row) + list.rows else list.rows + row
+                    val root = top?.run { thread.ifEmpty { id } }
+                    // Instagram rounds the number of the comment it answers. When that changes it, the reply becomes an ordinary comment.
+                    val lost = top != null && copy.optString("to").let { it.isNotEmpty() && it != top.id && it != root }
+                    val inside = root != null && !lost
+                    val list = live.feeds.follow(if (inside) "thread:$root" else place.list)
+                    val folded = inside && root !in opened
+                    if (folded) opened += root!!
+                    if (list.rows.none { it.key == row.key }) list.rows = if (inside) list.rows + row else listOf(row) + list.rows
                     list.known = true
-                    if (top != null && top.replies == 0) list.more = false
+                    if (inside && top!!.replies == 0) list.more = false
+                    if (top != null) replied = true
+                    if (lost) live.web.outdate(place)
+                    // The website folds a first reply away, and nothing can be done with it there until it shows.
+                    if (folded) live.web.at(place) { live.actions.view("openReplies", "more ${list.key}", top!!.args().put("list", list.key)) }
                     sending -= item
                     return@launch
                 }

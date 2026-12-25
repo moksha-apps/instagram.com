@@ -144,10 +144,10 @@ export const handlers: Record<string, Handler> = {
     const key = id(asked.variables.parent_comment_id);
     if (key && value.child_comments_connection) connection(`thread:${key}`, value.child_comments_connection, asked, nodes(value.child_comments_connection).map(comment).filter(item => item !== null));
   },
-  /** The reader's own new comment, with the name Instagram gave it. */
-  xig_comment_create: (value: Json) => {
+  /** The reader's own new comment, with the number Instagram gave it and the one it was sent to. */
+  xig_comment_create: (value: Json, asked) => {
     const made = value.comment && comment(value.comment);
-    if (made) info("said", made.data!);
+    if (made) info("said", { ...made.data, to: String(asked.variables.data?.replied_to_comment_id ?? "") });
   },
   xig_recent_searches: (value: Json) => accept("recent", { rows: people(list(value.recent_searches)), append: false, more: false }),
   ...shareAnswers,
