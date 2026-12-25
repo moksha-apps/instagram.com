@@ -43,7 +43,7 @@ let searched: Row[] = [];
 const recent = (rows: Row[]) => accept("recent", { rows: searched = rows, append: false, more: false });
 /** Takes the name a change was about off the recent searches. Instagram asks for that list only when its search page loads. */
 export const unlist = (variables: Json) => {
-  const ids = JSON.stringify(variables).match(/\d+/g) ?? [];
+  const ids: string[] = JSON.stringify(variables).match(/\d+/g) ?? [];
   if (searched.some(row => ids.includes(row.key))) recent(searched.filter(row => !ids.includes(row.key)));
 };
 
