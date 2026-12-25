@@ -102,7 +102,9 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, sett
     val slot = playback.slot(shot.id)
     val active = playback.current == shot.id
     var open by remember(post.id) { mutableStateOf(false) }
-    val fill = shot.ratio < .7f
+    // A phone on its side has no height to spare: the film is shown whole and the buttons stand closer, without counts.
+    val low = LocalConfiguration.current.screenHeightDp < 480
+    val fill = shot.ratio < .7f && !low
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().pointerInput(post.id) {
             detectTapGestures(
@@ -120,7 +122,8 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, sett
         if (active && slot?.failed == true) Pill("Try again", Modifier.align(Alignment.Center)) { playback.play(shot.id, shot.video, true) }
         Night {
             // The shade is as high as what stands on it, so words and buttons stay readable on any picture.
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .16f to Color.Black.copy(.42f), .5f to Color.Black.copy(.55f), 1f to Color.Black.copy(.72f))).padding(top = 48.dp, bottom = 20.dp), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(if (low) Brush.verticalGradient(.45f to Color.Transparent, 1f to Color.Black.copy(.72f))
+                else Brush.verticalGradient(0f to Color.Transparent, .16f to Color.Black.copy(.42f), .5f to Color.Black.copy(.55f), 1f to Color.Black.copy(.72f))).padding(top = if (low) 4.dp else 48.dp, bottom = if (low) 12.dp else 20.dp), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).padding(start = 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Avatar(post.author.avatar, 36.dp, Modifier.clickable(onClickLabel = "Open profile") { app.person(post.author.handle) })
@@ -140,8 +143,8 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, sett
                         Label(listOf(it.by, it.title).filter(String::isNotEmpty).joinToString(" · ").ifEmpty { "Original audio" }, Modifier.padding(start = 6.dp), 13, colors.text, lines = 1)
                     } }
                 }
-                Column(Modifier.width(60.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
-                    val count = { value: Long -> if (value > 0) short(value) else "" }
+                Column(Modifier.width(60.dp), Arrangement.spacedBy(if (low) 0.dp else 2.dp), Alignment.CenterHorizontally) {
+                    val count = { value: Long -> if (value > 0 && !low) short(value) else "" }
                     Side(if (mark.liked) Icons.HeartFill else Icons.Heart, if (mark.liked) "Unlike" else "Like", if (post.hidden) "" else count(mark.likes), if (mark.liked) colors.like else Color.White) { live.actions.like(post, from) }
                     if (!post.noComments) Side(Icons.Comment, "Comments", count(mark.comments)) { app.comments(post) }
                     Side(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", count(mark.reposts), if (mark.reposted) colors.action else Color.White) { live.actions.repost(post, from) }
@@ -167,7 +170,7 @@ fun Late(content: @Composable () -> Unit) {
 
 @Composable
 private fun Side(glyph: Glyph, name: String, count: String, tint: Color = Color.White, held: (() -> Unit)? = null, action: () -> Unit) =
-    Column(Modifier.width(56.dp).heightIn(min = 52.dp).combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = held?.let { COLLECT }, onLongClick = held, onClick = action)
+    Column(Modifier.width(56.dp).heightIn(min = if (LocalConfiguration.current.screenHeightDp < 480) 42.dp else 52.dp).combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = held?.let { COLLECT }, onLongClick = held, onClick = action)
         .semantics(mergeDescendants = true) { contentDescription = if (count.isEmpty()) name else "$name, $count" }, Arrangement.Center, Alignment.CenterHorizontally) {
         Icon(glyph, tint, size = 28.dp)
         if (count.isNotEmpty()) Label(count, Modifier.padding(top = 3.dp).clearAndSetSemantics { }, 12, Color.White, FontWeight.SemiBold, 1, TextAlign.Center)

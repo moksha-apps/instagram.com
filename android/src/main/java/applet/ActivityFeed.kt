@@ -50,7 +50,7 @@ class ActivityScreen : Screen {
 @Composable
 private fun Requests(app: App, row: Entry) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { app.requests() }.heightIn(min = 68.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
     val people = remember(row) { row.data.optJSONArray("people").items(Read::author) }
-    Faces(people.map { it.avatar })
+    Faces(people.map { it.avatar }, Icons.People)
     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
         Label("Follow requests", size = 16, color = colors.strong, weight = FontWeight.SemiBold)
         if (people.isNotEmpty()) Label(people[0].handle + if (row.data.optInt("count") > 1) " and ${row.data.optInt("count") - 1} more" else "", size = 13, color = colors.quiet, lines = 1)
@@ -61,8 +61,10 @@ private fun Requests(app: App, row: Entry) = Row(Modifier.fillMaxWidth().clickab
 
 /** One face, or two that overlap. */
 @Composable
-private fun Faces(faces: List<String>) = Box(Modifier.size(46.dp)) {
-    if (faces.size < 2) Avatar(faces.firstOrNull().orEmpty(), 44.dp, Modifier.align(Alignment.Center))
+private fun Faces(faces: List<String>, none: Glyph = Icons.Info) = Box(Modifier.size(46.dp)) {
+    // Some of Instagram's own notices are about nobody.
+    if (faces.isEmpty()) Icon(none, colors.text, Modifier.align(Alignment.Center).size(44.dp).background(colors.field, CircleShape).padding(11.dp), 22.dp)
+    else if (faces.size < 2) Avatar(faces.firstOrNull().orEmpty(), 44.dp, Modifier.align(Alignment.Center))
     else {
         Avatar(faces[1], 31.dp)
         Avatar(faces[0], 33.dp, Modifier.align(Alignment.BottomEnd).border(2.dp, colors.page, CircleShape))
