@@ -88,7 +88,8 @@ class ReelsScreen(private val list: String = Site.reels.list, override val place
 fun Night(content: @Composable () -> Unit) = Themed(Dark, content)
 
 @Composable
-private fun Reel(app: App, live: Live, post: Post, from: Place, width: Int, settled: () -> Boolean) {
+private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, settled: () -> Boolean) {
+    val post = live.feeds.now(read)
     val playback = app.playback
     val shot = post.shots[0]
     val mark = remember(post.id, live) { live.feeds.mark(post) }
@@ -127,7 +128,7 @@ private fun Reel(app: App, live: Live, post: Post, from: Place, width: Int, sett
                         if (bond.known && !bond.following && !bond.requested) asked = true
                         if (asked) FollowButton(app, live, post.author)
                     }
-                    if (post.caption.isNotEmpty()) Linked(remember(post.id, open) { Words.of(if (open) post.caption else post.caption.replace(gaps, " ")) }, 15, 21f, Modifier.padding(top = 6.dp).then(if (open) Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()) else Modifier)
+                    if (post.caption.isNotEmpty()) Linked(remember(post.caption, open) { Words.of(if (open) post.caption else post.caption.replace(gaps, " ")) }, 15, 21f, Modifier.padding(top = 6.dp).then(if (open) Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()) else Modifier)
                         .clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (open) "Show less" else "Read more") { open = !open }, if (open) Int.MAX_VALUE else 2) { app.link(it) }
                     val under = listOfNotNull("Paid partnership".takeIf { post.paid }, post.place.ifEmpty { null }, post.ai.ifEmpty { null })
                     if (under.isNotEmpty()) Label(under.joinToString(" · "), Modifier.padding(top = 4.dp), 13, colors.text, lines = 1)

@@ -5,6 +5,7 @@ import { comments } from "./comments.ts";
 import { compose } from "./compose.ts";
 import { begin, pick, settled, type Call } from "./evidence.ts";
 import { desk } from "./desk.ts";
+import { own } from "./own.ts";
 import { people } from "./people.ts";
 import { replies } from "./store.ts";
 import { share } from "./share.ts";
@@ -40,6 +41,7 @@ export const commands: Record<string, Command<any>> = {
   ...share,
   ...desk,
   ...compose,
+  ...own,
   setLiked: toggle("like", /LikeMutation$/, /UnlikeMutation$/),
   setSaved: toggle("save", /SaveMutation$|SavePostMutation$/, /UnsaveMutation$|UnsavePostMutation$/),
   setReposted: toggle("repost", /CreateMediaRepostMutation$/, /DeleteMediaRepost\w*Mutation$/),

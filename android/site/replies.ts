@@ -31,10 +31,10 @@ function homeRow(node: Json): Row | null {
   if (plain) return row(plain.id, "post", node.explore_story?.media ? { ...plain, suggested: true } : plain);
   const paid = node.ad && ad(node.ad);
   if (paid) return row(`ad ${paid.id}`, "ad", paid);
-  const cards = list(node.suggested_users?.suggestion_cards).map(card => {
+  const cards = list(node.suggested_users?.suggestion_cards).map((card): Json | null => {
     const who = person(card.user_card?.user);
     return who && { ...who, note: text(card.user_card?.social_context, 100) };
-  }).filter(one => !!one);
+  }).filter(one => one !== null);
   return cards.length ? row(`people ${cards[0]!.id}`, "people", { people: cards.slice(0, 20) }) : null;
 }
 
@@ -202,6 +202,7 @@ export const rest: { path: RegExp; read: (whole: Json, asked: Asked, match: RegE
     // Instagram answers 202 while it still works on it, and is then asked again.
     if (made || (whole.payload as Json)?.statusCode !== 202) info("story sent", { ok: !!made || whole.status === "ok", at: Date.now() });
   } },
+  { path: /\/web\/create\/(\d+)_\d+\/delete\//, read: (whole, _, match) => info("gone", { id: match[1], ok: (whole.payload as Json)?.did_delete === true || whole.did_delete === true, at: Date.now() }) },
   { path: /\/feed\/saved\/posts\//, read: (whole, asked) =>
     accept("saved", { rows: posts(list(whole.items).map(item => item.media)), append: !!asked.url?.searchParams.get("max_id"), more: whole.more_available === true }) },
   { path: /\/media\/(\d+)\/comments\/(\d+)\/child_comments\//, read: (whole, asked, match) =>

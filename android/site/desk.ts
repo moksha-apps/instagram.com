@@ -8,15 +8,15 @@ import { list, text, type Json } from "./values.ts";
 export const isDesk = () => !/Android/.test(navigator.userAgent);
 
 /** What the applet may know of a post on its way out: the places found for it, and how far its files are. */
-interface Upload { query: string; places: Json[]; stage: "" | "sharing" | "done" | "failed"; at: "" | "open" | "crop" | "edit" | "last"; speech: boolean; sent: number; id: string; code: string }
-let upload: Upload = { query: "", places: [], stage: "", at: "", speech: false, sent: 0, id: "", code: "" };
+interface Upload { query: string; places: Json[]; stage: "" | "sharing" | "done" | "failed"; at: "" | "open" | "crop" | "edit" | "last"; speech: boolean; ai: boolean; sent: number; id: string; code: string }
+let upload: Upload = { query: "", places: [], stage: "", at: "", speech: false, ai: false, sent: 0, id: "", code: "" };
 let publish = () => {};
 const tell = (change: Partial<Upload>) => { upload = { ...upload, ...change }; publish(); };
 
 export function startDesk(page: PageRuntime) {
   page.net.block({ types: ["media", "font"] });
   publish = () => page.feed("upload").set({ ...upload });
-  page.net.tap(["/graphql", "/api/v1/media/configure", "/rupload_ig"], response => {
+  page.net.tap(["/graphql", "/api/v1/media/configure", "/rupload_ig", "/edit_media"], response => {
     try { read(response); } catch (error) { console.warn("Instagram: an answer did not read", error); }
   }, { requestBody: true });
   let phase = "";
@@ -56,6 +56,7 @@ function read(response: NetResponse) {
     if (reply?.payload?.statusCode !== 202 && response.status < 500) tell({ stage: "failed" });
     return;
   }
+  if (path.endsWith("/edit_media/")) return tell({ stage: response.status === 200 && reply?.status === "ok" ? "done" : "failed" });
   const { name, variables } = question(response.requestBody);
   if (name !== "PolarisAPILocationSearchQuery") return;
   tell({
@@ -67,10 +68,14 @@ function read(response: NetResponse) {
 const FILES = '[role="dialog"] input[type="file"]';
 const CROP = '[role="dialog"][aria-label="Crop"]';
 const EDIT = '[role="dialog"][aria-label="Edit"]';
-const LAST = '[role="dialog"][aria-label="Create new post"]';
+/** The last part of a new post. A post that is edited has nearly the same one. */
+const EDITING = '[role="dialog"][aria-label="Edit info"]';
+const LAST = `[role="dialog"]:is([aria-label="Create new post"], [aria-label="Edit info"])`;
 const CAPTION = `${LAST} [role="textbox"][contenteditable="true"]`;
 const PLACE = 'input[name="creation-location-input"]';
 const MATES = 'input[name="creation-collaborator-input"]';
+/** The cross that takes the chosen place away. */
+const UNPLACE = `${LAST} label:has(${PLACE}) [role="button"]:has(svg[aria-label="Close"])`;
 const SOON = { timeoutMs: 6_000 };
 
 const press = (css: string, more: object = {}): Step => ({ op: "click", target: { css }, ...SOON, ...more });
@@ -99,7 +104,7 @@ const first = (element: Element) => (element as HTMLElement).innerText.split("\n
 export const desk: Record<string, Command<any>> = {
   /** Opens Instagram's own composer. */
   deskOpen: ({ document }: CommandContext, args: Call) => {
-    tell({ query: "", places: [], stage: "", speech: false, sent: 0, id: "", code: "" });
+    tell({ query: "", places: [], stage: "", speech: false, ai: false, sent: 0, id: "", code: "" });
     return work(args, [press('a:has(svg[aria-label="New post"]), a:has(svg[aria-label="Post"])', { timeoutMs: 10_000 })], () => shows(document, FILES));
   },
 
@@ -126,13 +131,13 @@ export const desk: Record<string, Command<any>> = {
   /** The editor keeps the words only once it is left, and what it then holds must be what was written. */
   deskCaption: ({ document }: CommandContext, args: Call & { text: string }) => work(args, [
     { op: "press", target: { css: CAPTION }, key: "a", modifiers: ["Control"], ...SOON },
-    { op: "type", target: { css: CAPTION }, text: args.text },
+    args.text ? { op: "type", target: { css: CAPTION }, text: args.text } : { op: "press", target: { css: CAPTION }, key: "Backspace" },
     { op: "blur", target: { css: CAPTION } },
   ], () => lines(document.querySelector<HTMLElement>(CAPTION)?.innerText ?? "") === lines(args.text)),
 
   deskPlaces: ({ document }: CommandContext, args: Call & { query: string }) => {
     const chosen = document.querySelector<HTMLInputElement>(PLACE)?.disabled;
-    return work(args, [...(chosen ? [press(`${LAST} div:has(> ${PLACE}) button:has(svg[aria-label="Close"]), ${LAST} label:has(${PLACE}) button:has(svg[aria-label="Close"])`)] : []),
+    return work(args, [...(chosen ? [press(UNPLACE)] : []),
       ...enter(PLACE, args.query)], () => upload.query === args.query && (!upload.places.length || found().some(button => first(button) === upload.places[0]!.name)));
   },
 
@@ -143,6 +148,8 @@ export const desk: Record<string, Command<any>> = {
     else if (!set()) throw new Error("The place is not in the list");
     return work(args, [press('[role="dialog"] button[data-place="wanted"]')], set);
   },
+
+  deskUnplace: ({ document }: CommandContext, args: Call) => work(args, [press(UNPLACE)], () => document.querySelector<HTMLInputElement>(PLACE)?.disabled === false),
 
   /** Asks one more person to share the post as its author. */
   deskInvite: ({ document }: CommandContext, args: Call & { handle: string }) => {
@@ -165,29 +172,51 @@ export const desk: Record<string, Command<any>> = {
     ], () => !shows(document, field), () => false);
   },
 
-  /** What the photos show, in their order, for people who cannot see them. */
-  deskAlt: ({ document }: CommandContext, args: Call & { texts: string[] }) => {
+  /** What the photos show, in their order, for people who cannot see them. Null leaves one as it is. */
+  deskAlt: ({ document }: CommandContext, args: Call & { texts: (string | null)[] }) => {
     const css = `${LAST} input[name^="alt-text-"]`;
     return work(args, [
       ...(shows(document, css) ? [] : [word(LAST, "Accessibility")]),
-      ...args.texts.flatMap((value, nth): Step[] => value ? [{ op: "fill", target: { css, nth }, value, ...SOON }] : []),
-    ], () => { const fields = document.querySelectorAll<HTMLInputElement>(css); return args.texts.every((value, nth) => !value || fields[nth]?.value === value); });
+      ...args.texts.flatMap((value, nth): Step[] => value !== null ? [{ op: "fill", target: { css, nth }, value, ...SOON }] : []),
+    ], () => { const fields = document.querySelectorAll<HTMLInputElement>(css); return args.texts.every((value, nth) => value === null || fields[nth]?.value === value); });
   },
 
-  /** Turns on the switches with these names, opening [part] first when they are not drawn yet. */
-  deskSwitches: ({ document }: CommandContext, args: Call & { part: string; names: string[] }) => {
+  /** Turns the switches with these names [on] or off, opening [part] first when they are not drawn yet. */
+  deskSwitches: ({ document }: CommandContext, args: Call & { part: string; names: string[]; on: boolean }) => {
     const css = (name: string) => `${LAST} input[role="switch"][aria-label="${CSS.escape(name).replace(/\\ /g, " ")}"]`;
-    const off = args.names.filter(name => !document.querySelector<HTMLInputElement>(css(name))?.checked);
+    const is = (name: string) => document.querySelector<HTMLInputElement>(css(name))?.checked;
+    const left = args.names.filter(name => is(name) !== args.on);
     return work(args, [
       ...(args.part && args.names.some(name => !shows(document, css(name))) ? [word(LAST, args.part)] : []),
-      ...off.map(name => press(css(name), { force: true })),
-    ], () => args.names.every(name => document.querySelector<HTMLInputElement>(css(name))?.checked));
+      ...left.map(name => press(css(name), { force: true })),
+    ], () => args.names.every(name => is(name) === args.on));
   },
 
   /** Sends it. The press is recorded at once, because sending takes longer than any command may. */
   deskShare: (_: CommandContext, args: Call) => ({
     steps: [word(LAST, "Share")],
     guard: () => { tell({ stage: "sharing", sent: 0 }); mark(args); return true; },
+    until: () => settled(args.submissionId),
+    deadlineMs: 14_000,
+  }),
+
+  /** Opens a post of the reader's own for changes, on its own page. */
+  postEdit: ({ document }: CommandContext, args: Call) => {
+    tell({ query: "", places: [], stage: "", ai: false });
+    const menu = [...document.querySelectorAll('[role="dialog"] button, [role="dialog"] [role="button"]')].some(row => row.textContent?.trim() === "Edit");
+    return work(args, [
+      ...(menu ? [] : [{ op: "click", target: { css: 'main [role="button"]:has(svg[aria-label="More options"])', nth: 0 }, timeoutMs: 10_000 } as Step]),
+      word('[role="dialog"]', "Edit"),
+    ], () => {
+      if (!shows(document, EDITING) || !shows(document, CAPTION)) return false;
+      tell({ ai: document.querySelector<HTMLInputElement>(`${EDITING} input[role="switch"][aria-label="Add AI label"]`)?.checked === true });
+      return true;
+    });
+  },
+
+  postDone: (_: CommandContext, args: Call) => ({
+    steps: [word(EDITING, "Done")],
+    guard: () => { tell({ stage: "sharing" }); mark(args); return true; },
     until: () => settled(args.submissionId),
     deadlineMs: 14_000,
   }),

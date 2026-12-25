@@ -68,7 +68,7 @@ fun AskHost(app: App) {
             }
             Row(Modifier.align(Alignment.End).padding(12.dp)) {
                 Choice("Cancel") { app.answered() }
-                Choice(question.yes, colors.action) { app.answered(); question.run() }
+                Choice(question.yes, colors.danger) { app.answered(); question.run() }
             }
         }
     }

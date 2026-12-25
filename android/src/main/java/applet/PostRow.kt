@@ -29,7 +29,8 @@ import kotlinx.coroutines.launch
 
 /** One post: who, what, the buttons and the words. [whole] shows the picture uncut and the caption in full. */
 @Composable
-fun PostRow(app: App, live: Live, post: Post, from: Place, whole: Boolean = false) {
+fun PostRow(app: App, live: Live, read: Post, from: Place, whole: Boolean = false) {
+    val post = live.feeds.now(read)
     val mark = remember(post.id, live) { live.feeds.mark(post) }
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         Head(app, post, from)

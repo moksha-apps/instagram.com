@@ -32,19 +32,19 @@ class Desk(private val session: Session, private val account: Account, private v
     /** What the page last said about the post it is making. */
     val upload: StateFlow<JSONObject> = state.asStateFlow()
 
-    /** Runs [work] with the page open and the same person signed in there. Null when it could not be opened. */
-    suspend fun <T> use(work: suspend () -> T): T? = lane.withLock {
+    /** Runs [work] with the page open at [place] and the same person signed in there. Null when it could not be opened. */
+    suspend fun <T> use(place: Place = Site.editProfile, work: suspend () -> T): T? = lane.withLock {
         leaving?.cancel()
         try {
             // What the last piece of work left open is gone after a reload.
-            if (enter() && (!used || fresh())) { used = true; work() } else null
+            if (enter() && (!used && place == Site.editProfile || fresh(place))) { used = true; work() } else null
         }
         finally { leaving = scope.launch { delay(30_000); lane.withLock { leave() } } }
     }
 
     /** Loads the page again, so that nothing half done is left on it. */
-    suspend fun fresh(): Boolean {
-        val loaded = try { session.loadPath(DESK, Site.editProfile.path) } catch (_: ClientFailure) { false }
+    suspend fun fresh(place: Place = Site.editProfile): Boolean {
+        val loaded = try { session.loadPath(DESK, place.path) } catch (_: ClientFailure) { false }
         state.value = JSONObject()
         return loaded && prove()
     }

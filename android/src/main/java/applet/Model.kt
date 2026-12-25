@@ -94,7 +94,7 @@ class Tagged(val handle: String, val x: Float, val y: Float)
 
 /** One picture or video of a post. */
 @Immutable
-class Shot(val id: String, val width: Int, val height: Int, val alt: String, val pics: List<Pic>, val video: String, val seconds: Double, val silent: Boolean, val tags: List<Tagged>) {
+data class Shot(val id: String, val width: Int, val height: Int, val alt: String, val pics: List<Pic>, val video: String, val seconds: Double, val silent: Boolean, val tags: List<Tagged>) {
     val ratio get() = if (width > 0 && height > 0) width.toFloat() / height else 1f
     /** The smallest picture that covers [pixels], or the largest there is. */
     fun url(pixels: Int): String = (pics.lastOrNull { it.width >= pixels } ?: pics.firstOrNull())?.url.orEmpty()
@@ -110,7 +110,7 @@ private val spaces = Regex("\\s+")
 
 /** A post as the website sent it. What the reader changes since then lives in [Mark]. */
 @Immutable
-class Post(val id: String, val code: String, val kind: String, val author: Author, val at: Long, val caption: String, val shots: List<Shot>, val likes: Long, val comments: Long, val reposts: Long,
+data class Post(val id: String, val code: String, val kind: String, val author: Author, val at: Long, val caption: String, val shots: List<Shot>, val likes: Long, val comments: Long, val reposts: Long,
            val shares: Long, val plays: Long, val liked: Boolean, val saved: Boolean, val reposted: Boolean, val hidden: Boolean, val noComments: Boolean, val noShare: Boolean, val paid: Boolean,
            val ai: String, val pinned: Boolean, val suggested: Boolean, val edited: Boolean, val tall: Boolean, val place: String, val placeId: String, val sound: Sound?, val with: List<Author>,
            val known: List<String>, val likers: List<String>, val start: Int, val offer: Offer?) {

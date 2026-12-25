@@ -34,6 +34,7 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         private set
     private val word = CompletableDeferred<Unit>()
     private val turn = Mutex()
+    private val composer = Composer(live)
     private var job: Job? = null
     private val export = Export(app.context)
     /** Instagram offers to write down what is said in this reel. */
@@ -67,8 +68,6 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
 
     private fun tidy() { room?.deleteRecursively(); room = null; made = null }
 
-    private class Stop(message: String) : Exception(message)
-
     private fun fail(why: String) { problem = why; stage = Stage.FAILED; if (asked) app.outbox.ended(this) }
 
     private suspend fun files(room: File): List<File> {
@@ -96,38 +95,19 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         } ?: throw Stop("Couldn’t open Instagram’s composer")
     }
 
-    /**
-     * One step in the composer. Nothing is public before the last one, so a step that did not get through is tried again,
-     * except where [once] says that a second time could do it twice.
-     * On a slow phone the page may get to [place] only after the step's own time is over, and that counts too.
-     */
-    private suspend fun step(command: String, args: JSONObject = JSONObject(), place: String = "", once: Boolean = false): Boolean {
-        repeat(3) {
-            if (!live.desk.prove(40_000)) return false
-            when (live.actions.submit(command, "desk", JSONObject(args.toString()), DESK)) {
-                Outcome.DONE -> return true
-                Outcome.FAILED -> delay(400)
-                else -> if (place.isNotEmpty() && withTimeoutOrNull(10_000) { live.desk.upload.first { it.optString("at") == place } } != null) return true else if (once) return false
-            }
-        }
-        return false
-    }
-
     private suspend fun lend(files: List<File>) = live.session.offerFiles(DESK, files).map { it.handle }
 
     private suspend fun open(files: List<File>, room: File): Boolean {
-        if (!step("deskOpen", place = "open")) return false
-        if (!step("deskAttach", JSONObject().put("files", JSONArray(lend(files))), "crop") || !step("deskCrop", place = "edit")) return false
+        if (!composer.step("deskOpen", place = "open")) return false
+        if (!composer.step("deskAttach", JSONObject().put("files", JSONArray(lend(files))), "crop") || !composer.step("deskCrop", place = "edit")) return false
         val film = draft.items.singleOrNull()?.takeIf { it.film && it.cover >= 0 }
-        if (film != null && !step("deskCover", JSONObject().put("file", lend(listOf(export.cover(film, draft.ratio, room))).single()))) return false
-        return step("deskNext", place = "last")
+        if (film != null && !composer.step("deskCover", JSONObject().put("file", lend(listOf(export.cover(film, draft.ratio, room))).single()))) return false
+        return composer.step("deskNext", place = "last")
     }
 
     /** Places near [words], from Instagram. Null when it did not answer. */
     suspend fun places(words: String): List<Venue>? = turn.withLock {
-        if (snapshotFlow { stage }.first { it != Stage.PREPARING } != Stage.READY || !step("deskPlaces", JSONObject().put("query", words))) return null
-        val found = live.desk.upload.value.takeIf { it.optString("query") == words } ?: withTimeoutOrNull(3_000) { live.desk.upload.first { it.optString("query") == words } } ?: return null
-        found.optJSONArray("places").items { Venue(it.optString("id"), it.optString("name"), it.optString("note"), words) }.distinctBy { it.id }
+        if (snapshotFlow { stage }.first { it != Stage.PREPARING } != Stage.READY) null else composer.places(words)
     }
 
     /** Everything the reader wrote goes in now. When one part cannot be set, nothing is shared without it. */
@@ -135,30 +115,21 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         stage = Stage.SHARING
         progress = 0f
         val reel = draft.reel
-        val spot = draft.place
-        if (spot != null) {
-            if (!step("deskPlaces", JSONObject().put("query", spot.words)) || !step("deskPlace", JSONObject().put("name", spot.name).put("note", spot.note))) throw Stop("Couldn’t add the location")
-        }
-        for (who in draft.mates) if (!step("deskInvite", JSONObject().put("handle", who.handle))) throw Stop("Couldn’t invite ${who.handle}")
-        if (draft.mates.isNotEmpty() && !step("deskInvited")) throw Stop("Couldn’t invite the others")
+        draft.place?.let { composer.place(it) }
+        composer.invite(draft.mates)
         var shown = 0
         draft.items.forEachIndexed { index, item ->
             for (one in item.people) {
-                if (!step("deskTag", JSONObject().put("turns", index - shown).put("x", one.x.toDouble()).put("y", one.y.toDouble()).put("handle", one.who.handle), once = true)) throw Stop("Couldn’t tag ${one.who.handle}")
+                if (!composer.step("deskTag", JSONObject().put("turns", index - shown).put("x", one.x.toDouble()).put("y", one.y.toDouble()).put("handle", one.who.handle), once = true)) throw Stop("Couldn’t tag ${one.who.handle}")
                 shown = index
             }
         }
-        val told = draft.items.map { it.alt.text.trim().toString().take(1_000) }
-        if (told.any { it.isNotEmpty() } && !step("deskAlt", JSONObject().put("texts", JSONArray(told)))) throw Stop("Couldn’t add the descriptions")
-        suspend fun turnOn(part: String, vararg names: Pair<Boolean, String>) {
-            val on = names.filter { it.first }.map { it.second }
-            if (on.isNotEmpty() && !step("deskSwitches", JSONObject().put("part", part).put("names", JSONArray(on)))) throw Stop("Couldn’t set every choice")
-        }
-        turnOn("", draft.ai to "Add AI label")
-        turnOn("Advanced settings", draft.quiet to "Hide like and view counts on this post", draft.closed to "Turn off commenting")
-        if (reel && speech) turnOn("Accessibility", draft.captions to "Auto-generated captions")
+        composer.describe(draft.items.map { it.alt.text.trim().toString().take(1_000).ifEmpty { null } })
+        composer.switch("", listOfNotNull("Add AI label".takeIf { draft.ai }))
+        composer.switch("Advanced settings", listOfNotNull("Hide like and view counts on this post".takeIf { draft.quiet }, "Turn off commenting".takeIf { draft.closed }))
+        if (reel && speech) composer.switch("Accessibility", listOfNotNull("Auto-generated captions".takeIf { draft.captions }))
         val words = draft.words.text.trim().toString()
-        if (words.isNotEmpty() && !step("deskCaption", JSONObject().put("text", words))) throw Stop("Couldn’t write the caption")
+        if (words.isNotEmpty()) composer.write(words)
     }
 
     private suspend fun send() {

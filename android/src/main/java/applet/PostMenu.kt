@@ -2,15 +2,61 @@ package applet
 
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 /** Everything else that can be done with a post. */
 @Composable
 fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place) {
     val mark = live.feeds.mark(post)
+    val own = post.author.id == live.account.self?.id
+    if (own) SheetRow("Edit", Icons.Edit) { app.hide(); app.edit(post) }
     SheetRow(if (mark.saved) "Remove from saved" else "Save", if (mark.saved) Icons.BookmarkFill else Icons.Bookmark) { app.hide(); live.actions.save(post, !mark.saved, from) {} }
     if (post.offer == null && !post.hidden && mark.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.likers(post) }
     SheetRow("Copy link", Icons.Link) { app.copy(Site.address(Site.post(post.code))) }
     SheetRow("Share with another app", Icons.Share) { app.send(Site.post(post.code)) }
-    SheetRow("Open profile", Icons.Person) { app.hide(); app.person(post.author.handle) }
-    SheetRow("Report and more on Instagram", Icons.Globe) { app.reveal(Site.post(post.code), "Post") }
+    if (own) {
+        SheetRow(if (post.hidden) "Show like count to others" else "Hide like count from others", Icons.Heart) { app.hide(); live.actions.quiet(post, !post.hidden) }
+        SheetRow(if (post.noComments) "Turn on commenting" else "Turn off commenting", Icons.Comment) { app.hide(); live.actions.closed(post, !post.noComments) }
+    } else SheetRow("Open profile", Icons.Person) { app.hide(); app.person(post.author.handle) }
+    SheetRow(if (own) "More on Instagram" else "Report and more on Instagram", Icons.Globe) { app.reveal(Site.post(post.code), "Post") }
+    if (own) SheetRow("Delete", Icons.Trash, colors.danger) { app.ask("Delete this ${if (post.film) "reel" else "post"}?", "Its likes and comments go with it.", "Delete") { live.actions.scope.launch { app.delete(live, post) } } }
 }
+
+private fun Actions.quiet(post: Post, on: Boolean) = own(post, "ownQuiet", on) { copy(hidden = it) }
+private fun Actions.closed(post: Post, on: Boolean) = own(post, "ownClosed", on) { copy(noComments = it) }
+
+/** Shows the change at once, and takes it back when Instagram refuses. */
+private fun Actions.own(post: Post, command: String, on: Boolean, change: Post.(Boolean) -> Post) =
+    wish("$command ${post.id}", on, { }, { feeds.change(feeds.now(post).change(it)) }, { ask(post, command, it) }) { result, held ->
+        if (result == Outcome.FAILED) { feeds.change(feeds.now(post).change(held)); tell("Couldn’t change this post", null) {} }
+        else tell("Not confirmed by Instagram", null) {}
+    }
+
+/** Turning the same thing the same way twice does no harm, so a menu that did not open is tried again. */
+private suspend fun Actions.ask(post: Post, command: String, on: Boolean): Outcome {
+    val send = suspend { write(command, "$command ${post.id}", JSONObject().put("id", post.id).put("code", post.code).put("on", on), Site.post(post.code)) }
+    return send().takeIf { it != Outcome.FAILED } ?: send()
+}
+
+/** Instagram leaves the page once a post is deleted, so its own answer counts too, not only the end of the command. */
+private suspend fun App.delete(live: Live, post: Post) {
+    live.feeds.drop(GONE)
+    val since = System.currentTimeMillis()
+    tell("Deleting")
+    val result = live.actions.write("ownDelete", "ownDelete ${post.id}", JSONObject().put("id", post.id).put("code", post.code), Site.post(post.code))
+    val gone = result == Outcome.DONE || withTimeoutOrNull(if (result == Outcome.FAILED) 1_500 else 15_000) {
+        snapshotFlow { live.feeds.info(GONE).value }.first { it != null && it.optString("id") == post.id && it.optLong("at") >= since }
+    }?.optBoolean("ok") == true
+    if (!gone) return if (result == Outcome.FAILED) tell("Couldn’t delete it") else tell("Instagram didn’t confirm that it is deleted", "Check on Instagram") { reveal(Site.post(post.code), "Post") }
+    live.feeds.erase(post.id)
+    live.web.outdate(Site.profile(post.author.handle))
+    if (visits.top.key == "post:${post.code}") visits.pop()
+    live.web.returned()
+    tell("Deleted", glyph = Icons.Check)
+}
+
+private const val GONE = "gone"

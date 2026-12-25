@@ -48,6 +48,8 @@ class Feeds(private val session: Session, private val account: Account, private 
     private val infos = HashMap<String, Info>()
     private val marks = HashMap<String, Mark>()
     private val posts = HashMap<String, Post>()
+    private val changes = androidx.compose.runtime.mutableStateMapOf<String, Post>()
+    private val gone = HashSet<String>()
     private val bonds = HashMap<String, Bond>()
     private val people = HashMap<String, Author>()
     private val reading = Semaphore(2)
@@ -65,6 +67,16 @@ class Feeds(private val session: Session, private val account: Account, private 
 
     /** A post read since the applet started, whichever list it came from. */
     fun post(id: String): Post? = posts[id]
+
+    /** [post] with what the reader changed in it since it was read. */
+    fun now(post: Post): Post = changes[post.id] ?: post
+    fun change(post: Post) { changes[post.id] = post }
+
+    /** Takes a deleted post out of every list. */
+    fun erase(id: String) {
+        gone += id
+        for (listing in listings.values) if (listing.rows.any { it.post?.id == id }) listing.rows = listing.rows.filter { it.post?.id != id }
+    }
 
     /** What every button for this person shows. */
     fun bond(author: Author): Bond {
@@ -121,6 +133,8 @@ class Feeds(private val session: Session, private val account: Account, private 
         bonds.clear()
         people.clear()
         posts.clear()
+        changes.clear()
+        gone.clear()
         looked.clear()
     }
 
@@ -238,7 +252,7 @@ class Feeds(private val session: Session, private val account: Account, private 
             post.with.forEach(::meet)
         }
         for (row in rows) row.person?.let(::meet)
-        rows
+        if (gone.isEmpty()) rows else rows.filter { it.post?.id !in gone }
     }
 
     private fun query(feed: String, key: String) = Query(PRIMARY, feed, mapOf("feedKey" to key), "account", emptyList(), "private")

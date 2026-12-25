@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -30,7 +31,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
-private const val WORDS = 2_200
+const val WORDS = 2_200
 private const val MATES = 5
 private const val TAGS = 20
 
@@ -74,9 +75,9 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
                     val count = draft.items.sumOf { it.people.size }
                     Step("Tag people", if (count == 0) "" else "$count", Icons.Person) { app.open(TagScreen(app, draft)) }
                 }
-                Step("Add a location", draft.place?.name.orEmpty(), Icons.Location) { app.open(SpotScreen(app, draft)) }
-                Step("Invite others to share it", draft.mates.joinToString { it.handle }, Icons.PersonAdd) { app.open(MatesScreen(app, draft)) }
-                if (draft.items.any { !it.film }) Step("Describe the photos", draft.items.count { it.alt.text.isNotBlank() }.let { if (it == 0) "" else "$it of ${draft.items.size}" }, Icons.Eye) { app.open(AltScreen(app, draft)) }
+                Step("Add a location", draft.place?.name.orEmpty(), Icons.Location) { app.open(SpotScreen(app, Spot(draft))) }
+                Step("Invite others to share it", draft.mates.joinToString { it.handle }, Icons.PersonAdd) { app.open(MatesScreen(app, draft.mates)) }
+                if (draft.items.any { !it.film }) Step("Describe the photos", draft.items.count { it.alt.text.isNotBlank() }.let { if (it == 0) "" else "$it of ${draft.items.size}" }, Icons.Eye) { app.open(AltScreen(app, draft.items.filter { !it.film }.map { item -> Described(item.alt) { Thumb(item, draft.ratio, 72.dp) } })) }
                 Divider(Modifier.padding(vertical = 8.dp))
                 Toggle("Label as made with AI", "Instagram asks for this on realistic pictures or sound made with AI", draft.ai) { draft.ai = it }
                 Toggle("Hide like and view counts", "Only you will see them", draft.quiet) { draft.quiet = it }
@@ -87,6 +88,13 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+
+    private inner class Spot(private val draft: Draft) : Placed {
+        override var spot by draft::place
+        override val waiting get() = sending?.stage == Stage.PREPARING
+        override val excuse = "Getting your files ready first"
+        override suspend fun places(words: String) = sending?.places(words)
     }
 
     /** How far the files are. Sharing does not wait for this. */
@@ -106,15 +114,17 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
         }
     }
 
-    @Composable
-    private fun Step(title: String, value: String, glyph: Glyph, action: () -> Unit) =
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action).heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(glyph, colors.strong)
-            Label(title, Modifier.padding(start = 16.dp).weight(1f), 16, colors.text)
-            if (value.isNotEmpty()) Label(value, Modifier.widthIn(max = 150.dp).padding(start = 12.dp), 15, colors.action, FontWeight.Medium, 1)
-            Icon(Icons.Right, colors.quiet, Modifier.padding(start = 8.dp), 18.dp)
-        }
 }
+
+/** A row that leads to a page of its own, with what is chosen there now. */
+@Composable
+fun Step(title: String, value: String, glyph: Glyph, action: () -> Unit) =
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action).heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(glyph, colors.strong)
+        Label(title, Modifier.padding(start = 16.dp).weight(1f), 16, colors.text)
+        if (value.isNotEmpty()) Label(value, Modifier.widthIn(max = 150.dp).padding(start = 12.dp), 15, colors.action, FontWeight.Medium, 1)
+        Icon(Icons.Right, colors.quiet, Modifier.padding(start = 8.dp), 18.dp)
+    }
 
 @Composable
 private fun Thumb(item: Item, ratio: Float, wide: Dp, modifier: Modifier = Modifier) =
@@ -177,25 +187,25 @@ private fun SearchField(words: TextFieldState, hint: String, focus: FocusRequest
 private fun Page(app: App, title: String, end: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) =
     Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding().navigationBarsPadding().imePadding()) { TopBar(app, title, end); content() }
 
-/** Others who are asked to put the post on their own page too. */
+/** Others who are asked to put the post on their own page too. [held] are already on it. */
 @Stable
-class MatesScreen(private val app: App, private val draft: Draft) : Screen {
+class MatesScreen(private val app: App, private val mates: SnapshotStateList<Author>, private val held: List<Author> = emptyList()) : Screen {
     override val key = "mates"
     override val place = Site.typing
     override val bare = true
     private val words = TextFieldState()
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Invite others", { if (draft.mates.isNotEmpty()) Pill("Done", Modifier.padding(end = 8.dp)) { app.back() } }) {
+    override fun Draw(app: App, live: Live) = Page(app, "Invite others", { if (mates.isNotEmpty()) Pill("Done", Modifier.padding(end = 8.dp)) { app.back() } }) {
         Label("When they accept, the post is on their page too. You can invite $MATES people.", Modifier.padding(horizontal = 16.dp), 14, colors.quiet)
-        if (draft.mates.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-            for (who in draft.mates) Row(Modifier.padding(top = 8.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).clickable(onClickLabel = "Remove") { draft.mates.remove(who) }.padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (mates.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+            for (who in mates) Row(Modifier.padding(top = 8.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).clickable(onClickLabel = "Remove") { mates.remove(who) }.padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(who.avatar, 28.dp); Label(who.handle, Modifier.padding(horizontal = 8.dp), 15, colors.strong, FontWeight.Medium); Icon(Icons.Close, colors.quiet, size = 14.dp)
             }
         }
-        PeopleSearch(app, live, words, Modifier.weight(1f), { who -> if (draft.mates.any { it.id == who.id }) Icon(Icons.Check, colors.action, label = "Invited") }) { who ->
-            val old = draft.mates.find { it.id == who.id }
-            when { old != null -> draft.mates.remove(old); who.id == live.account.self?.id -> app.tell("This is your own post already"); draft.mates.size >= MATES -> app.tell("You can invite $MATES people"); else -> draft.mates.add(who) }
+        PeopleSearch(app, live, words, Modifier.weight(1f), { who -> if ((held + mates).any { it.id == who.id }) Icon(Icons.Check, colors.action, label = "Invited") }) { who ->
+            val old = mates.find { it.id == who.id }
+            when { old != null -> mates.remove(old); held.any { it.id == who.id } -> Unit; who.id == live.account.self?.id -> app.tell("This is your own post already"); mates.size + held.size >= MATES -> app.tell("You can invite $MATES people"); else -> mates.add(who) }
         }
     }
 }
@@ -248,9 +258,18 @@ class TagScreen(private val app: App, private val draft: Draft) : Screen {
     }
 }
 
+/** A post whose place can be chosen. */
+interface Placed {
+    var spot: Venue?
+    /** Instagram has to get ready before it can look for places. */
+    val waiting: Boolean
+    val excuse: String get() = "Opening Instagram’s editor"
+    suspend fun places(words: String): List<Venue>?
+}
+
 /** Where it was. The places are the ones Instagram's own composer finds. */
 @Stable
-class SpotScreen(private val app: App, private val draft: Draft) : Screen {
+class SpotScreen(private val app: App, private val post: Placed) : Screen {
     override val key = "spot"
     override val place = null
     override val bare = true
@@ -259,7 +278,7 @@ class SpotScreen(private val app: App, private val draft: Draft) : Screen {
     private var busy by mutableStateOf(false)
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Add a location", { if (draft.place != null) Pill("Remove", Modifier.padding(end = 8.dp), quiet = true) { draft.place = null; app.back() } }) {
+    override fun Draw(app: App, live: Live) = Page(app, "Add a location", { if (post.spot != null) Pill("Remove", Modifier.padding(end = 8.dp), quiet = true) { post.spot = null; app.back() } }) {
         val focus = remember { FocusRequester() }
         val keys = LocalFocusManager.current
         LaunchedEffect(Unit) { delay(250); runCatching { focus.requestFocus() } }
@@ -268,18 +287,18 @@ class SpotScreen(private val app: App, private val draft: Draft) : Screen {
                 if (text.isEmpty()) { found = emptyList(); busy = false; return@collectLatest }
                 delay(400)
                 busy = true
-                found = app.outbox.current?.places(text)
+                found = post.places(text)
                 busy = false
             }
         }
         SearchField(words, "Search places", focus)
         val rows = found
         LazyColumn(Modifier.weight(1f)) {
-            if (busy) item { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Ring(size = 20.dp); Label(if (app.outbox.current?.stage == Stage.PREPARING) "Getting your files ready first" else "Searching", Modifier.padding(start = 12.dp), 15, colors.quiet) } }
+            if (busy) item { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Ring(size = 20.dp); Label(if (post.waiting) post.excuse else "Searching", Modifier.padding(start = 12.dp), 15, colors.quiet) } }
             else if (rows == null) item { Blank("Search didn’t answer", "Check the connection, then type again.") }
             else if (rows.isEmpty() && words.text.isNotBlank()) item { Blank("No place found", "Try another name.") }
             items(rows.orEmpty(), { it.id }) { one ->
-                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { keys.clearFocus(); draft.place = one; app.back() }.heightIn(min = 60.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { keys.clearFocus(); post.spot = one; app.back() }.heightIn(min = 60.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Location, colors.quiet)
                     Column(Modifier.padding(start = 16.dp)) { Label(one.name, size = 16, color = colors.strong, lines = 1); if (one.note.isNotEmpty()) Label(one.note, size = 13, color = colors.quiet, lines = 1) }
                 }
@@ -288,9 +307,11 @@ class SpotScreen(private val app: App, private val draft: Draft) : Screen {
     }
 }
 
+class Described(val text: TextFieldState, val picture: @Composable () -> Unit)
+
 /** Words for people who don't see the photos. */
 @Stable
-class AltScreen(private val app: App, private val draft: Draft) : Screen {
+class AltScreen(private val app: App, private val photos: List<Described>) : Screen {
     override val key = "alt"
     override val place = null
     override val bare = true
@@ -299,9 +320,9 @@ class AltScreen(private val app: App, private val draft: Draft) : Screen {
     override fun Draw(app: App, live: Live) = Page(app, "Describe the photos", { Pill("Done", Modifier.padding(end = 8.dp)) { app.back() } }) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Label("These words are read aloud to people who can’t see the photos. Leave one empty and Instagram describes it by itself.", Modifier.padding(horizontal = 16.dp), 14, colors.quiet)
-            for (item in draft.items.filter { !it.film }) Row(Modifier.fillMaxWidth().padding(16.dp)) {
-                Thumb(item, draft.ratio, 72.dp)
-                Box(Modifier.weight(1f).padding(start = 12.dp).heightIn(min = 72.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).padding(12.dp)) { Typing(item.alt, "What is in the photo?", Modifier.fillMaxWidth(), lines = 5) }
+            for (photo in photos) Row(Modifier.fillMaxWidth().padding(16.dp)) {
+                photo.picture()
+                Box(Modifier.weight(1f).padding(start = 12.dp).heightIn(min = 72.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).padding(12.dp)) { Typing(photo.text, "What is in the photo?", Modifier.fillMaxWidth(), lines = 5) }
             }
         }
     }
