@@ -2,8 +2,8 @@ import type { Command, CommandContext } from "@moksha/page";
 import { followButton, header, isHolder, locate, mentions } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 
-/** What can be set for a person besides following them. Each sits in one of the panels of their profile. */
-type Kind = "close" | "favorite" | "posts" | "stories" | "restrict" | "block";
+/** What can be set for a person in one of the panels of their profile. Following ends there too, though it starts on the profile itself. */
+type Kind = "follow" | "close" | "favorite" | "posts" | "stories" | "restrict" | "block";
 interface Tie extends Call { id: string; handle: string; kind: Kind; on: boolean }
 
 const BUTTON = '[role="button"],button';
@@ -18,6 +18,7 @@ function row(doc: Document, kind: Kind): { element: Element; on: boolean } | nul
     return element ? { element, on: on.test(said(element)) } : null;
   };
   switch (kind) {
+    case "follow": return find(/^Unfollow$/, /^$(?!)/);
     case "close": return find(/^Close friend/, /^Add to close friends/);
     case "favorite": return find(/^Remove from favorites/, /^Add to favorites/);
     case "restrict": return find(/^Unrestrict$/, /^Restrict$/, '[role="dialog"]');
@@ -47,6 +48,7 @@ const theirs = (doc: Document, { id, handle }: { id: string; handle: string }) =
 
 /** The question that makes each change, on and then off. */
 const QUESTIONS: Record<Kind, [RegExp, RegExp]> = {
+  follow: [/[^n]FollowMutation$/, /UnfollowMutation$/],
   close: [/SetBestiesMutation$/, /SetBestiesMutation$/],
   favorite: [/UpdateFeedFavoritesMutation$/, /UpdateFeedFavoritesMutation$/],
   posts: [/MutePostsMutation$/, /UnmutePostsMutation$/],
@@ -62,18 +64,19 @@ export const bonds: Record<string, Command<any>> = {
    */
   openTie: ({ document }: CommandContext, args: Tie) => {
     if (!theirs(document, args)) throw new Error("The profile is not on the page");
-    if (row(document, args.kind)) return { satisfied: true };
-    const behind = args.kind === "restrict" || args.kind === "block";
-    const mute = () => args.kind === "posts" || args.kind === "stories" ? shown(document).findLast(one => said(one).startsWith("Mute")) : undefined;
+    const { kind } = args;
+    if (row(document, kind)) return { satisfied: true };
+    const behind = kind === "restrict" || kind === "block";
+    const mute = () => kind === "posts" || kind === "stories" ? shown(document).findLast(one => said(one).startsWith("Mute")) : undefined;
     const further = mute();
     const first = further ?? (behind ? header(document, args.handle)?.querySelector('svg[aria-label="Options"]')?.closest(BUTTON) : followButton(document, args.handle)?.element);
-    if (!first || !behind && !further && !said(first).startsWith("Following")) throw new Error("The button is not on the page");
+    if (!first || !behind && !further && !(kind === "follow" ? /^(Following|Requested)/ : /^Following/).test(said(first))) throw new Error("The button is not on the page");
     const end = Date.now() + 3_500;
     return {
       steps: [{ op: "click", target: locate(first) }],
       guard: (element: Element | null) => !!element && theirs(document, args),
       until: () => {
-        const there = !!row(document, args.kind);
+        const there = !!row(document, kind);
         if (!there && (further || !mute()) && Date.now() < end) return false;
         mark(args, there);
         return true;
