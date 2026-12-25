@@ -1,5 +1,6 @@
 package applet
 
+import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -23,6 +24,19 @@ import org.json.JSONObject
 @Immutable
 class Author(val id: String, val handle: String, val name: String, val avatar: String, val verified: Boolean, val locked: Boolean, val story: Long, val note: String, val bond: JSONObject?)
 
+/**
+ * What the reader changed just now, by name. A list or page asked for before Instagram knew of the change can still arrive
+ * after Instagram confirmed it, and says how things were. So what the reader set stays for a moment longer.
+ */
+class Recent {
+    private val until = HashMap<String, Long>()
+    operator fun contains(name: String) = (until[name] ?: 0L) > SystemClock.uptimeMillis()
+    /** [on] while the answer is awaited, and then false. */
+    fun set(names: List<String>, on: Boolean) = names.forEach { until[it] = if (on) Long.MAX_VALUE else SystemClock.uptimeMillis() + 10_000 }
+    /** Instagram did not confirm it, so whatever it says next counts. */
+    fun drop(names: List<String>) = names.forEach(until::remove)
+}
+
 /** What the reader and another person are to each other. Every button for that person shows this one. */
 @Stable
 class Bond {
@@ -37,13 +51,11 @@ class Bond {
     var blocking by mutableStateOf(false)
     var muted by mutableStateOf(false)
     var mutedStories by mutableStateOf(false)
-    /** How many changes are on their way. What Instagram says until they end may be from before them. */
-    var pending by mutableIntStateOf(0)
+    val recent = Recent()
 
     /** Takes what Instagram said. It says only some of it in each place, and the rest stays as it was. */
     fun take(json: JSONObject) {
-        if (pending > 0) return
-        fun told(name: String, set: (Boolean) -> Unit) { if (json.has(name)) set(json.optInt(name) == 1 || json.optBoolean(name)) }
+        fun told(name: String, set: (Boolean) -> Unit) { if (json.has(name) && name !in recent) set(json.optInt(name) == 1 || json.optBoolean(name)) }
         told("following") { following = it; known = true }
         told("requested") { requested = it }; told("follower") { follower = it }; told("asks") { asks = it }
         told("favorite") { favorite = it }; told("close") { close = it }; told("restricted") { restricted = it }; told("blocking") { blocking = it }
@@ -146,6 +158,7 @@ class Mark {
     /** Which picture of an album is shown, kept while the row is off screen. */
     var slide by mutableIntStateOf(0)
     var busy by mutableStateOf(emptySet<String>())
+    val recent = Recent()
     /** Null while the post is in the feed. Empty once the reader does not want it, and then why. */
     var out by mutableStateOf<String?>(null)
 
@@ -157,9 +170,9 @@ class Mark {
             if (post.saved && !decided) saved = true
             return
         }
-        if ("setLiked" !in busy) { liked = post.liked; likes = post.likes }
-        if ("setSaved" !in busy) saved = post.saved
-        if ("setReposted" !in busy) { reposted = post.reposted; reposts = post.reposts }
+        if ("setLiked" !in recent) { liked = post.liked; likes = post.likes }
+        if ("setSaved" !in recent) saved = post.saved
+        if ("setReposted" !in recent) { reposted = post.reposted; reposts = post.reposts }
     }
 }
 

@@ -19,6 +19,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+private val FOLLOWING = listOf("following", "requested")
+
 /** Follows or unfollows someone. The website does it on their own profile, wherever the reader is. */
 fun Actions.follow(who: Author, on: Boolean) {
     val bond = feeds.bond(who)
@@ -27,7 +29,7 @@ fun Actions.follow(who: Author, on: Boolean) {
         bond.following = now && !who.locked
         bond.requested = now && who.locked
     }
-    wish("follow ${who.id}", on, { bond.pending += if (it) 1 else -1 }, show, { now ->
+    wish("follow ${who.id}", on, { bond.recent.set(FOLLOWING, it) }, show, { now ->
         web.at(Site.profile(who.handle)) {
             var state = 0
             for (turn in 0..90) { state = revision("look", "follow:${who.id} ${who.handle}").toIntOrNull() ?: 0; if (state > 0) break; delay(120) }
@@ -43,6 +45,7 @@ fun Actions.follow(who: Author, on: Boolean) {
             }
         } ?: Outcome.FAILED
     }) { result, held ->
+        bond.recent.drop(FOLLOWING)
         show(held)
         if (result == Outcome.FAILED) tell("Couldn’t ${if (held) "unfollow" else "follow"} ${who.handle}", null) {}
         else tell("Not confirmed by Instagram. Open the profile to check.", null) {}

@@ -6,13 +6,16 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 /** What can be set for a person besides following them, by the website's word for it. */
-enum class Tie(val word: String, val failed: String) {
-    CLOSE("close", "change your close friends"),
-    FAVORITE("favorite", "change your favorites"),
-    POSTS("posts", "change what is muted"),
-    STORIES("stories", "change what is muted"),
-    RESTRICT("restrict", "change the restriction"),
-    BLOCK("block", "change the block"),
+enum class Tie(val word: String, val failed: String, vararg names: String) {
+    CLOSE("close", "change your close friends", "close"),
+    FAVORITE("favorite", "change your favorites", "favorite"),
+    POSTS("posts", "change what is muted", "muted"),
+    STORIES("stories", "change what is muted", "mutedStories"),
+    RESTRICT("restrict", "change the restriction", "restricted"),
+    BLOCK("block", "change the block", "blocking", "following", "requested", "follower", "favorite", "close");
+
+    /** What it changes in a [Bond]. */
+    val names = names.toList()
 }
 
 private operator fun Bond.set(tie: Tie, on: Boolean) = when (tie) {
@@ -46,7 +49,7 @@ fun Actions.tie(who: Author, tie: Tie, on: Boolean) {
     val place = Site.profile(who.handle)
     val key = "${tie.word} ${who.id}"
     val args = { now: Boolean -> JSONObject().put("id", who.id).put("handle", who.handle).put("kind", tie.word).put("on", now) }
-    wish(key, on, { bond.pending += if (it) 1 else -1 }, { bond[tie] = it }, { now ->
+    wish(key, on, { bond.recent.set(tie.names, it) }, { bond[tie] = it }, { now ->
         // The handle may have passed to somebody else since, so the profile is loaded afresh and has to say whose it is.
         web.outdate(place)
         web.at(place) {
@@ -63,6 +66,7 @@ fun Actions.tie(who: Author, tie: Tie, on: Boolean) {
             result
         } ?: Outcome.FAILED
     }) { result, held ->
+        bond.recent.drop(tie.names)
         bond[tie] = held
         tell(if (result == Outcome.FAILED) "Couldn’t ${tie.failed} for ${who.handle}" else "Not confirmed by Instagram. Open the profile to check.", null) {}
     }

@@ -118,7 +118,8 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     private fun toggle(post: Post, command: String, button: String, on: Boolean, from: Place, word: String, done: (Outcome) -> Unit = {}, show: (Boolean) -> Unit) {
         val mark = feeds.mark(post)
-        wish("$command ${post.id}", on, { mark.busy = if (it) mark.busy + command else mark.busy - command }, show, { press(post, command, button, it, from) }, done) { result, held ->
+        wish("$command ${post.id}", on, { mark.busy = if (it) mark.busy + command else mark.busy - command; mark.recent.set(listOf(command), it) }, show, { press(post, command, button, it, from) }, done) { result, held ->
+            mark.recent.drop(listOf(command))
             if (result == Outcome.FAILED) { show(held); tell("Couldn’t $word this post", null) {} }
             else { shown(post, button, from)?.let(show); tell("Not confirmed by Instagram", "Check on Instagram") { check(post) } }
         }
