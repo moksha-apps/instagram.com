@@ -48,19 +48,20 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         val listing = live.feeds.follow(list)
         remember(listing.rows) { films = listing.rows.mapNotNull { row -> row.post?.takeIf { it.shots.firstOrNull()?.video?.isNotEmpty() == true } }; 0 }
         val pager = pager ?: PagerState(films.indexOfFirst { it.id == start }.coerceAtLeast(0)) { films.size }.also { pager = it }
-        val front = LocalFront.current
+        val front = LocalFront.current && app.fronted
         val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
-        val away = app.away
-        LaunchedEffect(front, away, live) {
-            if (!front || away) { delay(200); if (app.playback.owner === pager) app.playback.stop(); return@LaunchedEffect }
+        LaunchedEffect(front, live) {
+            if (!front) { delay(200); if (app.playback.owner === pager) app.playback.stop(); return@LaunchedEffect }
             // The next film is loaded once the one on screen plays, so a fast flick costs nothing.
-            snapshotFlow { films.getOrNull(pager.currentPage) }.collectLatest { post ->
+            // Halfway through a swipe the film that comes in is loaded, and it plays once the swipe has settled on it.
+            launch { snapshotFlow { films.getOrNull(pager.currentPage)?.takeIf { pager.currentPage != pager.settledPage } }.collect { post -> post?.shots?.firstOrNull()?.let { app.playback.prepare(it.id, it.video, true) } } }
+            snapshotFlow { films.getOrNull(pager.settledPage) }.collectLatest { post ->
                 val shot = post?.shots?.firstOrNull() ?: return@collectLatest
                 app.playback.owner = pager
-                app.playback.play(shot.id, shot.video)
-                val next = films.getOrNull(pager.currentPage + 1)?.shots?.firstOrNull() ?: return@collectLatest
+                app.playback.play(shot.id, shot.video, true)
+                val next = films.getOrNull(pager.settledPage + 1)?.shots?.firstOrNull() ?: return@collectLatest
                 app.images.soon(next.url(width), width)
-                snapshotFlow { app.playback.slot(shot.id)?.let { it.drawn && !it.waiting } == true }.collect { if (it) app.playback.prepare(next.id, next.video) }
+                snapshotFlow { app.playback.slot(shot.id)?.let { it.drawn && !it.waiting } == true }.collect { if (it) app.playback.prepare(next.id, next.video, true) }
             }
         }
         DisposableEffect(pager) { onDispose { if (app.playback.owner === pager) app.playback.stop() } }
@@ -76,7 +77,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                     else Night { Ring(Modifier.align(Alignment.Center), 32.dp) }
                 } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films[it].id },
                     flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], from, width) { pager.settledPage == page } }
-                Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.45f), Color.Transparent))).statusBarsPadding().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.66f), Color.Black.copy(.5f), Color.Transparent))).statusBarsPadding().padding(bottom = 16.dp).height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!root) Tap(Icons.Back, "Back", tint = Color.White) { app.back() }
                     Label(title.ifEmpty { "Reels" }, Modifier.padding(start = if (root) 12.dp else 8.dp).weight(1f).semantics { heading() }, if (root) 24 else 20, Color.White, FontWeight.Bold, 1)
                     Tap(if (app.playback.muted) Icons.SoundOff else Icons.SoundOn, if (app.playback.muted) "Turn sound on" else "Turn sound off", tint = Color.White) { app.playback.sound() }
@@ -105,10 +106,10 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, sett
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().pointerInput(post.id) {
             detectTapGestures(
-                onPress = { val held = scope.launch { delay(250); if (settled()) playback.hold(true) }; tryAwaitRelease(); held.cancel(); if (settled()) playback.hold(false) },
+                onPress = { val held = scope.launch { delay(250); if (settled() && playback.current == shot.id) playback.hold(true) }; tryAwaitRelease(); held.cancel(); if (playback.current == shot.id) playback.hold(false) },
                 onDoubleTap = { scope.launch { burst.play(it) }; if (!mark.liked) live.actions.like(post, from) else mark.burst++ },
                 onLongPress = { },
-                onTap = { if (playback.current == shot.id) playback.pause(!playback.paused) else playback.play(shot.id, shot.video) })
+                onTap = { if (playback.current == shot.id) playback.pause(!playback.paused) else if (settled()) playback.play(shot.id, shot.video, true) })
         }.semantics { contentDescription = "Reel by ${post.author.handle}. " + shot.alt; onClick("Play or pause") { playback.pause(!playback.paused); true } }) {
             Picture(shot.url(width), width, Modifier.fillMaxSize(), fit = !fill, back = Color.Black)
             if (slot != null) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill)
@@ -116,11 +117,10 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, sett
         }
         if (active && slot?.waiting == true && !playback.paused) Night { Late { Ring(Modifier.align(Alignment.Center), 36.dp) } }
         if (active && playback.paused) Icon(Icons.Play, Color.White, Modifier.align(Alignment.Center).background(Color.Black.copy(.5f), CircleShape).padding(20.dp), 36.dp)
-        if (active && slot?.failed == true) Pill("Try again", Modifier.align(Alignment.Center)) { playback.play(shot.id, shot.video) }
-        // The words stay readable on any picture.
-        Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (open) 420.dp else 240.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.7f)))))
+        if (active && slot?.failed == true) Pill("Try again", Modifier.align(Alignment.Center)) { playback.play(shot.id, shot.video, true) }
         Night {
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 20.dp), verticalAlignment = Alignment.Bottom) {
+            // The shade is as high as what stands on it, so words and buttons stay readable on any picture.
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .16f to Color.Black.copy(.42f), .5f to Color.Black.copy(.55f), 1f to Color.Black.copy(.72f))).padding(top = 48.dp, bottom = 20.dp), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).padding(start = 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Avatar(post.author.avatar, 36.dp, Modifier.clickable(onClickLabel = "Open profile") { app.person(post.author.handle) })

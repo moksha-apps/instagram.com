@@ -58,8 +58,10 @@ fun AskHost(app: App) {
         else { open.animateTo(0f, Motion.quick()); last = null }
     }
     val question = last ?: return
+    // Only the question that is being asked takes an answer, and only one.
+    val answer = { run: () -> Unit -> if (app.question === question) { app.answered(); run() } }
     Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .6f * open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
-        .systemBarsPadding().padding(24.dp), Alignment.Center) {
+        .systemBarsPadding().padding(24.dp).then(if (current == null) Modifier.clearAndSetSemantics { } else Modifier), Alignment.Center) {
         Column(Modifier.widthIn(max = 315.dp).fillMaxWidth().graphicsLayer { alpha = open.value; scaleX = .94f + .06f * open.value; scaleY = scaleX }
             .clip(RoundedCornerShape(12.dp)).background(colors.card).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = question.title }) {
             Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 24.dp)) {
@@ -67,8 +69,8 @@ fun AskHost(app: App) {
                 Label(question.text, Modifier.padding(top = 12.dp), 15, colors.quiet)
             }
             Row(Modifier.align(Alignment.End).padding(12.dp)) {
-                Choice("Cancel") { app.answered() }
-                Choice(question.yes, colors.danger) { app.answered(); question.run() }
+                Choice("Cancel") { answer { } }
+                Choice(question.yes, colors.danger) { answer(question.run) }
             }
         }
     }

@@ -52,9 +52,10 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
     val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() } / 3
     Ahead(live, listing, place) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
     LaunchedEffect(scroll, lines, width) {
+        val places = HashMap<Any, Int>(lines.size * 2).apply { lines.forEachIndexed { at, line -> put(line.key, at) } }
         snapshotFlow { scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.key }.collectLatest { last ->
-            val at = lines.indexOfFirst { it.key == last }
-            for (line in lines.drop(at + 1).take(4)) for (tile in line.tiles) tile.post?.cover?.let { app.images.soon(it.url(width), width) }
+            val at = (last?.let(places::get) ?: -1) + 1
+            for (line in lines.subList(at, minOf(at + 4, lines.size))) for (tile in line.tiles) tile.post?.cover?.let { app.images.soon(it.url(width), width) }
         }
     }
     val open = { post: Post -> if (films && post.film) app.open(ReelsScreen(listing.key, place, title, post.id)) else app.open(PostsScreen(title, listing.key, place, post.id)) }

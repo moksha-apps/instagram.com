@@ -26,12 +26,13 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /** The pictures of a post over the whole screen. Two fingers or a double tap look closer, a drag up or down puts it away. */
 @Stable
-class MediaScreen(private val post: Post, start: Int) : Screen {
+class MediaScreen(private val post: Post, start: Int, private val keep: Boolean = false) : Screen {
     override val key = "media:${post.code}"
     override val bare = true
     override val clear = true
@@ -48,14 +49,14 @@ class MediaScreen(private val post: Post, start: Int) : Screen {
         var names by remember { mutableStateOf(false) }
         val mark = remember(post.id, live) { live.feeds.mark(post) }
         val playback = app.playback
-        val away = app.away
-        LaunchedEffect(away) {
-            if (away) { if (playback.owner === pager) playback.stop(); return@LaunchedEffect }
+        val front = LocalFront.current && app.fronted
+        LaunchedEffect(front) {
+            if (!front) { delay(200); if (playback.owner === pager) playback.stop(); return@LaunchedEffect }
             snapshotFlow { pager.settledPage }.collect { page ->
                 mark.slide = page
                 playback.owner = pager
                 val shot = post.shots.getOrNull(page) ?: return@collect
-                if (shot.video.isEmpty()) playback.stop() else playback.play(shot.id, shot.video)
+                if (shot.video.isEmpty()) playback.stop() else playback.play(shot.id, shot.video, keep)
                 post.shots.getOrNull(page + 1)?.let { app.images.soon(it.url(width * 2), width * 2) }
             }
         }
@@ -64,16 +65,16 @@ class MediaScreen(private val post: Post, start: Int) : Screen {
             Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = (1f - abs(pull.value) / size.height * 1.6f).coerceIn(0f, 1f)) }) {
                 HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer { translationY = pull.value }, key = { post.shots[it].id }, pageSpacing = 16.dp) { page ->
                     val shot = post.shots[page]
-                    Close(app, shot, width, if (post.shots.size > 1) "${page + 1} of ${post.shots.size}" else "", names, { pager.settledPage == page },
+                    Close(app, shot, keep, width, if (post.shots.size > 1) "${page + 1} of ${post.shots.size}" else "", names, { pager.settledPage == page },
                         { by -> scope.launch { pull.snapTo(pull.value + by) } },
                         { speed, height -> if (abs(pull.value) > height * .14f || abs(speed) > 1600f && speed * pull.value > 0) app.back() else scope.launch { pull.animateTo(0f, Motion.quick()) } }) {
                         if (shot.video.isEmpty()) bars = !bars
-                        else if (playback.current == shot.id) playback.pause(!playback.paused) else playback.play(shot.id, shot.video)
+                        else if (playback.current == shot.id) playback.pause(!playback.paused) else playback.play(shot.id, shot.video, keep)
                     }
                 }
                 val shown by animateFloatAsState(if (bars) 1f else 0f, Motion.quick(), label = "bars")
                 val shot = post.shots.getOrNull(pager.currentPage)
-                if (shown > 0f) Row(Modifier.fillMaxWidth().graphicsLayer { alpha = shown * (1f - abs(pull.value) / 300f).coerceIn(0f, 1f) }.background(Color.Black.copy(.45f)).statusBarsPadding().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (shown > 0f) Row(Modifier.fillMaxWidth().graphicsLayer { alpha = shown * (1f - abs(pull.value) / 300f).coerceIn(0f, 1f) }.background(Color.Black.copy(.62f)).statusBarsPadding().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Tap(Icons.Close, "Close", tint = Color.White) { app.back() }
                     Label(if (post.shots.size > 1) "${pager.currentPage + 1} of ${post.shots.size}" else "", Modifier.weight(1f).padding(start = 8.dp), 16, Color.White, FontWeight.Medium, 1)
                     if (shot != null && shot.tags.isNotEmpty()) Tap(Icons.PersonFill, if (names) "Hide who is tagged" else "Show who is tagged", tint = Color.White) { if (shot.video.isEmpty()) names = !names else app.tagged(shot) }
@@ -113,7 +114,7 @@ private class Zoom {
 }
 
 @Composable
-private fun Close(app: App, shot: Shot, width: Int, count: String, names: Boolean, settled: () -> Boolean, pull: (Float) -> Unit, let: (Float, Int) -> Unit, tap: () -> Unit) {
+private fun Close(app: App, shot: Shot, keep: Boolean, width: Int, count: String, names: Boolean, settled: () -> Boolean, pull: (Float) -> Unit, let: (Float, Int) -> Unit, tap: () -> Unit) {
     val zoom = remember(shot.id) { Zoom() }
     val scope = rememberCoroutineScope()
     val film = shot.video.isNotEmpty()
@@ -125,7 +126,15 @@ private fun Close(app: App, shot: Shot, width: Int, count: String, names: Boolea
         Box(Modifier.fillMaxSize()
             .pointerInput(shot.id) { detectTapGestures(onDoubleTap = { if (!film) scope.launch { zoom.turn(it, size, part) } }, onTap = { tap() }) }
             .pointerInput(shot.id, part) { look(zoom, part, !film, pull, let) }
-            .semantics { onClick(if (film) "Play or pause" else "Show or hide the buttons") { tap(); true } }, Alignment.Center) {
+            .semantics {
+                onClick(if (film) "Play or pause" else "Show or hide the buttons") { tap(); true }
+                if (!film) customActions = listOf("Zoom in" to 1.6f, "Zoom out" to 1 / 1.6f, "Show the whole photo" to 0f).map { (name, by) -> CustomAccessibilityAction(name) {
+                    val all = IntSize(constraints.maxWidth, constraints.maxHeight)
+                    zoom.by(by, Offset(all.width / 2f, all.height / 2f), all)
+                    zoom.hold(all, part)
+                    true
+                } }
+            }, Alignment.Center) {
             Box(Modifier.fillMaxWidth(part.width).fillMaxHeight(part.height).graphicsLayer { scaleX = zoom.scale; scaleY = zoom.scale; translationX = zoom.at.x; translationY = zoom.at.y }) {
                 Picture(shot.url(width * 2), width * 2, Modifier.fillMaxSize(), label = shot.alt.ifEmpty { if (film) "Video" else "Photo" } + if (count.isEmpty()) "" else ", $count", back = Color.Transparent, before = shot.url(width), beforeWidth = width)
                 val slot = if (film) playback.slot(shot.id) else null
@@ -135,7 +144,7 @@ private fun Close(app: App, shot: Shot, width: Int, count: String, names: Boolea
             if (film) {
                 val slot = playback.slot(shot.id)
                 val active = playback.current == shot.id
-                if (slot?.failed == true && active) Pill("Try again") { playback.play(shot.id, shot.video) }
+                if (slot?.failed == true && active) Pill("Try again") { playback.play(shot.id, shot.video, keep) }
                 else if (active && playback.paused) Icon(Icons.Play, Color.White, Modifier.background(Color.Black.copy(.5f), CircleShape).padding(20.dp), 36.dp)
                 else if (active && slot?.waiting == true) Late { Ring(size = 36.dp) }
             }

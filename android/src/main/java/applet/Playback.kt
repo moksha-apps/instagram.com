@@ -31,6 +31,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.*
 
 /**
  * Plays one film at a time and keeps a second one ready, so the next clip starts at once.
@@ -38,7 +39,7 @@ import java.io.IOException
  */
 @Stable
 @OptIn(UnstableApi::class)
-class Playback(private val context: Context) {
+class Playback(private val context: Context, private val scope: CoroutineScope) {
     /** One player and the film it holds. */
     @Stable
     inner class Slot {
@@ -59,10 +60,15 @@ class Playback(private val context: Context) {
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 400, 1_000).setTargetBufferBytes(8 shl 20).build()).build().apply {
                 repeatMode = Player.REPEAT_MODE_ONE
                 volume = 0f
+                setHandleAudioBecomingNoisy(true)
                 addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() { drawn = true }
                     override fun onVideoSizeChanged(videoSize: VideoSize) { size = videoSize.width to videoSize.height; shape() }
                     override fun onPlaybackStateChanged(state: Int) { waiting = state == Player.STATE_BUFFERING }
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        // The headphones were pulled out, or another app took the sound. It stays stopped until the reader goes on.
+                        if (!playWhenReady && reason in TAKEN && id == current) paused = true
+                    }
                     override fun onPlayerError(error: PlaybackException) {
                         // The phone's own decoders are few and can be taken back or break. The film then goes on
                         // where it was, the second time with the slower decoder that needs no hardware.
@@ -71,7 +77,7 @@ class Playback(private val context: Context) {
                 })
             }
 
-        internal fun load(film: String, url: String) {
+        internal fun load(film: String, url: String, keep: Boolean) {
             if (id.isNotEmpty()) places[id] = player.currentPosition
             id = film
             drawn = false
@@ -79,7 +85,7 @@ class Playback(private val context: Context) {
             tries = 0
             size = 0 to 0
             player.playWhenReady = false
-            player.setMediaSource(ProgressiveMediaSource.Factory(source).createMediaSource(MediaItem.fromUri(url)), places[film] ?: 0L)
+            player.setMediaSource(ProgressiveMediaSource.Factory(if (keep) stored else direct).createMediaSource(MediaItem.fromUri(url)), places[film] ?: 0L)
             player.prepare()
         }
 
@@ -109,6 +115,8 @@ class Playback(private val context: Context) {
     companion object {
         private val DECODER = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
 
+        private val TAKEN = listOf(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+
         /** The phone's decoders, with those that need no special hardware first when it is [soft]. */
         fun decoders(soft: Boolean) = MediaCodecSelector { type, secure, tunnel ->
             MediaCodecUtil.getDecoderInfos(type, secure, tunnel).let { found -> if (soft) found.sortedBy { it.hardwareAccelerated } else found }
@@ -130,6 +138,7 @@ class Playback(private val context: Context) {
                 override fun onPlayerError(error: PlaybackException) { if (error.errorCode in DECODER && tries++ < 2) { if (tries == 2) soft = true; prepare() } else failed() }
             })
             repeatMode = Player.REPEAT_MODE_ONE
+            setHandleAudioBecomingNoisy(true)
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             setMediaItem(MediaItem.fromUri(uri))
             prepare()
@@ -141,18 +150,21 @@ class Playback(private val context: Context) {
         setHandleAudioBecomingNoisy(true)
     }
 
-    /** Sound from Instagram, or from a file this applet recorded. */
+    /** Sound from Instagram, or from a file this applet recorded. It may be private, so it is never stored. */
     fun sound(uri: Uri): androidx.media3.exoplayer.source.MediaSource =
-        ProgressiveMediaSource.Factory(if (uri.scheme == "file") androidx.media3.datasource.FileDataSource.Factory() else source).createMediaSource(MediaItem.fromUri(uri))
+        ProgressiveMediaSource.Factory(if (uri.scheme == "file") androidx.media3.datasource.FileDataSource.Factory() else direct).createMediaSource(MediaItem.fromUri(uri))
 
     private val places = HashMap<String, Long>()
     private var slots by mutableStateOf(emptyList<Slot>())
+    private val direct = DataSource.Factory { Guarded(DefaultHttpDataSource.Factory().setConnectTimeoutMs(8_000).setReadTimeoutMs(12_000).createDataSource()) }
+    private val shelf by lazy { Drawer(File(context.cacheDir, "clips")) }
+    private val books by lazy { StandaloneDatabaseProvider(context) }
     private var cache: SimpleCache? = null
-    private val source: DataSource.Factory by lazy(LazyThreadSafetyMode.NONE) {
-        val folder = File(context.cacheDir, "films")
-        val kept = SimpleCache(folder, LeastRecentlyUsedCacheEvictor(48L shl 20), StandaloneDatabaseProvider(context)).also { cache = it }
-        CacheDataSource.Factory().setCache(kept).setUpstreamDataSourceFactory { Guarded(DefaultHttpDataSource.Factory().setConnectTimeoutMs(8_000).setReadTimeoutMs(12_000).createDataSource()) }
-            .setCacheKeyFactory { spec -> spec.uri.path.orEmpty() }.setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    /** Films of posts are kept for a while. The players ask for this from a thread of their own, so opening the store holds up no frame. */
+    private val stored = DataSource.Factory {
+        val kept = synchronized(this) { cache ?: SimpleCache(shelf.folder, LeastRecentlyUsedCacheEvictor(48L shl 20), books).also { cache = it } }
+        CacheDataSource.Factory().setCache(kept).setUpstreamDataSourceFactory(direct)
+            .setCacheKeyFactory { spec -> spec.uri.path.orEmpty() }.setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource()
     }
 
     /** The film that has the screen. */
@@ -166,33 +178,45 @@ class Playback(private val context: Context) {
 
     /** The page that chose what plays. A page that goes out of sight stops only its own film. */
     var owner: Any? = null
+    /** A finger holds the film. */
+    private var held = false
+    /** A panel or a menu lies over the film. */
+    private var veiled = false
+    /** The film the reader had stopped when everything stopped. */
+    private var resting = ""
 
     fun slot(id: String): Slot? = slots.find { it.id == id }
 
-    /** Loads a film without playing it. It never takes the player of the one on screen. */
-    fun prepare(id: String, url: String) {
+    /** Loads a film without playing it. It never takes the player of the one on screen. Only what is not private or short-lived may be asked to [keep]. */
+    fun prepare(id: String, url: String, keep: Boolean = false) {
         if (url.isEmpty() || slot(id) != null || !onServer(Uri.parse(url))) return
         if (slots.size < 2) slots = slots + Slot()
-        (slots.find { it.id.isEmpty() } ?: slots.first { it.id != current }).load(id, url)
+        (slots.find { it.id.isEmpty() } ?: slots.first { it.id != current }).load(id, url, keep)
     }
 
-    fun play(id: String, url: String) {
+    fun play(id: String, url: String, keep: Boolean = false) {
         if (id == current && slot(id)?.failed == false) return
         slot(current)?.player?.run { playWhenReady = false; volume = 0f }
         slot(id)?.takeIf { it.failed }?.clear()
         current = ""
-        prepare(id, url)
+        prepare(id, url, keep)
         val next = slot(id) ?: return
         current = id
-        paused = false
+        paused = id == resting
+        resting = ""
+        held = false
         sound(next)
-        next.player.playWhenReady = true
+        drive()
     }
 
-    /** Stops the film but keeps it loaded, for a touch that holds it or a sheet above it. */
-    fun hold(on: Boolean) { slot(current)?.player?.playWhenReady = !on && !paused }
+    private fun drive() { slot(current)?.player?.playWhenReady = !paused && !held && !veiled }
 
-    fun pause(on: Boolean) { paused = on; slot(current)?.player?.playWhenReady = !on }
+    /** Stops the film but keeps it loaded, for a touch that holds it. */
+    fun hold(on: Boolean) { held = on; drive() }
+
+    fun veil(on: Boolean) { veiled = on; drive() }
+
+    fun pause(on: Boolean) { paused = on; drive() }
 
     fun sound() { muted = !muted; slot(current)?.let(::sound) }
 
@@ -213,6 +237,7 @@ class Playback(private val context: Context) {
 
     /** Nothing plays, and the film decoders are free for others. */
     fun stop() {
+        if (paused) resting = current
         slots.forEach { it.clear() }
         current = ""
         paused = false
@@ -221,17 +246,20 @@ class Playback(private val context: Context) {
     fun release() {
         slots.forEach { it.clear(); it.player.release() }
         slots = emptyList()
-        cache?.release()
-        cache = null
+        synchronized(this) { cache?.release(); cache = null }
     }
 
     /** Nothing that one account saw may stay for the next. */
     fun forget() {
         stop()
         places.clear()
-        // Films of an earlier run are only known once the store is open.
-        source
-        cache?.let { kept -> kept.keys.toList().forEach { runCatching { kept.removeResource(it) } } }
+        resting = ""
+        val (last, open) = synchronized(this) { shelf.renew() to cache.also { cache = null } }
+        scope.launch(Dispatchers.IO + NonCancellable) {
+            runCatching { open?.release() }
+            runCatching { SimpleCache.delete(last, books) }
+            last.deleteRecursively()
+        }
     }
 
     /** Refuses any server but Instagram's own, also when a server points to another. */

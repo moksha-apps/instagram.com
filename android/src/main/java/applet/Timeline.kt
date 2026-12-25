@@ -28,8 +28,10 @@ private const val AHEAD = 8
 @Composable
 fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, head: LazyListScope.() -> Unit = {}) {
     Ahead(live, listing, place) { listing.rows.size - scroll.firstVisibleItemIndex < AHEAD }
-    AutoPlay(app, live, scroll) { key -> listing.rows.find { it.key == key }?.post?.let(live.feeds::now) }
-    Coming(app, scroll, listing)
+    // Looked up for every frame of a fling, so never by walking the list.
+    val places = remember(listing.rows) { HashMap<Any, Int>(listing.rows.size * 2).apply { listing.rows.forEachIndexed { at, row -> put(row.key, at) } } }
+    AutoPlay(app, live, scroll) { key -> places[key]?.let(listing.rows::getOrNull)?.post?.let(live.feeds::now) }
+    Coming(app, scroll, listing, places)
     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
         posts(app, live, listing.rows, place)
@@ -50,12 +52,12 @@ fun Ahead(live: Live, listing: Listing, place: Place, near: () -> Boolean) {
 
 /** Fetches the pictures of the next two posts, so they are there when the reader reaches them. */
 @Composable
-private fun Coming(app: App, scroll: LazyListState, listing: Listing) {
+private fun Coming(app: App, scroll: LazyListState, listing: Listing, places: Map<Any, Int>) {
     val width = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
     LaunchedEffect(scroll, listing.rows, width) {
         snapshotFlow { scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.key }.collectLatest { last ->
-            val at = listing.rows.indexOfFirst { it.key == last }
-            for (row in listing.rows.drop(at + 1).take(2)) row.post?.let { post -> post.shots.getOrNull(post.start)?.let { app.images.soon(it.url(width), width) } }
+            val at = (last?.let(places::get) ?: -1) + 1
+            for (row in listing.rows.subList(at, minOf(at + 2, listing.rows.size))) row.post?.let { post -> post.shots.getOrNull(post.start)?.let { app.images.soon(it.url(width), width) } }
         }
     }
 }
@@ -103,7 +105,7 @@ fun Foot(live: Live, listing: Listing, place: Place, done: String = "") = Box(Mo
 @Composable
 fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) {
     val find by rememberUpdatedState(post)
-    val front by rememberUpdatedState(LocalFront.current)
+    val front by rememberUpdatedState(LocalFront.current && app.fronted)
     val head = with(LocalDensity.current) { 56.dp.roundToPx() }
     LaunchedEffect(scroll, live) {
         snapshotFlow<Any?> {
@@ -121,7 +123,7 @@ fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) 
             val best = seen.maxByOrNull { it.second }
             val current = seen.find { it.first.id == app.playback.current }
             when {
-                app.away || app.sheet != null && best == null -> null
+                app.sheet != null && best == null -> null
                 current != null && current.second >= .45f && (best == null || best.second < .65f || best.first.id == current.first.id) -> current.first
                 best != null && best.second >= .65f -> best.first
                 else -> null
@@ -132,7 +134,7 @@ fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) 
             app.playback.owner = scroll
             val shot = found as? Shot
             if (shot == null) return@collectLatest app.playback.stop()
-            if (shot.id != app.playback.current) { delay(150); app.playback.play(shot.id, shot.video) }
+            if (shot.id != app.playback.current) { delay(150); app.playback.play(shot.id, shot.video, true) }
         }
     }
 }

@@ -81,8 +81,9 @@ class DiscoverScreen : Screen {
     private fun Found(app: App, live: Live, bottom: androidx.compose.ui.unit.Dp) {
         var asked by remember { mutableStateOf("") }
         var failed by remember { mutableStateOf(false) }
+        var again by remember { mutableIntStateOf(0) }
         LaunchedEffect(live) {
-            snapshotFlow { words.text.trim().toString().take(200) }.collectLatest { text ->
+            snapshotFlow { words.text.trim().toString().take(200) to again }.collectLatest { (text) ->
                 failed = false
                 if (text.isEmpty()) { asked = ""; return@collectLatest }
                 delay(300)
@@ -91,8 +92,8 @@ class DiscoverScreen : Screen {
                 val list = live.feeds.follow("search:$text")
                 if (list.known) return@collectLatest
                 val came = live.web.at(Site.typing) { live.actions.view("search", "more search:$text", JSONObject().put("query", text)) } == true
-                if (came) withTimeoutOrNull(2_000) { while (!list.known) delay(30) }
-                failed = !came
+                if (came) withTimeoutOrNull(4_000) { while (!list.known) delay(30) }
+                failed = !list.known
                 if (before.isNotEmpty() && before != text) live.feeds.forget("search:$before")
             }
         }
@@ -101,7 +102,7 @@ class DiscoverScreen : Screen {
         // The last names stay until the new ones are in, so the list does not blink at every letter.
         var kept by remember { mutableStateOf<List<Entry>>(emptyList()) }
         LaunchedEffect(shown.rows, shown.known) { if (asked.isEmpty()) kept = emptyList() else if (shown.known) kept = shown.rows }
-        val rows = if (asked.isNotEmpty() && !shown.known) kept else shown.rows
+        val rows = if (asked.isNotEmpty() && !shown.known) (if (failed) emptyList() else kept) else shown.rows
         val gone = remember { mutableStateMapOf<String, Boolean>() }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
             if (asked.isEmpty()) {
@@ -120,7 +121,7 @@ class DiscoverScreen : Screen {
                 "hashtag" -> Plain(null, "#" + row.data.optString("name"), short(row.data.optLong("posts")) + " posts") { app.search("#" + row.data.optString("name")) }
                 "place" -> Plain(Icons.Location, row.data.optString("name"), row.data.optString("note")) { app.reveal(Place("/explore/locations/${row.data.optString("id")}/"), row.data.optString("name")) }
             } }
-            if (failed) item { Blank("Search didn’t answer", "Check the connection, then type again.") }
+            if (failed && !shown.known) item { Blank("Search didn’t answer", "Check the connection, then try again.", action = "Retry") { again++ } }
             else if (!shown.known && rows.isEmpty()) item { Lines(count = 6, face = 48.dp) }
         }
     }

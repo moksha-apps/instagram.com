@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.drop
 
 /** One post: who, what, the buttons and the words. [whole] shows the picture uncut and the caption in full. */
 @Composable
@@ -91,7 +92,12 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
             if (post.shots.size == 1) Slide(app, post.shots[0], width, touch, false, frame, names) { names = !names }
             else if (post.shots.size > 1) {
                 val pager = rememberPagerState(first) { post.shots.size }
-                LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { mark.slide = it; post.shots.getOrNull(it + 1)?.let { next -> app.images.soon(next.url(width), width) } } }
+                LaunchedEffect(pager) {
+                    // The slide may have been changed on another page, such as the full screen one.
+                    launch { snapshotFlow { mark.slide }.collect { if (it in post.shots.indices && it != pager.currentPage && !pager.isScrollInProgress) pager.scrollToPage(it) } }
+                    post.shots.getOrNull(first + 1)?.let { next -> app.images.soon(next.url(width), width) }
+                    snapshotFlow { pager.settledPage }.drop(1).collect { mark.slide = it; post.shots.getOrNull(it + 1)?.let { next -> app.images.soon(next.url(width), width) } }
+                }
                 HorizontalPager(pager, Modifier.fillMaxSize(), key = { post.shots[it].id }) { page -> Slide(app, post.shots[page], width, touch, whole, frame, names, "${page + 1} of ${post.shots.size}") { names = !names } }
                 Label("${pager.currentPage + 1}/${post.shots.size}", Modifier.align(Alignment.TopEnd).padding(12.dp).background(Color.Black.copy(.7f), CircleShape).padding(horizontal = 10.dp, vertical = 3.dp).clearAndSetSemantics { }, 13, Color.White, FontWeight.Medium)
             }
@@ -107,7 +113,10 @@ private fun Slide(app: App, shot: Shot, width: Int, touch: Modifier, fit: Boolea
     val film = shot.video.isNotEmpty()
     val what = shot.alt.ifEmpty { if (film) "Video" else "Photo" } + if (count.isEmpty()) "" else ", $count"
     Box(Modifier.fillMaxSize().then(touch)) {
-        Picture(shot.url(width), width, Modifier.fillMaxSize(), label = what, fit = fit)
+        var again by remember(shot.id) { mutableIntStateOf(0) }
+        var lost by remember(shot.id) { mutableStateOf(false) }
+        Picture(shot.url(width), width, Modifier.fillMaxSize(), label = what, fit = fit, again = again) { lost = !it }
+        if (lost && !film) Pill("Try again", Modifier.align(Alignment.Center)) { lost = false; again++ }
         if (names && !film) {
             // A fitted photo is smaller than its frame, and the names keep to the photo.
             if (fit) Box(Modifier.align(Alignment.Center).fillMaxWidth(minOf(1f, shot.ratio / frame)).fillMaxHeight(minOf(1f, frame / shot.ratio))) { Names(app, shot, shot.ratio) } else Names(app, shot, frame)
@@ -120,7 +129,7 @@ private fun Slide(app: App, shot: Shot, width: Int, touch: Modifier, fit: Boolea
         val active = playback.current == shot.id
         if (active) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot?.drawn == true) 1f else 0f }, !fit)
         when {
-            slot?.failed == true && active -> Pill("Try again", Modifier.align(Alignment.Center)) { playback.play(shot.id, shot.video) }
+            slot?.failed == true && active -> Pill("Try again", Modifier.align(Alignment.Center)) { playback.play(shot.id, shot.video, true) }
             active -> if (!shot.silent) Box(Modifier.align(Alignment.BottomEnd).size(52.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { playback.sound() }, Alignment.Center) {
                 Icon(if (playback.muted) Icons.SoundOff else Icons.SoundOn, Color.White, Modifier.background(Color.Black.copy(.7f), CircleShape).padding(7.dp), 16.dp, if (playback.muted) "Turn sound on" else "Turn sound off")
             }
