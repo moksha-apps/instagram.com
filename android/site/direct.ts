@@ -195,6 +195,13 @@ function message(chat: Chat, source: Json): Message | null {
 function add(chat: Chat, source: Json, live: boolean): Message | null {
   const found = message(chat, source);
   if (!found) return null;
+  const known = chat.messages.get(found.id);
+  if (known && !known.row.gone && known.row.kind !== "other" && found.row.kind === "other") {
+    // After a break the socket repeats messages with only a line about what they hold, and the full row stays.
+    if (list(found.row.reactions).length) known.row = { ...known.row, reactions: found.row.reactions };
+    if (live) chat.live.add(known.id);
+    return known;
+  }
   chat.messages.set(found.id, found);
   if (live) chat.live.add(found.id);
   return found;
