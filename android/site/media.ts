@@ -74,6 +74,7 @@ export function post(source: Json | null | undefined): Json | null {
       paid: source.is_paid_partnership === true, ai: text(source.ai_label_info?.attribution_label_text, 80), pinned: list(source.timeline_pinned_user_ids).length > 0 || source.timeline_pinned_user_ids?.length > 0,
       place: source.location?.pk ? { id: id(source.location.pk), name: text(source.location.name, 100) } : null, sound: sound(source),
       with: list(source.coauthor_producers).slice(0, 5).map(person).filter(Boolean),
+      invited: list(source.invited_coauthor_producers).slice(0, 5).map(person).filter(Boolean),
       known: list(source.social_context).slice(0, 3).map(context => text(context.context ?? context.text ?? context.username, 80)).filter(Boolean),
       likers: list(source.top_likers).slice(0, 2).map(liker => text(liker.username ?? liker, 40)).filter(Boolean),
       start: text(source.main_feed_carousel_starting_media_id, 60).split("_")[0],

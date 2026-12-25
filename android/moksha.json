@@ -305,6 +305,12 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "deskMate": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "deskInvite": {
       "context": "desk",
       "actionClass": "toggle",

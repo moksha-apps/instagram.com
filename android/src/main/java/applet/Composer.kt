@@ -41,10 +41,15 @@ class Composer(private val live: Live) {
 
     suspend fun unplace() { if (!step("deskUnplace")) throw Stop("Couldn’t remove the location") }
 
-    suspend fun invite(people: List<Author>) {
-        for (who in people) if (!step("deskInvite", JSONObject().put("handle", who.handle))) throw Stop("Couldn’t invite ${who.handle}")
-        if (people.isNotEmpty() && !step("deskInvited")) throw Stop("Couldn’t invite the others")
+    /** Asks [people] to share the post as its authors, and takes that back for those in [gone]. */
+    suspend fun invite(people: List<Author>, gone: List<Author> = emptyList()) {
+        for (who in gone) if (!mate(who, false)) throw Stop("Couldn’t take back the invitation of ${who.handle}")
+        for (who in people) if (!mate(who, true)) throw Stop("Couldn’t invite ${who.handle}")
+        if ((people + gone).isNotEmpty() && !step("deskInvited")) throw Stop("Couldn’t change who is invited")
     }
+
+    private suspend fun mate(who: Author, on: Boolean) =
+        step("deskMate", JSONObject().put("handle", who.handle)) && step("deskInvite", JSONObject().put("handle", who.handle).put("on", on))
 
     /** Null leaves the description Instagram has. */
     suspend fun describe(texts: List<String?>) {

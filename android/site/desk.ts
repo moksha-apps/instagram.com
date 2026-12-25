@@ -114,6 +114,8 @@ const LAST = `[role="dialog"]:is([aria-label="Create new post"], [aria-label="Ed
 const CAPTION = `${LAST} [role="textbox"][contenteditable="true"]`;
 const PLACE = 'input[name="creation-location-input"]';
 const MATES = 'input[name="creation-collaborator-input"]';
+/** The people Instagram found, in a window without a name. */
+const PEOPLE = '[role="dialog"]:not([aria-label]):has(input[type="checkbox"])';
 /** The cross that takes the chosen place away. */
 const UNPLACE = `${LAST} label:has(${PLACE}) [role="button"]:has(svg[aria-label="Close"])`;
 export const SOON = { timeoutMs: 6_000 };
@@ -140,6 +142,16 @@ const lines = (value: string) => value.replace(/\u00a0/g, " ").replace(/\n+/g, "
 /** Instagram draws what it found in a box of its own, outside the composer. */
 const found = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')];
 const first = (element: Element) => (element as HTMLElement).innerText.split("\n")[0]!.trim();
+
+const mate = (handle: string) => found().find(button => first(button) === handle);
+/** True once the same words were seen for [ms] on end. No words never count. */
+const steady = (ms: number) => {
+  let last = "", since = 0;
+  return (words: string) => {
+    if (words !== last) { last = words; since = Date.now(); }
+    return !!words && Date.now() - since >= ms;
+  };
+};
 
 export const desk: Record<string, Command<any>> = {
   /** Opens Instagram's own composer. */
@@ -191,15 +203,19 @@ export const desk: Record<string, Command<any>> = {
 
   deskUnplace: ({ document }: CommandContext, args: Call) => work(args, [press(UNPLACE)], () => document.querySelector<HTMLInputElement>(PLACE)?.disabled === false),
 
-  /** Asks one more person to share the post as its author. */
-  deskInvite: ({ document }: CommandContext, args: Call & { handle: string }) => {
-    const row = () => [...document.querySelectorAll('[role="dialog"] button')].find(button => first(button) === args.handle);
-    return work(args, [
-      ...enter(MATES, args.handle),
-      { op: "click", target: { css: "button :is(span, div)", text: args.handle, exact: true }, ...SOON },
-    ], () => !!row()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked);
+  /** Looks a person up. Instagram draws the list again when its answer comes, and that takes a tick away, so the list has to stay the same for a moment. */
+  deskMate: (_: CommandContext, args: Call & { handle: string }) => {
+    const still = steady(900);
+    return work(args, enter(MATES, args.handle), () => still(mate(args.handle) ? found().map(first).join("\n") : ""));
   },
-  deskInvited: ({ document }: CommandContext, args: Call) => work(args, [word('[role="dialog"]', "Done")], () => !!document.querySelector<HTMLInputElement>(MATES)?.value),
+  /** Asks the person who was looked up to share the post as its author, or takes that back. */
+  deskInvite: (_: CommandContext, args: Call & { handle: string; on: boolean }) => {
+    const still = steady(700);
+    const right = () => mate(args.handle)?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked === args.on;
+    return work(args, [{ op: "click", target: { css: "button :is(span, div)", text: args.handle, exact: true }, ...SOON }], () => still(right() ? "right" : ""), right);
+  },
+  /** The window of a post that is edited has a Done of its own, which would save the post and close it. */
+  deskInvited: ({ document }: CommandContext, args: Call) => work(args, [word(PEOPLE, "Done")], () => shows(document, MATES) && !shows(document, PEOPLE)),
 
   /** Names one person at a point of the photo that is shown, after moving on by [turns] photos. */
   deskTag: ({ document }: CommandContext, args: Call & { turns: number; x: number; y: number; handle: string }) => {

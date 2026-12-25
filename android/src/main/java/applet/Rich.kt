@@ -67,7 +67,7 @@ fun shots(json: JSONObject): List<Shot> = json.optJSONArray("shots").items { one
 
 /** The same as a post, for the page that shows photos and videos large. */
 fun asPost(id: String, shots: List<Shot>) = Post(id, "message $id", if (shots[0].video.isEmpty()) "photo" else "video", Author("", "", "", "", false, false, 0, "", null), 0, "", shots,
-    0, 0, 0, 0, 0, false, false, false, true, true, true, false, "", false, false, false, false, "", "", null, emptyList(), emptyList(), emptyList(), 0, null)
+    0, 0, 0, 0, 0, false, false, false, true, true, true, false, "", false, false, false, false, "", "", null, emptyList(), emptyList(), emptyList(), emptyList(), 0, null)
 
 /** Plays one voice message or song at a time, always with sound, since the reader asked to hear it. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

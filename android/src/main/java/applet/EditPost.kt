@@ -33,7 +33,10 @@ class EditPostScreen(private val app: App, private val post: Post) : Screen, Pla
     private val words = TextFieldState(post.caption)
     private val before = post.place.ifEmpty { null }?.let { Venue(post.placeId, it, "", "") }
     override var spot by mutableStateOf(before)
-    private val mates = mutableStateListOf<Author>()
+    /** Everyone who is asked to share the post and hasn’t answered, those from before included. */
+    private val mates = mutableStateListOf<Author>().apply { addAll(post.invited) }
+    private val fresh get() = mates.filter { who -> post.invited.none { it.id == who.id } }
+    private val gone get() = post.invited.filter { who -> mates.none { it.id == who.id } }
     private val alts = post.shots.map { TextFieldState(it.alt) }
     /** Whether Instagram labels it as made with AI. Known once its editor is open. */
     private var labelled by mutableStateOf<Boolean?>(null)
@@ -47,7 +50,7 @@ class EditPostScreen(private val app: App, private val post: Post) : Screen, Pla
 
     private val caption get() = words.text.trim().toString()
     private val told get() = alts.mapIndexed { index, text -> text.text.trim().toString().take(1_000).takeIf { it != post.shots[index].alt } }
-    private val changed by derivedStateOf { caption != post.caption.trim() || spot?.id != before?.id || mates.isNotEmpty() || told.any { it != null } || labelled != null && ai != labelled }
+    private val changed by derivedStateOf { caption != post.caption.trim() || spot?.id != before?.id || fresh.isNotEmpty() || gone.isNotEmpty() || told.any { it != null } || labelled != null && ai != labelled }
 
     override fun close(live: Live) { if (!asked) job?.cancel() }
 
@@ -82,7 +85,7 @@ class EditPostScreen(private val app: App, private val post: Post) : Screen, Pla
         stage = Stage.SHARING
         val spot = spot
         if (spot?.id != before?.id) if (spot == null) composer.unplace() else composer.place(spot)
-        composer.invite(mates.toList())
+        composer.invite(fresh, gone)
         composer.describe(told)
         if (ai != labelled) composer.switch("", listOf("Add AI label"), ai)
         if (caption != post.caption.trim()) composer.write(caption)
@@ -92,7 +95,7 @@ class EditPostScreen(private val app: App, private val post: Post) : Screen, Pla
             "done" -> {
                 stage = Stage.DONE
                 val shots = post.shots.mapIndexed { index, shot -> told[index]?.let { shot.copy(alt = it) } ?: shot }
-                live.feeds.change(live.feeds.now(post).copy(caption = caption, place = spot?.name.orEmpty(), placeId = spot?.id.orEmpty(), shots = shots, edited = post.edited || caption != post.caption.trim(),
+                live.feeds.change(live.feeds.now(post).copy(caption = caption, place = spot?.name.orEmpty(), placeId = spot?.id.orEmpty(), shots = shots, invited = mates.toList(), edited = post.edited || caption != post.caption.trim(),
                     ai = if (ai == labelled) post.ai else if (ai) post.ai.ifEmpty { "AI info" } else ""))
                 live.web.outdate(Site.profile(post.author.handle))
                 live.web.outdate(Site.post(post.code))
