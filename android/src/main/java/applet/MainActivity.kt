@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 val palette = appearance.palette(night)
-                val dark = app.visits.run { top.dark || top.clear && stack.getOrNull(stack.lastIndex - 1)?.dark == true } && app.live?.account?.phase == Phase.READY
+                val dark = app.visits.run { top.dark || top.clear && stack.getOrNull(stack.lastIndex - 1)?.dark == true } && app.live?.account?.phase == Phase.READY && !app.away
                 LaunchedEffect(palette, dark) { paint(palette, dark) }
                 Themed(palette) { CompositionLocalProvider(LocalImages provides app.images) { Shell(app, ::recreate) } }
             }
