@@ -130,14 +130,12 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         val reel = draft.reel
         draft.place?.let { composer.place(it) }
         composer.invite(draft.mates)
-        var shown = 0
         // A reel names people without a point on the picture.
         if (reel) draft.items[0].people.forEachIndexed { index, one ->
-            if (!composer.step("deskName", composer.name(one.who).put("first", index == 0), once = true)) throw Stop("Couldn’t tag ${one.who.handle}")
+            if (!composer.step("deskName", composer.name(one.who).put("first", index == 0)) || !composer.step("deskNamed", composer.name(one.who))) throw Stop("Couldn’t tag ${one.who.handle}")
         } else draft.items.forEachIndexed { index, item ->
             for (one in item.people) {
-                if (!composer.step("deskTag", composer.name(one.who).put("turns", index - shown).put("x", one.x.toDouble()).put("y", one.y.toDouble()), once = true)) throw Stop("Couldn’t tag ${one.who.handle}")
-                shown = index
+                if (!composer.step("deskTag", composer.name(one.who).put("photo", index).put("x", one.x.toDouble()).put("y", one.y.toDouble())) || !composer.step("deskNamed", composer.name(one.who))) throw Stop("Couldn’t tag ${one.who.handle}")
             }
         }
         composer.describe(draft.items.map { it.alt.text.trim().toString().take(1_000).ifEmpty { null } })

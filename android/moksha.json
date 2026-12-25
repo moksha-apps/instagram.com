@@ -467,6 +467,12 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "deskNamed": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "deskDay": {
       "context": "desk",
       "actionClass": "toggle",

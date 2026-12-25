@@ -204,6 +204,16 @@ const choosing = <T extends { steps: Step[] }>(who: Person, plan: T) => {
   return { ...plan, guard: (element: Element | null, completed: number) => plan.steps[completed] !== choose || !!element && element === rowOf(who) };
 };
 const choose = press(WANTED);
+/** The photo that the composer shows, counted from 0. */
+let photo = 0;
+/** Whether the row of the person who is being named was pressed. */
+let pressed = false;
+/** Opens the field for a name with [open], unless it is open already, and looks a person up in it. As with those who are invited, the list has to stay the same for a moment. */
+const naming = (doc: Document, args: Call & Person, open: Step[]) => {
+  const still = steady(500);
+  pressed = false;
+  return work(args, [...(shows(doc, NAMES) ? enter(NAMES, "") : open), ...enter(NAMES, args.handle)], () => still(shows(doc, NAMES) ? rowOf(args)?.parentElement?.innerText ?? "" : ""));
+};
 /** True once the same words were seen for [ms] on end. No words never count. */
 const steady = (ms: number) => {
   let last = "", since = 0;
@@ -216,6 +226,7 @@ const steady = (ms: number) => {
 export const desk: Record<string, Command<any>> = {
   /** Opens Instagram's own composer. */
   deskOpen: ({ document }: CommandContext, args: Call) => {
+    photo = 0;
     tell({ query: "", places: [], stage: "", speech: false, ai: false, sent: 0, refused: false, id: "", code: "" });
     return work(args, [press('a:has(svg[aria-label="New post"]), a:has(svg[aria-label="Post"])', { timeoutMs: 10_000 })], () => shows(document, FILES));
   },
@@ -277,25 +288,31 @@ export const desk: Record<string, Command<any>> = {
   /** The window of a post that is edited has a Done of its own, which would save the post and close it. The field must not keep the focus, or the list opens again. */
   deskInvited: ({ document }: CommandContext, args: Call) => work(args, [word(PEOPLE, "Done"), { op: "blur", target: { css: MATES } }], () => shows(document, MATES) && !shows(document, PEOPLE)),
 
-  /** Names one person at a point of the photo that is shown, after moving on by [turns] photos. */
-  deskTag: ({ document }: CommandContext, args: Call & { turns: number; x: number; y: number } & Person) => {
-    return choosing(args, work(args, [
-      ...Array.from({ length: Math.min(19, args.turns) }, () => press(icon(LAST, "Right chevron"))),
+  /** Looks a person up for a point of the [photo] with that number. Moving on to a photo is counted, so this may be asked for again. */
+  deskTag: ({ document }: CommandContext, args: Call & { photo: number; x: number; y: number } & Person) => {
+    const from = photo, turns = Math.max(0, Math.min(19, args.photo - from));
+    const plan = naming(document, args, [
+      ...Array.from({ length: turns }, () => press(icon(LAST, "Right chevron"))),
       { op: "click", target: { css: `${LAST} button[aria-label="Tag people"]` }, gesture: "mouse", at: { x: args.x, y: args.y }, ...SOON },
-      ...enter(NAMES, args.handle),
-      choose,
-    ], () => !shows(document, NAMES), () => false));
+    ]);
+    return { ...plan, guard: (_: Element | null, completed: number) => { photo = Math.max(photo, from + Math.min(completed, turns)); return true; } };
   },
 
-  /** Names one person in a reel, where nobody has a point on the picture. After the [first], Instagram shows a list of them before it. */
-  deskName: ({ document }: CommandContext, args: Call & Person & { first: boolean }) => {
-    return choosing(args, work(args, [
-      // The button closes the list again when it is open, as it is after the first name.
-      ...(another(document) ? [] : [press(`${LAST} button:has(svg[aria-label="Tags"])`)]),
-      ...(args.first ? [] : [{ op: "click", target: { css: "button", text: "Add tag", exact: true }, ...SOON } as Step]),
-      ...enter(NAMES, args.handle),
-      choose,
-    ], () => !shows(document, NAMES), () => false));
+  /** Looks a person up for a reel, where nobody has a point on the picture. After the [first], Instagram shows a list of them before it. */
+  deskName: ({ document }: CommandContext, args: Call & Person & { first: boolean }) => naming(document, args, [
+    // The button closes the list again when it is open, as it is after the first name.
+    ...(another(document) ? [] : [press(`${LAST} button:has(svg[aria-label="Tags"])`)]),
+    ...(args.first ? [] : [{ op: "click", target: { css: "button", text: "Add tag", exact: true }, ...SOON } as Step]),
+  ]),
+
+  /** Names the person who was looked up. The field goes away with that, and only a press of their row counts. */
+  deskNamed: ({ document }: CommandContext, args: Call & Person) => {
+    const plan = choosing(args, work(args, [choose], () => pressed && !shows(document, NAMES)));
+    return { ...plan, guard: (element: Element | null, completed: number) => {
+      const right = plan.guard(element, completed);
+      if (right && plan.steps[completed] === choose) pressed = true;
+      return right;
+    } };
   },
 
   /** Chooses the day of [at], in seconds. The calendar opens at the month that is chosen now. */

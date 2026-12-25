@@ -12,17 +12,16 @@ class Stop(message: String) : Exception(message)
 /** Fills in Instagram's own composer on the second page, for a new post and for one that is edited. Use it inside [Desk.use]. */
 class Composer(private val live: Live) {
     /**
-     * One step in the composer. Nothing is public before the last one, so a step that did not get through is tried again,
-     * except where [once] says that a second time could do it twice.
+     * One step in the composer. Nothing is public before the last one, so a step that did not get through is tried again.
      * On a slow phone the page may get to [place] only after the step's own time is over, and that counts too.
      */
-    suspend fun step(command: String, args: JSONObject = JSONObject(), place: String = "", once: Boolean = false): Boolean {
+    suspend fun step(command: String, args: JSONObject = JSONObject(), place: String = ""): Boolean {
         repeat(3) {
             if (!live.desk.prove(40_000)) return false
             when (live.actions.submit(command, "desk", JSONObject(args.toString()), DESK)) {
                 Outcome.DONE -> return true
                 Outcome.FAILED -> delay(400)
-                else -> if (place.isNotEmpty() && withTimeoutOrNull(10_000) { live.desk.upload.first { it.optString("at") == place } } != null) return true else if (once) return false
+                else -> if (place.isNotEmpty() && withTimeoutOrNull(10_000) { live.desk.upload.first { it.optString("at") == place } } != null) return true
             }
         }
         return false
