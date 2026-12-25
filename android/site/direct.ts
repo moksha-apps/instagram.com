@@ -42,10 +42,13 @@ const LIVE_MAX = 100;
 const chats = new Map<string, Chat>();
 /** Instagram calls the same chat by four numbers. */
 const names = new Map<string, string>();
+/** The addresses of people with whom there is no chat yet. */
+const empty = new Set<string>();
 let notes: Json[] = [];
 let page: PageRuntime | null = null;
 
 export const chatOf = (name: unknown): Chat | undefined => chats.get(names.get(text(name, 60)) ?? "");
+export const isEmpty = (name: string) => empty.has(name) && !chatOf(name);
 export const ordered = (chat: Chat) => [...chat.messages.values()].sort((a, b) => a.at - b.at);
 export const ownNote = () => notes.find(note => note.mine === true);
 
@@ -260,6 +263,7 @@ export const directAnswers = {
 /** Someone with whom there is no chat yet. */
 export function emptyChat(variables: Json) {
   const name = id(variables.thread_fbid);
+  if (name && !chatOf(name)) empty.add(name);
   if (name && !chatOf(name)) accept(`chat:${name}`, { rows: [], append: false, more: false });
 }
 

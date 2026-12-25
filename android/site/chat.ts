@@ -1,5 +1,5 @@
 import type { Command, CommandContext } from "@moksha/page";
-import { chatOf, ordered, ownNote, type Chat, type Message } from "./direct.ts";
+import { chatOf, isEmpty, ordered, ownNote, type Chat, type Message } from "./direct.ts";
 import { locate } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
@@ -17,6 +17,12 @@ function here(doc: Document, name: string): Chat {
   const chat = chatOf(name);
   if (!chat || chatOf(/^\/direct\/t\/(\d+)\//.exec(doc.location.pathname)?.[1]) !== chat) throw new Error("The chat is not on the page");
   return chat;
+}
+
+/** The same for a first message, before which Instagram has no chat to speak of. */
+function hereOrNew(doc: Document, name: string): Chat | null {
+  if (isEmpty(name) && doc.location.pathname === `/direct/t/${name}/`) return null;
+  return here(doc, name);
 }
 
 const label = (element: Element) => element.getAttribute("aria-label") ?? element.querySelector("svg[aria-label]")?.getAttribute("aria-label") ?? "";
@@ -120,10 +126,10 @@ function choice(word: string, question: RegExp, confirm?: string): Command<Said>
 
 export const chat: Record<string, Command<any>> = {
   sendMessage: ({ document }: CommandContext, args: Call & { chat: string; text: string; reply?: string }) => {
-    const found = here(document, args.chat);
+    const found = hereOrNew(document, args.chat);
     const text = args.text.trim();
     if (!composer(document)) throw new Error("Instagram shows no message box here");
-    const before = [...reset(document), ...(args.reply ? [pressBeside(rowButton(document, found, args.reply, /^Reply to message/))] : [])];
+    const before = [...reset(document), ...(args.reply && found ? [pressBeside(rowButton(document, found, args.reply, /^Reply to message/))] : [])];
     const steps = [...before, ...write(EDITOR, text), SEND];
     return {
       steps,
@@ -131,7 +137,7 @@ export const chat: Record<string, Command<any>> = {
         if (completed < steps.length - 1) return true;
         if (!isSend(element) || written(document) !== plain(text) || !!button(document, "Cancel reply") !== !!args.reply) return false;
         begin({ ...pick(args), question: /^IGDirectTextSendMutation$/, proof: reply => !!reply.data?.xig_direct_text_send_with_slide_messaging_response?.message_id,
-          names: variables => plain(variables.text?.sensitive_string_value ?? "") === plain(text) && chatOf(variables.ig_thread_igid) === found && (variables.reply_to_message_id ?? "") === (args.reply ?? "") });
+          names: variables => plain(variables.text?.sensitive_string_value ?? "") === plain(text) && (!found || chatOf(variables.ig_thread_igid) === found) && (variables.reply_to_message_id ?? "") === (args.reply ?? "") });
         return true;
       },
       until: () => settled(args.submissionId),
