@@ -40,8 +40,15 @@ export function header(doc: Document, handle: string): Element | null {
 }
 
 const holders = new Map<string, string>();
-/** Instagram has just said who has this handle. */
-export const holds = (handle: string, id: string) => { holders.set(handle.toLowerCase(), id); };
+const handles = new Map<string, string>();
+/** Instagram has just said who has this handle. The last word counts, and whoever moved to another handle no longer has the old one. */
+export function holds(handle: string, id: string) {
+  const name = handle.toLowerCase();
+  const before = handles.get(id);
+  if (before && before !== name && holders.get(before) === id) holders.delete(before);
+  handles.set(id, name);
+  holders.set(name, id);
+}
 /** Whether the profile of [handle] is still [id]'s. A handle can pass to somebody else while the applet remembers who had it. */
 export const isHolder = (handle: string, id: string) => !!id && holders.get(handle.toLowerCase()) === id;
 

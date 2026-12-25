@@ -1,3 +1,4 @@
+import { holds } from "./dom.ts";
 import { cookieOwner } from "./identity.ts";
 import { https, id, list, media, number, slim, text, type Json } from "./values.ts";
 
@@ -6,6 +7,7 @@ export function person(user: Json | null | undefined): Json | null {
   const pk = id(user?.pk) || id(user?.id);
   if (!user || !pk || typeof user.username !== "string") return null;
   const bond = user.friendship_status;
+  holds(user.username, pk);
   return {
     ...slim({
       id: pk, handle: text(user.username, 40), name: text(user.full_name, 80), pic: media(user.hd_profile_pic_url_info?.url) || media(user.profile_pic_url),

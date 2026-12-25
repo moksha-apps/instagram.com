@@ -31,9 +31,12 @@ fun Actions.tie(who: Author, tie: Tie, on: Boolean) {
     val key = "${tie.word} ${who.id}"
     val args = { now: Boolean -> JSONObject().put("id", who.id).put("handle", who.handle).put("kind", tie.word).put("on", now) }
     wish(key, on, { bond.pending += if (it) 1 else -1 }, { bond[tie] = it }, { now ->
+        // The handle may have passed to somebody else since, so the profile is loaded afresh and has to say whose it is.
+        web.outdate(place)
         web.at(place) {
             // 0 while the page does not show it, then 1 for off and 2 for on. A panel can open after its own step gave up, so the page is asked and not the step.
-            suspend fun state() = revision("look", "tie:${tie.word}:${who.id} ${who.handle}").toIntOrNull() ?: 0
+            val shown = if (tie == Tie.BLOCK && !now) "blocked" else tie.word
+            suspend fun state() = revision("look", "tie:$shown:${who.id} ${who.handle}").toIntOrNull() ?: 0
             var state = state()
             for (turn in 1..6) {
                 if (state > 0) break

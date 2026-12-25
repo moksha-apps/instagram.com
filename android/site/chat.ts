@@ -1,5 +1,5 @@
 import type { Command, CommandContext } from "@moksha/page";
-import { chatOf, isEmpty, ordered, otherGroups, ownNote, type Chat, type Message } from "./direct.ts";
+import { chatOf, isEmpty, ordered, others, ownNote, type Chat, type Message } from "./direct.ts";
 import { locate } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
@@ -42,16 +42,17 @@ export function owns(doc: Document, name: string, who = ""): boolean {
     return !!handle && [...bar.querySelectorAll("a[href]")].some(link => link.getAttribute("href")?.toLowerCase() === `/${handle.toLowerCase()}/`);
   }
   if (!named(bar, chat)) return false;
-  // Two groups can be called the same. Only their messages tell them apart then, and without that nothing is sent.
-  const alike = otherGroups(chat).filter(other => named(bar!, other));
+  // Two groups, or a group and a person, can be called the same. Only their messages tell them apart then, and without that nothing is sent.
+  const alike = others(chat).filter(other => named(bar!, other));
   return !alike.length || !!standing(doc, chat) && !alike.some(other => standing(doc, other));
 }
 
-/** Whether the bar over the messages can be this group's. */
+/** Whether the bar over the messages can be this chat's, going by what it is called. */
 function named(bar: Element, chat: Chat): boolean {
-  const title = plain(text(chat.head.title, 200));
+  const { group, title } = chat.head;
   // The whole name has to be there: "Family" is also the start of "Family trip".
-  if (title) return [bar, ...bar.querySelectorAll("*")].some(part => plain(part.textContent ?? "") === title);
+  const called = (group && !title ? [] : group ? [title] : list(chat.head.users).slice(0, 1).flatMap(user => [user.nick, user.name, user.handle])).map(name => plain(text(name, 200))).filter(Boolean);
+  if (called.length || !group) return [bar, ...bar.querySelectorAll("*")].some(part => called.includes(plain(part.textContent ?? "")));
   // A group without a name of its own is called by its people, of whom only the first few fit.
   const words = (bar.textContent ?? "").replace(/\s+/g, " ");
   const says = (value: unknown) => {
