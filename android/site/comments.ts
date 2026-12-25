@@ -1,4 +1,5 @@
-import type { Command, CommandContext } from "@moksha/page";
+import type { Command, CommandContext, Step } from "@moksha/page";
+import { isDesk } from "./desk.ts";
 import { holder, locate } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { knows, replies } from "./store.ts";
@@ -19,7 +20,9 @@ function holds(row: Element, text: string): boolean {
     // The writer and the words share one button of their own. Reply and Like are buttons without a link.
     if (part.closest("a,time") || part.querySelector("time") || !part.closest(BUTTON)?.querySelector("a")) return false;
     const shown = plain(part.textContent ?? "");
-    return shown === wanted || wanted.length > 60 && shown.startsWith(wanted.slice(0, 60));
+    // Many words are cut after some letters, and a few lines after the first of them.
+    const start = shown.replace(/(?:\.{3}|…)(?:more)?$/, "");
+    return shown === wanted || start !== shown && start !== "" && wanted.startsWith(start);
   });
 }
 
@@ -28,6 +31,12 @@ function holds(row: Element, text: string): boolean {
  * more than one could be it, so that nothing is done to another. A comment without words, such as a GIF, needs its number.
  */
 function row(doc: Document, { id, handle, at, text }: Named): Element | null {
+  if (isDesk()) {
+    // Laid out for a desktop, the time of every comment links to its number.
+    let found: Element | null = doc.querySelector(`a[href$="/c/${id}/"]`);
+    while (found && !found.querySelector('svg[aria-label="Like"],svg[aria-label="Unlike"]')) found = found.parentElement;
+    return found;
+  }
   const found = [...doc.querySelectorAll(ROW)].filter(element => {
     const written = Date.parse(element.querySelector("time")?.getAttribute("datetime") ?? "") / 1000;
     const links = [...element.querySelectorAll("a")].map(link => link.pathname);
@@ -41,6 +50,14 @@ function row(doc: Document, { id, handle, at, text }: Named): Element | null {
 
 const said = (element: Element) => element.textContent?.trim() ?? "";
 const words = (root: ParentNode, text: string) => [...root.querySelectorAll(BUTTON)].find(element => said(element) === text) ?? null;
+
+/** What opens the options of a comment: a long press, or on a desktop its three dots, which show under the pointer. */
+function opening(found: Element): Step[] {
+  if (!isDesk()) return [{ op: "longPress", target: locate(found), ms: 900 }];
+  const dots = found.querySelector('svg[aria-label="Comment Options"]')?.closest(BUTTON);
+  if (!dots) throw new Error("The comment has no options");
+  return [{ op: "hover", target: locate(found) }, { op: "click", target: locate(dots) }];
+}
 
 function heart(doc: Document, named: Named): { element: Element; on: boolean } | null {
   const holder = row(doc, named);
@@ -101,8 +118,9 @@ export const comments: Record<string, Command<any>> = {
       steps: [...first, { op: "fill", target: { css: "form textarea" }, value: args.text }, { op: "click", target: { css: 'form [role="button"],form button', text: "Post", exact: true } }],
       guard: (element: Element | null, completed: number) => {
         if (completed < first.length) return !!element && answer() === element;
-        if (completed < first.length + 1) return true;
-        if (field(document)?.value !== args.text || answers(document) !== (to?.handle ?? "")) return false;
+        // A desktop does not say whom the box answers. It puts the name in the box, which the words then replace.
+        if (completed < first.length + 1) return !to || !isDesk() || !!field(document)?.value.startsWith(`@${to.handle}`);
+        if (field(document)?.value !== args.text || !isDesk() && answers(document) !== (to?.handle ?? "")) return false;
         begin({ ...pick(args), question: /PostCommentInput\w*Mutation$/, names: variables => written(variables, args), proof: reply => !!reply.data?.xig_comment_create?.comment?.pk });
         return true;
       },
@@ -134,11 +152,34 @@ export const comments: Record<string, Command<any>> = {
     if (!found) throw new Error("The comment is not on the page");
     // A dialog that was open before belongs to something else.
     if (document.querySelector('[role="dialog"] button')) throw new Error("Another dialog is open");
+    const open = opening(found);
     return {
-      steps: [{ op: "longPress", target: locate(found), ms: 900 }, { op: "click", target: { css: '[role="dialog"] button', text: "Delete", exact: true } }],
+      steps: [...open, { op: "click", target: { css: '[role="dialog"] button', text: "Delete", exact: true } }],
       guard: (element: Element | null, completed: number) => {
-        if (completed === 0) return element !== null && row(document, args) === element;
+        if (completed < open.length) return element !== null && !!row(document, args)?.contains(element);
         begin({ ...pick(args), question: /DeleteCommentMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 14_000,
+    };
+  },
+
+  /** Keeps a comment above the others, or lets it go. Only offered on the reader's own post. */
+  setPinned: ({ document }: CommandContext, args: Call & Named & { on: boolean }) => {
+    const found = row(document, args);
+    if (!found) throw new Error("The comment is not on the page");
+    if (document.querySelector('[role="dialog"] button')) throw new Error("Another dialog is open");
+    const press = (text: string) => ({ op: "click" as const, target: { css: '[role="dialog"] button', text, exact: true } });
+    // Only letting go is asked about once more.
+    const presses = args.on ? [press("Pin comment")] : [press("Unpin comment"), press("Unpin")];
+    const open = opening(found);
+    return {
+      steps: [...open, ...presses],
+      guard: (element: Element | null, completed: number) => {
+        if (completed < open.length) return element !== null && !!row(document, args)?.contains(element);
+        if (completed < open.length + presses.length - 1) return true;
+        begin({ ...pick(args), question: args.on ? /CommentPin\w*PinMutation$/ : /CommentPin\w*UnpinMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -180,4 +221,13 @@ export const comments: Record<string, Command<any>> = {
       deadlineMs: 13_000,
     };
   },
+};
+
+/** The same on the second page. The phone layout leaves out a comment that is pinned on the reader's own post. */
+export const deskComments: Record<string, Command<any>> = {
+  deskSay: comments.addComment!,
+  deskHeart: comments.setCommentLiked!,
+  deskPin: comments.setPinned!,
+  deskReplies: comments.openReplies!,
+  deskGone: comments.deleteComment!,
 };

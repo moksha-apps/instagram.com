@@ -131,6 +131,42 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "setPinned": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "deskSay": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "deskHeart": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "deskPin": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "deskGone": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "deskReplies": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "viewEvidence"
+    },
     "translate": {
       "context": "main",
       "actionClass": "toggle",

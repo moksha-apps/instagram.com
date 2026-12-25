@@ -43,6 +43,9 @@ object Site {
         return Place("/p/$shortcode/", if (whole) "info whole:$shortcode" else "")
     }
 
+    /** A post with its comments, as a desktop gets it. */
+    fun wide(shortcode: String): Place { require(code.matches(shortcode)); return Place("/p/$shortcode/", desk = true) }
+
     fun comments(shortcode: String, id: String): Place {
         require(code.matches(shortcode) && number.matches(id))
         return Place("/p/$shortcode/comments/", "comments:$id")

@@ -44,7 +44,9 @@ class Said(json: JSONObject, val thread: String) {
     val author = json.optBoolean("author")
     /** Instagram has it in the reader's language too. */
     val foreign = json.optBoolean("foreign")
-    var pinned by mutableStateOf(json.optBoolean("pinned"))
+    /** It was pinned when the website's page was drawn. */
+    val lead = json.optBoolean("pinned")
+    var pinned by mutableStateOf(lead)
     var liked by mutableStateOf(json.optBoolean("liked"))
     var likes by mutableLongStateOf(json.optLong("likes"))
     var busy by mutableStateOf(false)
@@ -102,7 +104,10 @@ class CommentsScreen(private val post: Post) : Screen {
         if (listing.known && !listing.more || asking[comment.id] == true) return
         asking[comment.id] = true
         live.actions.scope.launch {
-            val came = live.web.at(place) { live.actions.view("openReplies", "more $list", comment.args().put("list", list)) } == true
+            val came = (if (apart(live, comment)) live.desk.use(Site.wide(post.code), keep = true) {
+                    withTimeoutOrNull(20_000) { while (!live.actions.view("deskReplies", "more $list", comment.args().put("list", list), DESK)) delay(500); true }
+                }
+                else live.web.at(place) { live.actions.view("openReplies", "more $list", comment.args().put("list", list)) }) == true
             if (came) withTimeoutOrNull(2_000) { while (!listing.known) delay(30) }
             asking.remove(comment.id)
             if (!came) { if (!listing.known) opened -= comment.id; live.actions.tell("The replies didn’t load", null) {} }
@@ -126,7 +131,7 @@ class CommentsScreen(private val post: Post) : Screen {
             val top = item.to
             if (top != null) args.put("to", top.args().put("thread", top.thread.ifEmpty { top.id }))
             val info = live.feeds.info("said")
-            val result = live.actions.write("addComment", "say ${post.id}", args, place)
+            val result = press(live, top, "addComment", "deskSay", args, "say ${post.id}")
             if (result == Outcome.DONE) {
                 live.feeds.mark(post).comments++
                 // Instagram's own copy, with its number, takes the place of the reader's.
@@ -155,11 +160,18 @@ class CommentsScreen(private val post: Post) : Screen {
         }
     }
 
+    /** The website's phone layout leaves out a comment that was pinned on the reader's own post. Its desktop layout has them all. */
+    private fun apart(live: Live, comment: Said?) = comment?.lead == true && post.author.id == live.account.self?.id
+
+    private suspend fun press(live: Live, comment: Said?, command: String, other: String, args: JSONObject, target: String = "comment ${comment?.id}"): Outcome =
+        if (!apart(live, comment)) live.actions.write(command, target, args, place)
+        else live.desk.use(Site.wide(post.code)) { live.actions.submit(other, target, args, DESK, patience = 12_000) } ?: Outcome.FAILED
+
     private fun like(live: Live, comment: Said, on: Boolean) {
         val actions = live.actions
         actions.wish("comment ${comment.id}", on, { comment.busy = it }, { now ->
             if (comment.liked != now) { comment.liked = now; comment.likes = (comment.likes + if (now) 1 else -1).coerceAtLeast(0) }
-        }, { now -> actions.write("setCommentLiked", "comment ${comment.id}", comment.args().put("on", now), place) }) { result, held ->
+        }, { now -> press(live, comment, "setCommentLiked", "deskHeart", comment.args().put("on", now)) }) { result, held ->
             if (held == comment.liked) return@wish
             comment.liked = held
             comment.likes = (comment.likes + if (held) 1 else -1).coerceAtLeast(0)
@@ -170,11 +182,17 @@ class CommentsScreen(private val post: Post) : Screen {
     private fun delete(live: Live, comment: Said) {
         gone[comment.id] = true
         live.actions.scope.launch {
-            val result = live.actions.write("deleteComment", "comment ${comment.id}", comment.args(), place)
+            val result = press(live, comment, "deleteComment", "deskGone", comment.args())
             if (result == Outcome.DONE) { live.feeds.mark(post).let { it.comments = (it.comments - 1 - comment.replies).coerceAtLeast(0) }; return@launch }
             gone.remove(comment.id)
             live.actions.tell(if (result == Outcome.FAILED) "Couldn’t delete the comment" else "Not confirmed by Instagram", null) {}
         }
+    }
+
+    private fun pin(live: Live, comment: Said, on: Boolean) = live.actions.wish("pin ${comment.id}", on, {}, { comment.pinned = it },
+        { press(live, comment, "setPinned", "deskPin", comment.args().put("on", it)) }) { result, held ->
+        comment.pinned = held
+        live.actions.tell(if (result == Outcome.UNSURE) "Not confirmed by Instagram" else if (on) "Couldn’t pin the comment" else "Couldn’t unpin the comment", null) {}
     }
 
     @Composable
@@ -194,10 +212,10 @@ class CommentsScreen(private val post: Post) : Screen {
             LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = 96.dp + (if (panel.shift > 0f) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
                 if (post.caption.isNotEmpty()) item("caption") { Written(app, live, post) }
                 items(sending.filter { it.to == null }, { it.key }) { Waiting(app, live, it, 0) }
-                for (row in listing.rows) {
+                for (row in listing.rows.sortedBy { !said(it, "").pinned }) {
                     if (row.key in gone) continue
                     val comment = said(row, "")
-                    item(row.key, "comment") { One(app, live, comment, reply) }
+                    item(row.key, "comment") { Box(Modifier.animateItem(null, fadeOutSpec = null)) { One(app, live, comment, reply) } }
                     val answers = sending.filter { it.to?.let { to -> to.thread.ifEmpty { to.id } } == comment.id }
                     val below = if (comment.id in opened) live.feeds.follow("thread:${comment.id}") else null
                     val rows = below?.rows.orEmpty().filter { it.key !in gone }
@@ -276,6 +294,7 @@ class CommentsScreen(private val post: Post) : Screen {
         if (!post.noComments) SheetRow("Reply", Icons.Reply) { app.hide(); reply(comment) }
         if (comment.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(comment.text) }
         if (comment.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.hearts(post, comment) }
+        if (post.author.id == self && comment.thread.isEmpty()) SheetRow(if (comment.pinned) "Unpin" else "Pin to the top", Icons.Pin) { app.hide(); pin(live, comment, !comment.pinned) }
         if (comment.by.id == self || post.author.id == self) SheetRow("Delete", Icons.Trash, colors.danger) { app.ask("Delete this comment?", if (comment.replies > 0) "Its replies are deleted too." else "It can’t be brought back.", "Delete") { delete(live, comment) } }
         if (comment.by.id != self) SheetRow("Report or block", Icons.Flag, colors.danger) { app.reveal(place, "Comments") }
     }

@@ -13,6 +13,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import android.os.SystemClock
 import org.json.JSONObject
 
 object Json : Codec<JSONObject> {
@@ -196,11 +197,12 @@ class Actions(val session: Session, private val account: Account, private val ne
      * Sends one write once. Its identity is stored first, so a restart can still learn how it ended. [Outcome.UNSURE] also
      * comes back, with nothing sent, when an older write for the same target ended unknown and the reader has not heard of it.
      */
-    suspend fun submit(command: String, target: String, args: JSONObject, context: String = PRIMARY): Outcome {
+    suspend fun submit(command: String, target: String, args: JSONObject, context: String = PRIMARY, patience: Long = 0): Outcome {
+        val end = SystemClock.elapsedRealtime() + patience
         while (true) {
             val outcome = attempt(command, target, args, context)
             // A page that was just moved draws its rows a moment later. Nothing was pressed, so it can be tried again.
-            if (outcome != null || context != PRIMARY || !web.filling) return outcome ?: Outcome.FAILED
+            if (outcome != null || (if (context == PRIMARY) !web.filling else SystemClock.elapsedRealtime() > end)) return outcome ?: Outcome.FAILED
             delay(400)
         }
     }
