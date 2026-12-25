@@ -70,6 +70,8 @@ export const failedStory = (variables: Json) => { const [first] = storiesAsked(v
 
 const OPTIONS = '[role="dialog"][aria-label="Story options"]';
 const FIELD = 'textarea[placeholder]:not([placeholder=""])';
+/** The website can keep the hidden buttons of a story it showed before, ahead of those of the one on screen. */
+const drawn = <T extends Element>(doc: Document, css: string) => [...doc.querySelectorAll<T & HTMLElement>(css)].find(one => one.getBoundingClientRect().width > 0) ?? null;
 const at = (doc: Document, slide: string) => new RegExp(`^/stories/[\\w.]+/${slide}/`).test(doc.location.pathname);
 
 export const stories: Record<string, Command<any>> = {
@@ -93,11 +95,13 @@ export const stories: Record<string, Command<any>> = {
   /** The website asks once more, and only that second press deletes. It then goes to another slide, which may end this command unheard. */
   deleteStory: ({ document }: CommandContext, args: Call & { id: string }) => {
     if (!at(document, args.id)) throw new Error("The story is not on the page");
+    const menu = drawn(document, '[role="button"][aria-label="Menu"], [role="button"]:has([aria-label="Menu"])');
+    if (!menu) throw new Error("The story is not drawn yet");
     // One that is open already may have been opened for another slide.
     if (document.querySelector('[role="dialog"]')) throw new Error("Another dialog is open");
     return {
       steps: [
-        { op: "click", target: { css: '[role="button"][aria-label="Menu"], [role="button"]:has([aria-label="Menu"])' } },
+        { op: "click", target: locate(menu) },
         { op: "click", target: { css: `${OPTIONS} [role="button"]`, text: "Delete", exact: true }, timeoutMs: 6_000 },
         { op: "click", target: { css: '[role="dialog"] button', text: "Delete", exact: true }, timeoutMs: 6_000 },
       ],
@@ -116,15 +120,16 @@ export const stories: Record<string, Command<any>> = {
   /** Sends words, or with `quick` one of Instagram's own reactions, to whoever posted the slide. */
   replyStory: ({ document }: CommandContext, args: Call & { id: string; text: string; quick?: boolean }) => {
     if (!at(document, args.id)) throw new Error("The story is not on the page");
-    const field = () => document.querySelector<HTMLTextAreaElement>(FIELD);
+    const field = drawn<HTMLTextAreaElement>(document, FIELD);
+    if (!field) throw new Error("The story is not drawn yet");
     return {
       steps: args.quick
-        ? [{ op: "focus", target: { css: FIELD, nth: 0 } }, { op: "click", target: { css: '[role="button"]', text: args.text, exact: true } }]
-        : [{ op: "fill", target: { css: FIELD, nth: 0 }, value: args.text }, { op: "click", target: { css: '[role="button"]', text: "Send", exact: true } }],
+        ? [{ op: "focus", target: locate(field) }, { op: "click", target: { css: '[role="button"]', text: args.text, exact: true } }]
+        : [{ op: "fill", target: locate(field), value: args.text }, { op: "click", target: { css: '[role="button"]', text: "Send", exact: true } }],
       guard: (_: Element | null, completed: number) => {
         if (!at(document, args.id)) return false;
         if (completed === 0) return true;
-        if (!args.quick && field()?.value !== args.text) return false;
+        if (!args.quick && drawn<HTMLTextAreaElement>(document, FIELD)?.value !== args.text) return false;
         begin({ ...pick(args), question: /StoryShareReplyMutation$/, names: variables => { const sent = JSON.stringify(variables); return sent.includes(args.id) && sent.includes(JSON.stringify(args.text.trim()).slice(1, -1)); },
           proof: reply => !!reply.data?.direct_story_share_reply_with_slide_message_response?.message_id });
         return true;

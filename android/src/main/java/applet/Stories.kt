@@ -130,6 +130,8 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     private val pull = Animatable(0f)
     private var held by mutableStateOf(false)
     private var paused by mutableStateOf(false)
+    /** A slide that is being deleted stays on the screen until Instagram has answered. */
+    private var erasing by mutableStateOf(false)
     private var typing by mutableStateOf(false)
     private var bubble by mutableStateOf<Pair<Sticker, Offset>?>(null)
     /** What was begun for each slide. It belongs to that slide's owner and must never reach another. */
@@ -277,7 +279,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val film = if (slide.film) playback.slot(shot.id) else null
         val ready = if (slide.film) film?.drawn == true && !film.waiting else picture == true
         val failed = if (slide.film) film?.failed == true else picture == false
-        val still = held || paused || typing || bubble != null || app.sheet != null || app.question != null || pull.value != 0f || pager.isScrollInProgress
+        val still = held || paused || erasing || typing || bubble != null || app.sheet != null || app.question != null || pull.value != 0f || pager.isScrollInProgress
         val place = if (reel.highlight) reel.place else Site.slide(reel.handle, reel.place.list.substringAfter(':'), slide.id)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
@@ -455,7 +457,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             SheetRow("Open on Instagram", Icons.Globe) { app.reveal(place, "Your story") }
             if (!reel.highlight) SheetRow("Delete story", Icons.Trash, colors.danger) {
                 app.ask("Delete this ${if (slide.film) "video" else "photo"} from your story?", "It is removed for everyone who could see it.", "Delete") { live.actions.scope.launch {
-                    if (app.remove(live, "deleteStory", slide.id, JSONObject().put("id", slide.id), place) { app.reveal(place, "Your story") }) live.web.outdate(reel.place)
+                    erasing = true
+                    try { if (app.remove(live, "deleteStory", slide.id, JSONObject().put("id", slide.id), place) { app.reveal(place, "Your story") }) live.web.outdate(reel.place) }
+                    finally { erasing = false }
                 } }
             }
         }
