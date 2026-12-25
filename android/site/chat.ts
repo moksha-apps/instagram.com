@@ -330,13 +330,18 @@ export const chat: Record<string, Command<any>> = {
     // Details left open may be those of the chat before, so they are opened anew.
     const back = detailsBack(document);
     if (!back && document.querySelector(toggle.css)) throw new Error("Other details are open");
-    const steps = [...(back ? [press(back), { op: "wait" as const, for: { target: toggle, state: "detached" as const }, timeoutMs: 4_000 }] : []), press(info), { op: "click" as const, target: toggle, ...SOON }, ...(time ? [option(time)] : [])];
+    const flip = { op: "click" as const, target: toggle, ...SOON };
+    const steps = [...(back ? [press(back), { op: "wait" as const, for: { target: toggle, state: "detached" as const }, timeoutMs: 4_000 }] : []), press(info), flip, ...(time ? [option(time)] : [])];
     return {
       steps,
       guard: (element: Element | null, completed: number) => {
         if (!owns(document, args.chat)) return false;
+        // The switch only turns over, so it is pressed when it stands the other way and at no other time.
+        if (completed === steps.indexOf(flip)) {
+          const muted = element?.getAttribute("aria-checked") ?? (element instanceof HTMLInputElement ? `${element.checked}` : "");
+          if (muted !== (time ? "false" : "true")) return false;
+        }
         if (completed === steps.length - 1) {
-          if (!time && element?.getAttribute("aria-checked") === "false") return false;
           begin({ ...pick(args), question: /MuteToggle\w*Mutation$/, names: variables => chatOf(variables.thread_fbid) === found && (Number(variables.mute_seconds) !== 0) === (args.seconds !== 0) });
         }
         return true;

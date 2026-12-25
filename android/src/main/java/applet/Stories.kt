@@ -465,8 +465,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         }
         else {
             if (reel.highlight) SheetRow("Open on Instagram", Icons.Globe) { app.reveal(place, reel.name) }
-            val who = remember(reel.handle) { live.feeds.person(reel.handle) ?: Author(reel.place.list.substringAfter(':'), reel.handle, reel.name, reel.face, false, false, 0, "", null) }
             if (!reel.highlight) {
+                // The story says whose it is by number. The handle may be somebody else's by now.
+                val who = remember(reel) { val id = reel.place.list.substringAfter(':'); live.feeds.person(reel.handle)?.takeIf { it.id == id } ?: Author(id, reel.handle, reel.name, reel.face, false, false, 0, "", null) }
                 val bond = remember(who.id, live) { live.feeds.bond(who) }
                 // The row over Home only has people the reader follows, and only those can be muted.
                 if (bond.following || !bond.known) SheetRow(if (bond.mutedStories) "Unmute their stories" else "Mute their stories", if (bond.mutedStories) Icons.SoundOn else Icons.Mute) {

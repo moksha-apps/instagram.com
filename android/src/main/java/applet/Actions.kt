@@ -153,6 +153,11 @@ class Actions(val session: Session, private val account: Account, private val ne
         }
     }
 
+    /** Waits until every change of this [kind] has its last answer. */
+    suspend fun settled(kind: String) {
+        while (true) (wishes.entries.firstOrNull { it.key.startsWith("$kind ") } ?: return).value.job?.join() ?: yield()
+    }
+
     private suspend fun press(post: Post, command: String, button: String, on: Boolean, from: Place): Outcome {
         for (place in places(post, from)) {
             val result = web.at(place) {
