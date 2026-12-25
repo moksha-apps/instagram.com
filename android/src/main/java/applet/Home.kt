@@ -120,7 +120,7 @@ class HomeScreen : Screen {
             val own = tray.rows.find { it.key == self?.id }
             item("own") {
                 Box {
-                    Story("Your story", self?.avatar.orEmpty(), own != null && fresh(live, own)) { if (own != null) app.story(tray, own) else app.create() }
+                    Story("Your story", self?.avatar.orEmpty(), own != null && fresh(live, own)) { if (own != null) app.story(tray, own) else app.make(Make.STORY) }
                     if (own == null) Icon(Icons.Plus, colors.onAction, Modifier.align(Alignment.TopCenter).offset(24.dp, 52.dp).background(colors.page, CircleShape).padding(2.dp).background(colors.action, CircleShape).padding(4.dp), 14.dp)
                 }
             }
@@ -153,7 +153,9 @@ class HomeScreen : Screen {
         val scope = rememberCoroutineScope()
         val faces = remember(listing.waiting) { listing.waiting.mapNotNull { it.post?.author?.avatar }.distinct().take(3) }
         Row(Modifier.align(Alignment.TopCenter).padding(top = status + 8.dp).graphicsLayer {
-            translationY = (1f - app.bars.level) * BarHeight.toPx() - (1f - shown.value) * 80.dp.toPx()
+            // At the top of the page it waits below the stories instead of covering them.
+            val stories = shelf.scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "tray" }?.let { maxOf(0, it.offset + it.size) } ?: 0
+            translationY = stories + (1f - app.bars.level) * BarHeight.toPx() - (1f - shown.value) * 80.dp.toPx()
             alpha = shown.value
         }.shadow(6.dp, CircleShape).clip(CircleShape).background(colors.action).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Show new posts", role = Role.Button) {
             scope.launch { live.feeds.show(listing); app.bars.show(); glide(shelf.scroll) }

@@ -23,6 +23,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     private var checking: Job? = null
     /** The place that was already loaded again for want of an answer. */
     private var retried: Place? = null
+    private val stale = HashSet<String>()
 
     /** The address the website is at. */
     val path: String get() = trail.last()
@@ -72,11 +73,27 @@ class WebPage(private val session: Session, private val account: Account, privat
         }
     }
 
-    private suspend fun go(place: Place): Boolean = withContext(NonCancellable) { (trail.last() == place.path || move(place.path)) && account.prove() }
+    /** Lends the website to a story in the making, which takes it to addresses of its own. It is loaded again afterwards. */
+    suspend fun <T> compose(work: suspend () -> T): T? = lane.withLock {
+        try { if (go(Site.home)) work() else null }
+        finally {
+            withContext(NonCancellable) {
+                account.moving = true
+                try { recover(wanted.value.path) } finally { account.moving = false }
+                account.prove()
+            }
+        }
+    }
+
+    /** What the website holds of [place] is out of date, so the next time it is shown it is loaded again. */
+    fun outdate(place: Place) { stale += place.path }
+
+    private suspend fun go(place: Place): Boolean = withContext(NonCancellable) { (trail.last() == place.path && place.path !in stale || move(place.path)) && account.prove() }
 
     private suspend fun move(path: String): Boolean {
         account.moving = true
         try {
+            if (stale.remove(path)) return recover(path)
             // Each step back is a move of its own, so a place far behind is gone to again instead.
             while (trail.size > 1 && trail.last() != path && trail.lastIndexOf(path) >= maxOf(0, trail.size - 3)) {
                 trail.removeLast()

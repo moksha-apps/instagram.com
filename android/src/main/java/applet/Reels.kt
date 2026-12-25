@@ -171,7 +171,7 @@ private fun Side(glyph: Glyph, name: String, count: String, tint: Color = Color.
 
 /** How far the film is. A drag along it looks for another moment. */
 @Composable
-private fun Line(playback: Playback, id: String, modifier: Modifier) {
+fun Line(playback: Playback, id: String, modifier: Modifier) {
     var at by remember(id) { mutableFloatStateOf(0f) }
     var drag by remember(id) { mutableStateOf(false) }
     LaunchedEffect(id) { while (true) { withFrameNanos { }; if (!drag) at = playback.progress(id); if (playback.paused) delay(100) } }

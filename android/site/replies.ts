@@ -34,7 +34,7 @@ function homeRow(node: Json): Row | null {
   const cards = list(node.suggested_users?.suggestion_cards).map(card => {
     const who = person(card.user_card?.user);
     return who && { ...who, note: text(card.user_card?.social_context, 100) };
-  }).filter(Boolean);
+  }).filter(one => !!one);
   return cards.length ? row(`people ${cards[0]!.id}`, "people", { people: cards.slice(0, 20) }) : null;
 }
 
@@ -195,6 +195,12 @@ export const rest: { path: RegExp; read: (whole: Json, asked: Asked, match: RegE
     const next = Object.entries(whole.friendship_statuses ?? {}).map(([key, value]) => [key, relation(value as Json)] as const);
     bonds = Object.fromEntries([...Object.entries(bonds), ...next].slice(-300));
     info("bonds", { people: bonds });
+  } },
+  /** The end of a story on its way out. */
+  { path: /\/create\/configure_to_story\/|\/media\/configure_to_story\//, read: whole => {
+    const made = whole.media ?? (whole.payload as Json)?.media;
+    // Instagram answers 202 while it still works on it, and is then asked again.
+    if (made || (whole.payload as Json)?.statusCode !== 202) info("story sent", { ok: !!made || whole.status === "ok", at: Date.now() });
   } },
   { path: /\/feed\/saved\/posts\//, read: (whole, asked) =>
     accept("saved", { rows: posts(list(whole.items).map(item => item.media)), append: !!asked.url?.searchParams.get("max_id"), more: whole.more_available === true }) },

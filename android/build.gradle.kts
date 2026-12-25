@@ -47,4 +47,6 @@ dependencies {
     implementation(libs.androidx.activity)
     implementation(libs.compose.foundation)
     implementation("androidx.media3:media3-exoplayer:1.11.2")
+    implementation("androidx.media3:media3-transformer:1.11.2")
+    implementation("androidx.media3:media3-effect:1.11.2")
 }

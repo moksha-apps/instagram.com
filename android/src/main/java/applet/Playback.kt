@@ -26,6 +26,7 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import java.io.File
@@ -54,9 +55,7 @@ class Playback(private val context: Context) {
         private var tries = 0
         internal var view: TextureView? = null
         internal var crop = true
-        internal val player: ExoPlayer = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true).setMediaCodecSelector { type, secure, tunnel ->
-                MediaCodecUtil.getDecoderInfos(type, secure, tunnel).let { found -> if (soft) found.sortedBy { it.hardwareAccelerated } else found }
-            })
+        internal val player: ExoPlayer = builder()
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 400, 1_000).setTargetBufferBytes(8 shl 20).build()).build().apply {
                 repeatMode = Player.REPEAT_MODE_ONE
                 volume = 0f
@@ -107,10 +106,35 @@ class Playback(private val context: Context) {
         }
     }
 
-    private companion object { val DECODER = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED }
+    companion object {
+        private val DECODER = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+
+        /** The phone's decoders, with those that need no special hardware first when it is [soft]. */
+        fun decoders(soft: Boolean) = MediaCodecSelector { type, secure, tunnel ->
+            MediaCodecUtil.getDecoderInfos(type, secure, tunnel).let { found -> if (soft) found.sortedBy { it.hardwareAccelerated } else found }
+        }
+    }
 
     /** The phone's own decoder kept failing, so films use the other one from now on. */
     @Volatile private var soft = false
+    private fun builder() = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true).setMediaCodecSelector { type, secure, tunnel ->
+        decoders(soft).getDecoderInfos(type, secure, tunnel)
+    })
+
+    /** A player for a video on the phone. Whoever asks for it releases it. */
+    fun local(uri: Uri, failed: () -> Unit): ExoPlayer {
+        stop()
+        return builder().build().apply {
+            var tries = 0
+            addListener(object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) { if (error.errorCode in DECODER && tries++ < 2) { if (tries == 2) soft = true; prepare() } else failed() }
+            })
+            repeatMode = Player.REPEAT_MODE_ONE
+            setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            setMediaItem(MediaItem.fromUri(uri))
+            prepare()
+        }
+    }
     private val places = HashMap<String, Long>()
     private var slots by mutableStateOf(emptyList<Slot>())
     private var cache: SimpleCache? = null

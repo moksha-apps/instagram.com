@@ -47,7 +47,7 @@ export const share: Record<string, Command<any>> = {
     opened = args.code;
     return {
       steps: there ? [{ op: "click", target: { css: CLOSE } }, { op: "wait", for: { target: { css: SHEET }, state: "detached" }, timeoutMs: 3_000 }, press] : [press],
-      guard: element => !!sheet(document) || control(document, args.code, "share")?.element === element,
+      guard: (element: Element) => !!sheet(document) || control(document, args.code, "share")?.element === element,
       until,
       deadlineMs: 12_000,
     };

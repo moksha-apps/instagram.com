@@ -48,10 +48,11 @@ class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: (
 
 /** What the applet holds while one session is open. */
 @Stable
-class Live(app: App, val session: Session, scope: CoroutineScope) {
+class Live(app: App, val session: Session, scope: CoroutineScope, floor: android.widget.FrameLayout) {
     val account: Account = Account(session, scope, { app.closeWebsite() }) { app.forget() }
     val feeds = Feeds(session, account, scope)
     val web = WebPage(session, account, scope, feeds::known)
+    val desk = Desk(session, account, scope, floor)
     val journal = Journal(session)
     val actions = Actions(session, account, web, feeds, journal, scope, { text, action, run -> app.tell(text, action, run = run) }) { app.reveal(Site.post(it.code), "Post") }
 }
@@ -62,6 +63,8 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
     val visits = Visits(scope)
     val bars = Bars()
     val playback = Playback(context.applicationContext)
+    val outbox = Outbox(this)
+    lateinit var picker: Picker
     var live by mutableStateOf<Live?>(null)
     /** The session ended. Only a new Activity can open another. */
     var ended by mutableStateOf(false)
@@ -75,8 +78,8 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
     var away by mutableStateOf(false)
     lateinit var palette: Palette
 
-    fun begin(session: Session): Live {
-        val live = Live(this, session, scope)
+    fun begin(session: Session, floor: android.widget.FrameLayout): Live {
+        val live = Live(this, session, scope, floor)
         this.live = live
         live.account.start()
         live.web.start()
@@ -154,6 +157,7 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
 
     /** Another person, or nobody, is signed in. Nothing of the last one stays. */
     fun forget() {
+        outbox.clear()
         live?.actions?.stop()
         live?.feeds?.clear()
         playback.forget()
@@ -165,6 +169,7 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
     }
 
     fun end() {
+        outbox.clear()
         live = null
         ended = true
         playback.stop()

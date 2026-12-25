@@ -21,7 +21,7 @@ fun App.settings() = reveal(Site.settings, "Settings")
 // Posts
 fun App.post(post: Post) = open(PostScreen(post.code, post))
 fun App.options(post: Post, from: Place) { val live = live ?: return; show { PostSheet(this@options, live, post, from) } }
-fun App.media(post: Post, index: Int) {}
+fun App.media(post: Post, index: Int) = open(MediaScreen(post, index))
 fun App.comments(post: Post) = open(CommentsScreen(post))
 fun App.share(post: Post) = open(ShareScreen(post, visits.top.place ?: Site.post(post.code)))
 
@@ -53,7 +53,7 @@ fun App.asks() = open(AsksScreen())
 fun App.note() = open(NoteScreen())
 
 // The rest
-fun App.create() = reveal(Site.home, "Create")
+fun App.create() { if (live != null) show { CreateSheet(this@create) } }
 fun App.activity() = open(ActivityScreen())
 fun App.search(words: String) = open(ResultsScreen(words))
 

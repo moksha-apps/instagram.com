@@ -16,7 +16,7 @@ class Journal(private val session: Session) {
     private val lock = Mutex()
 
     suspend fun open(owner: String, identity: Submission): Boolean = change(owner) {
-        it.put(identity.submissionId, JSONObject().put("command", identity.command).put("target", identity.target)
+        it.put(identity.submissionId, JSONObject().put("context", identity.context).put("command", identity.command).put("target", identity.target)
             .put("attempt", identity.attemptId).put("revision", identity.beforeRevision))
     }
 
@@ -26,7 +26,7 @@ class Journal(private val session: Session) {
         val stored = try { session.get(COLLECTION, ownerKey(owner), Json)?.value } catch (_: ClientFailure) { null } ?: return emptyList()
         stored.keys().asSequence().map { id ->
             val entry = stored.getJSONObject(id)
-            Submission(PRIMARY, entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision"))
+            Submission(entry.optString("context", PRIMARY), entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision"))
         }.toList()
     }
 

@@ -7,7 +7,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -52,7 +54,8 @@ private fun Signed(app: App, live: Live) {
                     val under = index < pages.lastIndex
                     // Covered, it cannot be reached. It is still drawn when the page above lets it through.
                     val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
-                    Box(Modifier.fillMaxSize().graphicsLayer {
+                    // Listening for touches, even without using them, keeps them from the page below.
+                    Box(Modifier.fillMaxSize().pointerInput(Unit) { }.graphicsLayer {
                         if (!upper) return@graphicsLayer
                         // A panel over the page below moves by itself, so that its shade can fade.
                         if (page.rises && page.clear) return@graphicsLayer
@@ -66,11 +69,45 @@ private fun Signed(app: App, live: Live) {
         }
         val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         if (!visits.top.bare && !visits.top.tall) Spacer(Modifier.fillMaxWidth().height(status).background(colors.page))
-        if (!visits.top.bare) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { Themed(if (visits.top.dark) Dark else colors) { BottomBar(app, live.account.self) } }
+        if (!visits.top.bare) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { Themed(if (visits.top.dark) Dark else colors) { Column { Departing(app); BottomBar(app, live.account.self) } } }
         SheetHost(app)
         AskHost(app)
         if (live.account.covered) Box(Modifier.fillMaxSize().background(colors.page).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
     }
+}
+
+/** The post on its way out, above the bottom bar until it is there. */
+@Composable
+private fun Departing(app: App) {
+    val now = app.outbox.current?.takeIf { it.asked } ?: return
+    val failed = now.stage == Stage.FAILED
+    val line = colors.divider
+    val fill = colors.action
+    val part by androidx.compose.animation.core.animateFloatAsState(now.progress, label = "sent")
+    val draft = now.draft
+    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(colors.card).border(1.dp, colors.divider, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).pointerInput(Unit) { detectTapGestures { } }
+        .semantics(true) { liveRegion = LiveRegionMode.Polite }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).drawBehind { drawIntoCanvas { paint(it.nativeCanvas, draft.items[0].face, draft.items[0], 1f, size.width, draft.back) } })
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            if (failed) {
+                Label("Your ${draft.name} isn’t shared", size = 15, color = colors.strong, weight = FontWeight.Medium, lines = 1)
+                Label(now.problem, size = 13, color = colors.danger, lines = 2)
+            } else {
+            Label(if (now.stage == Stage.SHARING) "Sharing your ${draft.name}" else "Getting ready to share", size = 15, color = colors.strong, weight = FontWeight.Medium, lines = 1)
+            Spacer(Modifier.padding(top = 8.dp).fillMaxWidth().height(3.dp).clip(androidx.compose.foundation.shape.CircleShape).drawBehind { drawRect(line); drawRect(fill, size = size.copy(width = size.width * part)) })
+            }
+        }
+        if (failed) { Pill("Try again", quiet = true) { now.start() }; Tap(Icons.Dots, "More about this ${draft.name}") { app.show { UnsentSheet(app) } } } else Ring(size = 22.dp)
+    }
+}
+
+/** What to do with a post that Instagram did not take. */
+@Composable
+private fun UnsentSheet(app: App) {
+    val draft = app.outbox.current?.draft ?: return
+    SheetTitle("This ${draft.name} isn’t shared")
+    SheetRow("Open the draft", Icons.Edit) { app.hide(); app.outbox.reopen() }
+    SheetRow("Discard it", Icons.Trash, colors.danger) { app.hide(); app.outbox.clear() }
 }
 
 /** The first moment, before the session answers. It already looks like Home. */

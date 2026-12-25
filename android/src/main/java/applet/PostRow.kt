@@ -83,14 +83,15 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
     val like = { at: Offset -> scope.launch { burst.play(at) }; if (!mark.liked) live.actions.like(post, from) else mark.burst++ }
     val touch = Modifier.pointerInput(post.id, whole) { detectTapGestures(onDoubleTap = { like(it) }, onLongPress = { app.options(post, from) }, onTap = { if (whole) app.media(post, mark.slide) else app.post(post) }) }
         .semantics { onClick("Open") { if (whole) app.media(post, mark.slide) else app.post(post); true } }
+    var names by remember(post.id) { mutableStateOf(false) }
     Column {
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(frame)) {
             val width = constraints.maxWidth
-            if (post.shots.size == 1) Slide(app, post.shots[0], width, touch, false)
+            if (post.shots.size == 1) Slide(app, post.shots[0], width, touch, false, frame, names) { names = !names }
             else if (post.shots.size > 1) {
                 val pager = rememberPagerState(first) { post.shots.size }
                 LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { mark.slide = it; post.shots.getOrNull(it + 1)?.let { next -> app.images.soon(next.url(width), width) } } }
-                HorizontalPager(pager, Modifier.fillMaxSize(), key = { post.shots[it].id }) { page -> Slide(app, post.shots[page], width, touch, whole, "${page + 1} of ${post.shots.size}") }
+                HorizontalPager(pager, Modifier.fillMaxSize(), key = { post.shots[it].id }) { page -> Slide(app, post.shots[page], width, touch, whole, frame, names, "${page + 1} of ${post.shots.size}") { names = !names } }
                 Label("${pager.currentPage + 1}/${post.shots.size}", Modifier.align(Alignment.TopEnd).padding(12.dp).background(Color.Black.copy(.7f), CircleShape).padding(horizontal = 10.dp, vertical = 3.dp).clearAndSetSemantics { }, 13, Color.White, FontWeight.Medium)
             }
             Burst(burst)
@@ -100,12 +101,19 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
 }
 
 @Composable
-private fun Slide(app: App, shot: Shot, width: Int, touch: Modifier, fit: Boolean, count: String = "") {
+private fun Slide(app: App, shot: Shot, width: Int, touch: Modifier, fit: Boolean, frame: Float, names: Boolean, count: String = "", name: () -> Unit) {
     val playback = app.playback
     val film = shot.video.isNotEmpty()
     val what = shot.alt.ifEmpty { if (film) "Video" else "Photo" } + if (count.isEmpty()) "" else ", $count"
     Box(Modifier.fillMaxSize().then(touch)) {
         Picture(shot.url(width), width, Modifier.fillMaxSize(), label = what, fit = fit)
+        if (names && !film) {
+            // A fitted photo is smaller than its frame, and the names keep to the photo.
+            if (fit) Box(Modifier.align(Alignment.Center).fillMaxWidth(minOf(1f, shot.ratio / frame)).fillMaxHeight(minOf(1f, frame / shot.ratio))) { Names(app, shot, shot.ratio) } else Names(app, shot, frame)
+        }
+        if (shot.tags.isNotEmpty()) Box(Modifier.align(Alignment.BottomStart).size(52.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { if (film) app.tagged(shot) else name() }, Alignment.Center) {
+            Icon(Icons.PersonFill, Color.White, Modifier.background(Color.Black.copy(.7f), CircleShape).padding(7.dp), 16.dp, if (names && !film) "Hide who is tagged" else "Show who is tagged")
+        }
         if (!film) return@Box
         val slot = playback.slot(shot.id)
         val active = playback.current == shot.id
@@ -117,7 +125,7 @@ private fun Slide(app: App, shot: Shot, width: Int, touch: Modifier, fit: Boolea
             }
             else -> Icon(Icons.Play, Color.White, Modifier.align(Alignment.Center).background(Color.Black.copy(.6f), CircleShape).padding(16.dp), 28.dp)
         }
-        if (!active && shot.seconds > 0) Label(length(shot.seconds), Modifier.align(Alignment.BottomStart).padding(12.dp).background(Color.Black.copy(.7f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp), 12, Color.White, FontWeight.Medium)
+        if (!active && shot.seconds > 0) Label(length(shot.seconds), Modifier.align(Alignment.BottomStart).padding(start = if (shot.tags.isEmpty()) 12.dp else 56.dp, bottom = if (shot.tags.isEmpty()) 12.dp else 16.dp).background(Color.Black.copy(.7f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp), 12, Color.White, FontWeight.Medium)
     }
 }
 
@@ -205,8 +213,10 @@ fun Heart(mark: Mark, count: Long, quiet: Color, modifier: Modifier = Modifier, 
 private fun Caption(app: App, post: Post, whole: Boolean) {
     if (post.caption.isEmpty()) return
     var open by remember(post.id) { mutableStateOf(whole) }
-    Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, enabled = !open, onClickLabel = "Read more") { open = true }.padding(horizontal = 16.dp)) {
-        Linked(if (open) post.words else post.brief, 16, 23f, lines = if (open) Int.MAX_VALUE else 2) { app.link(it) }
-        if (!open && (post.caption.length > 90 || '\n' in post.caption)) Label("more", size = 14, color = colors.quiet)
+    // A guess until the words are laid out, so that most rows keep their height.
+    var more by remember(post.id) { mutableStateOf(post.caption.length > 90) }
+    Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, enabled = !open && more, onClickLabel = "Read more") { open = true }.padding(horizontal = 16.dp)) {
+        Linked(if (open) post.words else post.brief, 16, 23f, lines = if (open) Int.MAX_VALUE else 2, cut = { if (!open) more = it || post.caption.length > 300 }) { app.link(it) }
+        if (!open && more) Label("more", size = 14, color = colors.quiet)
     }
 }

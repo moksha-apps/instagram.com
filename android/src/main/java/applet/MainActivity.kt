@@ -34,15 +34,19 @@ class MainActivity : ComponentActivity() {
         val appearance = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         app = App(this, appearance, scope)
+        app.picker = Picker(this)
+        scope.launch(Dispatchers.IO) { Export(applicationContext).clear() }
         paint(appearance.palette(night))
         val root = FrameLayout(this)
-        setContentView(root)
+        // The desktop page lies under everything, where it is laid out and never seen.
+        val floor = FrameLayout(this)
+        setContentView(FrameLayout(this).apply { addView(floor); addView(root) })
         val screen = ComposeView(this).apply {
             // Opening the session moves this view. Its pages must survive that.
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 val palette = appearance.palette(night)
-                val dark = app.visits.run { if (top.clear) stack.getOrNull(stack.lastIndex - 1)?.dark == true else top.dark } && app.live?.account?.phase == Phase.READY
+                val dark = app.visits.run { top.dark || top.clear && stack.getOrNull(stack.lastIndex - 1)?.dark == true } && app.live?.account?.phase == Phase.READY
                 LaunchedEffect(palette, dark) { paint(palette, dark) }
                 Themed(palette) { CompositionLocalProvider(LocalImages provides app.images) { Shell(app, ::recreate) } }
             }
@@ -56,7 +60,7 @@ class MainActivity : ComponentActivity() {
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE)
                 session = opened
                 root.removeAllViews()
-                val live = app.begin(opened)
+                val live = app.begin(opened, floor)
                 opened.onSignal { signal -> scope.launch { react(live, signal) } }
                 opened.mount(PRIMARY, root, screen, app.palette.page.argb()) { }
                 opened.failure.collect { if (it != null) app.end() }
@@ -70,8 +74,8 @@ class MainActivity : ComponentActivity() {
 
     private fun react(live: Live, signal: SessionSignal) {
         when (signal) {
-            is SessionSignal.Account -> if (!signal.verified) live.account.lost()
-            is SessionSignal.Website -> {
+            is SessionSignal.Account -> if (signal.context == PRIMARY && !signal.verified) live.account.lost()
+            is SessionSignal.Website -> if (signal.context == PRIMARY) {
                 app.away = signal.visible
                 live.account.visiting = signal.visible
                 if (signal.visible) app.playback.stop()

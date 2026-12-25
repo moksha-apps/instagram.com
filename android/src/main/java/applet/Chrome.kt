@@ -134,16 +134,14 @@ fun ToastHost(app: App) {
     }
     val toast = last ?: return
     Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp, start = 24.dp, end = 24.dp), Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 340.dp).width(IntrinsicSize.Max).graphicsLayer { alpha = shown.value; translationY = (shown.value - 1f) * 40.dp.toPx() }
-            .clip(RoundedCornerShape(12.dp)).background(colors.strong).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite }.padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                toast.glyph?.let { Icon(it, colors.page, Modifier.padding(end = 10.dp), 20.dp) }
-                Label(toast.text, Modifier.weight(1f, false), 15, colors.page, FontWeight.Medium)
-            }
+        Row(Modifier.widthIn(max = 400.dp).graphicsLayer { alpha = shown.value; translationY = (shown.value - 1f) * 40.dp.toPx() }
+            .clip(RoundedCornerShape(12.dp)).background(colors.strong).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite }
+            .heightIn(min = 48.dp).padding(start = 16.dp, end = if (toast.action == null) 16.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            toast.glyph?.let { Icon(it, colors.page, Modifier.padding(end = 10.dp), 20.dp) }
+            Label(toast.text, Modifier.weight(1f, false).padding(vertical = 12.dp), 15, colors.page, FontWeight.Medium)
             toast.action?.let { action ->
-                Box(Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 36.dp).clip(RoundedCornerShape(10.dp)).background(colors.page.copy(alpha = .16f))
-                    .clickable(role = Role.Button) { app.quiet(toast); toast.run() }.padding(horizontal = 24.dp), Alignment.Center) {
+                Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button) { app.quiet(toast); toast.run() }.padding(horizontal = 12.dp), Alignment.Center) {
                     Label(action, size = 15, color = colors.page, weight = FontWeight.Bold, lines = 1)
                 }
             }

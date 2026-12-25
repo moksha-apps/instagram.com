@@ -140,10 +140,10 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
         web.at(place) { submit(command, target, args) } ?: Outcome.FAILED
 
     /** Sends one write once. Its identity is stored first, so a restart can still learn how it ended. */
-    suspend fun submit(command: String, target: String, args: JSONObject): Outcome {
+    suspend fun submit(command: String, target: String, args: JSONObject, context: String = PRIMARY): Outcome {
         val owner = account.self?.id ?: return Outcome.FAILED
-        val before = revision(command, target).ifEmpty { return Outcome.FAILED }
-        val identity = Submission(PRIMARY, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
+        val before = baseline(command, target, context).ifEmpty { return Outcome.FAILED }
+        val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
         if (!journal.open(owner, identity)) return Outcome.FAILED
         val status = try { session.perform(identity, args.put("owner", owner), Json).await().status } catch (_: ClientFailure) { "uncertain" }
         val outcome = when (status) {
@@ -181,9 +181,18 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
         return status == "confirmed"
     }
 
+    /** [revision], asked again while the page is busy or proving its account. Nothing was sent yet, so this repeats nothing. */
+    private suspend fun baseline(command: String, target: String, context: String): String {
+        repeat(3) {
+            revision(command, target, context).ifEmpty { null }?.let { return it }
+            delay(500)
+        }
+        return ""
+    }
+
     /** The evidence for [target] now: a write's last answer, or what an area's `views` says. Empty when unknown. */
-    suspend fun revision(command: String, target: String): String =
-        try { session.actionRevision(PRIMARY, command, target) } catch (_: ClientFailure) { "" }
+    suspend fun revision(command: String, target: String, context: String = PRIMARY): String =
+        try { session.actionRevision(context, command, target) } catch (_: ClientFailure) { "" }
 
     /** Asks the website for the next part of a list. A chat grows at its other end, with a [command] of its own. */
     fun more(listing: Listing, place: Place, command: String = "loadMore", args: () -> JSONObject = { JSONObject() }) {

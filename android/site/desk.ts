@@ -1,0 +1,194 @@
+import { readBatch, type Command, type CommandContext, type NetResponse, type PageRuntime, type Step } from "@moksha/page";
+import { mark, settled, type Call } from "./evidence.ts";
+import { viewer } from "./identity.ts";
+import { question } from "./network.ts";
+import { list, text, type Json } from "./values.ts";
+
+/** The second page is laid out for a desktop. It carries out one piece of work and never feeds a screen. */
+export const isDesk = () => !/Android/.test(navigator.userAgent);
+
+/** What the applet may know of a post on its way out: the places found for it, and how far its files are. */
+interface Upload { query: string; places: Json[]; stage: "" | "sharing" | "done" | "failed"; at: "" | "open" | "crop" | "edit" | "last"; speech: boolean; sent: number; id: string; code: string }
+let upload: Upload = { query: "", places: [], stage: "", at: "", speech: false, sent: 0, id: "", code: "" };
+let publish = () => {};
+const tell = (change: Partial<Upload>) => { upload = { ...upload, ...change }; publish(); };
+
+export function startDesk(page: PageRuntime) {
+  page.net.block({ types: ["media", "font"] });
+  publish = () => page.feed("upload").set({ ...upload });
+  page.net.tap(["/graphql", "/api/v1/media/configure", "/rupload_ig"], response => {
+    try { read(response); } catch (error) { console.warn("Instagram: an answer did not read", error); }
+  }, { requestBody: true });
+  let phase = "";
+  const look = () => {
+    // A failed upload gets no last answer, only these words in the composer.
+    if (upload.stage === "sharing" && [...page.document.querySelectorAll('[role="dialog"]')].some(box => /couldn.t be shared|something went wrong/i.test(box.textContent ?? ""))) tell({ stage: "failed" });
+    // How far the composer is, for a step whose own time ran out before the page got there.
+    const at = shows(page.document, CROP) ? "crop" : shows(page.document, EDIT) ? "edit" : shows(page.document, CAPTION) ? "last" : shows(page.document, FILES) ? "open" : "";
+    // Only some films get words written down by Instagram. Those have a part of their own in the composer.
+    const speech = at === "last" && [...page.document.querySelectorAll(`${LAST} [role="button"], ${LAST} button`)].some(button => button.textContent?.trim() === "Accessibility");
+    if (at !== upload.at || speech !== upload.speech) tell({ at, speech });
+    const current = viewer(page.document);
+    const next = current ? "ready" : current === false ? "signin" : "pending";
+    if (next === phase) return;
+    page.feed("deskSession").set({ phase: phase = next });
+    if (current) publish();
+  };
+  const batch = readBatch(look, 120, 400);
+  const observer = new MutationObserver(() => batch.schedule());
+  page.onDocument(() => {
+    look();
+    observer.observe(page.document.body, { childList: true, subtree: true });
+  });
+}
+
+function read(response: NetResponse) {
+  const path = new URL(response.url, location.origin).pathname;
+  const reply: Json | null = (() => { try { return JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { return null; } })();
+  if (path.startsWith("/rupload_ig")) {
+    if (upload.stage === "sharing" && reply?.upload_id) tell({ sent: upload.sent + 1 });
+    return;
+  }
+  if (path.startsWith("/api/v1/media/configure")) {
+    const media = reply?.media ?? reply?.payload?.media;
+    if (media) return tell({ stage: "done", id: text(media.pk ?? media.id).split("_")[0], code: text(media.code) });
+    // Instagram answers 202 while it still works on a film, and is then asked again.
+    if (reply?.payload?.statusCode !== 202 && response.status < 500) tell({ stage: "failed" });
+    return;
+  }
+  const { name, variables } = question(response.requestBody);
+  if (name !== "PolarisAPILocationSearchQuery") return;
+  tell({
+    query: text((variables.request as Json)?.search_query, 100),
+    places: list((reply?.data as Json)?.ig_place_search?.meta_places).slice(0, 25).map(one => ({ id: text(one.id), name: text(one.name, 120), note: text(one.subtitle, 160) })).filter(one => one.id && one.name),
+  });
+}
+
+const FILES = '[role="dialog"] input[type="file"]';
+const CROP = '[role="dialog"][aria-label="Crop"]';
+const EDIT = '[role="dialog"][aria-label="Edit"]';
+const LAST = '[role="dialog"][aria-label="Create new post"]';
+const CAPTION = `${LAST} [role="textbox"][contenteditable="true"]`;
+const PLACE = 'input[name="creation-location-input"]';
+const MATES = 'input[name="creation-collaborator-input"]';
+const SOON = { timeoutMs: 6_000 };
+
+const press = (css: string, more: object = {}): Step => ({ op: "click", target: { css }, ...SOON, ...more });
+const word = (within: string, text: string): Step => ({ op: "click", target: { css: `${within} [role="button"], ${within} button`, text, exact: true }, ...SOON });
+/** Instagram looks for places and people only while the field is in use. */
+const enter = (css: string, value: string): Step[] => [{ op: "focus", target: { css }, ...SOON }, { op: "fill", target: { css }, value, ...SOON }];
+/** Some icons sit in a button inside another button, and only the inner one answers. */
+const icon = (within: string, label: string) => `${within} button:has(svg[aria-label="${label}"]), ${within} [role="button"]:not(:has(button)):has(svg[aria-label="${label}"])`;
+
+/**
+ * Everything up to Share stays inside this page, so a step counts as done as soon as the page shows its result.
+ * A step may be asked for again when its time ran out. When its result is there by then, it only has to say so.
+ */
+const work = (args: Call, steps: Step[], done: () => boolean, again = done) => ({
+  steps: again() ? [{ op: "scroll", target: { css: '[role="dialog"]' }, to: "intoView" } as Step] : steps,
+  until: () => { if (!done()) return false; mark(args); return settled(args.submissionId); },
+  deadlineMs: 14_000,
+});
+
+const shows = (doc: Document, css: string) => !!doc.querySelector(css);
+const lines = (value: string) => value.replace(/\u00a0/g, " ").replace(/\n+/g, "\n").trim();
+/** Instagram draws what it found in a box of its own, outside the composer. */
+const found = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')];
+const first = (element: Element) => (element as HTMLElement).innerText.split("\n")[0]!.trim();
+
+export const desk: Record<string, Command<any>> = {
+  /** Opens Instagram's own composer. */
+  deskOpen: ({ document }: CommandContext, args: Call) => {
+    tell({ query: "", places: [], stage: "", speech: false, sent: 0, id: "", code: "" });
+    return work(args, [press('a:has(svg[aria-label="New post"]), a:has(svg[aria-label="Post"])', { timeoutMs: 10_000 })], () => shows(document, FILES));
+  },
+
+  deskAttach: ({ document }: CommandContext, args: Call & { files: string[] }) =>
+    work(args, [{ op: "attachFiles", target: { css: FILES }, files: args.files, ...SOON }], () => shows(document, CROP)),
+
+  /** The files already have their final shape, so Instagram is told to leave it alone. */
+  deskCrop: ({ document }: CommandContext, args: Call) => {
+    const note = [...document.querySelectorAll('[role="dialog"] button')].some(button => button.textContent?.trim() === "OK");
+    return work(args, [
+      ...(note ? [word('[role="dialog"]', "OK")] : []),
+      press(icon(CROP, "Select crop")), press(icon(CROP, "Photo outline icon")), word(CROP, "Next"),
+    ], () => shows(document, EDIT));
+  },
+
+  /** A still of the applet's choice stands for the film. */
+  deskCover: ({ document }: CommandContext, args: Call & { file: string }) => {
+    let waited = 0;
+    return work(args, [{ op: "attachFiles", target: { css: `${EDIT} form input[type="file"]` }, files: [args.file], ...SOON }], () => shows(document, EDIT) && ++waited > 4, () => false);
+  },
+
+  deskNext: ({ document }: CommandContext, args: Call) => work(args, [word(EDIT, "Next")], () => shows(document, CAPTION)),
+
+  /** The editor keeps the words only once it is left, and what it then holds must be what was written. */
+  deskCaption: ({ document }: CommandContext, args: Call & { text: string }) => work(args, [
+    { op: "press", target: { css: CAPTION }, key: "a", modifiers: ["Control"], ...SOON },
+    { op: "type", target: { css: CAPTION }, text: args.text },
+    { op: "blur", target: { css: CAPTION } },
+  ], () => lines(document.querySelector<HTMLElement>(CAPTION)?.innerText ?? "") === lines(args.text)),
+
+  deskPlaces: ({ document }: CommandContext, args: Call & { query: string }) => {
+    const chosen = document.querySelector<HTMLInputElement>(PLACE)?.disabled;
+    return work(args, [...(chosen ? [press(`${LAST} div:has(> ${PLACE}) button:has(svg[aria-label="Close"]), ${LAST} label:has(${PLACE}) button:has(svg[aria-label="Close"])`)] : []),
+      ...enter(PLACE, args.query)], () => upload.query === args.query && (!upload.places.length || found().some(button => first(button) === upload.places[0]!.name)));
+  },
+
+  deskPlace: ({ document }: CommandContext, args: Call & { name: string; note: string }) => {
+    const set = () => document.querySelector<HTMLInputElement>(PLACE)?.value === args.name && !!document.querySelector<HTMLInputElement>(PLACE)?.disabled;
+    const row = found().find(button => first(button) === args.name && button.innerText.includes(args.note));
+    if (row) row.dataset.place = "wanted";
+    else if (!set()) throw new Error("The place is not in the list");
+    return work(args, [press('[role="dialog"] button[data-place="wanted"]')], set);
+  },
+
+  /** Asks one more person to share the post as its author. */
+  deskInvite: ({ document }: CommandContext, args: Call & { handle: string }) => {
+    const row = () => [...document.querySelectorAll('[role="dialog"] button')].find(button => first(button) === args.handle);
+    return work(args, [
+      ...enter(MATES, args.handle),
+      { op: "click", target: { css: "button :is(span, div)", text: args.handle, exact: true }, ...SOON },
+    ], () => !!row()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked);
+  },
+  deskInvited: ({ document }: CommandContext, args: Call) => work(args, [word('[role="dialog"]', "Done")], () => !!document.querySelector<HTMLInputElement>(MATES)?.value),
+
+  /** Names one person at a point of the photo that is shown, after moving on by [turns] photos. */
+  deskTag: ({ document }: CommandContext, args: Call & { turns: number; x: number; y: number; handle: string }) => {
+    const field = 'input[name="userSearchInput"]';
+    return work(args, [
+      ...Array.from({ length: Math.min(19, args.turns) }, () => press(icon(LAST, "Right chevron"))),
+      { op: "click", target: { css: `${LAST} button[aria-label="Tag people"]` }, gesture: "mouse", at: { x: args.x, y: args.y }, ...SOON },
+      ...enter(field, args.handle),
+      { op: "click", target: { css: "button :is(span, div)", text: args.handle, exact: true }, ...SOON },
+    ], () => !shows(document, field), () => false);
+  },
+
+  /** What the photos show, in their order, for people who cannot see them. */
+  deskAlt: ({ document }: CommandContext, args: Call & { texts: string[] }) => {
+    const css = `${LAST} input[name^="alt-text-"]`;
+    return work(args, [
+      ...(shows(document, css) ? [] : [word(LAST, "Accessibility")]),
+      ...args.texts.flatMap((value, nth): Step[] => value ? [{ op: "fill", target: { css, nth }, value, ...SOON }] : []),
+    ], () => { const fields = document.querySelectorAll<HTMLInputElement>(css); return args.texts.every((value, nth) => !value || fields[nth]?.value === value); });
+  },
+
+  /** Turns on the switches with these names, opening [part] first when they are not drawn yet. */
+  deskSwitches: ({ document }: CommandContext, args: Call & { part: string; names: string[] }) => {
+    const css = (name: string) => `${LAST} input[role="switch"][aria-label="${CSS.escape(name).replace(/\\ /g, " ")}"]`;
+    const off = args.names.filter(name => !document.querySelector<HTMLInputElement>(css(name))?.checked);
+    return work(args, [
+      ...(args.part && args.names.some(name => !shows(document, css(name))) ? [word(LAST, args.part)] : []),
+      ...off.map(name => press(css(name), { force: true })),
+    ], () => args.names.every(name => document.querySelector<HTMLInputElement>(css(name))?.checked));
+  },
+
+  /** Sends it. The press is recorded at once, because sending takes longer than any command may. */
+  deskShare: (_: CommandContext, args: Call) => ({
+    steps: [word(LAST, "Share")],
+    guard: () => { tell({ stage: "sharing", sent: 0 }); mark(args); return true; },
+    until: () => settled(args.submissionId),
+    deadlineMs: 14_000,
+  }),
+};

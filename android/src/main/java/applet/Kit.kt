@@ -94,7 +94,7 @@ fun style(size: Int, color: Color, weight: FontWeight = FontWeight.Normal, align
 
 /** Text whose links react. A touch anywhere else belongs to whatever holds the text. */
 @Composable
-fun Linked(words: Words, size: Int, height: Float, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE, open: ((Span) -> Unit)? = null) {
+fun Linked(words: Words, size: Int, height: Float, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE, cut: ((Boolean) -> Unit)? = null, open: ((Span) -> Unit)? = null) {
     val laid = remember { arrayOfNulls<TextLayoutResult>(1) }
     val links = open != null && words.spans.any { it.to.isNotEmpty() }
     val text: AnnotatedString = words.styled(colors.link)
@@ -108,7 +108,7 @@ fun Linked(words: Words, size: Int, height: Float, modifier: Modifier = Modifier
             down.consume()
             waitForUpOrCancellation()?.let { it.consume(); open(span) }
         }
-    }, style = style(size, colors.text, height = height), maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { laid[0] = it })
+    }, style = style(size, colors.text, height = height), maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { laid[0] = it; cut?.invoke(it.hasVisualOverflow) })
 }
 
 @Composable
@@ -145,14 +145,14 @@ fun Blank(title: String, detail: String = "", modifier: Modifier = Modifier, act
 
 /** A line, or a few, to type in. The words live in [text], so they stay when the page is left and seen again. */
 @Composable
-fun Typing(text: TextFieldState, hint: String, modifier: Modifier = Modifier, lines: Int = 1, action: ImeAction = ImeAction.Default, focus: FocusRequester? = null, enabled: Boolean = true, size: Int = 16, send: () -> Unit = {}) {
+fun Typing(text: TextFieldState, hint: String, modifier: Modifier = Modifier, lines: Int = 1, action: ImeAction = ImeAction.Default, focus: FocusRequester? = null, enabled: Boolean = true, size: Int = 16, top: Boolean = false, send: () -> Unit = {}) {
     val empty by remember(text) { derivedStateOf { text.text.isEmpty() } }
     BasicTextField(text, modifier.then(if (focus == null) Modifier else Modifier.focusRequester(focus)).semantics { contentDescription = hint }, enabled,
         textStyle = style(size, colors.text, height = size * 1.4f), cursorBrush = SolidColor(colors.action),
         lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(1, lines),
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences.takeIf { lines > 1 } ?: KeyboardCapitalization.None, imeAction = action),
         onKeyboardAction = if (action == ImeAction.Default) null else KeyboardActionHandler { send() },
-        decorator = { field -> Box(contentAlignment = Alignment.CenterStart) { if (empty) Label(hint, size = size, color = colors.quiet, lines = 1, height = size * 1.4f); field() } })
+        decorator = { field -> Box(contentAlignment = if (top) Alignment.TopStart else Alignment.CenterStart) { if (empty) Label(hint, size = size, color = colors.quiet, lines = 1, height = size * 1.4f); field() } })
 }
 
 /** The turning ring, about 26 dp wide. It turns while drawing only, so nothing is laid out again. */

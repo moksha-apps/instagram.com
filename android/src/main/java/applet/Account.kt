@@ -39,6 +39,8 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     private var count = 0L
     private val proving = Mutex()
     private var profile: Job? = null
+    /** How often in a row the person on screen could not be proven again. */
+    private var misses = 0
 
     /** The applet itself is moving the page. A lost proof is expected and is taken again at the end of the move. */
     var moving = false
@@ -61,7 +63,8 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         }
         scope.launch {
             delay(20_000)
-            if (phase == Phase.STARTING) phase = Phase.STUCK
+            // A first load that broke off mostly works the second time.
+            if (phase == Phase.STARTING) retry()
         }
     }
 
@@ -89,9 +92,13 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
             null
         }
         if (found == null) {
-            if (phase == Phase.READY && !visiting) phase = Phase.STUCK
+            if (phase == Phase.READY && !visiting) {
+                // What is on screen stays there while a busy phone catches up. Only covered rows need an answer now.
+                if (covered || ++misses > 2) phase = Phase.STUCK else scope.launch { delay(1_000); prove() }
+            }
             return false
         }
+        misses = 0
         val before = self
         if (before != null && before.id != found.id) forget()
         self = found
@@ -129,6 +136,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     }
 
     fun retry() {
+        misses = 0
         phase = if (self == null) Phase.STARTING else Phase.READY
         scope.launch {
             // The page itself may never have loaded, and then asking it again would never help.
