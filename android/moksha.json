@@ -371,6 +371,12 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "deleteStory": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "deskUnplace": {
       "context": "desk",
       "actionClass": "toggle",

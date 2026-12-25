@@ -39,3 +39,7 @@ Each entry gives the date, the choice, what else was considered, why, and what f
 **Accepting or declining message requests opens the website.** No request was available to prove the buttons with.
 
 **A reply can become an ordinary comment.** Instagram's website sends the number of the answered comment as a JavaScript number, which rounds its last digits. When that changes the number, Instagram does not find the comment and keeps the reply without its place. The applet cannot change the request. It shows the reply where Instagram put it once the list is read again.
+
+**Insights in place of viewers.** Neither the phone page nor the desktop page of Instagram says who watched a story. The applet therefore offers the site's insights for the slide and promises no list of viewers.
+
+**The website leaves a photo story as soon as it is reported as seen.** Instagram's page plays on by itself after five seconds and would report slides, and then other people's stories, that the reader never saw. It cannot be paused, so the applet takes it back to the page below. It returns for a like, a reply or a deletion.

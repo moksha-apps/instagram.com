@@ -95,8 +95,8 @@ class WebPage(private val session: Session, private val account: Account, privat
         account.moving = true
         try {
             if (stale.remove(path)) return recover(path)
-            // Each step back is a move of its own, so a place far behind is gone to again instead.
-            while (trail.size > 1 && trail.last() != path && trail.lastIndexOf(path) >= maxOf(0, trail.size - 3)) {
+            // Each step back is a move of its own, so a place far behind is gone to again instead. The way back from a story leads past its first address, which would show the next slide.
+            while (!trail.last().startsWith("/stories/") && trail.size > 1 && trail.last() != path && trail.lastIndexOf(path) >= maxOf(0, trail.size - 3)) {
                 trail.removeLast()
                 if (!session.openPath(PRIMARY, trail.last(), back = true)) return recover(path)
             }

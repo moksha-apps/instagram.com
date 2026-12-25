@@ -40,7 +40,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** Something on a slide that leads somewhere. Its place is a part of the picture, from its middle, or nothing. */
@@ -196,6 +198,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                     val seen = maxOf(reel.seen, live.feeds.looked.seen[reel.place.list.substringAfter(':')] ?: 0)
                     slides.indexOfFirst { it.at > seen }.coerceAtLeast(0)
                 }
+                if (slides.isNotEmpty() && reel.spot > slides.lastIndex) reel.spot = slides.lastIndex
             }
         }
         val slide = slides.getOrNull(reel.spot.coerceIn(0, slides.lastIndex.coerceAtLeast(0)))
@@ -208,7 +211,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         // Gone since the ring was drawn. The next person's story follows.
         LaunchedEffect(active, front, listing.known, slide == null) {
             if (!active || !front || !listing.known || slide != null || listing.problem.isNotEmpty()) return@LaunchedEffect
-            app.tell("${reel.name}’s story is no longer available")
+            if (reel.handle != live.account.self?.handle) app.tell("${reel.name}’s story is no longer available")
             delay(400)
             next(app, reel, 0)
         }
@@ -269,12 +272,20 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             LaunchedEffect(slide.id, active, ready) {
                 if (!active || !ready) return@LaunchedEffect
                 if (!reel.highlight) live.feeds.looked.see(reel.place.list.substringAfter(':'), slide.at)
-                where = place
+                // Only the first slide of a highlight has an address.
+                if (!reel.highlight || slide === slides.first()) where = place
                 // Only what the same person shows next. The next person's story would count as seen.
                 slides.getOrNull(slides.indexOf(slide) + 1)?.let { next ->
                     app.images.soon(next.shot.url(width), width)
                     if (next.film) playback.prepare(next.shot.id, next.shot.video)
                 }
+                // The website plays on by itself after a photo and would report slides nobody has seen. Films are kept from it, so there it stands still.
+                if (slide.film || where != place) return@LaunchedEffect
+                val since = System.currentTimeMillis()
+                val receipt = live.feeds.info("seen")
+                while (live.web.path != place.path) delay(100)
+                withTimeoutOrNull(4_000) { snapshotFlow { receipt.value }.first { it != null && it.optString("id") == slide.id && it.optLong("at") >= since } }
+                where = app.visits.stack.getOrNull(app.visits.stack.lastIndex - 1)?.place?.takeIf { !it.desk } ?: Site.home
             }
             LaunchedEffect(slide.id, active, still || !ready, again) {
                 if (!active || still || !ready) return@LaunchedEffect
@@ -420,7 +431,15 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         if (reel.handle.isNotEmpty()) SheetRow("Go to profile", Icons.PersonFill) { app.hide(); app.person(reel.handle) }
         if (!slide.noShare) SheetRow("Share", Icons.Share) { app.send(place) }
         SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
-        if (reel.handle == live.account.self?.handle) SheetRow("Viewers and more on Instagram", Icons.Eye) { app.reveal(place, "Your story") }
+        if (reel.handle == live.account.self?.handle) {
+            if (!reel.highlight) SheetRow("Insights on Instagram", Icons.Eye) { app.reveal(Site.insights(slide.id), "Insights") }
+            SheetRow("Open on Instagram", Icons.Globe) { app.reveal(place, "Your story") }
+            if (!reel.highlight) SheetRow("Delete story", Icons.Trash, colors.danger) {
+                app.ask("Delete this ${if (slide.film) "video" else "photo"} from your story?", "It is removed for everyone who could see it.", "Delete") { live.actions.scope.launch {
+                    if (app.remove(live, "deleteStory", slide.id, JSONObject().put("id", slide.id), place) { app.reveal(place, "Your story") }) live.web.outdate(reel.place)
+                } }
+            }
+        }
         else {
             if (reel.highlight) SheetRow("Open on Instagram", Icons.Globe) { app.reveal(place, reel.name) }
             SheetRow("Mute or report on Instagram", Icons.Flag, colors.danger) { app.reveal(place, reel.name) }
@@ -453,7 +472,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                     if (written) Box(Modifier.heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { val text = field.text.trim().toString(); field.clearText(); unfocus(); answer(app, live, slide, place, text, field) }
                         .padding(horizontal = 12.dp), Alignment.Center) { Label("Send", size = 15, color = colors.action, weight = FontWeight.Bold) }
                 } else {
-                    if (own) Pill("Viewers", Modifier.padding(start = 8.dp), quiet = true) { app.reveal(place, "Your story") }
+                    if (own && !reel.highlight) Pill("Insights", Modifier.padding(start = 8.dp), quiet = true) { app.reveal(Site.insights(slide.id), "Insights") }
                     if (lead != null) Go(lead, Modifier.padding(start = 8.dp)) { app.go(lead) }
                     Spacer(Modifier.weight(1f))
                 }

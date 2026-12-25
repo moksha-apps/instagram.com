@@ -190,6 +190,7 @@ export const handlers: Record<string, Handler> = {
     ].filter(item => item.row).sort((a, b) => a.at - b.at).map(item => item.row as Row);
     accept(`search:${query}`, { rows: found, append: false, more: false });
   },
+  xdt_api__v1__create__delete: (value, asked) => info("gone", { id: id(asked.variables.mediaId), ok: value.did_delete === true, at: Date.now() }),
   xdt_fbsearch__top_serp_graphql: (value, asked) => connection(results(asked), value, asked, posts(nodes(value).flatMap(node => list(node.items)).map(item => item.media ?? item))),
 };
 

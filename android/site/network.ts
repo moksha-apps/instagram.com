@@ -5,7 +5,7 @@ import { settle } from "./evidence.ts";
 import { UPLOADS, uploaded } from "./tray.ts";
 import { failedList, handlers, rest, type Asked } from "./replies.ts";
 import { info, reject } from "./store.ts";
-import type { Json } from "./values.ts";
+import { id, type Json } from "./values.ts";
 
 /** The name and the variables of a question. Instagram sends both in a form. */
 export function question(body = ""): { name: string; variables: Json } {
@@ -28,9 +28,10 @@ function read(response: NetResponse) {
   if (response.status === 200) try { reply = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
   settle(name, variables, response, reply);
   if (/Mutation$/.test(name)) {
+    if (/StoriesV\d+SeenMutation$/.test(name)) info("seen", { id: id(variables.reelMediaId), at: Date.now() });
     directWrote(name, variables, reply);
     // The other answers to a change hold only parts of what they changed.
-    for (const field of ["xig_comment_create", "xig_web_set_profile_picture"]) if (reply?.data?.[field]) dispatch({ [field]: reply.data[field] }, asked);
+    for (const field of ["xig_comment_create", "xig_web_set_profile_picture", "xdt_api__v1__create__delete"]) if (reply?.data?.[field]) dispatch({ [field]: reply.data[field] }, asked);
     return;
   }
   if (!reply || reply.errors && !reply.data) {

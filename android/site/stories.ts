@@ -68,6 +68,7 @@ export function readStories(reels: Json[], variables: Json) {
 
 export const failedStory = (variables: Json) => { const [first] = storiesAsked(variables); return first ? listOf(first) : ""; };
 
+const OPTIONS = '[role="dialog"][aria-label="Story options"]';
 const FIELD = 'textarea[placeholder]:not([placeholder=""])';
 const at = (doc: Document, slide: string) => new RegExp(`^/stories/[\\w.]+/${slide}/`).test(doc.location.pathname);
 
@@ -82,6 +83,27 @@ export const stories: Record<string, Command<any>> = {
         const now = storyHeart(document, args.id);
         if (!element || now?.element !== element || now.on === args.on) return false;
         begin({ ...pick(args), question: args.on ? /StoriesV\d+Like\w*LikeMutation$/ : /StoriesV\d+Like\w*UnlikeMutation$/, names: variables => JSON.stringify(variables).includes(args.id) });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 14_000,
+    };
+  },
+
+  /** The website asks once more, and only that second press deletes. It then goes to another slide, which may end this command unheard. */
+  deleteStory: ({ document }: CommandContext, args: Call & { id: string }) => {
+    if (!at(document, args.id)) throw new Error("The story is not on the page");
+    return {
+      steps: [
+        ...document.querySelector(OPTIONS) ? [] : [{ op: "click", target: { css: '[role="button"][aria-label="Menu"], [role="button"]:has([aria-label="Menu"])' } }],
+        { op: "click", target: { css: `${OPTIONS} [role="button"]`, text: "Delete", exact: true }, timeoutMs: 6_000 },
+        { op: "click", target: { css: '[role="dialog"] button', text: "Delete", exact: true }, timeoutMs: 6_000 },
+      ],
+      guard: (element: Element | null) => {
+        if (!at(document, args.id)) return false;
+        if (element?.tagName === "BUTTON" && element.textContent?.trim() === "Delete") begin({
+          ...pick(args), question: /StoriesV\d+DeleteMediaMutation$/, names: variables => variables.mediaId === args.id, proof: reply => reply.data?.xdt_api__v1__create__delete?.did_delete === true,
+        });
         return true;
       },
       until: () => settled(args.submissionId),

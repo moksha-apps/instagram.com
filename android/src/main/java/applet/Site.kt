@@ -89,6 +89,12 @@ object Site {
         return Place("/stories/$handle/", "story:$id")
     }
 
+    /** How often one of the reader's own stories was seen. Instagram's website does not say by whom. */
+    fun insights(slide: String): Place {
+        require(number.matches(slide))
+        return Place("/insights/media/$slide/")
+    }
+
     /** One slide of a story. Being there tells its owner that it was seen. */
     fun slide(handle: String, id: String, slide: String): Place {
         require(number.matches(slide))

@@ -43,21 +43,27 @@ private suspend fun Actions.ask(post: Post, command: String, on: Boolean): Outco
     return send().takeIf { it != Outcome.FAILED } ?: send()
 }
 
-/** Instagram leaves the page once a post is deleted, so its own answer counts too, not only the end of the command. */
 private suspend fun App.delete(live: Live, post: Post) {
-    live.feeds.drop(GONE)
-    val since = System.currentTimeMillis()
-    tell("Deleting")
-    val result = live.actions.write("ownDelete", "ownDelete ${post.id}", JSONObject().put("id", post.id).put("code", post.code), Site.post(post.code))
-    val gone = result == Outcome.DONE || withTimeoutOrNull(if (result == Outcome.FAILED) 1_500 else 15_000) {
-        snapshotFlow { live.feeds.info(GONE).value }.first { it != null && it.optString("id") == post.id && it.optLong("at") >= since }
-    }?.optBoolean("ok") == true
-    if (!gone) return if (result == Outcome.FAILED) tell("Couldn’t delete it") else tell("Instagram didn’t confirm that it is deleted", "Check on Instagram") { reveal(Site.post(post.code), "Post") }
-    live.feeds.erase(post.id)
+    val place = Site.post(post.code)
+    if (!remove(live, "ownDelete", post.id, JSONObject().put("id", post.id).put("code", post.code), place) { reveal(place, "Post") }) return
     live.web.outdate(Site.profile(post.author.handle))
     if (visits.top.key == "post:${post.code}") visits.pop()
     live.web.returned()
-    tell("Deleted", glyph = Icons.Check)
+}
+
+/** Instagram leaves the page once something is deleted, so its own answer counts too, not only the end of the command. */
+suspend fun App.remove(live: Live, command: String, id: String, args: JSONObject, place: Place, look: () -> Unit): Boolean {
+    live.feeds.drop(GONE)
+    val since = System.currentTimeMillis()
+    tell("Deleting…")
+    val result = live.actions.write(command, "$command $id", args, place)
+    val gone = result == Outcome.DONE || withTimeoutOrNull(if (result == Outcome.FAILED) 1_500 else 15_000) {
+        snapshotFlow { live.feeds.info(GONE).value }.first { it != null && it.optString("id") == id && it.optLong("at") >= since }
+    }?.optBoolean("ok") == true
+    if (gone) { live.feeds.erase(id); tell("Deleted", glyph = Icons.Check) }
+    else if (result == Outcome.FAILED) tell("Couldn’t delete it")
+    else tell("Instagram didn’t confirm that it is deleted", "Check on Instagram", run = look)
+    return gone
 }
 
 private const val GONE = "gone"
