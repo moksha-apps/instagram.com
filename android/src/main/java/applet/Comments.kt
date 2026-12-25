@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -204,14 +205,17 @@ class CommentsScreen(private val post: Post) : Screen {
         }
     }
 
+    /** The caption, cut to three lines so that a long one does not push every comment off the panel. */
     @Composable
     private fun Written(app: App, post: Post) {
         val edge = colors.divider
+        var open by rememberSaveable { mutableStateOf(false) }
+        var more by remember { mutableStateOf(post.caption.length > 130) }
         Row(Modifier.fillMaxWidth().drawBehind { drawRect(edge, androidx.compose.ui.geometry.Offset(0f, size.height - 1f), size.copy(height = 1f)) }.padding(16.dp)) {
             Avatar(post.author.avatar, 36.dp, Modifier.clickable { app.person(post.author.handle) })
-            Column(Modifier.padding(start = 12.dp)) {
-                Linked(post.words, 15, 21f) { app.link(it) }
-                Label(ago(post.at), Modifier.padding(top = 4.dp), 13, colors.quiet)
+            Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, enabled = !open && more, onClickLabel = "Read more") { open = true }.padding(start = 12.dp)) {
+                Linked(post.words, 15, 21f, lines = if (open) Int.MAX_VALUE else 3, cut = { if (!open) more = it }) { app.link(it) }
+                Label(ago(post.at) + if (!open && more) " · more" else "", Modifier.padding(top = 4.dp), 13, colors.quiet)
             }
         }
     }
