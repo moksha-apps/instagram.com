@@ -29,6 +29,9 @@ fun App.share(post: Post) = open(ShareScreen(Shared(post), visits.top.place?.tak
 /** The reels made with a sound. A sound without a number has no page. */
 fun App.sound(sound: Sound) { if (Site.hasSound(sound.id)) open(SoundScreen(sound)) }
 
+/** The posts made at a place. */
+fun App.location(id: String, name: String) { if (Site.hasLocation(id)) open(LocationScreen(id, name)) }
+
 // Stories
 /** Instagram sends other people's stories only. One's own, and those of a highlight, which have no address each, go out as a link. */
 fun App.share(slide: String, reel: Reel, place: Place) {
@@ -84,6 +87,7 @@ fun App.link(address: String) {
         inside.list.startsWith("info whole:") -> open(PostScreen(inside.list.substringAfter(':'), null))
         inside.list.startsWith("chat:") -> open(ChatScreen(inside.list.substringAfter(':'), null))
         inside.list.startsWith("audio:") -> sound(Sound(inside.list.substringAfter(':'), "", "", ""))
+        inside.list.startsWith("place:") -> location(inside.list.split(':')[1], "")
         inside.list.startsWith("results:") -> search(address.substringAfter("/tags/", "").trim('/').let { "#" + android.net.Uri.decode(it) })
         else -> person(inside.path.trim('/'))
     }

@@ -47,7 +47,8 @@ export function routed(body: string): { data: any; variables: Record<string, any
   for (const line of body.split("\n")) {
     if (!line.includes('"preloaderID"') && !line.includes('"data"')) continue;
     let node: any;
-    try { node = JSON.parse(line.replace(/^for \(;;\);/, "")); } catch { continue; }
+    // An answer that took long has spaces in front, sent to keep the connection open.
+    try { node = JSON.parse(line.replace(/^\s*for \(;;\);/, "")); } catch { continue; }
     if (node?.result?.result?.data) found.push({ id: String(node.id), data: node.result.result.data });
     else questions(node, asked, 0);
   }

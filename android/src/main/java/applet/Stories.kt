@@ -531,7 +531,7 @@ private fun Sticker.middle(width: Int, height: Int, frame: Size) = Offset((width
 
 private fun App.go(mark: Sticker) = when (mark.kind) {
     "person" -> person(mark.to)
-    "place" -> reveal(Site.location(mark.to), "Location")
+    "place" -> location(mark.to, "")
     "post", "reel" -> open(PostScreen(mark.to, null))
     else -> link(mark.to)
 }
