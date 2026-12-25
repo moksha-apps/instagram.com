@@ -1,6 +1,7 @@
 package applet
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import computer.nirvana.moksha.client.ClientFailure
@@ -42,6 +43,8 @@ class Actions(val session: Session, private val account: Account, private val ne
     /** Whose work a coroutine is. It is set at the gesture and never read again. */
     private class Bearer(val id: String) : AbstractCoroutineContextElement(Bearer) { companion object Key : CoroutineContext.Key<Bearer> }
     private var works: CoroutineScope? = null
+    /** Chats that something is being done to from the inbox. */
+    val talks = mutableStateMapOf<String, Alter>()
 
     /**
      * Where a gesture's work runs. It carries the person who made the gesture and ends with [stop], so work that waits

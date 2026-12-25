@@ -1,7 +1,7 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
 import { button, closeDetails, here, press, SOON } from "./chat.ts";
 import { chatOf } from "./direct.ts";
-import { begin, mark, pick, settled, type Call } from "./evidence.ts";
+import { already, begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { knows } from "./store.ts";
 
 /* The names people have in one chat only. Instagram keeps them in a window over the chat's details. */
@@ -47,7 +47,7 @@ function after(doc: Document, done: () => boolean) {
 export const nicknames: Record<string, Command<any>> = {
   openNicknames: ({ document }: CommandContext, args: Named) => {
     const key = () => `nicknames:${here(document, args.chat).key}`;
-    if (knows(key())) { mark(args); return { satisfied: true }; }
+    if (knows(key())) return already(args);
     const back = after(document, () => knows(key()) && !!document.querySelector(WINDOW));
     return { steps: way(document), until: () => { if (!back()) return false; mark(args); return true; }, deadlineMs: 14_000 };
   },

@@ -39,6 +39,12 @@ const answered = (reply: Json) => reply.status === "ok" || !!reply.data && Objec
 /** Records a move of the website that asks Instagram to change nothing, such as opening one of its panels. Without [there] it did not work, or not yet. */
 export const mark = (call: Call, there = true) => record(pick(call), there);
 
+/** For a move that is not needed any more. Moksha counts a command that did nothing as cancelled, so this one looks at the page once. */
+export const already = (call: Call) => ({
+  steps: [{ op: "scroll" as const, target: { css: "body" }, to: "intoView" as const }],
+  until: () => { mark(call); return true; },
+});
+
 function record(call: Call, accepted: boolean) {
   floor = Math.max(Date.now(), floor + 1);
   entries.delete(call.target);

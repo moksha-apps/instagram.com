@@ -598,8 +598,12 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         for (line in pinned) SheetRow("Pinned: " + line.brief.take(60), Icons.Pin) { jump(app, line.id) }
         if (talk.muted) SheetRow("Unmute", Icons.Bell) { app.hide(); mute(live, 0) }
         else SheetRow("Mute", Icons.Mute) { app.show { MuteFor(app) { mute(live, it) } } }
+        PinRow(app, live, talk)
         SheetRow("Nicknames", Icons.Edit) { app.open(NicknamesScreen(real)) }
-        SheetRow("More on Instagram", Icons.Globe) { app.reveal(place, talk.title) }
+        val other = talk.mates.singleOrNull()?.takeIf { !talk.group && it.who.id != live.account.self?.id }
+        if (other != null) TieRows(app, live, other.who)
+        SheetRow(if (other != null) "Report on Instagram" else "More on Instagram", if (other != null) Icons.Flag else Icons.Globe) { app.reveal(place, talk.title) }
+        DeleteRow(app, live, talk) { app.back() }
     }
 
     @Composable
@@ -719,7 +723,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
 }
 
 @Composable
-private fun MuteFor(app: App, mute: (Int) -> Unit) {
+fun MuteFor(app: App, mute: (Int) -> Unit) {
     SheetTitle("Mute this chat")
     for ((label, seconds) in listOf("For 1 hour" to 3_600, "For 8 hours" to 28_800, "For 24 hours" to 86_400, "Until I change it" to -1)) SheetRow(label, Icons.Clock) { app.hide(); mute(seconds) }
 }

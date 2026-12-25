@@ -347,6 +347,18 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "deskFind": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "deskChat": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "saveNote": {
       "context": "main",
       "actionClass": "toggle",

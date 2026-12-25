@@ -65,6 +65,8 @@ function publish(key: string, rows: { key: string; value: Json }[]) {
 const unread = (chat: Chat) => chat.marked || !chat.last.mine && chat.last.at > chat.read;
 
 /** The three lists of chats, and the number on the Inbox tab. */
+export const allChats = () => [...chats.values()];
+
 function publishChats() {
   const all = [...chats.values()].filter(chat => chat.last.at > 0).sort((a, b) => number(b.head.pin) - number(a.head.pin) || b.last.at - a.last.at);
   for (const folder of ["inbox", "asks", "hidden"] as const) {
@@ -234,7 +236,8 @@ function meet(source: Json | null | undefined, folder?: Chat["folder"]): Chat | 
   if (folder) chat.folder = folder;
   for (const name of [key, source.thread_fbid, source.thread_id, source.id]) if (id(name) || /^\d+$/.test(text(name, 60))) names.set(text(name, 60), key);
   chat.me = text(source.viewer?.interop_messaging_user_fbid, 40) || chat.me;
-  if (Array.isArray(source.users)) {
+  // The menu of a chat asks for its people without their names, which says nothing new.
+  if (Array.isArray(source.users) && (!source.users.length || source.users.some(user => person(user)))) {
     const nicknames = Array.isArray(source.nicknames) && new Map(list(source.nicknames).map(one => [text(one.participant_fbid ?? one.contact_id, 40), text(one.nickname, 80)]));
     // A short answer names people by their handle alone.
     const known = new Map(list(chat.head.users).map(one => [one.id, one]));
@@ -246,7 +249,7 @@ function meet(source: Json | null | undefined, folder?: Chat["folder"]): Chat | 
     // Instagram names nobody in the chat that people have with themselves.
     const self = !users.length && source.is_group !== true && page ? viewer(page.document) : null;
     if (self) users.push({ id: self.id, handle: self.handle, name: self.name, pic: self.avatar, fbid: chat.me, nick: undefined });
-    chat.head = { ...chat.head, title: text(source.thread_title, 200), users, group: source.is_group === true, image: media(source.thread_image_url) };
+    chat.head = { ...chat.head, title: source.thread_title === undefined ? chat.head.title : text(source.thread_title, 200), users, group: source.is_group === true, image: media(source.thread_image_url) };
   }
   if (typeof source.is_muted === "boolean") chat.head.muted = source.is_muted;
   if (typeof source.is_pin === "boolean") chat.head.pin = source.is_pin;
@@ -441,7 +444,7 @@ function update(source: Json) {
     for (const one of ids(source.pinned_messages)) change(chat, one, row => { row.pinned = true; });
     for (const one of ids(source.unpinned_messages)) change(chat, one, row => { delete row.pinned; });
   } else if (type === "ChangeMuteSettings") mute(chat, source.is_muted_now === true);
-  else if (type === "PinnedThread") { chat.head = { ...chat.head, pin: source.is_pinned !== false && source.pinned !== false }; publishChats(); }
+  else if (type === "PinnedThread") { chat.head = { ...chat.head, pin: source.is_pinned !== false && source.pinned !== false }; publishHead(chat); publishChats(); }
   else if (type === "IGMarkThreadUnread") { chat.marked = source.marked_as_unread !== false; publishChats(); }
   else if (type === "MarkRead" || type === "ReadReceipt") {
     receiptOf(chat, { participant_fbid: source.participant_fbid ?? source.actor_fbid ?? (type === "MarkRead" ? chat.me : ""), watermark_timestamp_ms: source.watermark_timestamp_ms });

@@ -54,7 +54,7 @@ class InboxScreen : Screen {
                         Label("Messages", Modifier.weight(1f).semantics { heading() }, 17, colors.strong, FontWeight.Bold)
                         Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { app.asks() }.padding(horizontal = 8.dp), Alignment.Center) { Label("Requests", size = 15, color = colors.action, weight = FontWeight.SemiBold) }
                     } }
-                    items(talks, { it.key }, { "chat" }) { TalkRow(app, it, Modifier.animateItem()) { app.show { Options(app, it) } } }
+                    items(talks, { it.key }, { "chat" }) { TalkRow(app, it, Modifier.animateItem(), doing = live.actions.talks[it.key]) { app.show { Options(app, live, it) } } }
                     when {
                         talks.isNotEmpty() -> if (listing.more && listing.known) item("foot") { Foot(live, listing, place) }
                         listing.problem.isNotEmpty() || late.value -> item("blank") { Blank("Your messages didn’t load", problem(listing), action = "Try again") { late.value = false; pull.run() } }
@@ -87,17 +87,22 @@ class InboxScreen : Screen {
     }
 
     @Composable
-    private fun Options(app: App, talk: Talk) {
+    private fun Options(app: App, live: Live, talk: Talk) {
         SheetTitle(talk.title)
         SheetRow("Open chat", Icons.Comment) { app.hide(); app.chat(talk) }
         if (!talk.group) talk.mates.firstOrNull()?.let { mate -> SheetRow("View profile", Icons.Person) { app.hide(); app.person(mate.who.handle) } }
-        SheetRow("More on Instagram", Icons.Globe) { app.reveal(place, "Inbox") }
+        if (talk.key in live.actions.talks) return
+        if (!talk.unread) SheetRow("Mark as unread", Icons.Eye) { app.hide(); live.actions.alter(talk, Alter.UNREAD) }
+        PinRow(app, live, talk)
+        if (talk.muted) SheetRow("Unmute", Icons.Bell) { app.hide(); live.actions.alter(talk, Alter.UNMUTE) }
+        else SheetRow("Mute", Icons.Mute) { app.show { MuteFor(app) { live.actions.alter(talk, Alter.MUTE, it) } } }
+        DeleteRow(app, live, talk) {}
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TalkRow(app: App, talk: Talk, modifier: Modifier = Modifier, ask: Boolean = false, options: () -> Unit) {
+private fun TalkRow(app: App, talk: Talk, modifier: Modifier = Modifier, ask: Boolean = false, doing: Alter? = null, options: () -> Unit) {
     val fresh = talk.unread
     Row(modifier.fillMaxWidth().combinedClickable(onLongClickLabel = "Chat options", onLongClick = options, role = Role.Button) { app.chat(talk, ask) }
         .semantics(mergeDescendants = true) { stateDescription = if (fresh) "Unread" else "Read" }.heightIn(min = 76.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -109,7 +114,7 @@ private fun TalkRow(app: App, talk: Talk, modifier: Modifier = Modifier, ask: Bo
                 if (talk.pinned) Icon(Icons.Pin, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Pinned")
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Label(talk.text.ifEmpty { "Say hello" }.replace('\n', ' '), Modifier.weight(1f, false), 14, if (fresh) colors.strong else colors.quiet, if (fresh) FontWeight.SemiBold else FontWeight.Normal, 1, height = 20f)
+                Label((doing?.doing ?: talk.text).ifEmpty { "Say hello" }.replace('\n', ' '), Modifier.weight(1f, false), 14, if (fresh) colors.strong else colors.quiet, if (fresh) FontWeight.SemiBold else FontWeight.Normal, 1, height = 20f)
                 if (talk.at > 0) Label(" · " + ago(talk.at), size = 14, color = colors.quiet, lines = 1, height = 20f)
             }
         }

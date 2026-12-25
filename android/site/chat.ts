@@ -1,7 +1,7 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { chatOf, isEmpty, ordered, others, ownNote, type Chat, type Message } from "./direct.ts";
 import { locate } from "./dom.ts";
-import { begin, mark, pick, settled, type Call } from "./evidence.ts";
+import { already, begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { knows, replies } from "./store.ts";
 import { list, text, type Json } from "./values.ts";
@@ -179,6 +179,8 @@ const option = (text: string) => ({ op: "click" as const, target: { css: `${DIAL
  * An item of a message's menu. Every second time the website opens such a menu without a size, though it works, so it is pressed unseen.
  * The title of its icon doubles its text, so it is found by name. */
 const item = (name: string) => ({ op: "click" as const, target: { within: { css: DIALOG }, role: "button", name }, force: true, ...SOON });
+/** What the website offers when a chat is muted, by seconds. */
+export const MUTES: Record<number, string> = { 3600: "For 1 hour", 28800: "For 8 hours", 86400: "For 24 hours", [-1]: "Until I change it" };
 export const SEND = { op: "click" as const, target: { role: "button", name: "Send" }, ...SOON };
 export const isSend = (element: Element | null) => !!element && (label(element) || element.textContent?.trim()) === "Send";
 /** The website's editors take typing only. What was there is selected first, so the words take its place. */
@@ -257,7 +259,7 @@ export const chat: Record<string, Command<any>> = {
   /** Asks for the words in the reader's language. The website writes them under the message and leaves the message as it was. */
   translateMessage: ({ document }: CommandContext, args: Said) => {
     const key = `translation:${args.id}`;
-    if (knows(key)) { mark(args); return { satisfied: true }; }
+    if (knows(key)) return already(args);
     const found = here(document, args.chat);
     const more = rowButton(document, found, args.id, /^See more options for message/);
     return {
@@ -344,7 +346,7 @@ export const chat: Record<string, Command<any>> = {
     const info = button(document, "Conversation information");
     if (!info) throw new Error("The chat has no details on the page");
     const toggle = { css: '[role="switch"]' };
-    const time = ({ 3600: "For 1 hour", 28800: "For 8 hours", 86400: "For 24 hours", [-1]: "Until I change it" } as Record<number, string>)[args.seconds];
+    const time = MUTES[args.seconds];
     const steps = [...(document.querySelector(toggle.css) ? [] : [press(info)]), { op: "click" as const, target: toggle, ...SOON }, ...(time ? [option(time)] : [])];
     return {
       steps,
