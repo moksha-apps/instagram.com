@@ -448,7 +448,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         if (slide.film && !slide.shot.silent) SheetRow(if (app.playback.muted) "Turn sound on" else "Turn sound off", if (app.playback.muted) Icons.SoundOff else Icons.SoundOn) { app.hide(); app.playback.sound() }
         SheetRow(if (paused) "Play" else "Pause", if (paused) Icons.Play else Icons.Pause) { app.hide(); paused = !paused }
         if (reel.handle.isNotEmpty()) SheetRow("Go to profile", Icons.PersonFill) { app.hide(); app.person(reel.handle) }
-        if (!slide.noShare) SheetRow("Share", Icons.Share) { app.send(place) }
+        if (!slide.noShare) SheetRow("Share", Icons.Share) { app.share(slide.id, reel, place) }
         SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
         if (reel.handle == live.account.self?.handle) {
             if (!reel.highlight) SheetRow("Insights on Instagram", Icons.Eye) { app.reveal(Site.insights(slide.id), "Insights") }
@@ -501,7 +501,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                         val liked = live.feeds.looked.hearts[slide.id] ?: slide.liked
                         Tap(if (liked) Icons.HeartFill else Icons.Heart, if (liked) "Unlike story" else "Like story", tint = if (liked) colors.like else Color.White, size = 26.dp) { live.actions.heart(slide.id, !liked, place) }
                     }
-                    if (!slide.noShare) Tap(Icons.Plane, "Share story", tint = Color.White, size = 26.dp) { app.send(place) }
+                    if (!slide.noShare) Tap(Icons.Plane, "Share story", tint = Color.White, size = 26.dp) { app.share(slide.id, reel, place) }
                 }
             }
         }

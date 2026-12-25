@@ -34,10 +34,19 @@ import kotlinx.coroutines.flow.first
 /** The people Instagram offers first. They stay for the next post. */
 private const val FIRST = "recipients"
 
-/** Sends a post to people in Instagram, or its link to another app. */
+/** What is sent: a post, or one slide of a story. The website shares it where [page] is, and knows it by [code]. */
+@Immutable
+class Shared(val id: String, val code: String, val page: Place, val story: Boolean) {
+    constructor(post: Post) : this(post.id, post.code, Site.post(post.code), false)
+    val word get() = if (story) "story" else "post"
+}
+
+/** Sends a post or a story to people in Instagram, or its link to another app. */
 @Stable
-class ShareScreen(private val post: Post, private val from: Place) : Screen {
-    override val key = "share:${post.id}"
+class ShareScreen(private val item: Shared, private val from: Place) : Screen {
+    override val key = "share:${item.id}"
+    /** A story plays on by itself, but stands still under its open sheet, so there the website stays until this is over. */
+    override val place get() = if (item.story && used) from else null
     override val bare = true
     override val rises = true
     override val clear = true
@@ -49,7 +58,7 @@ class ShareScreen(private val post: Post, private val from: Place) : Screen {
     private var asked by mutableStateOf("")
     private var failed by mutableStateOf(false)
     private var tries by mutableIntStateOf(0)
-    private var used = false
+    private var used by mutableStateOf(false)
 
     override fun back(): Boolean = words.text.isNotEmpty().also { if (it) words.clearText() }
 
@@ -68,7 +77,7 @@ class ShareScreen(private val post: Post, private val from: Place) : Screen {
             failed = false
             if (first.known) return@LaunchedEffect
             used = true
-            failed = !live.actions.openShare(post, from) { withTimeoutOrNull(2_000) { while (!first.known) delay(30) } != null }
+            failed = !live.actions.openShare(item, from) { withTimeoutOrNull(2_000) { while (!first.known) delay(30) } != null }
         }
         LaunchedEffect(live, tries) {
             snapshotFlow { words.text.trim().toString().take(100) }.collectLatest { text ->
@@ -79,7 +88,7 @@ class ShareScreen(private val post: Post, private val from: Place) : Screen {
                 asked = text
                 val list = live.feeds.follow("$FIRST:$text")
                 used = true
-                if (!list.known) failed = !live.actions.openShare(post, from) {
+                if (!list.known) failed = !live.actions.openShare(item, from) {
                     live.actions.view("findShare", "share", JSONObject().put("query", text)) && withTimeoutOrNull(2_000) { while (!list.known) delay(30) } != null
                 }
                 if (before.isNotEmpty() && before != text) live.feeds.forget("$FIRST:$before")
@@ -127,8 +136,8 @@ class ShareScreen(private val post: Post, private val from: Place) : Screen {
         val keys = LocalFocusManager.current
         AnimatedContent(chosen.isNotEmpty(), Modifier.fillMaxWidth().drawBehind { drawRect(edge, size = size.copy(height = 1f)) }, transitionSpec = { fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quick()) }, label = "foot") { ready ->
             if (!ready) Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
-                Pill("Copy link", Modifier.weight(1f), quiet = true, height = 44.dp, wide = true) { app.copy(Site.address(Site.post(post.code)), "Link copied"); app.back() }
-                Pill("Another app", Modifier.weight(1f), quiet = true, height = 44.dp, wide = true) { app.send(Site.post(post.code)) }
+                Pill("Copy link", Modifier.weight(1f), quiet = true, height = 44.dp, wide = true) { app.copy(Site.address(item.page), "Link copied"); app.back() }
+                Pill("Another app", Modifier.weight(1f), quiet = true, height = 44.dp, wide = true) { app.send(item.page) }
             } else Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.padding(end = 8.dp, bottom = 2.dp).weight(1f).clip(RoundedCornerShape(12.dp)).background(colors.field).heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 10.dp), Alignment.CenterStart) {
                     Typing(message, "Add a message", Modifier.fillMaxWidth())
@@ -136,7 +145,7 @@ class ShareScreen(private val post: Post, private val from: Place) : Screen {
                 Pill(if (chosen.size > 1) "Send to ${chosen.size}" else "Send", height = 44.dp) {
                     keys.clearFocus()
                     used = false
-                    live.actions.share(post, from, chosen.toList(), message.text.trim().toString())
+                    live.actions.share(item, from, chosen.toList(), message.text.trim().toString())
                     words.clearText()
                     app.back()
                 }
@@ -145,25 +154,25 @@ class ShareScreen(private val post: Post, private val from: Place) : Screen {
     }
 }
 
-/** Runs [work] with Instagram's own share sheet open for [post]. It opens where the post is shown, or else on the post's own page. */
-suspend fun Actions.openShare(post: Post, from: Place, work: suspend () -> Boolean): Boolean {
-    for (place in listOf(from, Site.post(post.code)).distinct()) {
+/** Runs [work] with Instagram's own share sheet open for [item]. It opens where that is shown, or else on its own page. */
+suspend fun Actions.openShare(item: Shared, from: Place, work: suspend () -> Boolean): Boolean {
+    for (place in listOf(from, item.page).distinct()) {
         val done = web.at(place) {
-            if (find("share", post.code) == 0) null
-            else view("openShare", "share", JSONObject().put("code", post.code)) && work()
+            if (find("share", item.code) == 0) null
+            else view("openShare", "share", JSONObject().put("code", item.code)) && work()
         }
         if (done != null) return done
     }
     return false
 }
 
-/** Someone to send to, and whether the post itself still has to go. */
+/** Someone to send to, and whether the post or story itself still has to go. */
 private class Rest(val row: Entry, val words: String)
 
-/** Sends [post] to each of [people] on its own, so one that fails leaves the others alone. */
-fun Actions.share(post: Post, from: Place, people: List<Entry>, words: String) = share(post, from, people.map { Rest(it, words) })
+/** Sends [item] to each of [people] on its own, so one that fails leaves the others alone. */
+fun Actions.share(item: Shared, from: Place, people: List<Entry>, words: String) = share(item, from, people.map { Rest(it, words) })
 
-private fun Actions.share(post: Post, from: Place, people: List<Rest>) {
+private fun Actions.share(item: Shared, from: Place, people: List<Rest>) {
     val names = { some: List<Entry> -> some.first().person!!.let { it.name.ifEmpty { it.handle } } + if (some.size > 1) " and ${some.size - 1} more" else "" }
     tell("Sending…", null) {}
     scope.launch {
@@ -180,10 +189,10 @@ private fun Actions.share(post: Post, from: Place, people: List<Rest>) {
             // The website says this again with how each part went, so that an earlier answer is never taken for this one.
             val ask = java.util.UUID.randomUUID().toString()
             var begun = false
-            openShare(post, from) {
+            openShare(item, from) {
                 view("findShare", "share", JSONObject().put("query", who.handle).put("handle", who.handle)) && run {
                     begun = true
-                    result = submit("share", "sent ${post.id} ${who.id}", JSONObject().put("ask", ask).put("id", who.id).put("fbid", row.data.optString("fbid")).put("handle", who.handle).put("code", post.code).put("text", one.words))
+                    result = submit("share", "sent ${item.id} ${who.id}", JSONObject().put("ask", ask).put("id", who.id).put("fbid", row.data.optString("fbid")).put("handle", who.handle).put("code", item.code).put("text", one.words))
                     true
                 }
             }
@@ -203,12 +212,12 @@ private fun Actions.share(post: Post, from: Place, people: List<Rest>) {
         if (failed.isNotEmpty()) web.at(from) { view("closeShare", "share", JSONObject()) }
         val news = listOfNotNull(
             nothing.ifEmpty { null }?.let { "Couldn’t send to ${names(it)}." },
-            postless.ifEmpty { null }?.let { "Only your message reached ${names(it)}, not the post." },
-            wordless.ifEmpty { null }?.let { "The post reached ${names(it)}, but your message didn’t." },
+            postless.ifEmpty { null }?.let { "Only your message reached ${names(it)}, not the ${item.word}." },
+            wordless.ifEmpty { null }?.let { "The ${item.word} reached ${names(it)}, but your message didn’t." },
             unsure.ifEmpty { null }?.let { "Not confirmed for ${names(it)}. Look at the chat before you send it again." })
         when {
             news.isEmpty() -> tell("Sent to ${names(people.map { it.row })}", null) {}
-            failed.isNotEmpty() -> tell(news.joinToString(" "), "Try again") { share(post, from, failed) }
+            failed.isNotEmpty() -> tell(news.joinToString(" "), "Try again") { share(item, from, failed) }
             else -> tell(news.joinToString(" "), null) {}
         }
     }

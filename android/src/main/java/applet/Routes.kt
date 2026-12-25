@@ -23,9 +23,14 @@ fun App.post(post: Post) = open(PostScreen(post.code, post))
 fun App.options(post: Post, from: Place) { val live = live ?: return; show { PostSheet(this@options, live, live.feeds.now(post), from) } }
 fun App.media(post: Post, index: Int) = open(MediaScreen(post, index, keep = true))
 fun App.comments(post: Post) = open(CommentsScreen(live?.feeds?.now(post) ?: post))
-fun App.share(post: Post) = open(ShareScreen(post, visits.top.place?.takeIf { !it.desk } ?: Site.post(post.code)))
+fun App.share(post: Post) = open(ShareScreen(Shared(post), visits.top.place?.takeIf { !it.desk } ?: Site.post(post.code)))
 
 // Stories
+/** Instagram sends other people's stories only. One's own, and those of a highlight, which have no address each, go out as a link. */
+fun App.share(slide: String, reel: Reel, place: Place) {
+    hide()
+    if (reel.highlight || reel.handle == live?.account?.self?.handle) send(place) else open(ShareScreen(Shared(slide, slide, place, true), place))
+}
 /** Opens one story of the tray. The others follow in the tray's order, but the reader's own stands alone. */
 fun App.story(tray: Listing, row: Entry) {
     val self = live?.account?.self?.id

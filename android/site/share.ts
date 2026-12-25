@@ -6,11 +6,12 @@ import { accept, info, replies, type Row } from "./store.ts";
 import { id, list, text, type Json } from "./values.ts";
 
 const SHEET = '[role="dialog"][aria-label="Share"]';
-const FIND = `${SHEET} input[placeholder="Search"]`;
+// A story has a sheet of its own. It shows whom one chose as a button before the search field, and always has the message field.
+const FIND = `${SHEET} input:is([placeholder="Search"],[name="queryBox"])`;
 const WORDS = `${SHEET} input[placeholder^="Write a message"]`;
 const OPTION = `${SHEET} [role="option"]`;
-const TICK = `${SHEET} svg[aria-label="Checkmark filled icon"]`;
-const CLOSE = `${SHEET} [role="button"][aria-label="Close"]`;
+const TICK = `${SHEET} svg[aria-label="Checkmark filled icon"],${SHEET} div:has(~ [name="queryBox"]) [role="button"]`;
+const CLOSE = `${SHEET} [role="button"]:is([aria-label="Close"],:has(svg[aria-label="Close"]))`;
 
 const sheet = (doc: Document) => doc.querySelector(SHEET);
 const ticks = (doc: Document) => doc.querySelectorAll(TICK).length;
@@ -18,7 +19,7 @@ const ticks = (doc: Document) => doc.querySelectorAll(TICK).length;
 const option = (doc: Document, handle: string) =>
   [...doc.querySelectorAll(OPTION)].find(row => [...row.querySelectorAll("span")].some(part => !part.childElementCount && part.textContent?.trim() === handle));
 
-/** The post the open sheet belongs to. */
+/** The post, or the slide of a story, the open sheet belongs to. */
 let opened = "";
 
 const rows = (users: Json[]): Row[] => users.flatMap(user => {
@@ -42,7 +43,7 @@ export const share: Record<string, Command<any>> = {
     // The host confirms only what did something, so a sheet that is ready gets a press in its search.
     if (there && opened === args.code && !ticks(document) && ready()) return { steps: [{ op: "click", target: { css: FIND } }], until, deadlineMs: 5_000 };
     const found = control(document, args.code, "share");
-    if (!found) throw new Error("The post is not on the page");
+    if (!found) throw new Error("What is shared is not on the page");
     const press = { op: "click" as const, target: locate(found.element) };
     opened = args.code;
     return {
@@ -73,12 +74,12 @@ export const share: Record<string, Command<any>> = {
     return { steps: [{ op: "click", target: { css: CLOSE } }], until: (doc: Document) => !sheet(doc) && (mark(args), true), deadlineMs: 5_000 };
   },
 
-  /** Sends the post of the open sheet to one person, whose row is listed there now, with a few words when given. */
+  /** Sends what the open sheet belongs to to one person, whose row is listed there now, with a few words when given. */
   share: ({ document }: CommandContext, args: Call & { ask: string; id: string; fbid: string; handle: string; code: string; text: string }) => {
     const row = option(document, args.handle);
     if (!row || opened !== args.code || ticks(document)) throw new Error("The person is not in the share sheet");
     const words = args.text.trim();
-    // The words go as a message of their own, after the post.
+    // The words go as a message of their own, after the post or the story.
     const told: { post?: boolean; words?: boolean } = {};
     let answer: keyof typeof told = "post";
     // Choosing someone swaps the rows for faces, and only then draws the tick and the message field.
