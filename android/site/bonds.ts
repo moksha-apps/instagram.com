@@ -1,6 +1,6 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { followButton, header, isHolder, locate, mentions } from "./dom.ts";
-import { begin, became, made, mark, pick, settled, type Call } from "./evidence.ts";
+import { begin, became, made, mark, names, pick, settled, type Call } from "./evidence.ts";
 import type { Json } from "./values.ts";
 
 /** A private account gets a request first, which counts as following here. */
@@ -51,14 +51,14 @@ export function tieNow(doc: Document, kind: string, id: string, handle: string):
 const theirs = (doc: Document, { id, handle }: { id: string; handle: string }) => isHolder(handle, id) && !!header(doc, handle);
 
 /** What the answer to each has to say. */
-const PROOFS: Record<Kind, (on: boolean) => (reply: Json) => boolean> = {
+const PROOFS: Record<Kind, (on: boolean, id: string) => (reply: Json) => boolean> = {
   follow: followed,
   close: on => became("is_bestie", on),
   favorite: on => became("is_feed_favorite", on),
   posts: on => became("muting", on),
   stories: on => became("is_muting_reel", on),
   restrict: on => became("is_restricted", on),
-  block: on => made(on ? /_block_many$/ : /unblock/),
+  block: (on, id) => made(on ? /_block_many$/ : /unblock/, names(id)),
 };
 /** The question that makes each change, on and then off. */
 const QUESTIONS: Record<Kind, [RegExp, RegExp]> = {
@@ -118,7 +118,7 @@ export const bonds: Record<string, Command<any>> = {
       steps,
       guard: (element: Element | null, completed: number) => {
         if (!element || !theirs(document, args)) return false;
-        if (completed === steps.length - 1) begin({ ...pick(args), question: QUESTIONS[kind][on ? 0 : 1], names: variables => mentions(variables, args.id), proof: PROOFS[kind](on) });
+        if (completed === steps.length - 1) begin({ ...pick(args), question: QUESTIONS[kind][on ? 0 : 1], names: variables => mentions(variables, args.id), proof: PROOFS[kind](on, args.id) });
         return true;
       },
       until: () => settled(args.submissionId),

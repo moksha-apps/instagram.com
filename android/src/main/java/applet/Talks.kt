@@ -24,13 +24,15 @@ fun Actions.alter(talk: Talk, how: Alter, seconds: Int = 0) {
         try {
             val args = JSONObject().put("chat", talk.key).put("kind", how.word).put("seconds", seconds)
             var result: Outcome? = null
+            var refused = false
             // A page that was used before can have something open on it, so a second try starts from a new one.
+            // Only when nothing was sent: a message may have come in since, and a second deletion would take it too.
             for (anew in listOf(false, true)) {
                 result = desk.use(list, keep = true, anew = anew) {
                     val there = withTimeoutOrNull(40_000) { while (!view("deskFind", "find ${talk.key}", JSONObject().put("chat", talk.key), DESK)) delay(400); true }
-                    if (there == null) Outcome.FAILED else submit("deskChat", "chat ${talk.key}", args, DESK, 4_000)
+                    if (there == null) Outcome.FAILED else submit("deskChat", "chat ${talk.key}", args, DESK, 4_000) { refused = true }
                 }
-                if (result != null && result != Outcome.FAILED) break
+                if (refused || result != null && result != Outcome.FAILED) break
             }
             when (result) {
                 Outcome.DONE -> if (how == Alter.DELETE) { feeds.forget("chat:${talk.key}"); feeds.drop("chat:${talk.key}") }

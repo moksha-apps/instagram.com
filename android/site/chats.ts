@@ -15,13 +15,13 @@ const MENU = '[role="dialog"]';
 const item = (css: string, words?: string): Step => ({ op: "click", target: { css: `${MENU} ${css}`, ...(words ? { text: words, exact: true } : {}) }, ...SOON });
 const choice = (words: string) => item('[role="button"]', words);
 
-const WAYS: Record<Kind, { steps: (seconds: number) => Step[]; question: RegExp; proof: (reply: Json) => boolean }> = {
-  pin: { steps: () => [choice("Pin")], question: /PinThread\w*Mutation$/, proof: became("is_pin", true) },
-  unpin: { steps: () => [choice("Unpin")], question: /UnpinThread\w*Mutation$/, proof: became("is_pin", false) },
-  unread: { steps: () => [item('[role="button"]:has(svg[aria-label="Mark thread unread"])')], question: /MarkUnread\w*Mutation$/, proof: became("marked_as_unread", true) },
-  mute: { steps: seconds => [choice("Mute"), choice(MUTES[seconds]!)], question: /mute\w*Mutation$/i, proof: became("is_muted", true) },
-  unmute: { steps: () => [choice("Unmute")], question: /mute\w*Mutation$/i, proof: became("is_muted", false) },
-  delete: { steps: () => [choice("Delete"), item("button", "Delete")], question: /Delete\w*Mutation$/, proof: made(/hide_thread|delete_thread/) },
+const WAYS: Record<Kind, { steps: (seconds: number) => Step[]; question: RegExp; proof: (is: (thread: unknown) => boolean) => (reply: Json) => boolean }> = {
+  pin: { steps: () => [choice("Pin")], question: /PinThread\w*Mutation$/, proof: () => became("is_pin", true) },
+  unpin: { steps: () => [choice("Unpin")], question: /UnpinThread\w*Mutation$/, proof: () => became("is_pin", false) },
+  unread: { steps: () => [item('[role="button"]:has(svg[aria-label="Mark thread unread"])')], question: /MarkUnread\w*Mutation$/, proof: () => became("marked_as_unread", true) },
+  mute: { steps: seconds => [choice("Mute"), choice(MUTES[seconds]!)], question: /mute\w*Mutation$/i, proof: () => became("is_muted", true) },
+  unmute: { steps: () => [choice("Unmute")], question: /mute\w*Mutation$/i, proof: () => became("is_muted", false) },
+  delete: { steps: () => [choice("Delete"), item("button", "Delete")], question: /Delete\w*Mutation$/, proof: is => made(/hide_thread$/, value => is(value?.id)) },
 };
 
 const rows = (doc: Document) => [...doc.querySelectorAll<HTMLElement>(ROWS)];
@@ -59,7 +59,8 @@ export const deskChats: Record<string, Command<any>> = {
       guard: (element: Element | null, completed: number) => {
         // The row, the menu and the question after it each say which chat they are about.
         if (completed > 0 && threadOf(element) !== thread || completed < 3 && completed > 0 && !row.contains(element)) return false;
-        if (completed === steps.length - 1) begin({ ...pick(args), question: way.question, names: variables => chatOf(variables.thread_fbid) === chat, proof: way.proof });
+        if (completed === steps.length - 1) begin({ ...pick(args), question: way.question, proof: way.proof(id => id === thread || chatOf(id) === chat),
+          names: variables => chatOf(variables.thread_fbid) === chat && (!/^(un)?mute$/.test(args.kind) || Number(variables.mute_seconds) === (args.seconds ?? 0)) });
         return true;
       },
       until: () => settled(args.submissionId),

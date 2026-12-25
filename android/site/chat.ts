@@ -1,5 +1,5 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
-import { chatOf, isEmpty, ordered, others, outdated, ownNote, translated, translating, type Chat, type Message } from "./direct.ts";
+import { chatOf, isEmpty, ordered, others, outdated, ownNote, translated, type Chat, type Message } from "./direct.ts";
 import { locate } from "./dom.ts";
 import { already, begin, became, made, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
@@ -257,7 +257,7 @@ export const chat: Record<string, Command<any>> = {
         if (!owns(document, args.chat)) return false;
         if (completed < steps.length - 1) return true;
         if (!isSend(element) || written(document) !== plain(text)) return false;
-        begin({ ...pick(args), question: /^IGDirectEditMessageMutation$/, names: variables => variables.target_message_id === args.id, proof: made(/edit_message/) });
+        begin({ ...pick(args), question: /^IGDirectEditMessageMutation$/, names: variables => variables.target_message_id === args.id, proof: made(/edit_message/, value => value?.message_id === args.id) });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -265,7 +265,7 @@ export const chat: Record<string, Command<any>> = {
     };
   },
 
-  unsendMessage: choice("Unsend", /UnsendDialog\w*Mutation$/, () => made(/unsend_message/), "Unsend"),
+  unsendMessage: choice("Unsend", /UnsendDialog\w*Mutation$/, () => made(/unsend_message$/, value => value === true), "Unsend"),
   pinMessage: choice("Pin", /IGDPinMessage\w*Mutation$/, id => reply => pinned(reply)?.includes(id) === true),
   unpinMessage: choice("Unpin", /IGDUnpinMessage\w*Mutation$/, id => reply => pinned(reply)?.includes(id) === false),
 
@@ -283,10 +283,10 @@ export const chat: Record<string, Command<any>> = {
       steps: [pressBeside(more), item("Translate")],
       guard: (_: Element | null, completed: number) => {
         if (!owns(document, args.chat) || completed === 0 && rowOf(document, chat, args.id)?.contains(more) !== true) return false;
-        translating(found);
         return true;
       },
-      until: () => { if (!ready()) return false; mark(args); return true; },
+      // The website may still ask about the words before, and then its page has to be loaded anew.
+      until: () => { if (!ready() && !outdated(found)) return false; mark(args, ready()); return true; },
       deadlineMs: 14_000,
     };
   },
@@ -379,7 +379,7 @@ export const chat: Record<string, Command<any>> = {
           if (muted !== (time ? "false" : "true")) return false;
         }
         if (completed === steps.length - 1) {
-          begin({ ...pick(args), question: /MuteToggle\w*Mutation$/, names: variables => chatOf(variables.thread_fbid) === found && (Number(variables.mute_seconds) !== 0) === (args.seconds !== 0), proof: became("is_muted", args.seconds !== 0) });
+          begin({ ...pick(args), question: /MuteToggle\w*Mutation$/, names: variables => chatOf(variables.thread_fbid) === found && Number(variables.mute_seconds) === args.seconds, proof: became("is_muted", args.seconds !== 0) });
         }
         return true;
       },
@@ -424,7 +424,7 @@ export const chat: Record<string, Command<any>> = {
       steps: [press(tile), { op: "click", target: { css: '[role="button"],button', text: "Delete note", exact: true }, ...SOON }],
       guard: (_: Element | null, completed: number) => {
         // Instagram answers with nothing in place of the note.
-        if (completed) begin({ ...pick(args), question: /DeleteInboxTrayItem\w*Mutation$/, names: variables => variables.inbox_tray_item_id === note.key, proof: reply => !!reply.data && !reply.errors });
+        if (completed) begin({ ...pick(args), question: /DeleteInboxTrayItem\w*Mutation$/, names: variables => variables.inbox_tray_item_id === note.key, proof: reply => Object.hasOwn(reply.data ?? {}, "xdt_delete_inbox_tray_item") });
         return true;
       },
       until: () => settled(args.submissionId),

@@ -38,10 +38,11 @@ private fun Actions.own(post: Post, command: String, on: Boolean, change: Post.(
         else tell("Not confirmed by Instagram", null) {}
     }
 
-/** Turning the same thing the same way twice does no harm, so a menu that did not open is tried again. */
+/** A menu that did not open is tried again. */
 private suspend fun Actions.ask(post: Post, command: String, on: Boolean): Outcome {
-    val send = suspend { write(command, "$command ${post.id}", JSONObject().put("id", post.id).put("code", post.code).put("on", on), Site.post(post.code)) }
-    return send().takeIf { it != Outcome.FAILED } ?: send()
+    var refused = false
+    val send = suspend { write(command, "$command ${post.id}", JSONObject().put("id", post.id).put("code", post.code).put("on", on), Site.post(post.code)) { refused = true } }
+    return send().takeIf { it != Outcome.FAILED || refused } ?: send()
 }
 
 private suspend fun App.delete(live: Live, post: Post) {

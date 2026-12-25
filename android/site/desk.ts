@@ -5,6 +5,7 @@ import { answers } from "./embedded.ts";
 import { locate } from "./dom.ts";
 import { mark, refusal, settle, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
+import { dated } from "./media.ts";
 import { question } from "./network.ts";
 import { plans } from "./plans.ts";
 import { nothing, shelved, shelves, worded, type Shelved } from "./shelves.ts";
@@ -28,7 +29,7 @@ export function startDesk(page: PageRuntime) {
   // Whose page this is goes with every word of it, so that the applet can hold it against its own person.
   publish = () => { const me = viewer(page.document); if (me) page.feed("upload").set({ ...upload, me: me.id }); };
   page.net.tap(["/graphql", "/api/v1/media/configure", "/rupload_ig", "/edit_media"], response => {
-    try { read(response); } catch (error) { console.warn("Instagram: an answer did not read", error); }
+    try { dated(response.sentAt, () => read(response)); } catch (error) { console.warn("Instagram: an answer did not read", error); }
   }, { requestBody: true });
   page.net.tap(UPLOADS, response => {
     const id = uploaded(response);
@@ -53,12 +54,14 @@ export function startDesk(page: PageRuntime) {
       page.feed("deskSession").set({ phase: phase = next });
       if (current) publish();
     }
-    if (current) for (const { data, variables } of answers(page.document)) {
-      shelves(data, variables, page.location.pathname);
-      plans(data);
-      talk(data, { variables, url: null, path: page.location.pathname });
-      meet(data);
-    }
+    if (current) dated(performance.timeOrigin, () => {
+      for (const { data, variables } of answers(page.document)) {
+        shelves(data, variables, page.location.pathname);
+        plans(data);
+        talk(data, { variables, url: null, path: page.location.pathname });
+        meet(data);
+      }
+    });
   };
   const batch = readBatch(look, 120, 400);
   const observer = new MutationObserver(() => batch.schedule());

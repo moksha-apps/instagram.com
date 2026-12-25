@@ -1,6 +1,7 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
 import { codeOf } from "./dom.ts";
-import { begin, made, mark, pick, settled, type Call } from "./evidence.ts";
+import { begin, made, mark, names, pick, settled, typed, type Call } from "./evidence.ts";
+import type { Json } from "./values.ts";
 
 /** What the reader can do with a post of their own. Instagram has it in the menu on the post's own page. */
 interface Own extends Call { id: string; code: string; on: boolean }
@@ -13,8 +14,11 @@ const shown = (doc: Document, words: RegExp) => [...doc.querySelectorAll(ROWS)].
 /** A second press on the dots would open a second menu. */
 const open = (doc: Document): Step[] => shown(doc, /^Delete$/) ? [] : [{ op: "click", target: MORE, timeoutMs: 8_000 }];
 
-/** The words on a row, the question it asks, and the part of the answer that belongs to it. */
-interface Turn { row: string; question: RegExp; proof: RegExp }
+/** The words on a row, the question it asks, and what the answer has to say. */
+interface Turn { row: string; question: RegExp; proof: (id: string) => (reply: Json) => boolean }
+/** Instagram answers the same to hiding the count and to showing it. */
+const counted = () => made(/like_and_view_counts_visibility$/, typed("XDTUpdateLikeAndViewCountsVisibilityResponse"));
+const closed = (on: boolean) => (id: string) => made(on ? /disable_comments$/ : /enable_comments$/, value => names(id)(value) && (value.media?.comments_disabled === true) === on);
 
 /** One row of the menu that turns something [on] and off, with a different word for each. */
 function turn(on: Turn, off: Turn): Command<Own> {
@@ -31,7 +35,7 @@ function turn(on: Turn, off: Turn): Command<Own> {
         if (codeOf(document.location.pathname) !== args.code) return false;
         if (!element?.closest('[role="dialog"]')) return true;
         if (!words.test(said(element))) return false;
-        begin({ ...pick(args), question: wanted.question, names: variables => JSON.stringify(variables).includes(args.id), proof: made(wanted.proof) });
+        begin({ ...pick(args), question: wanted.question, names: variables => JSON.stringify(variables).includes(args.id), proof: wanted.proof(args.id) });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -42,8 +46,8 @@ function turn(on: Turn, off: Turn): Command<Own> {
 
 export const own: Record<string, Command<any>> = {
   /** Hides from others how many like the post. */
-  ownQuiet: turn({ row: "Hide like", question: /ToggleViewLikeCount\w*Mutation$/, proof: /like_and_view_counts_visibility$/ }, { row: "Unhide like", question: /ToggleViewLikeCount\w*Mutation$/, proof: /like_and_view_counts_visibility$/ }),
-  ownClosed: turn({ row: "Turn off commenting", question: /CommentingDisableMutation$/, proof: /disable_comments$/ }, { row: "Turn on commenting", question: /CommentingEnableMutation$/, proof: /enable_comments$/ }),
+  ownQuiet: turn({ row: "Hide like", question: /ToggleViewLikeCount\w*Mutation$/, proof: counted }, { row: "Unhide like", question: /ToggleViewLikeCount\w*Mutation$/, proof: counted }),
+  ownClosed: turn({ row: "Turn off commenting", question: /CommentingDisableMutation$/, proof: closed(true) }, { row: "Turn on commenting", question: /CommentingEnableMutation$/, proof: closed(false) }),
 
   /** The website asks once more, and only that second press deletes. It then goes to the profile, which may end this command unheard. */
   ownDelete: ({ document }: CommandContext, args: Call & { id: string; code: string }) => ({

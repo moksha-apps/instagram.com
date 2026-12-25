@@ -188,8 +188,8 @@ class Actions(val session: Session, private val account: Account, private val ne
     }
 
     /** One write that is not a button of a post, with the website brought to [place] first. */
-    suspend fun write(command: String, target: String, args: JSONObject, place: Place): Outcome =
-        web.at(place) { submit(command, target, args) } ?: Outcome.FAILED
+    suspend fun write(command: String, target: String, args: JSONObject, place: Place, refused: () -> Unit = {}): Outcome =
+        web.at(place) { submit(command, target, args, refused = refused) } ?: Outcome.FAILED
 
     /** Publications begun since the applet started. What is left of others is from before. */
     private val begun = mutableSetOf<String>()
@@ -216,11 +216,12 @@ class Actions(val session: Session, private val account: Account, private val ne
     /**
      * Sends one write once. Its identity is stored first, so a restart can still learn how it ended. [Outcome.UNSURE] also
      * comes back, with nothing sent, when an older write for the same target ended unknown and the reader has not heard of it.
+     * After [Outcome.FAILED] nothing was sent either, unless [refused] was told that Instagram itself said no.
      */
-    suspend fun submit(command: String, target: String, args: JSONObject, context: String = PRIMARY, patience: Long = 0): Outcome {
+    suspend fun submit(command: String, target: String, args: JSONObject, context: String = PRIMARY, patience: Long = 0, refused: () -> Unit = {}): Outcome {
         val end = SystemClock.elapsedRealtime() + patience
         while (true) {
-            val outcome = attempt(command, target, args, context)
+            val outcome = attempt(command, target, args, context, refused)
             // A page that was just moved draws its rows a moment later. Nothing was pressed, so it can be tried again.
             if (outcome != null || (if (context == PRIMARY) !web.filling else SystemClock.elapsedRealtime() > end)) return outcome ?: Outcome.FAILED
             delay(400)
@@ -228,7 +229,7 @@ class Actions(val session: Session, private val account: Account, private val ne
     }
 
     /** Null when the page had nothing to press, so nothing happened. */
-    private suspend fun attempt(command: String, target: String, args: JSONObject, context: String): Outcome? {
+    private suspend fun attempt(command: String, target: String, args: JSONObject, context: String, refused: () -> Unit): Outcome? {
         // Without a connection a press would only leave everyone guessing.
         if (!net.on) return Outcome.FAILED
         val owner = owner() ?: return Outcome.FAILED
@@ -242,7 +243,8 @@ class Actions(val session: Session, private val account: Account, private val ne
             val outcome = when (cleanly(owner, identity) { answer(identity, args) }) {
                 "confirmed" -> Outcome.DONE
                 "cancelled" -> null
-                "rejected", BLOCKED, FULL -> Outcome.FAILED
+                "rejected" -> { refused(); Outcome.FAILED }
+                BLOCKED, FULL -> Outcome.FAILED
                 else -> Outcome.UNSURE
             }
             // Whoever asked for it tells the reader now, so it is not news after a restart.

@@ -3,6 +3,7 @@ import { directWrote, emptyChat } from "./direct.ts";
 import { answers, routed } from "./embedded.ts";
 import { settle } from "./evidence.ts";
 import { UPLOADS, uploaded } from "./tray.ts";
+import { dated } from "./media.ts";
 import { failedList, handlers, rest, unlist, type Asked } from "./replies.ts";
 import { info, reject } from "./store.ts";
 import { id, type Json } from "./values.ts";
@@ -26,11 +27,11 @@ function read(response: NetResponse) {
   const asked: Asked = { name, variables, url: new URL(response.url, location.origin), path: location.pathname, form: new URLSearchParams(response.requestBody) };
   let reply: any = null;
   if (response.status === 200) try { reply = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
-  settle(name, variables, response, reply);
+  const proven = settle(name, variables, response, reply);
   if (/Mutation$/.test(name)) {
     if (/StoriesV\d+SeenMutation$/.test(name)) info("seen", { id: id(variables.reelMediaId), at: Date.now() });
-    directWrote(name, variables, reply);
-    if (/DismissItemMutation$/.test(name) && reply?.data && !reply.errors) unlist(variables);
+    directWrote(name, variables, reply, proven);
+    if (/DismissItemMutation$/.test(name) && proven) unlist(variables);
     // The other answers to a change hold only parts of what they changed.
     for (const field of ["xig_comment_create", "xig_web_set_profile_picture", "xdt_api__v1__create__delete"]) if (reply?.data?.[field]) dispatch({ [field]: reply.data[field] }, asked);
     return;
@@ -54,10 +55,10 @@ export function startNetwork(page: PageRuntime) {
     if (id) info("attached", { id, at: Date.now() });
   });
   page.net.tap(["/graphql", "/api/v1/"], response => {
-    try { read(response); } catch (error) { console.warn("Instagram: an answer did not read", error); }
+    try { dated(response.sentAt, () => read(response)); } catch (error) { console.warn("Instagram: an answer did not read", error); }
   }, { requestBody: true });
   page.net.tap(["/ajax/route-definition/"], response => {
-    try { moved(response); } catch (error) { console.warn("Instagram: a page did not read", error); }
+    try { dated(response.sentAt, () => moved(response)); } catch (error) { console.warn("Instagram: a page did not read", error); }
   }, { requestBody: true });
 }
 
@@ -71,7 +72,7 @@ function moved(response: NetResponse) {
 
 /** Instagram writes its first answers into the document, where no request can be seen. */
 export function readDocument(page: PageRuntime) {
-  for (const { data, variables } of answers(page.document)) dispatch(data, { variables, url: null, path: page.location.pathname });
+  dated(performance.timeOrigin, () => { for (const { data, variables } of answers(page.document)) dispatch(data, { variables, url: null, path: page.location.pathname }); });
 }
 
 /**

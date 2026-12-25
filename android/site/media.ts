@@ -1,6 +1,14 @@
 import { cookieOwner } from "./identity.ts";
 import { https, id, list, media, number, slim, text, type Json } from "./values.ts";
 
+/** When the answer that is being read was asked for, in milliseconds. It goes with everything the reader can change, so that what they changed since is known to be newer. */
+let asked = 0;
+export function dated(at: number | undefined, read: () => void) {
+  const before = asked;
+  asked = Math.round(at ?? 0);
+  try { read(); } finally { asked = before; }
+}
+
 /** Someone, as every row needs them. A relation is there only when Instagram said it. */
 export function person(user: Json | null | undefined): Json | null {
   const pk = id(user?.pk) || id(user?.id);
@@ -16,10 +24,10 @@ export function person(user: Json | null | undefined): Json | null {
 }
 
 /** Instagram says only some of these in each place, so one that is missing is not a no. */
-export const relation = (bond: Json): Json => Object.fromEntries(Object.entries({
+export const relation = (bond: Json): Json => ({ at: asked, ...Object.fromEntries(Object.entries({
   following: bond.following, requested: bond.outgoing_request, follower: bond.followed_by, asks: bond.incoming_request, favorite: bond.is_feed_favorite,
   close: bond.is_bestie, restricted: bond.is_restricted, blocking: bond.blocking, muted: bond.muting, mutedStories: bond.is_muting_reel,
-}).filter(([, value]) => typeof value === "boolean").map(([key, value]) => [key, value ? 1 : 0]));
+}).filter(([, value]) => typeof value === "boolean").map(([key, value]) => [key, value ? 1 : 0])) });
 
 const picture = (item: Json): Json | null => {
   const url = media(item.url);
@@ -66,7 +74,7 @@ export function post(source: Json | null | undefined): Json | null {
   const value = {
     ...slim({
       id: pk, code: text(source.code, 40), kind: source.product_type === "clips" ? "reel" : album.length ? "album" : source.media_type === 2 ? "video" : "photo",
-      at: number(source.taken_at), caption: text(source.caption?.text, 2300), captionId: id(source.caption?.pk), foreign: source.caption?.has_translation === true, edited: source.caption_is_edited === true,
+      asked, at: number(source.taken_at), caption: text(source.caption?.text, 2300), captionId: id(source.caption?.pk), foreign: source.caption?.has_translation === true, edited: source.caption_is_edited === true,
       liked: source.has_liked === true, saved: source.has_viewer_saved === true, reposted: reposters.includes(cookieOwner(document)),
       likes: number(source.like_count), comments: number(source.comment_count), reposts: number(source.media_repost_count), shares: number(source.reshare_count),
       plays: number(source.play_count) || number(source.view_count), hidden: source.like_and_view_counts_disabled === true,

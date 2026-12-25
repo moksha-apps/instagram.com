@@ -40,8 +40,22 @@ const given = (value: unknown, field: string): unknown[] => value === null || ty
 /** For a change whose answer repeats what it is now: [field] has to be there and be [value]. */
 export const became = (field: string, value: unknown) => (reply: Json) => { const all = given(reply.data, field); return all.length > 0 && all.every(one => one === value); };
 const fills = (value: unknown): boolean => value !== null && value !== false && (typeof value !== "object" || Object.values(value).some(fills));
-/** For a change whose answer only names what was changed: the part of the answer that belongs to it has to hold something, and no error. */
-export const made = (part: RegExp) => ({ data }: Json) => Object.entries<Json>(data ?? {}).some(([name, value]) => part.test(name) && fills(value) && !/error|fail/i.test(value.__typename ?? ""));
+/** For a change with a part of its own in the answer: that [part] has to be there and to say that it is this very change, which [says] looks for. */
+export const made = (part: RegExp, says: (value: any) => boolean) => ({ data }: Json) => {
+  const all = Object.entries(data ?? {}).filter(([name]) => part.test(name));
+  return all.length > 0 && all.every(([, value]) => says(value));
+};
+/** For a part that names whom or what was changed. A post is named as `<id>_<owner>`, and a repost has a number of its own beside that of the post. */
+export const names = (id: string) => (value: any) => {
+  const all: Json[] = Array.isArray(value) ? value : [value];
+  return all.length > 0 && all.every(one => String(one?.media_id ?? one?.media?.id ?? one?.id ?? "").split("_")[0] === id);
+};
+/** For a part that holds nothing but the name Instagram gives to an answer that went well. */
+export const typed = (name: string) => (value: any) => value?.__typename === name;
+/** Whether an answer says anywhere that something went wrong, whatever else it holds. */
+const denies = (value: unknown): boolean => value !== null && typeof value === "object" && Object.entries(value).some(([name, part]) =>
+  part === false && /^(success|ok|did_\w+)$/.test(name) || name === "status" && part === "fail" || name === "__typename" && /error|fail/i.test(String(part))
+  || /^errors?$/.test(name) && (Array.isArray(part) ? part.length > 0 : !!part) || denies(part));
 const holdsAny = (reply: Json | null) => !!reply?.data && Object.values(reply.data).some(fills);
 
 /** Records a move of the website that asks Instagram to change nothing, such as opening one of its panels. Without [there] it did not work, or not yet. */
@@ -61,25 +75,29 @@ function record(call: Call, accepted: boolean) {
 }
 
 const failed = (reply: Json | null) => Array.isArray(reply?.errors) && reply.errors.length > 0;
+/** These say that an answer took too long, or that the question met another one like it. The change may have been made all the same. */
+const UNCLEAR = [408, 409, 425];
 /** Whether Instagram said no. An answer that is merely unfamiliar says nothing, since the change may well have been made. The same goes for one with both a result and an error. */
 export const refusal = (response: NetResponse, reply: Json | null) =>
-  response.status >= 400 && response.status < 500 || failed(reply) && !holdsAny(reply) || reply?.status === "fail";
+  response.status >= 400 && response.status < 500 && !UNCLEAR.includes(response.status) || failed(reply) && !holdsAny(reply) || reply?.status === "fail";
 
-/** Records an answer only when it names the same thing and was sent after the press. */
-export function settle(name: string, variables: Json, response: NetResponse, reply: Json | null) {
+/** Records an answer only when it names the same thing and was sent after the press. Returns whether it proves that the change was made. */
+export function settle(name: string, variables: Json, response: NetResponse, reply: Json | null): boolean {
   const attempt = active;
-  if (!attempt || !attempt.question.test(name || response.url) || !attempt.names(variables, response)) return;
-  if (response.sentAt !== undefined && response.sentAt < attempt.startedAt - 50) return;
+  if (!attempt || !attempt.question.test(name || response.url) || !attempt.names(variables, response)) return false;
+  if (response.sentAt !== undefined && response.sentAt < attempt.startedAt - 50) return false;
   const refused = refusal(response, reply);
-  let accepted = !refused && !failed(reply) && response.status === 200 && !!reply && attempt.proof(reply);
-  if (!accepted && !refused) return;
+  const proven = !refused && !failed(reply) && response.status === 200 && !!reply && !denies(reply) && attempt.proof(reply);
+  if (!proven && !refused) return false;
+  let accepted = proven;
   if (attempt.part) {
     const all = attempt.part(accepted);
-    if (all === undefined) return;
+    if (all === undefined) return proven;
     accepted = all;
   }
   active = null;
   record(pick(attempt), accepted);
+  return proven;
 }
 
 /** The host's independent read of a write: a baseline first, then this submission's own result. */

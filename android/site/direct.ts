@@ -46,11 +46,10 @@ const names = new Map<string, string>();
 const empty = new Set<string>();
 /** What people are called in the chats whose nicknames were asked for. */
 const calls = new Map<string, { setting: string; people: Json[] }>();
-/** The words of each message at the time its translation was asked for, since its writer may change them. */
-const foreign = new Map<string, { words: string; done: boolean }>();
-export const translating = (message: Message) => { if (foreign.get(message.id)?.words !== message.face) foreign.set(message.id, { words: message.face, done: false }); };
-export const translated = (message: Message) => { const of = foreign.get(message.id); return !!of?.done && of.words === message.face; };
-export const outdated = (message: Message) => foreign.get(message.id)?.done === true && !translated(message);
+/** The words that the translation of each message is of, since its writer may change them. */
+const foreign = new Map<string, string>();
+export const translated = (message: Message) => foreign.get(message.id) === message.face;
+export const outdated = (message: Message) => foreign.has(message.id) && !translated(message);
 let notes: Json[] = [];
 let page: PageRuntime | null = null;
 
@@ -341,10 +340,12 @@ export const directAnswers = {
   },
   igd_detect_and_translate_text_content_query: (value: Json, asked: { variables: Json }) => {
     const key = text(asked.variables.message_id, 200);
-    const of = foreign.get(key);
-    if (!of) return;
-    of.done = true;
-    info(`translation:${key}`, { of: of.words, text: text(list(value)[0]?.translated_text, 4000) });
+    // The question holds the words it asks about. An answer about the words before may come last, and changes nothing then.
+    const words = text(asked.variables.content, 4000);
+    const message = allChats().map(chat => chat.messages.get(key)).find(one => one);
+    if (!message || !words || words !== message.face && translated(message)) return;
+    foreign.set(key, words);
+    info(`translation:${key}`, { of: words, text: text(list(value)[0]?.translated_text, 4000) });
   },
   response: (value: Json) => { if (Array.isArray(value.inbox_tray_items)) { notes = list(value.inbox_tray_items).flatMap(note); publishNotes(); } },
 };
@@ -370,8 +371,8 @@ function publishNotes() {
   publish("notes", notes.filter(one => one.who).slice(0, 100).map(one => ({ key: one.key, value: { kind: "note", data: one } })));
 }
 
-/** What a finished change of ours means for the chats here. The socket says the same, and only while it is connected. */
-export function directWrote(name: string, variables: Json, reply: Json | null) {
+/** What a finished change of ours means for the chats here. The socket says the same, and only while it is connected. What only the question says counts once the change is [proven]. */
+export function directWrote(name: string, variables: Json, reply: Json | null, proven: boolean) {
   const data = reply?.data;
   const chat = chatOf(variables.metadata?.ig_thread_igid ?? variables.ig_thread_igid ?? variables.thread_fbid ?? variables.thread_id ?? variables.input?.thread_id ?? variables.send_data?.thread_id);
   if (/^IGDirect\w*SendMutation$/.test(name) && chat) {
@@ -383,7 +384,7 @@ export function directWrote(name: string, variables: Json, reply: Json | null) {
     notes = [...note(data.xdt_create_inbox_tray_item.inbox_tray_item), ...notes.filter(one => !one.mine)];
     publishNotes();
   }
-  if (name === "usePolarisDeleteInboxTrayItemSubmitMutation") { notes = notes.filter(one => one.key !== text(variables.inbox_tray_item_id, 60)); publishNotes(); }
+  if (proven && name === "usePolarisDeleteInboxTrayItemSubmitMutation") { notes = notes.filter(one => one.key !== text(variables.inbox_tray_item_id, 60)); publishNotes(); }
   if (!chat) return;
   const sent = data.xig_direct_text_send_with_slide_messaging_response;
   if (sent?.message_id && !chat.messages.has(sent.message_id)) {
@@ -392,9 +393,9 @@ export function directWrote(name: string, variables: Json, reply: Json | null) {
     fresh(chat, { message_id: sent.message_id, timestamp_ms: sent.timestamp_ms, sender_fbid: chat.me, text_body: words, igd_snippet: `You: ${words}`, content: { __typename: "SlideMessageText" },
       offline_threading_id: variables.offline_threading_id, replied_to_message_id: to?.id, replied_to_message: to && { sender_fbid: to.row.by, text_body: to.face } });
   }
-  if (name === "IGDirectReactionSendMutation") react(chat, variables.input?.message_id, chat.me, variables.input?.reaction_status === "created" ? text(variables.input?.emoji, 20) : "");
-  if (name === "IGDirectEditMessageMutation") reword(chat, variables.target_message_id, text(variables.body?.sensitive_string_value, 4000));
-  if (/UnsendDialog\w*Mutation$/.test(name)) remove(chat, variables.message_id);
+  if (proven && name === "IGDirectReactionSendMutation") react(chat, variables.input?.message_id, chat.me, variables.input?.reaction_status === "created" ? text(variables.input?.emoji, 20) : "");
+  if (proven && name === "IGDirectEditMessageMutation") reword(chat, variables.target_message_id, text(variables.body?.sensitive_string_value, 4000));
+  if (proven && /UnsendDialog\w*Mutation$/.test(name)) remove(chat, variables.message_id);
   const nicknames = data.xig_direct_change_nickname_with_validated_nickname?.nicknames;
   if (Array.isArray(nicknames)) {
     const called = new Map(list(nicknames).map(one => [text(one.eimu_id, 40), text(one.nickname, 80)]));
@@ -403,7 +404,7 @@ export function directWrote(name: string, variables: Json, reply: Json | null) {
     publishHead(chat);
     publishChats();
   }
-  if (data.xig_direct_change_nickname_settings_with_validated_setting) recall(chat, known => ({ ...known, setting: text(variables.data?.nickname_setting, 40) }));
+  if (proven && data.xig_direct_change_nickname_settings_with_validated_setting) recall(chat, known => ({ ...known, setting: text(variables.data?.nickname_setting, 40) }));
   if (data.xig_direct_mute_thread_with_fbid) mute(chat, data.xig_direct_mute_thread_with_fbid.is_muted === true);
 }
 

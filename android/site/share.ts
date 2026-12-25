@@ -112,7 +112,7 @@ export const share: Record<string, Command<any>> = {
             const sent = JSON.stringify(variables);
             return sent.includes(args.id) || !!args.fbid && sent.includes(args.fbid);
           },
-          proof: made(/share|text_send/),
+          proof: made(/share|text_send/, value => !!value?.message_id),
           // One of the two may be refused while the other arrives, and only the one that failed may be sent again.
           part: accepted => {
             told[answer] = accepted;

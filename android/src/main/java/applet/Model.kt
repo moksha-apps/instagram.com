@@ -1,6 +1,5 @@
 package applet
 
-import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -26,15 +25,19 @@ class Author(val id: String, val handle: String, val name: String, val avatar: S
 
 /**
  * What the reader changed just now, by name. A list or page asked for before Instagram knew of the change can still arrive
- * after Instagram confirmed it, and says how things were. So what the reader set stays for a moment longer.
+ * after Instagram confirmed it, and says how things were. So only what was asked for later counts.
  */
 class Recent {
-    private val until = HashMap<String, Long>()
-    operator fun contains(name: String) = (until[name] ?: 0L) > SystemClock.uptimeMillis()
+    private val since = HashMap<String, Long>()
+    /** Whether the reader's own change is newer than an answer that was [asked] for then. A clock that was set back ends this. */
+    fun beats(name: String, asked: Long): Boolean {
+        val changed = since[name] ?: return false
+        return changed == Long.MAX_VALUE || asked <= changed && changed <= System.currentTimeMillis()
+    }
     /** [on] while the answer is awaited, and then false. */
-    fun set(names: List<String>, on: Boolean) = names.forEach { until[it] = if (on) Long.MAX_VALUE else SystemClock.uptimeMillis() + 10_000 }
+    fun set(names: List<String>, on: Boolean) = names.forEach { since[it] = if (on) Long.MAX_VALUE else System.currentTimeMillis() }
     /** Instagram did not confirm it, so whatever it says next counts. */
-    fun drop(names: List<String>) = names.forEach(until::remove)
+    fun drop(names: List<String>) = names.forEach(since::remove)
 }
 
 /** What the reader and another person are to each other. Every button for that person shows this one. */
@@ -55,7 +58,8 @@ class Bond {
 
     /** Takes what Instagram said. It says only some of it in each place, and the rest stays as it was. */
     fun take(json: JSONObject) {
-        fun told(name: String, set: (Boolean) -> Unit) { if (json.has(name) && name !in recent) set(json.optInt(name) == 1 || json.optBoolean(name)) }
+        val asked = json.optLong("at")
+        fun told(name: String, set: (Boolean) -> Unit) { if (json.has(name) && !recent.beats(name, asked)) set(json.optInt(name) == 1 || json.optBoolean(name)) }
         told("following") { following = it; known = true }
         told("requested") { requested = it }; told("follower") { follower = it }; told("asks") { asks = it }
         told("favorite") { favorite = it }; told("close") { close = it }; told("restricted") { restricted = it }; told("blocking") { blocking = it }
@@ -125,12 +129,12 @@ class Sound(val id: String, val title: String, val by: String, val cover: String
 
 private val spaces = Regex("\\s+")
 
-/** A post as the website sent it. What the reader changes since then lives in [Mark]. A [scant] one came without its date and without what the reader did with it. */
+/** A post as the website sent it. What the reader changes since then lives in [Mark]. A [scant] one came without its date and without what the reader did with it. [asked] is when the website asked for it. */
 @Immutable
 data class Post(val id: String, val code: String, val kind: String, val author: Author, val at: Long, val caption: String, val shots: List<Shot>, val likes: Long, val comments: Long, val reposts: Long,
            val shares: Long, val plays: Long, val liked: Boolean, val saved: Boolean, val reposted: Boolean, val hidden: Boolean, val noComments: Boolean, val noShare: Boolean, val paid: Boolean,
            val ai: String, val pinned: Boolean, val suggested: Boolean, val edited: Boolean, val tall: Boolean, val place: String, val placeId: String, val sound: Sound?, val with: List<Author>, val invited: List<Author>,
-           val known: List<String>, val likers: List<String>, val start: Int, val offer: Offer?, val scant: Boolean = false, val captionId: String = "", val foreign: Boolean = false) {
+           val known: List<String>, val likers: List<String>, val start: Int, val offer: Offer?, val scant: Boolean = false, val captionId: String = "", val foreign: Boolean = false, val asked: Long = 0) {
     val words: Words by lazy(LazyThreadSafetyMode.NONE) { Words.of(caption, author.handle) }
     /** The caption on one line, so two lines of a list show as many of its words as fit. */
     val brief: Words by lazy(LazyThreadSafetyMode.NONE) { Words.of(caption.take(300).replace(spaces, " "), author.handle) }
@@ -170,9 +174,9 @@ class Mark {
             if (post.saved && !decided) saved = true
             return
         }
-        if ("setLiked" !in recent) { liked = post.liked; likes = post.likes }
-        if ("setSaved" !in recent) saved = post.saved
-        if ("setReposted" !in recent) { reposted = post.reposted; reposts = post.reposts }
+        if (!recent.beats("setLiked", post.asked)) { liked = post.liked; likes = post.likes }
+        if (!recent.beats("setSaved", post.asked)) saved = post.saved
+        if (!recent.beats("setReposted", post.asked)) { reposted = post.reposted; reposts = post.reposts }
     }
 }
 
@@ -216,7 +220,7 @@ object Read {
             with = json.optJSONArray("with").items(::author), invited = json.optJSONArray("invited").items(::author), known = json.optJSONArray("known").strings(), likers = json.optJSONArray("likers").strings(),
             start = shots.indexOfFirst { it.id == json.optString("start") }.coerceAtLeast(0),
             offer = offer?.let { Offer(it.optString("id"), it.optString("title"), it.optString("label"), it.optString("link"), it.optString("action")) }, scant = json.optBoolean("scant"),
-            captionId = json.optString("captionId"), foreign = json.optBoolean("foreign"))
+            captionId = json.optString("captionId"), foreign = json.optBoolean("foreign"), asked = json.optLong("asked"))
     }
 
     fun shot(json: JSONObject) = Shot(json.optString("id"), json.optInt("w"), json.optInt("h"), json.optString("alt"), json.optJSONArray("images").items { Pic(it.getString("u"), it.optInt("w"), it.optInt("h")) },
