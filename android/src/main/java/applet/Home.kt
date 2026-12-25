@@ -71,7 +71,7 @@ class HomeScreen : Screen {
                         }
                         listing.problem.isNotEmpty() || late.value -> Blank("Couldn’t load your posts", problem(listing), Modifier.padding(padding), "Try again") { late.value = false; pull.run() }
                         !listing.known -> Column(Modifier.padding(padding)) { if (shelf === shelves[0]) TrayBones(); Bones() }
-                        shelf === shelves[2] -> Blank("No favorites yet", "Add people to your favorites to see their newest posts here.", Modifier.padding(padding), "Choose favorites") { app.reveal(shelf.place, "Favorites") }
+                        shelf === shelves[2] -> Blank("No favorites yet", "Add people to your favorites to see their newest posts here.", Modifier.padding(padding), "Choose favorites") { favorites(app, live) }
                         else -> Blank("Nothing here yet", "Follow a few people to fill this page.", Modifier.padding(padding), "Find people") { app.suggestions() }
                     }
                 }
@@ -84,7 +84,7 @@ class HomeScreen : Screen {
     @Composable
     private fun Bar(app: App, live: Live) = Box(Modifier.fillMaxWidth().graphicsLayer { translationY = -app.bars.level * BarHeight.toPx() }.background(colors.page).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(BarHeight).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Choose a list", role = Role.DropdownList) { app.show { Choose(app) } }.heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp),
+            Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Choose a list", role = Role.DropdownList) { app.show { Choose(app, live) } }.heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Label(shelf.label, Modifier.semantics { heading() }, 24, colors.strong, FontWeight.Bold, 1, height = 30f)
                 Icon(Icons.Down, colors.quiet, Modifier.padding(start = 4.dp, top = 2.dp), 18.dp)
@@ -100,7 +100,17 @@ class HomeScreen : Screen {
     }
 
     @Composable
-    private fun Choose(app: App) = shelves.forEachIndexed { index, shelf ->
+    private fun Choose(app: App, live: Live) {
+        Shelves(app)
+        SheetRow("Choose favorites", Icons.Star) { favorites(app, live) }
+    }
+
+    private fun favorites(app: App, live: Live) {
+        app.open(FavoritesScreen(live.account.self ?: return, shelves[2].place))
+    }
+
+    @Composable
+    private fun Shelves(app: App) = shelves.forEachIndexed { index, shelf ->
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).selectable(index == chosen, role = Role.RadioButton) { chosen = index; app.bars.show(); app.hide() }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(shelf.glyph, if (index == chosen) colors.action else colors.strong)
             Column(Modifier.padding(start = 16.dp).weight(1f)) {

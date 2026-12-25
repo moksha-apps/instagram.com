@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** Follows or unfollows someone. The website does it on their own profile, wherever the reader is. */
@@ -96,16 +97,21 @@ fun PersonCard(app: App, live: Live, who: Author) =
         FollowButton(app, live, who, Modifier.fillMaxWidth(), true)
     }
 
-fun LazyListScope.people(app: App, live: Live, rows: List<Entry>) = items(rows, { it.key }, { "person" }) { row -> row.person?.let { PersonRow(app, live, it) } }
+fun LazyListScope.people(app: App, live: Live, rows: List<Entry>, end: @Composable RowScope.(Author) -> Unit = { FollowButton(app, live, it) }) =
+    items(rows, { it.key }, { "person" }) { row -> row.person?.let { who -> PersonRow(app, live, who) { end(who) } } }
 
 /** Any list of people: followers, who liked a post, or suggestions. */
 @Stable
-class PeopleScreen(private val title: String, override val place: Place, private val empty: String, private val detail: String = "") : Screen {
+open class PeopleScreen(private val title: String, override val place: Place, private val empty: String, private val detail: String = "") : Screen {
     override val key = "people:${place.list}"
     private val scroll = LazyListState()
 
     override suspend fun top(app: App) = glide(scroll)
     override fun close(live: Live) = live.feeds.forget(place.list)
+
+    /** What can be done with each person, at the end of their row. */
+    @Composable
+    protected open fun RowScope.End(app: App, live: Live, who: Author) = FollowButton(app, live, who)
 
     @Composable
     override fun Draw(app: App, live: Live) {
@@ -118,10 +124,34 @@ class PeopleScreen(private val title: String, override val place: Place, private
             Pulled(pull, top) {
                 Stated(live, listing, place, Modifier.padding(padding), empty to detail, { Lines(face = 48.dp) }) {
                     Ahead(live, listing, place) { listing.rows.size - scroll.firstVisibleItemIndex < 24 }
-                    LazyColumn(Modifier.fillMaxSize(), scroll, padding) { people(app, live, listing.rows); foot(live, listing, place) }
+                    LazyColumn(Modifier.fillMaxSize(), scroll, padding) { people(app, live, listing.rows) { End(app, live, it) }; foot(live, listing, place) }
                 }
             }
             Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, title) }
+        }
+    }
+}
+
+/** Everyone the reader follows, with a star for those whose posts come first. [feed] shows those posts. */
+@Stable
+class FavoritesScreen(self: Self, private val feed: Place) : PeopleScreen("Choose favorites", Site.follows(self.handle, self.id, "following"), "You don’t follow anyone yet", "People you follow show up here, so you can pick your favorites.") {
+    override val key = "favorites"
+    private var changed = false
+
+    override fun close(live: Live) {
+        super.close(live)
+        if (!changed) return
+        changed = false
+        live.actions.scope.launch { live.actions.refresh(live.feeds.follow(feed.list), feed) }
+    }
+
+    @Composable
+    override fun RowScope.End(app: App, live: Live, who: Author) {
+        val bond = remember(who.id, live) { live.feeds.bond(who) }
+        val on = bond.favorite
+        Tap(if (on) Icons.StarFill else Icons.Star, if (on) "Remove ${who.handle} from favorites" else "Add ${who.handle} to favorites", tint = if (on) colors.action else colors.quiet) {
+            changed = true
+            live.actions.tie(who, Tie.FAVORITE, !on)
         }
     }
 }
