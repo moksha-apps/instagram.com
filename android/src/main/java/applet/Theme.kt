@@ -51,6 +51,15 @@ val MokshaLight = Palette(
     divider = Color(0xffe0d9c3), action = Color(0xffa43a0b), onAction = Color(0xfffdf6e3), danger = Color(0xff971e37), mark = Color(0xfff7ce58), onMark = Color(0xff4e1430),
 )
 
+/** The same warmth for what is always dark: reels, stories and the viewer. */
+private val MokshaNight = Palette(
+    dark = true, page = Color(0xff1a0f10), card = Color(0xff2a191a), field = Color(0xff3b2627), text = Color(0xfffdf6e3), strong = Color(0xfffdf6e3), quiet = Color(0xffd3c0ad),
+    divider = Color(0xff4b3434), action = Color(0xffffa45c), onAction = Color(0xff2b0f0a), danger = Color(0xffff98a6), mark = Color(0xfff7ce58), onMark = Color(0xff4e1430),
+)
+
+/** What these colors become on a page that is always dark. */
+val Palette.night: Palette get() = if (this === MokshaLight || this === MokshaNight) MokshaNight else Dark
+
 private val current = staticCompositionLocalOf { Light }
 
 val colors: Palette @Composable get() = current.current

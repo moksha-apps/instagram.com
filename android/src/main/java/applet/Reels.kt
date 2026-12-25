@@ -88,7 +88,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
 
 /** Draws [content] with the dark colours, for what lies on a film. */
 @Composable
-fun Night(content: @Composable () -> Unit) = Themed(Dark, content)
+fun Night(content: @Composable () -> Unit) = Themed(colors.night, content)
 
 @Composable
 private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, settled: () -> Boolean) {
