@@ -143,7 +143,7 @@ class SettingsScreen : Screen {
                 items(ways, { "$title ${it.label}" }) { Row(app, it) }
             } else if (found.isEmpty()) item("none") { Blank("Nothing found", "No setting here matches “${words.text.trim()}”.", action = "Clear") { words.clearText() } }
             else items(found, { it.label }) { Row(app, it) }
-            item("end") { Spacer(Modifier.height(24.dp)) }
+            item("end") { Spacer(Modifier.height(DockHeight + 24.dp)) }
         }
     }
 
@@ -187,7 +187,7 @@ class SettingScreen(private val page: Settings) : Screen {
                 }
             }
             page.more?.let { (label, path) -> Divider(Modifier.padding(vertical = 8.dp)); Step(label, "", Icons.Globe) { app.reveal(Place(path), label) } }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(DockHeight + 24.dp))
         }
     }
 

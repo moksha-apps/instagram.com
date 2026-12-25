@@ -83,17 +83,39 @@ class Desk(private val session: Session, private val account: Account, private v
         }
     }
 
-    /** Proves that the page still belongs to the person the applet shows. */
+    /** Another person, or nobody, is signed in. The page and all it said is given up at once. */
+    fun retire() {
+        watch?.cancel()
+        proven.value = 0
+        at = null
+        stays = false
+        used = true
+        state.value = JSONObject()
+        leaving?.cancel()
+        leaving = scope.launch { lane.withLock { leave() } }
+    }
+
+    /** Proves that the page still belongs to the person the applet shows. The page says itself who that is. */
     suspend fun prove(patience: Long = 15_000): Boolean {
         val self = account.self?.id ?: return false
         return withTimeoutOrNull(patience) {
             while (true) {
-                if (try { session.verifyAccount(DESK) } catch (_: ClientFailure) { false }) break
+                if (try { session.verifyAccount(DESK) } catch (_: ClientFailure) { false } && viewer() == self) break
                 delay(150)
             }
             account.self?.id == self
         } == true
     }
+
+    /** Whose page it is, from the page's own private value. */
+    private suspend fun viewer(): String? = try {
+        session.observe(Query(DESK, "upload", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
+            withTimeoutOrNull(2_000) {
+                watch.states.firstOrNull { it is FeedState.Rows && it.items.isNotEmpty() || it is FeedState.Closed || it is FeedState.Failed }
+                    .let { it as? FeedState.Rows }?.items?.singleOrNull()?.value?.optJSONObject("value")?.optString("me")
+            }
+        }
+    } catch (_: ClientFailure) { null }
 
     private suspend fun enter(): Boolean {
         if (!open) try {

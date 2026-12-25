@@ -205,8 +205,9 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     private fun record(app: App) = app.scope.launch {
         when {
             !app.picker.allow(android.Manifest.permission.RECORD_AUDIO) -> app.tell("To record, let this applet use the microphone in the phone’s settings")
-            closed -> {}
-            else -> { app.speaker.stop(); app.playback.stop(); if (!recorder(app).begin()) app.tell("The microphone is busy or missing") }
+            // The answer about the microphone can come after the reader has gone elsewhere.
+            closed || !app.fronted || app.visits.top !== this@ChatScreen -> {}
+            else -> { app.speaker.stop(); app.playback.stop(); if (recorder(app).begin()) app.recording = voice else app.tell("The microphone is busy or missing") }
         }
     }
 
@@ -319,8 +320,9 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     override fun Draw(app: App, live: Live) {
         context = app.context.applicationContext
         leave = app.speaker::stop
-        val front = LocalFront.current && !app.away
+        val front = LocalFront.current && app.fronted
         LaunchedEffect(front) { if (!front) { app.speaker.pause(); voice?.end() } }
+        DisposableEffect(this) { onDispose { voice?.end() } }
         remember { live.feeds.drafts.getOrPut(address) { draft }.also { draft = it } }
         val named = live.feeds.info("chat:$address").value
         LaunchedEffect(named) { named?.optString("key")?.takeIf { it.isNotEmpty() && it != real }?.let { live.feeds.forget("chat:$real"); real = it } }

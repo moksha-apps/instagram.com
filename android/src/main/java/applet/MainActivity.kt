@@ -27,12 +27,13 @@ class MainActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.Main + pace)
     private lateinit var app: App
     private var session: Session? = null
+    private var night by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DebugControls.install(this)
         val appearance = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
-        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        night = dark(resources.configuration)
         app = App(this, appearance, scope)
         app.picker = Picker(this)
         scope.launch(Dispatchers.IO) { Export(applicationContext).clear() }
@@ -72,13 +73,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The activity is kept through every change of the phone's settings, so nothing opened or written is lost. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        night = dark(newConfig)
+    }
+
+    private fun dark(configuration: Configuration) = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
     private fun react(live: Live, signal: SessionSignal) {
         when (signal) {
             is SessionSignal.Account -> if (signal.context == PRIMARY && !signal.verified) live.account.lost()
             is SessionSignal.Website -> if (signal.context == PRIMARY) {
                 app.away = signal.visible
                 live.account.visiting = signal.visible
-                if (signal.visible) { app.speaker.pause(); app.playback.stop() }
+                if (signal.visible) { app.recording?.end(); app.speaker.pause(); app.playback.stop() }
                 when (live.account.phase) {
                     Phase.READY -> { live.account.cover(); if (!signal.visible) live.web.returned() }
                     Phase.STUCK -> if (!signal.visible) live.account.retry()
@@ -99,14 +108,18 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         pace.scaleFactor = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        app.shown = true
         val account = app.live?.account ?: return
+        account.stopped = false
         if (account.phase == Phase.READY && !app.away) scope.launch { account.prove() }
     }
 
     override fun onStop() {
+        app.shown = false
+        app.recording?.end()
         app.speaker.pause()
         app.playback.stop()
-        app.live?.account?.let { if (it.phase == Phase.READY) it.cover() }
+        app.live?.account?.let { it.stopped = true; if (it.phase == Phase.READY) it.cover() }
         super.onStop()
     }
 

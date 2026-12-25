@@ -36,7 +36,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
             }
             else -> Signed(app, live)
         }
-        ToastHost(app)
+        if (live?.account?.covered != true) ToastHost(app)
     }
 }
 
@@ -46,9 +46,13 @@ private fun Signed(app: App, live: Live) {
         val visits = app.visits
         val keys = androidx.compose.ui.platform.LocalFocusManager.current
         androidx.compose.runtime.SideEffect { app.rest = { keys.clearFocus() } }
+        val covered = live.account.covered
+        LaunchedEffect(covered) { if (covered) keys.clearFocus() }
         val leaving = visits.leaving
         // The page below stays composed, so Back shows it at once.
         val pages = visits.stack.takeLast(if (leaving == null) 2 else 1) + listOfNotNull(leaving)
+        // Covered, none of it can be seen or reached, and a screen reader does not find it either.
+        Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = visits.fade.value }.nestedScroll(app.bars)) {
             pages.forEachIndexed { index, page ->
                 key(page) {
@@ -74,7 +78,8 @@ private fun Signed(app: App, live: Live) {
         if (!visits.top.bare) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { Themed(if (visits.top.dark) colors.night else colors) { Column { Departing(app); BottomBar(app, live.account.self) } } }
         SheetHost(app)
         AskHost(app)
-        if (live.account.covered) Box(Modifier.fillMaxSize().background(colors.page).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
+        }
+        if (covered) Box(Modifier.fillMaxSize().background(colors.page).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
     }
 }
 

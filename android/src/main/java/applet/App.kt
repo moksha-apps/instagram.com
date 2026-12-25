@@ -13,6 +13,7 @@ import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
 /**
  * One visited page. A new screen is a class with its own file: open it with [App.open].
@@ -63,7 +64,7 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
     val images = Images(context.applicationContext, scope)
     val visits = Visits(scope)
     val bars = Bars()
-    val playback = Playback(context.applicationContext)
+    val playback = Playback(context.applicationContext, scope)
     val speaker = Speaker(playback)
     val outbox = Outbox(this)
     lateinit var picker: Picker
@@ -78,7 +79,23 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         private set
     /** The website layer is over the applet. */
     var away by mutableStateOf(false)
+    /** The reader can see the applet's window. */
+    var shown by mutableStateOf(true)
+    /** The applet is on screen, with nothing over it and the person proven. Only then does anything play or record. */
+    val fronted get() = shown && !away && live?.account?.covered == false
+    /** The microphone listens for this one. It ends with the applet's time on screen, even when nothing is drawn any more. */
+    var recording: Recorder? = null
     lateinit var palette: Palette
+
+    private val began = System.currentTimeMillis()
+
+    /** A post that was on its way when the applet was closed may be public or not. The reader is told, and it is never sent again. */
+    private suspend fun warn(live: Live) {
+        val left = live.actions.pledges().ifEmpty { return }
+        tell("Instagram didn’t confirm your ${left.values.last()} before the applet closed. Look at your profile before you share it again.", "View profile") { choose(Tab.ME) }
+        snapshotFlow { fronted }.first { it }
+        live.actions.redeem(left.keys)
+    }
 
     fun begin(session: Session, floor: android.widget.FrameLayout): Live {
         val live = Live(this, session, scope, floor)
@@ -86,7 +103,15 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         live.account.start()
         live.web.start()
         scope.launch { snapshotFlow { visits.top.place }.filterNotNull().filter { !it.desk }.collect { live.web.want(it) } }
-        scope.launch { snapshotFlow { live.account.phase }.collect { if (it == Phase.READY) live.actions.recover() } }
+        scope.launch { snapshotFlow { sheet != null || question != null || visits.top.run { clear && rises } }.collect(playback::veil) }
+        scope.launch { snapshotFlow { live.account.phase }.collect { if (it == Phase.READY) { live.actions.recover(); warn(live) } } }
+        // The website lost its line for messages for a while. What came meanwhile is read again, but no other chat is opened.
+        scope.launch {
+            snapshotFlow { live.feeds.info("socket").value?.optLong("again") ?: 0L }.filter { it > began }.collect {
+                live.web.outdate(Site.inbox)
+                visits.top.place?.takeIf { !it.desk && it.path.startsWith("/direct/") }?.let { place -> live.web.again(place) }
+            }
+        }
         return live
     }
 
@@ -166,6 +191,7 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         outbox.clear()
         live?.actions?.stop()
         live?.feeds?.clear()
+        live?.desk?.retire()
         speaker.stop()
         playback.forget()
         images.forget()
@@ -223,6 +249,7 @@ class Visits(private val scope: CoroutineScope) {
         motion?.cancel()
         leaving = null
         motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            fade.snapTo(1f)
             cover.snapTo(0f)
             stack.add(screen)
             cover.animateTo(1f, Motion.page())
@@ -237,6 +264,7 @@ class Visits(private val scope: CoroutineScope) {
         motion?.cancel()
         leaving = stack.removeAt(stack.lastIndex)
         motion = scope.launch {
+            fade.snapTo(1f)
             cover.animateTo(0f, Motion.page())
             leaving = null
             cover.snapTo(1f)

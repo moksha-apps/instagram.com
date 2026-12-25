@@ -53,6 +53,8 @@ class Recorder(private val context: Context) {
             next.setAudioChannels(1)
             next.setAudioSamplingRate(44_100)
             next.setAudioEncodingBitRate(64_000)
+            next.setMaxDuration(LONGEST.toInt())
+            next.setOnInfoListener { _, what, _ -> if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) end() }
             next.setOutputFile(File(place, "voice.m4a").path)
             next.prepare()
             next.start()
@@ -86,7 +88,7 @@ class Recorder(private val context: Context) {
         val file = room?.let { File(it, "voice.m4a") }
         if (!whole || file == null) return drop()
         val step = maxOf(1f, levels.size / 40f)
-        spoken = Spoken(Uri.fromFile(file).toString(), ms, List(minOf(40, levels.size)) { at -> levels.subList((at * step).toInt(), ((at + 1) * step).toInt().coerceIn((at * step).toInt() + 1, levels.size)).max() })
+        spoken = Spoken(Uri.fromFile(file).toString(), ms, List(minOf(40, levels.size)) { at -> levels.subList((at * step).toInt(), ((at + 1) * step).toInt().coerceIn((at * step).toInt() + 1, levels.size)).maxOrNull() ?: 4 })
     }
 
     fun drop() {

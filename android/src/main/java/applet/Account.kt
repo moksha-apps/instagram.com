@@ -39,14 +39,17 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     private var count = 0L
     private val proving = Mutex()
     private var profile: Job? = null
-    /** How often in a row the person on screen could not be proven again. */
-    private var misses = 0
+    /** Counts what may have changed the person. A proof that was begun before the last of these is worth nothing. */
+    private var epoch = 0L
 
     /** The applet itself is moving the page. A lost proof is expected and is taken again at the end of the move. */
     var moving = false
 
     /** The reader is on the website itself, where nothing can be proven until they come back. */
     var visiting = false
+
+    /** The applet is not on screen. Nothing is proven until it is, because that would uncover it for nobody. */
+    var stopped = false
 
     fun start() {
         // This watch says nothing about the person. While it is open the host also reports moves the website makes.
@@ -69,13 +72,20 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     }
 
     fun cover() {
+        epoch++
         covered = true
         current.value = 0
     }
 
     fun lost() {
         current.value = 0
-        if (!moving && !visiting && phase == Phase.READY) scope.launch { prove() }
+        if (moving || visiting || phase != Phase.READY) return
+        scope.launch { prove() }
+        // The website moved by itself, so somebody else may be signed in. A quick answer is not worth a flicker.
+        scope.launch {
+            delay(1_500)
+            if (current.value == 0L && !moving && phase == Phase.READY) covered = true
+        }
     }
 
     /** Proves the account again and returns whether it is still the same person. */
@@ -83,22 +93,22 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         if (current.value != 0L) return true
         // A person who was proven before is worth a longer wait than an error page over what they were reading.
         val found = withTimeoutOrNull(if (self == null) 8_000 else 20_000) {
-            while (!visiting) {
+            while (!visiting && !stopped) {
+                val began = epoch
                 val proven = try { session.verifyAccount(PRIMARY) } catch (_: ClientFailure) { false }
                 val person = if (proven) read() else null
-                if (person != null) return@withTimeoutOrNull person
+                if (person != null && began == epoch) return@withTimeoutOrNull person
                 delay(120)
             }
             null
         }
         if (found == null) {
-            if (phase == Phase.READY && !visiting) {
-                // What is on screen stays there while a busy phone catches up. Only covered rows need an answer now.
-                if (covered || ++misses > 2) phase = Phase.STUCK else scope.launch { delay(1_000); prove() }
+            if (phase == Phase.READY && !visiting && !stopped) {
+                // A busy phone gets a second chance, but nothing private stays on screen meanwhile.
+                if (covered) phase = Phase.STUCK else { covered = true; scope.launch { delay(1_000); prove() } }
             }
             return false
         }
-        misses = 0
         val before = self
         if (before != null && before.id != found.id) forget()
         if (before?.id != found.id) belongs(found.id)
@@ -137,7 +147,6 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     }
 
     fun retry() {
-        misses = 0
         phase = if (self == null) Phase.STARTING else Phase.READY
         scope.launch {
             // The page itself may never have loaded, and then asking it again would never help.
@@ -148,6 +157,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
 
     /** Someone else is signed in, or nobody. Nothing of the last person may stay. */
     private fun forget() {
+        epoch++
         current.value = 0
         profile?.cancel()
         if (self != null) changed()
