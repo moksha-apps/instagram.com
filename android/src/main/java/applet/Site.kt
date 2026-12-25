@@ -122,10 +122,16 @@ object Site {
         return Place("/stories/highlights/$id/", "highlight:$id")
     }
 
-    fun location(id: String): Place {
+    /** A place on the map. The word after its number is needed for all but the first part, and any word will do. */
+    fun location(id: String, part: Around = Around.TOP): Place {
         require(number.matches(id))
-        return Place("/explore/locations/$id/")
+        return when (part) {
+            Around.TOP -> Place("/explore/locations/$id/", "place:$id:ranked")
+            Around.RECENT -> Place("/explore/locations/$id/x/recent/", "place:$id:recent")
+            Around.NEAR -> Place("/explore/locations/$id/x/nearby/", "near:$id")
+        }
     }
+    fun hasLocation(id: String) = number.matches(id)
 
     fun chat(thread: String): Place {
         require(number.matches(thread))
@@ -146,6 +152,7 @@ object Site {
             parts.size == 3 && parts[0] == "reels" && parts[1] == "audio" && number.matches(parts[2]) -> sound(parts[2])
             parts.size >= 2 && parts[0] in setOf("p", "reel", "reels", "tv") && code.matches(parts[1]) -> post(parts[1], true)
             parts.size >= 3 && parts[1] in setOf("p", "reel") && code.matches(parts[2]) -> post(parts[2], true)
+            parts.size >= 3 && parts[0] == "explore" && parts[1] == "locations" && number.matches(parts[2]) -> location(parts[2])
             parts.size >= 3 && parts[0] == "explore" && parts[1] == "tags" -> search("#" + parts[2])
             parts.size == 3 && parts[0] == "direct" && parts[1] == "t" && number.matches(parts[2]) -> chat(parts[2])
             parts.size == 1 && name.matches(parts[0]) && parts[0] !in taken -> profile(parts[0])

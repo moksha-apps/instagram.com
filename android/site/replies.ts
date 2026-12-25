@@ -28,6 +28,8 @@ const profileName = (asked: Asked) => (text(asked.variables.username, 40) || /^\
 
 const results = (asked: Asked) => `results:${text(asked.variables.query, 200).toLowerCase()}`;
 
+const spot = (asked: Asked) => `place:${id(asked.variables.location_id)}:${text(asked.variables.tab, 20)}`;
+
 const posts = (items: (Json | null | undefined)[]) => items.map(post).filter(item => item !== null).map(item => row(item.id, "post", item));
 /** Not every answer says that what is on this list is saved. */
 const kept = (items: Parameters<typeof posts>[0]) => posts(items).map(item => ({ ...item, data: { ...item.data, saved: true } }));
@@ -200,6 +202,27 @@ export const handlers: Record<string, Handler> = {
     ].filter(item => item.row).sort((a, b) => a.at - b.at).map(item => item.row as Row);
     accept(`search:${query}`, { rows: found, append: false, more: false });
   },
+  /** A place on the map, the posts made there, and the places around it. */
+  xdt_location_get_web_info: value => {
+    const about = (value.native_location_data?.location_info ?? {}) as Json;
+    const key = id(about.location_id);
+    if (key) info(`place:${key}`, slim({
+      name: text(about.name, 100), category: text(about.category, 60), posts: number(about.media_count), hours: text(about.hours?.status, 60), phone: text(about.phone, 40),
+      address: [about.location_address, about.location_city, about.location_zip].map(part => text(part, 120)).filter(Boolean).join(", "),
+      at: number(about.lat) || number(about.lng) ? `${number(about.lat)},${number(about.lng)}` : "", handle: text(about.ig_business?.profile?.username, 40),
+    }));
+  },
+  xdt_location_get_web_info_tab: (value, asked) => connection(spot(asked), value, asked, posts(nodes(value))),
+  xdt_location_get_web_info_nearby_tab: (value, asked) => accept(`near:${id(asked.variables.location_id_str)}`, {
+    rows: list(value.map_response?.pins).flatMap(pin => {
+      const about = (pin.page_info ?? {}) as Json;
+      const key = id(about.location_id);
+      return key ? [row(key, "place", slim({
+        id: key, name: text(about.name, 100), category: text(about.category, 60), hours: text(about.hours?.status, 60), posts: text(pin.formatted_media_count, 30),
+        shots: list(pin.preview_medias).map(shot => media(shot.thumbnail_url)).filter(Boolean).slice(0, 3),
+      }))] : [];
+    }), append: false, more: false,
+  }),
   xdt_api__v1__create__delete: (value, asked) => info("gone", { id: id(asked.variables.mediaId), ok: value.did_delete === true, at: Date.now() }),
   xdt_fbsearch__top_serp_graphql: (value, asked) => connection(results(asked), value, asked, posts(nodes(value).flatMap(node => list(node.items)).map(item => item.media ?? item))),
 };
@@ -271,6 +294,8 @@ export function failedList(name: string, asked: Asked): string {
   if (/^IGDComposerRichContent/.test(name)) return trayList(name, asked.variables);
   if (/^IGDThreadDetail/.test(name)) return `chat:${id(asked.variables.thread_fbid)}`;
   if (/ActivityFeed/.test(name)) return "activity";
+  if (/^PolarisLocationPageTab/.test(name)) return spot(asked);
+  if (/LocationsNearby/.test(name)) return `near:${id(asked.variables.location_id_str)}`;
   if (/KeywordSearch/.test(name)) return results(asked);
   if (asked.url && /\/clips\/music\//.test(asked.url.pathname)) return `audio:${id(asked.form?.get("audio_cluster_id")) || id(asked.form?.get("original_sound_audio_asset_id"))}`;
   return asked.url && /topical_explore/.test(asked.url.pathname) ? "explore" : "";

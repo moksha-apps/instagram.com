@@ -119,7 +119,7 @@ class DiscoverScreen : Screen {
             items(rows, { it.key }) { row -> when (row.kind) {
                 "person" -> row.person?.let { PersonRow(app, live, it) { } }
                 "hashtag" -> Plain(null, "#" + row.data.optString("name"), short(row.data.optLong("posts")) + " posts") { app.search("#" + row.data.optString("name")) }
-                "place" -> Plain(Icons.Location, row.data.optString("name"), row.data.optString("note")) { app.reveal(Place("/explore/locations/${row.data.optString("id")}/"), row.data.optString("name")) }
+                "place" -> Plain(Icons.Location, row.data.optString("name"), row.data.optString("note")) { app.location(row.data.optString("id"), row.data.optString("name")) }
             } }
             if (failed && !shown.known) item { Blank("Search didn’t answer", "Check the connection, then try again.", action = "Retry") { again++ } }
             else if (!shown.known && rows.isEmpty()) item { Lines(count = 6, face = 48.dp) }
