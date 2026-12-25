@@ -148,9 +148,10 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
     }
 
     private fun tidy() {
-        val files = shelf.folder.listFiles()?.sortedByDescending { it.lastModified() } ?: return
+        // A picture that is shown meanwhile gets a new time, and a sort fails when the times change under it. So each is read once.
+        val files = shelf.folder.listFiles()?.map { it to it.lastModified() }?.sortedByDescending { it.second } ?: return
         var held = 0L
-        for (file in files) { held += file.length(); if (held > DISK_MAX) file.delete() }
+        for ((file) in files) { held += file.length(); if (held > DISK_MAX) file.delete() }
     }
 
     /** Writes the picture to [file] as it comes. One that turns out too large is given up on the way. */
