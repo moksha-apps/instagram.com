@@ -27,20 +27,38 @@ class Desk(private val session: Session, private val account: Account, private v
     private var leaving: Job? = null
     private var open = false
     private var used = false
+    /** Where the page was left as it was found, so that it can be used there again without loading it. */
+    private var at: Place? = null
+    private var stays = true
+    private var proofs = 0L
+    private val proven = MutableStateFlow(0L)
+    /** A new number each time the page has proven whose it is, and 0 while it is closed. */
+    val proof: StateFlow<Long> = proven.asStateFlow()
     private var watch: Job? = null
     private val state = MutableStateFlow(JSONObject())
     /** What the page last said about the post it is making. */
     val upload: StateFlow<JSONObject> = state.asStateFlow()
 
-    /** Runs [work] with the page open at [place] and the same person signed in there. Null when it could not be opened. */
-    suspend fun <T> use(place: Place = Site.editProfile, work: suspend () -> T): T? = lane.withLock {
+    /**
+     * Runs [work] with the page open at [place] and the same person signed in there. Null when it could not be opened.
+     * What the last piece of work left on the page is gone after a reload. [keep] is for work that leaves nothing behind:
+     * the page is then used as it is when it is there already, unless [anew], and stays open longer.
+     */
+    suspend fun <T> use(place: Place = Site.editProfile, keep: Boolean = false, anew: Boolean = false, work: suspend () -> T): T? = lane.withLock {
         leaving?.cancel()
         try {
-            // What the last piece of work left open is gone after a reload.
-            if (enter() && (!used && place == Site.editProfile || fresh(place))) { used = true; work() } else null
+            val there = enter() && (!anew && (keep && at == place || !used && place == Site.editProfile) || fresh(place))
+            at = null
+            if (!there) return@withLock null
+            used = true
+            stays = keep
+            work().also { if (stays) at = place }
         }
-        finally { leaving = scope.launch { delay(30_000); lane.withLock { leave() } } }
+        finally { leaving = scope.launch { delay(if (keep) 90_000 else 30_000); lane.withLock { leave() } } }
     }
+
+    /** Says inside [use] that the page is about to go somewhere else. */
+    fun moves() { stays = false }
 
     /** Loads the page again, so that nothing half done is left on it. */
     suspend fun fresh(place: Place = Site.editProfile): Boolean {
@@ -52,6 +70,7 @@ class Desk(private val session: Session, private val account: Account, private v
     /** Follows the page's word on the post. The watch ends whenever the proof does, and is then taken again. */
     private suspend fun follow() {
         while (true) {
+            proven.value = ++proofs
             try {
                 session.observe(Query(DESK, "upload", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
                     watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { now ->
@@ -60,7 +79,7 @@ class Desk(private val session: Session, private val account: Account, private v
                 }
             } catch (_: ClientFailure) { }
             delay(400)
-            prove()
+            while (!prove()) delay(1_000)
         }
     }
 
@@ -87,6 +106,8 @@ class Desk(private val session: Session, private val account: Account, private v
     private suspend fun leave() {
         if (!open) return
         watch?.cancel()
+        proven.value = 0
+        at = null
         state.value = JSONObject()
         try { if (session.unmount(DESK)) { open = false; used = false; floor.removeAllViews() } } catch (_: ClientFailure) { }
     }

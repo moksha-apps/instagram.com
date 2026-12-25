@@ -31,8 +31,10 @@ import kotlinx.coroutines.launch
 
 /** One video at a time, filling the screen. Without arguments it is the Reels tab. */
 @Stable
-class ReelsScreen(private val list: String = Site.reels.list, override val place: Place = Site.reels, private val title: String = "", private val start: String = "") : Screen {
+class ReelsScreen(private val list: String = Site.reels.list, private val from: Place = Site.reels, private val title: String = "", private val start: String = "") : Screen {
     override val key = "reels:$list:$start"
+    private val filler = Filler(from)
+    override val place get() = filler.place
     override val tall = true
     override val dark = true
     private val root get() = title.isEmpty()
@@ -63,16 +65,17 @@ class ReelsScreen(private val list: String = Site.reels.list, override val place
         }
         DisposableEffect(pager) { onDispose { if (app.playback.owner === pager) app.playback.stop() } }
         // Lists that mix photos with videos may have to be read far for the next video.
-        Ahead(live, listing, place) { films.size - pager.currentPage < 4 }
+        Ahead(live, listing, from) { films.size - pager.currentPage < 4 }
+        filler.Fill(live, pager) { films.getOrNull(pager.currentPage) }
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         CompositionLocalProvider(LocalOverscrollFactory provides null) {
             Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = bottom)) {
                 if (films.isEmpty()) {
                     val late = late(listing)
-                    if (listing.problem.isNotEmpty() || late.value || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.web.again(place) } } }
+                    if (listing.problem.isNotEmpty() || late.value || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(from) } } }
                     else Night { Ring(Modifier.align(Alignment.Center), 32.dp) }
                 } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films[it].id },
-                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], place, width) { pager.settledPage == page } }
+                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], from, width) { pager.settledPage == page } }
                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.45f), Color.Transparent))).statusBarsPadding().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!root) Tap(Icons.Back, "Back", tint = Color.White) { app.back() }
                     Label(title.ifEmpty { "Reels" }, Modifier.padding(start = if (root) 12.dp else 8.dp).weight(1f).semantics { heading() }, if (root) 24 else 20, Color.White, FontWeight.Bold, 1)
@@ -143,7 +146,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, sett
                     if (!post.noComments) Side(Icons.Comment, "Comments", count(mark.comments)) { app.comments(post) }
                     Side(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", count(mark.reposts), if (mark.reposted) colors.action else Color.White) { live.actions.repost(post, from) }
                     if (!post.noShare) Side(Icons.Plane, "Share", count(post.shares)) { app.share(post) }
-                    Side(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", "", if (mark.saved) colors.action else Color.White) { live.actions.save(post, !mark.saved, from) {} }
+                    Side(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", "", if (mark.saved) colors.action else Color.White, { app.collect(post, from) }) { app.save(post, from) }
                     Side(Icons.Dots, "Reel options", "") { app.options(post, from) }
                 }
             }
@@ -163,8 +166,8 @@ fun Late(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Side(glyph: Glyph, name: String, count: String, tint: Color = Color.White, action: () -> Unit) =
-    Column(Modifier.width(56.dp).heightIn(min = 52.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = action)
+private fun Side(glyph: Glyph, name: String, count: String, tint: Color = Color.White, held: (() -> Unit)? = null, action: () -> Unit) =
+    Column(Modifier.width(56.dp).heightIn(min = 52.dp).combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = held?.let { COLLECT }, onLongClick = held, onClick = action)
         .semantics(mergeDescendants = true) { contentDescription = if (count.isEmpty()) name else "$name, $count" }, Arrangement.Center, Alignment.CenterHorizontally) {
         Icon(glyph, tint, size = 28.dp)
         if (count.isNotEmpty()) Label(count, Modifier.padding(top = 3.dp).clearAndSetSemantics { }, 12, Color.White, FontWeight.SemiBold, 1, TextAlign.Center)

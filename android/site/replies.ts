@@ -24,6 +24,8 @@ const profileName = (asked: Asked) => (text(asked.variables.username, 40) || /^\
 const results = (asked: Asked) => `results:${text(asked.variables.query, 200).toLowerCase()}`;
 
 const posts = (items: (Json | null | undefined)[]) => items.map(post).filter(item => item !== null).map(item => row(item.id, "post", item));
+/** Not every answer says that what is on this list is saved. */
+const kept = (items: Parameters<typeof posts>[0]) => posts(items).map(item => ({ ...item, data: { ...item.data, saved: true } }));
 const people = (users: Json[]) => users.map(user => person(user.user ?? user)).filter(item => item !== null).map(item => row(item.id, "person", item));
 
 function homeRow(node: Json): Row | null {
@@ -114,7 +116,7 @@ export const handlers: Record<string, Handler> = {
     if (again) accept(`reposts:${profileName(asked)}`, { rows: posts(list(again.repost_grid_items).map(item => item.media)), append: !!asked.variables.max_id, more: again.repost_more_available === true });
   },
   /** The phone site keeps everything saved in one list. */
-  viewer: (value: Json, asked) => { if (value.saved_media) connection("saved", value.saved_media, asked, posts(nodes(value.saved_media))); },
+  viewer: (value: Json, asked) => { if (value.saved_media) connection("saved", value.saved_media, asked, kept(nodes(value.saved_media))); },
   user: (value: Json) => { if (typeof value.biography === "string") profile(value); },
   highlights: (value, asked) => {
     if (!value.edges) return;
@@ -204,7 +206,7 @@ export const rest: { path: RegExp; read: (whole: Json, asked: Asked, match: RegE
   } },
   { path: /\/web\/create\/(\d+)_\d+\/delete\//, read: (whole, _, match) => info("gone", { id: match[1], ok: (whole.payload as Json)?.did_delete === true || whole.did_delete === true, at: Date.now() }) },
   { path: /\/feed\/saved\/posts\//, read: (whole, asked) =>
-    accept("saved", { rows: posts(list(whole.items).map(item => item.media)), append: !!asked.url?.searchParams.get("max_id"), more: whole.more_available === true }) },
+    accept("saved", { rows: kept(list(whole.items).map(item => item.media)), append: !!asked.url?.searchParams.get("max_id"), more: whole.more_available === true }) },
   { path: /\/media\/(\d+)\/comments\/(\d+)\/child_comments\//, read: (whole, asked, match) =>
     accept(`thread:${match[2]}`, { rows: list(whole.child_comments).map(comment).filter(item => item !== null), append: !!asked.url?.searchParams.get("max_id"), more: whole.has_more_tail_child_comments === true || whole.has_more_head_child_comments === true }) },
 ];

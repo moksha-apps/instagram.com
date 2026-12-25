@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +46,9 @@ fun blocks(rows: List<Entry>): List<Block> {
 /** Posts as pictures, three to a line. [films] opens a video among the other videos of the list instead of among its posts. */
 @Composable
 fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, title: String, ratio: Float = 1f, films: Boolean = false, pins: Boolean = false, head: LazyListScope.() -> Unit = {}) {
-    val lines = remember(listing.rows) { blocks(listing.rows) }
+    // A post that is no longer saved leaves the grid, and comes back when it is saved again.
+    val rows = if (listing.key != "saved" && !listing.key.startsWith("shelf:")) listing.rows else remember(live, listing.rows) { derivedStateOf { listing.rows.filter { row -> row.post?.let { live.feeds.mark(it).saved } != false } } }.value
+    val lines = remember(rows) { blocks(rows) }
     val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() } / 3
     Ahead(live, listing, place) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
     LaunchedEffect(scroll, lines, width) {
@@ -85,11 +88,11 @@ private fun Line(app: App, live: Live, line: Block, width: Int, ratio: Float, pi
 @Composable
 private fun Tile(app: App, live: Live, post: Post, width: Int, modifier: Modifier, pins: Boolean, open: (Post) -> Unit) {
     val cover = post.cover ?: return
-    val label = remember(post) { (if (post.film) "Video" else if (post.shots.size > 1) "Album" else "Photo") + " by " + post.author.handle + if (cover.alt.isNotEmpty()) ". " + cover.alt else "" }
+    val label = remember(post) { (if (post.moving) "Video" else if (post.shots.size > 1) "Album" else "Photo") + " by " + post.author.handle + if (cover.alt.isNotEmpty()) ". " + cover.alt else "" }
     Box(modifier.combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = "Post options", onLongClick = { app.options(post, Site.post(post.code)) }) { open(post) }
         .clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { open(post); true } }) {
         Picture(cover.url(width), width, Modifier.fillMaxSize())
-        val mark = when { pins && post.pinned -> Icons.Pin; post.film -> Icons.Reels; post.shots.size > 1 -> Icons.Album; else -> null }
+        val mark = when { pins && post.pinned -> Icons.Pin; post.moving -> Icons.Reels; post.shots.size > 1 -> Icons.Album; else -> null }
         if (mark != null) Icon(mark, Color.White, Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color.Black.copy(.45f), CircleShape).padding(4.dp), 15.dp)
         if (post.film && post.plays > 0 && !post.hidden) Row(Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color.Black.copy(.55f), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Play, Color.White, size = 11.dp)
@@ -100,8 +103,10 @@ private fun Tile(app: App, live: Live, post: Post, width: Int, modifier: Modifie
 
 /** The posts of a grid, one under the other, from the one that was tapped. */
 @Stable
-class PostsScreen(private val title: String, private val list: String, override val place: Place, private val start: String) : Screen {
+class PostsScreen(private val title: String, private val list: String, private val from: Place, private val start: String) : Screen {
     override val key = "posts:$list:$start"
+    private val filler = Filler(from)
+    override val place get() = filler.place
     private var scroll: LazyListState? = null
 
     override suspend fun top(app: App) { scroll?.let { glide(it) } }
@@ -113,28 +118,51 @@ class PostsScreen(private val title: String, private val list: String, override 
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         Box(Modifier.fillMaxSize()) {
-            Timeline(app, live, listing, scroll, place, PaddingValues(top = top, bottom = bottom))
+            filler.Fill(live, scroll) { listing.rows.getOrNull(scroll.firstVisibleItemIndex)?.post }
+            Timeline(app, live, listing, scroll, from, PaddingValues(top = top, bottom = bottom))
             Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, title) }
         }
     }
 }
 
-/** Turns true when a list has had 25 seconds and still no answer. Set it to false to wait again. */
+/** Saved posts and collections come without their date and without what the reader did with them. The post that is read then brings its own page to the front, which has the rest. */
+class Filler(private val from: Place) {
+    private var post by mutableStateOf<Post?>(null)
+    val place get() = post?.let { Site.post(it.code, true) } ?: from
+
+    @Composable
+    fun Fill(live: Live, state: ScrollableState, current: () -> Post?) {
+        val front = LocalFront.current
+        LaunchedEffect(front, live) {
+            if (front) snapshotFlow { current()?.takeIf { !state.isScrollInProgress && live.feeds.now(it).scant } }.collectLatest { found ->
+                post = null
+                if (found == null) return@collectLatest
+                delay(400)
+                post = found
+                live.feeds.fill(found)
+                post = null
+            }
+        }
+    }
+}
+
+/** Turns true when a list has had its time to [wait] and still no answer. Set it to false to wait again. */
 @Composable
-fun late(listing: Listing): MutableState<Boolean> {
+fun late(listing: Listing, wait: Long = 25_000): MutableState<Boolean> {
     val late = remember(listing) { mutableStateOf(false) }
-    LaunchedEffect(listing, listing.known, late.value) { if (listing.known) late.value = false else if (!late.value) { delay(25_000); late.value = true } }
+    LaunchedEffect(listing, listing.known, late.value) { if (listing.known) late.value = false else if (!late.value) { delay(wait); late.value = true } }
     return late
 }
 
 /** A list in each of its states. [bones] is drawn while the first answer is awaited, and [rows] once there are some. */
 @Composable
-fun Stated(live: Live, listing: Listing, place: Place, modifier: Modifier, empty: Pair<String, String>, bones: @Composable () -> Unit, rows: @Composable () -> Unit) {
-    val late = late(listing)
+fun Stated(live: Live, listing: Listing, place: Place, modifier: Modifier, empty: Pair<String, String>, bones: @Composable () -> Unit, act: String = "", run: () -> Unit = {}, rows: @Composable () -> Unit) {
+    // The second page has to be opened first.
+    val late = late(listing, if (place.desk) 45_000 else 25_000)
     when {
         listing.rows.isNotEmpty() -> rows()
-        listing.problem.isNotEmpty() || late.value -> Blank("This didn’t load", problem(listing), modifier, "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.web.again(place) } }
+        listing.problem.isNotEmpty() || late.value -> Blank("This didn’t load", problem(listing), modifier, "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(place) } }
         !listing.known -> Box(modifier) { bones() }
-        else -> Blank(empty.first, empty.second, modifier)
+        else -> Blank(empty.first, empty.second, modifier, act, run)
     }
 }

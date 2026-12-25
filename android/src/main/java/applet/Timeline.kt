@@ -28,7 +28,7 @@ private const val AHEAD = 8
 @Composable
 fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, head: LazyListScope.() -> Unit = {}) {
     Ahead(live, listing, place) { listing.rows.size - scroll.firstVisibleItemIndex < AHEAD }
-    AutoPlay(app, live, scroll) { key -> listing.rows.find { it.key == key }?.post }
+    AutoPlay(app, live, scroll) { key -> listing.rows.find { it.key == key }?.post?.let(live.feeds::now) }
     Coming(app, scroll, listing)
     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
@@ -42,7 +42,7 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
 fun Ahead(live: Live, listing: Listing, place: Place, near: () -> Boolean) {
     val close by remember(listing) { derivedStateOf(near) }
     val wanted by live.web.wants.collectAsState()
-    val front = LocalFront.current && wanted.path == place.path
+    val front = LocalFront.current && (place.desk || wanted.path == place.path)
     LaunchedEffect(listing, front, close, listing.rows.size, listing.loading, listing.problem, live.account.covered) {
         if (front && close && listing.rows.isNotEmpty() && listing.more && !listing.loading && listing.problem.isEmpty()) live.actions.more(listing, place)
     }

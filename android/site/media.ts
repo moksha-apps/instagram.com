@@ -77,6 +77,8 @@ export function post(source: Json | null | undefined): Json | null {
       known: list(source.social_context).slice(0, 3).map(context => text(context.context ?? context.text ?? context.username, 80)).filter(Boolean),
       likers: list(source.top_likers).slice(0, 2).map(liker => text(liker.username ?? liker, 40)).filter(Boolean),
       start: text(source.main_feed_carousel_starting_media_id, 60).split("_")[0],
+      // Collections leave out the date and what the reader did with the post.
+      scant: !("has_liked" in source) && !source.taken_at,
     }),
     user,
     items: (album.length ? album : [source]).map(part => item(part, album.length > 6 ? 1 : 2)),

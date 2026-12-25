@@ -1,20 +1,24 @@
 import { readBatch, type Command, type CommandContext, type NetResponse, type PageRuntime, type Step } from "@moksha/page";
 import { mark, settled, type Call } from "./evidence.ts";
+import { answers } from "./embedded.ts";
 import { viewer } from "./identity.ts";
 import { question } from "./network.ts";
+import { nothing, shelved, shelves, type Shelved } from "./shelves.ts";
+import { connect } from "./store.ts";
 import { list, text, type Json } from "./values.ts";
 
-/** The second page is laid out for a desktop. It carries out one piece of work and never feeds a screen. */
+/** The second page is laid out for a desktop. It carries out one piece of work, and lists the collections, which the phone layout lacks. */
 export const isDesk = () => !/Android/.test(navigator.userAgent);
 
 /** What the applet may know of a post on its way out: the places found for it, and how far its files are. */
-interface Upload { query: string; places: Json[]; stage: "" | "sharing" | "done" | "failed"; at: "" | "open" | "crop" | "edit" | "last"; speech: boolean; ai: boolean; sent: number; id: string; code: string }
-let upload: Upload = { query: "", places: [], stage: "", at: "", speech: false, ai: false, sent: 0, id: "", code: "" };
+interface Upload { query: string; places: Json[]; stage: "" | "sharing" | "done" | "failed"; at: "" | "open" | "crop" | "edit" | "last"; speech: boolean; ai: boolean; sent: number; id: string; code: string; shelf: Shelved }
+let upload: Upload = { query: "", places: [], stage: "", at: "", speech: false, ai: false, sent: 0, id: "", code: "", shelf: nothing };
 let publish = () => {};
-const tell = (change: Partial<Upload>) => { upload = { ...upload, ...change }; publish(); };
+export const tell = (change: Partial<Upload>) => { upload = { ...upload, ...change }; publish(); };
 
 export function startDesk(page: PageRuntime) {
   page.net.block({ types: ["media", "font"] });
+  connect(page, true);
   publish = () => page.feed("upload").set({ ...upload });
   page.net.tap(["/graphql", "/api/v1/media/configure", "/rupload_ig", "/edit_media"], response => {
     try { read(response); } catch (error) { console.warn("Instagram: an answer did not read", error); }
@@ -30,9 +34,11 @@ export function startDesk(page: PageRuntime) {
     if (at !== upload.at || speech !== upload.speech) tell({ at, speech });
     const current = viewer(page.document);
     const next = current ? "ready" : current === false ? "signin" : "pending";
-    if (next === phase) return;
-    page.feed("deskSession").set({ phase: phase = next });
-    if (current) publish();
+    if (next !== phase) {
+      page.feed("deskSession").set({ phase: phase = next });
+      if (current) publish();
+    }
+    if (current) for (const { data, variables } of answers(page.document)) shelves(data, variables, page.location.pathname);
   };
   const batch = readBatch(look, 120, 400);
   const observer = new MutationObserver(() => batch.schedule());
@@ -58,6 +64,8 @@ function read(response: NetResponse) {
   }
   if (path.endsWith("/edit_media/")) return tell({ stage: response.status === 200 && reply?.status === "ok" ? "done" : "failed" });
   const { name, variables } = question(response.requestBody);
+  if (/Mutation$/.test(name)) return shelved(name, reply);
+  if (reply?.data) shelves(reply.data, variables, location.pathname);
   if (name !== "PolarisAPILocationSearchQuery") return;
   tell({
     query: text((variables.request as Json)?.search_query, 100),
@@ -76,10 +84,10 @@ const PLACE = 'input[name="creation-location-input"]';
 const MATES = 'input[name="creation-collaborator-input"]';
 /** The cross that takes the chosen place away. */
 const UNPLACE = `${LAST} label:has(${PLACE}) [role="button"]:has(svg[aria-label="Close"])`;
-const SOON = { timeoutMs: 6_000 };
+export const SOON = { timeoutMs: 6_000 };
 
-const press = (css: string, more: object = {}): Step => ({ op: "click", target: { css }, ...SOON, ...more });
-const word = (within: string, text: string): Step => ({ op: "click", target: { css: `${within} [role="button"], ${within} button`, text, exact: true }, ...SOON });
+export const press = (css: string, more: object = {}): Step => ({ op: "click", target: { css }, ...SOON, ...more });
+export const word = (within: string, text: string): Step => ({ op: "click", target: { css: `${within} [role="button"], ${within} button`, text, exact: true }, ...SOON });
 /** Instagram looks for places and people only while the field is in use. */
 const enter = (css: string, value: string): Step[] => [{ op: "focus", target: { css }, ...SOON }, { op: "fill", target: { css }, value, ...SOON }];
 /** Some icons sit in a button inside another button, and only the inner one answers. */
@@ -89,7 +97,7 @@ const icon = (within: string, label: string) => `${within} button:has(svg[aria-l
  * Everything up to Share stays inside this page, so a step counts as done as soon as the page shows its result.
  * A step may be asked for again when its time ran out. When its result is there by then, it only has to say so.
  */
-const work = (args: Call, steps: Step[], done: () => boolean, again = done) => ({
+export const work = (args: Call, steps: Step[], done: () => boolean, again = done) => ({
   steps: again() ? [{ op: "scroll", target: { css: '[role="dialog"]' }, to: "intoView" } as Step] : steps,
   until: () => { if (!done()) return false; mark(args); return settled(args.submissionId); },
   deadlineMs: 14_000,

@@ -202,7 +202,7 @@ fun Lines(modifier: Modifier = Modifier, count: Int = 8, face: Dp = 44.dp) = Pul
 }
 
 @Composable
-private fun Pulse(modifier: Modifier, content: @Composable ColumnScope.(Color) -> Unit) {
+fun Pulse(modifier: Modifier, content: @Composable ColumnScope.(Color) -> Unit) {
     val shown = remember { Animatable(0f) }
     var late by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(120); shown.animateTo(1f, tween(200)); delay(1_700); late = true }

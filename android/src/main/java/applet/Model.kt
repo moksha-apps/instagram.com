@@ -95,7 +95,9 @@ class Tagged(val handle: String, val x: Float, val y: Float)
 /** One picture or video of a post. */
 @Immutable
 data class Shot(val id: String, val width: Int, val height: Int, val alt: String, val pics: List<Pic>, val video: String, val seconds: Double, val silent: Boolean, val tags: List<Tagged>) {
-    val ratio get() = if (width > 0 && height > 0) width.toFloat() / height else 1f
+    /** Some lists leave out the size of the original, while every picture made from it still has the same shape. */
+    val ratio get() = if (width > 0 && height > 0) width.toFloat() / height
+        else pics.firstOrNull { it.width > 0 && it.height > 0 }?.let { it.width.toFloat() / it.height } ?: 1f
     /** The smallest picture that covers [pixels], or the largest there is. */
     fun url(pixels: Int): String = (pics.lastOrNull { it.width >= pixels } ?: pics.firstOrNull())?.url.orEmpty()
 }
@@ -108,17 +110,19 @@ class Sound(val id: String, val title: String, val by: String, val cover: String
 
 private val spaces = Regex("\\s+")
 
-/** A post as the website sent it. What the reader changes since then lives in [Mark]. */
+/** A post as the website sent it. What the reader changes since then lives in [Mark]. A [scant] one came without its date and without what the reader did with it. */
 @Immutable
 data class Post(val id: String, val code: String, val kind: String, val author: Author, val at: Long, val caption: String, val shots: List<Shot>, val likes: Long, val comments: Long, val reposts: Long,
            val shares: Long, val plays: Long, val liked: Boolean, val saved: Boolean, val reposted: Boolean, val hidden: Boolean, val noComments: Boolean, val noShare: Boolean, val paid: Boolean,
            val ai: String, val pinned: Boolean, val suggested: Boolean, val edited: Boolean, val tall: Boolean, val place: String, val placeId: String, val sound: Sound?, val with: List<Author>,
-           val known: List<String>, val likers: List<String>, val start: Int, val offer: Offer?) {
+           val known: List<String>, val likers: List<String>, val start: Int, val offer: Offer?, val scant: Boolean = false) {
     val words: Words by lazy(LazyThreadSafetyMode.NONE) { Words.of(caption, author.handle) }
     /** The caption on one line, so two lines of a list show as many of its words as fit. */
     val brief: Words by lazy(LazyThreadSafetyMode.NONE) { Words.of(caption.take(300).replace(spaces, " "), author.handle) }
     val cover get() = shots.firstOrNull()
     val film get() = shots.size == 1 && shots[0].video.isNotEmpty()
+    /** Whether it is a video, also when its address is not known yet. */
+    val moving get() = film || kind == "reel" || kind == "video"
     /** Width over height of the frame in a list, where a tall picture is cut to 4:5. An album keeps one frame for all. */
     val frame get() = (cover?.ratio ?: 1f).coerceIn(.8f, 1.91f)
 }
@@ -129,6 +133,8 @@ class Mark {
     var liked by mutableStateOf(false)
     var likes by mutableLongStateOf(0L)
     var saved by mutableStateOf(false)
+    /** Whether the reader saved it or took it out since the applet started. */
+    var decided = false
     var reposted by mutableStateOf(false)
     var reposts by mutableLongStateOf(0L)
     var comments by mutableLongStateOf(0L)
@@ -139,10 +145,16 @@ class Mark {
     var busy by mutableStateOf(emptySet<String>())
 
     fun take(post: Post) {
+        comments = maxOf(comments, post.comments)
+        if (post.scant) {
+            likes = maxOf(likes, post.likes)
+            // Such a list can be older than what the reader did since.
+            if (post.saved && !decided) saved = true
+            return
+        }
         if ("setLiked" !in busy) { liked = post.liked; likes = post.likes }
         if ("setSaved" !in busy) saved = post.saved
         if ("setReposted" !in busy) { reposted = post.reposted; reposts = post.reposts }
-        comments = maxOf(comments, post.comments)
     }
 }
 
@@ -185,7 +197,7 @@ object Read {
             sound = sound?.let { Sound(it.optString("id"), it.optString("title"), it.optString("by"), it.optString("cover")) },
             with = json.optJSONArray("with").items(::author), known = json.optJSONArray("known").strings(), likers = json.optJSONArray("likers").strings(),
             start = shots.indexOfFirst { it.id == json.optString("start") }.coerceAtLeast(0),
-            offer = offer?.let { Offer(it.optString("id"), it.optString("title"), it.optString("label"), it.optString("link"), it.optString("action")) })
+            offer = offer?.let { Offer(it.optString("id"), it.optString("title"), it.optString("label"), it.optString("link"), it.optString("action")) }, scant = json.optBoolean("scant"))
     }
 
     fun shot(json: JSONObject) = Shot(json.optString("id"), json.optInt("w"), json.optInt("h"), json.optString("alt"), json.optJSONArray("images").items { Pic(it.getString("u"), it.optInt("w"), it.optInt("h")) },

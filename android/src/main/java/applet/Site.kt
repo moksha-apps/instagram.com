@@ -7,8 +7,8 @@ import java.net.URLEncoder
 const val PRIMARY = "main"
 const val ORIGIN = "https://www.instagram.com"
 
-/** Somewhere the hidden website can be: an address, and the list or record it brings. */
-data class Place(val path: String, val list: String = "")
+/** Somewhere the hidden website can be: an address, and the list or record it brings. [desk] is for what only the second page has. */
+data class Place(val path: String, val list: String = "", val desk: Boolean = false)
 
 /** Addresses seen to work on the website. Nothing here is guessed. */
 object Site {
@@ -70,6 +70,18 @@ object Site {
             "saved" -> Place("/$handle/saved/", "saved")
             else -> throw IllegalArgumentException(part)
         }
+    }
+
+    /** The reader's collections. */
+    fun shelves(handle: String): Place {
+        require(name.matches(handle))
+        return Place("/$handle/saved/", "shelves", true)
+    }
+
+    /** One collection. The website finds it by its number and corrects the word before it. */
+    fun shelf(handle: String, id: String): Place {
+        require(name.matches(handle) && number.matches(id))
+        return Place("/$handle/saved/x/$id/", "shelf:$id", true)
     }
 
     fun story(handle: String, id: String): Place {

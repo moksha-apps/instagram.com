@@ -19,6 +19,9 @@ export const feeds = {
   live: feed({ keyed: true, max: 150 }),
   /** The same as `session`, for the desktop page. */
   deskSession: feed({ shape: "value" }),
+  /** The same as `timeline` and `batch`, for the desktop page. */
+  deskTimeline: feed({ shape: "value", keyed: true }),
+  deskBatch: feed({ keyed: true }),
   /** How far a post is on its way to Instagram. */
   upload: feed({ shape: "value" }),
 };

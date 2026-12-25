@@ -28,7 +28,7 @@ enum class Outcome { DONE, FAILED, UNSURE, CHANGED }
  * Each part of the applet adds its own actions as extensions in its own file, over [write], [submit], [view] and [revision].
  * [submit] and [view] act on the page the website shows now, so call them inside [WebPage.at].
  */
-class Actions(val session: Session, private val account: Account, val web: WebPage, val feeds: Feeds,
+class Actions(val session: Session, private val account: Account, val web: WebPage, val desk: Desk, val feeds: Feeds,
               private val journal: Journal, val scope: CoroutineScope, val tell: (String, String?, () -> Unit) -> Unit,
               private val check: (Post) -> Unit) {
     private class Wish(var on: Boolean, var job: Job?) { val done = mutableListOf<Pair<Boolean, (Outcome) -> Unit>>() }
@@ -52,9 +52,12 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
     /** Whether Instagram has this post saved now, read from its own button. Null when that could not be read. */
     suspend fun saved(post: Post, from: Place): Boolean? = shown(post, "save", from)?.also { feeds.mark(post).saved = it }
 
+    /** Where the post's buttons are, the nearest first. The second page is never used for them. */
+    private fun places(post: Post, from: Place) = listOf(from, Site.post(post.code)).distinct().filter { !it.desk }
+
     /** What Instagram's own button says now, without pressing it. */
     private suspend fun shown(post: Post, button: String, from: Place): Boolean? {
-        for (place in listOf(from, Site.post(post.code)).distinct()) {
+        for (place in places(post, from)) {
             val state = web.at(place) { find(button, post.code) } ?: 0
             if (state > 0) return state == 2
         }
@@ -66,6 +69,7 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
         val mark = feeds.mark(post)
         toggle(post, "setSaved", "save", on, from, if (on) "save" else "remove", done) { now ->
             mark.saved = now
+            mark.decided = true
         }
     }
 
@@ -110,8 +114,7 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
     }
 
     private suspend fun press(post: Post, command: String, button: String, on: Boolean, from: Place): Outcome {
-        val places = listOf(from, Site.post(post.code)).distinct()
-        for (place in places) {
+        for (place in places(post, from)) {
             val result = web.at(place) {
                 val state = find(button, post.code)
                 when (state) {
@@ -172,10 +175,10 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
     }
 
     /** Moves the website without changing anything there, so a lost answer needs no care. */
-    suspend fun view(command: String, target: String, args: JSONObject): Boolean {
+    suspend fun view(command: String, target: String, args: JSONObject, context: String = PRIMARY): Boolean {
         val owner = account.self?.id ?: return false
-        val before = revision(command, target).ifEmpty { return false }
-        val identity = Submission(PRIMARY, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
+        val before = revision(command, target, context).ifEmpty { return false }
+        val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
         val status = try { read(identity, args.put("owner", owner)) } catch (_: ClientFailure) { "uncertain" }
         if (status != "confirmed") reviewed(identity)
         return status == "confirmed"
@@ -204,21 +207,26 @@ class Actions(val session: Session, private val account: Account, val web: WebPa
             try {
                 // A page that has only just arrived may miss the first scroll, so a silent miss is tried once more.
                 for (last in listOf(false, true)) {
-                    val moved = web.here(place) { view(command, "more ${listing.key}", args().put("list", listing.key)) } == true
+                    val asked = args().put("list", listing.key)
+                    val moved = (if (place.desk) desk.use(place, keep = true) { view("deskMore", "more ${listing.key}", asked, DESK) }
+                        else web.here(place) { view(command, "more ${listing.key}", asked) }) == true
                     // The rows follow their count by a moment.
                     withTimeoutOrNull(1_500) { while (listing.held == held && listing.more && listing.problem.isEmpty()) delay(30) }
                     if (listing.held != held || !listing.more || listing.problem.isNotEmpty()) break
-                    if (web.wants.value.path != place.path) break
+                    if (!place.desk && web.wants.value.path != place.path) break
                     if (last) listing.problem = if (moved) "stopped" else "failed"
                 }
             } finally { listing.loading = false }
         }
     }
 
+    /** Loads the website's page for [place] again. */
+    suspend fun again(place: Place): Boolean = if (place.desk) desk.use(place, keep = true, anew = true) { true } == true else web.again(place)
+
     /** Reads a list again from the top. Returns when the new rows are in, or it has failed. */
     suspend fun refresh(listing: Listing, place: Place): Boolean {
         listing.asked = true
-        val done = web.again(place)
+        val done = again(place)
         if (done) withTimeoutOrNull(10_000) { while (listing.asked) delay(30) }
         val came = !listing.asked
         listing.asked = false

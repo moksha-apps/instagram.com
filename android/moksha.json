@@ -64,6 +64,16 @@
       "context": "desk",
       "cache": "private",
       "accountReader": "account"
+    },
+    "deskTimeline": {
+      "context": "desk",
+      "cache": "private",
+      "accountReader": "account"
+    },
+    "deskBatch": {
+      "context": "desk",
+      "cache": "private",
+      "accountReader": "account"
     }
   },
   "commands": {
@@ -378,6 +388,48 @@
       "actionClass": "toggle",
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
+    },
+    "shelfPick": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "shelfNew": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "shelfTick": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "shelfDone": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "shelfRename": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "shelfDelete": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "deskMore": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "viewEvidence"
     }
   },
   "services": [],

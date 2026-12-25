@@ -33,8 +33,13 @@ const lists = new Map<string, List>();
 const told = new Map<string, string>();
 let runs = 0;
 let page: PageRuntime | null = null;
+let names = { list: "timeline", rows: "batch" };
 
-export function connect(runtime: PageRuntime) { page = runtime; }
+/** The desktop page has lists of its own, since a feed belongs to one page. */
+export function connect(runtime: PageRuntime, desk = false) {
+  page = runtime;
+  if (desk) names = { list: "deskTimeline", rows: "deskBatch" };
+}
 
 /** Publishes one record of its own. The same value twice is sent once. It is always one row, so an album may lose its last pages here. */
 export function info(key: string, { rest, ...value }: Json) {
@@ -59,7 +64,7 @@ function open(key: string, first = ""): List {
 }
 
 function announce(key: string, { run, batches, more, problem, replies }: List) {
-  page?.feed("timeline", key).set({ run, batches, more, problem, replies });
+  page?.feed(names.list, key).set({ run, batches, more, problem, replies });
 }
 
 /** The host takes a limited amount at once, so a long reply is given in parts. */
@@ -68,7 +73,7 @@ function send(key: string, current: List, rows: Row[]) {
   let bytes = 0;
   const flush = () => {
     if (!part.length) return;
-    page?.feed("batch", `${key}/${current.run}/${current.batches++}`).publish(part.map(({ key: id, ...value }) => ({ key: id, value })), { complete: true });
+    page?.feed(names.rows, `${key}/${current.run}/${current.batches++}`).publish(part.map(({ key: id, ...value }) => ({ key: id, value })), { complete: true });
     part = [];
     bytes = 0;
   };

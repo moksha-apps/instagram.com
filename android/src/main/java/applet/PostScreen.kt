@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 @Stable
 class PostScreen(private val code: String, private val seed: Post?) : Screen {
     override val key = "post:$code"
-    override val place = Site.post(code, seed == null)
+    override val place = Site.post(code, seed == null || seed.scant)
     private val scroll = LazyListState()
 
     override fun close(live: Live) = live.feeds.drop("whole:$code")
@@ -23,6 +23,7 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         Box(Modifier.fillMaxSize()) {
+            if (seed?.scant == true) LaunchedEffect(live) { if (live.feeds.now(seed).scant) live.feeds.fill(seed) }
             AutoPlay(app, live, scroll) { post }
             var late by remember { mutableStateOf(false) }
             LaunchedEffect(post == null) { if (post == null) { kotlinx.coroutines.delay(25_000); late = true } }

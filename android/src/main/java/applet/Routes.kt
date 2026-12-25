@@ -23,7 +23,7 @@ fun App.post(post: Post) = open(PostScreen(post.code, post))
 fun App.options(post: Post, from: Place) { val live = live ?: return; show { PostSheet(this@options, live, live.feeds.now(post), from) } }
 fun App.media(post: Post, index: Int) = open(MediaScreen(post, index))
 fun App.comments(post: Post) = open(CommentsScreen(live?.feeds?.now(post) ?: post))
-fun App.share(post: Post) = open(ShareScreen(post, visits.top.place ?: Site.post(post.code)))
+fun App.share(post: Post) = open(ShareScreen(post, visits.top.place?.takeIf { !it.desk } ?: Site.post(post.code)))
 
 // Stories
 /** Opens one story of the tray. The others follow in the tray's order, but the reader's own stands alone. */

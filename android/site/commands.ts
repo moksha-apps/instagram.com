@@ -8,6 +8,7 @@ import { desk } from "./desk.ts";
 import { own } from "./own.ts";
 import { people } from "./people.ts";
 import { replies } from "./store.ts";
+import { shelving } from "./shelves.ts";
 import { share } from "./share.ts";
 import { stories } from "./stories.ts";
 
@@ -33,6 +34,27 @@ function toggle(button: Button, on: RegExp, off: RegExp): Command<Toggle> {
   };
 }
 
+/**
+ * Lets the website ask for its own next batch, by reaching the end of its list. The website watches a marker there,
+ * and misses it when the list was already at its end. So the list is moved off its end and back until it answers.
+ */
+const loadMore: Command<Call & { list: string }> = ({ document }: CommandContext, args: Call & { list: string }) => {
+  const before = replies(args.list);
+  let nudged = Date.now();
+  let away = false;
+  return {
+    steps: [{ op: "scroll", to: "end" }],
+    until: () => {
+      if (replies(args.list) > before) return true;
+      const list = scroller(document);
+      if (away) { list.scrollTop = list.scrollHeight; away = false; }
+      else if (Date.now() - nudged > 1_000) { list.scrollTop = Math.max(0, list.scrollTop - 1_200); nudged = Date.now(); away = true; }
+      return false;
+    },
+    deadlineMs: 13_000,
+  };
+};
+
 export const commands: Record<string, Command<any>> = {
   ...chat,
   ...comments,
@@ -40,6 +62,7 @@ export const commands: Record<string, Command<any>> = {
   ...stories,
   ...share,
   ...desk,
+  ...shelving,
   ...compose,
   ...own,
   setLiked: toggle("like", /LikeMutation$/, /UnlikeMutation$/),
@@ -49,24 +72,7 @@ export const commands: Record<string, Command<any>> = {
   /** Reads nothing by itself. Its evidence says what the button of a post shows. */
   look: () => ({ satisfied: true }),
 
-  /**
-   * Lets the website ask for its own next batch, by reaching the end of its list. The website watches a marker there,
-   * and misses it when the list was already at its end. So the list is moved off its end and back until it answers.
-   */
-  loadMore: ({ document }: CommandContext, args: Call & { list: string }) => {
-    const before = replies(args.list);
-    let nudged = Date.now();
-    let away = false;
-    return {
-      steps: [{ op: "scroll", to: "end" }],
-      until: () => {
-        if (replies(args.list) > before) return true;
-        const list = scroller(document);
-        if (away) { list.scrollTop = list.scrollHeight; away = false; }
-        else if (Date.now() - nudged > 1_000) { list.scrollTop = Math.max(0, list.scrollTop - 1_200); nudged = Date.now(); away = true; }
-        return false;
-      },
-      deadlineMs: 13_000,
-    };
-  },
+  loadMore,
+  /** The same on the desktop page. */
+  deskMore: loadMore,
 };

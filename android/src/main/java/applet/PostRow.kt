@@ -42,7 +42,7 @@ fun PostRow(app: App, live: Live, read: Post, from: Place, whole: Boolean = fals
         ActionBar(app, live, post, mark, from)
         if (post.likers.isNotEmpty()) Linked(remember(post) { Words.of("Liked by @${post.likers[0]}" + if (mark.likes > 1) " and others" else "") }, 14, 20f, Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp)) { app.link(it) }
         Caption(app, post, whole)
-        Label(listOfNotNull(ago(post.at).let { if (it == "now") "Just now" else if (it.last() in "mhd" && it.first().isDigit() && !it.contains(' ')) "$it ago" else it }, "Edited".takeIf { post.edited }, post.ai.ifEmpty { null }).joinToString(" · "),
+        Label(listOfNotNull(post.at.takeIf { it > 0 }?.let(::ago)?.let { if (it == "now") "Just now" else if (it.last() in "mhd" && it.first().isDigit() && !it.contains(' ')) "$it ago" else it }, "Edited".takeIf { post.edited }, post.ai.ifEmpty { null }).joinToString(" · "),
             Modifier.padding(horizontal = 16.dp).padding(top = 4.dp), 13, colors.quiet, height = 18f)
     }
 }
@@ -175,13 +175,13 @@ fun ActionBar(app: App, live: Live, post: Post, mark: Mark, from: Place) {
         if (post.offer == null) Act(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", mark.reposts, if (mark.reposted) colors.action else colors.strong, touched = "setReposted" in mark.busy) { live.actions.repost(post, from) }
         if (!post.noShare) Act(Icons.Plane, "Share", post.shares) { app.share(post) }
         Spacer(Modifier.weight(1f))
-        Act(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", 0, if (mark.saved) colors.action else colors.strong) { live.actions.save(post, !mark.saved, from) {} }
+        Act(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", 0, if (mark.saved) colors.action else colors.strong, held = { app.collect(post, from) }) { app.save(post, from) }
     }
 }
 
 @Composable
-fun Act(glyph: Glyph, name: String, count: Long, tint: Color = colors.strong, modifier: Modifier = Modifier, size: Dp = 25.dp, touched: Boolean = false, action: () -> Unit) =
-    Row(modifier.fillMaxHeight().defaultMinSize(minWidth = 44.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = action)
+fun Act(glyph: Glyph, name: String, count: Long, tint: Color = colors.strong, modifier: Modifier = Modifier, size: Dp = 25.dp, touched: Boolean = false, held: (() -> Unit)? = null, action: () -> Unit) =
+    Row(modifier.fillMaxHeight().defaultMinSize(minWidth = 44.dp).combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = held?.let { COLLECT }, onLongClick = held, onClick = action)
         .semantics(mergeDescendants = true) { contentDescription = if (count > 0) "$name, $count" else name }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(glyph, tint, size = size)
         if (count > 0) Count(count, tint, touched, Modifier.padding(start = 6.dp).clearAndSetSemantics { }, 14)

@@ -10,7 +10,10 @@ import computer.nirvana.moksha.contracts.Query
 import computer.nirvana.moksha.sdk.FeedState
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.StateFlow
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.takeWhile
@@ -41,7 +44,7 @@ class Listing(val key: String) {
 class Info(val key: String) { var value by mutableStateOf<JSONObject?>(null) }
 
 /** Reads the website's lists into memory. A list is followed for as long as the applet runs, or until [forget]. */
-class Feeds(private val session: Session, private val account: Account, private val scope: CoroutineScope) {
+class Feeds(private val session: Session, private val account: Account, private val desk: StateFlow<Long>, private val scope: CoroutineScope) {
     private val listings = HashMap<String, Listing>()
     private val watches = HashMap<String, Job>()
     private val lives = HashMap<String, Listing>()
@@ -49,6 +52,8 @@ class Feeds(private val session: Session, private val account: Account, private 
     private val marks = HashMap<String, Mark>()
     private val posts = HashMap<String, Post>()
     private val changes = androidx.compose.runtime.mutableStateMapOf<String, Post>()
+    /** The whole of posts that a list only sent in part. */
+    private val wholes = androidx.compose.runtime.mutableStateMapOf<String, Post>()
     private val gone = HashSet<String>()
     private val bonds = HashMap<String, Bond>()
     private val people = HashMap<String, Author>()
@@ -69,14 +74,28 @@ class Feeds(private val session: Session, private val account: Account, private 
     fun post(id: String): Post? = posts[id]
 
     /** [post] with what the reader changed in it since it was read. */
-    fun now(post: Post): Post = changes[post.id] ?: post
+    fun now(post: Post): Post = changes[post.id] ?: post.takeIf { !it.scant } ?: wholes[post.id] ?: post
+
+    /** Waits for the rest of a scant [post], which its own page brings. */
+    suspend fun fill(post: Post) {
+        val key = "whole:${post.code}"
+        val full = Read.post(snapshotFlow { info(key).value }.filterNotNull().first())
+        drop(key)
+        posts[post.id] = full
+        wholes[post.id] = full
+        mark(full).take(full)
+    }
     fun change(post: Post) { changes[post.id] = post }
 
-    /** Takes a deleted post out of every list. */
+    /** Takes a deleted post or collection out of every list. */
     fun erase(id: String) {
         gone += id
-        for (listing in listings.values) if (listing.rows.any { it.post?.id == id }) listing.rows = listing.rows.filter { it.post?.id != id }
+        for (listing in listings.values) if (listing.rows.any { it.post?.id == id || it.key == id }) listing.rows = listing.rows.filter { it.post?.id != id && it.key != id }
+        forget("shelf:$id")
     }
+
+    /** The collections this post is known to be in. */
+    fun shelved(id: String): List<Listing> = listings.values.filter { listing -> listing.key.startsWith("shelf:") && listing.rows.any { it.post?.id == id } }
 
     /** What every button for this person shows. */
     fun bond(author: Author): Bond {
@@ -191,7 +210,7 @@ class Feeds(private val session: Session, private val account: Account, private 
      * ends or fails in between is opened again shortly after.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private suspend fun reopen(feed: String, key: String, take: suspend (JSONObject) -> Boolean) = account.proof.collectLatest { proof ->
+    private suspend fun reopen(feed: String, key: String, take: suspend (JSONObject) -> Boolean) = (if (second(key)) desk else account.proof).collectLatest { proof ->
         if (proof == 0L) return@collectLatest
         for (wait in WAITS) {
             try {
@@ -236,7 +255,9 @@ class Feeds(private val session: Session, private val account: Account, private 
 
     /** Lists that are different on every visit, so new rows go to the end. */
     private fun endless(key: String) = key == "clips" || key == "explore"
-    private fun paged(key: String) = key.substringBefore(':') in setOf("posts", "reels", "tagged", "reposts", "saved", "comments", "thread", "followers", "following", "results")
+    private fun paged(key: String) = key.substringBefore(':') in setOf("posts", "reels", "tagged", "reposts", "saved", "comments", "thread", "followers", "following", "results", "shelf")
+    /** Lists that only the second page brings. */
+    private fun second(key: String) = key.substringBefore('/').let { it == "shelves" || it.startsWith("shelf:") }
 
     private suspend fun read(key: String): List<Entry>? = reading.withPermit {
         val rows = withTimeoutOrNull(5_000) {
@@ -246,16 +267,17 @@ class Feeds(private val session: Session, private val account: Account, private 
             }
         } ?: return null
         for (row in rows) row.post?.let { post ->
-            posts[post.id] = post
+            val known = posts[post.id]
+            if (post.scant && known?.scant == false) wholes[post.id] = known else posts[post.id] = post
             mark(post).take(post)
             meet(post.author)
             post.with.forEach(::meet)
         }
         for (row in rows) row.person?.let(::meet)
-        if (gone.isEmpty()) rows else rows.filter { it.post?.id !in gone }
+        if (gone.isEmpty()) rows else rows.filter { it.post?.id !in gone && it.key !in gone }
     }
 
-    private fun query(feed: String, key: String) = Query(PRIMARY, feed, mapOf("feedKey" to key), "account", emptyList(), "private")
+    private fun query(feed: String, key: String) = Query(if (second(key)) DESK else PRIMARY, if (!second(key)) feed else if (feed == "batch") "deskBatch" else "deskTimeline", mapOf("feedKey" to key), "account", emptyList(), "private")
 
     /** The website can send the same place in the list twice. The first one stays where it is. */
     private fun join(first: List<Entry>, second: List<Entry>): List<Entry> {

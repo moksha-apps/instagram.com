@@ -11,6 +11,7 @@ import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 
 /**
@@ -50,11 +51,11 @@ class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: (
 @Stable
 class Live(app: App, val session: Session, scope: CoroutineScope, floor: android.widget.FrameLayout) {
     val account: Account = Account(session, scope, { app.closeWebsite() }) { app.forget() }
-    val feeds = Feeds(session, account, scope)
-    val web = WebPage(session, account, scope, feeds::known)
     val desk = Desk(session, account, scope, floor)
+    val feeds = Feeds(session, account, desk.proof, scope)
+    val web = WebPage(session, account, scope, feeds::known)
     val journal = Journal(session)
-    val actions = Actions(session, account, web, feeds, journal, scope, { text, action, run -> app.tell(text, action, run = run) }) { app.reveal(Site.post(it.code), "Post") }
+    val actions = Actions(session, account, web, desk, feeds, journal, scope, { text, action, run -> app.tell(text, action, run = run) }) { app.reveal(Site.post(it.code), "Post") }
 }
 
 @Stable
@@ -83,7 +84,7 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         this.live = live
         live.account.start()
         live.web.start()
-        scope.launch { snapshotFlow { visits.top.place }.filterNotNull().collect { live.web.want(it) } }
+        scope.launch { snapshotFlow { visits.top.place }.filterNotNull().filter { !it.desk }.collect { live.web.want(it) } }
         scope.launch { snapshotFlow { live.account.phase }.collect { if (it == Phase.READY) live.actions.recover() } }
         return live
     }
