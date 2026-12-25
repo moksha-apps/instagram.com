@@ -52,7 +52,7 @@ function comment(node: Json): Row | null {
   const pk = id(node.pk);
   return by && pk ? row(pk, "comment", slim({
     id: pk, by, text: text(node.text, 2300), at: number(node.created_at), likes: number(node.comment_like_count), liked: node.has_liked_comment === true,
-    replies: number(node.child_comment_count), edited: node.is_edited === true, covered: node.is_covered === true, gif: media(node.giphy_media_info?.images?.fixed_height?.url),
+    replies: number(node.child_comment_count), edited: node.is_edited === true, covered: node.is_covered === true, foreign: node.has_translation === true, pinned: node.is_pinned === true, gif: media(node.giphy_media_info?.images?.fixed_height?.url),
     author: node.is_liked_by_media_owner === true || node.has_liked_by_author === true,
   })) : null;
 }
@@ -144,6 +144,13 @@ export const handlers: Record<string, Handler> = {
   fetch__XIGComment: (value: Json, asked) => {
     const key = id(asked.variables.parent_comment_id);
     if (key && value.child_comments_connection) connection(`thread:${key}`, value.child_comments_connection, asked, nodes(value.child_comments_connection).map(comment).filter(item => item !== null));
+    const liked = id(asked.variables.comment_id);
+    if (liked && value.likers) connection(`hearts:${liked}`, value.likers, asked, people(nodes(value.likers)));
+  },
+  /** Empty when Instagram has nothing better than the words themselves. */
+  xdt_api__v1__comment_translate: (value: Json, asked) => {
+    const key = id(asked.variables.comment_id);
+    if (key) info(`translation:${key}`, { text: text(value.translation, 4000) });
   },
   /** The reader's own new comment, with the number Instagram gave it and the one it was sent to. */
   xig_comment_create: (value: Json, asked) => {
@@ -159,8 +166,8 @@ export const handlers: Record<string, Handler> = {
     const liked = id(asked.variables.media_id);
     if (liked && value.likers_connection) accept(`likers:${liked}`, { rows: people(nodes(value.likers_connection)), append: false, more: false });
     const pk = id(value.pk);
-    const who = person(value.user);
-    if (pk && who) info(`post:${text(value.code, 40)}`, slim({ id: pk, who, caption: text(value.caption?.text, 2300), comments: number(value.comment_count), noComments: value.commenting_disabled_for_viewer === true }));
+    // A search result does not say that its caption is in another language. The page of its comments does.
+    if (pk && value.caption?.has_translation === true) info(`foreign:${pk}`, { captionId: id(value.caption.pk) });
   },
   /** A post opened by its own address. */
   xdt_api__v1__media__shortcode__web_info: (value: Json) => {
@@ -230,6 +237,7 @@ export function failedList(name: string, asked: Asked): string {
   if (/^PolarisProfilePosts/.test(name)) return `posts:${profileName(asked)}`;
   if (/^PolarisProfileReposts/.test(name)) return `reposts:${profileName(asked)}`;
   if (/^PolarisProfileSaved/.test(name)) return "saved";
+  if (/CommentLikeList/.test(name)) return `hearts:${id(asked.variables.comment_id)}`;
   if (/ChildComments/.test(name)) return `thread:${id(asked.variables.parent_comment_id)}`;
   if (/Comments/.test(name) && id(asked.variables.media_id)) return `comments:${id(asked.variables.media_id)}`;
   if (/LikedBy/.test(name)) return `likers:${id(asked.variables.media_id)}`;

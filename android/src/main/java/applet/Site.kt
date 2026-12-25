@@ -53,6 +53,12 @@ object Site {
         return Place("/p/$shortcode/liked_by/", "likers:$id")
     }
 
+    /** Who liked one comment of a post. */
+    fun hearts(shortcode: String, comment: String): Place {
+        require(code.matches(shortcode) && number.matches(comment))
+        return Place("/p/$shortcode/c/$comment/liked_by/", "hearts:$comment")
+    }
+
     /** [part] is `followers` or `following`. */
     fun follows(handle: String, id: String, part: String): Place {
         require(name.matches(handle) && number.matches(id) && part in setOf("followers", "following"))

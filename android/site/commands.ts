@@ -43,10 +43,12 @@ function toggle(button: Button, on: RegExp, off: RegExp): Command<Toggle> {
  */
 const loadMore: Command<Call & { list: string }> = ({ document }: CommandContext, args: Call & { list: string }) => {
   const before = replies(args.list);
+  const list = scroller(document);
+  const page = list === (document.scrollingElement ?? document.documentElement);
   let nudged = Date.now();
   let away = false;
   return {
-    steps: [{ op: "scroll", to: "end" }],
+    steps: [{ op: "scroll", to: "end", ...(page ? {} : { target: locate(list) }) }],
     until: () => {
       if (replies(args.list) > before) return true;
       const list = scroller(document);

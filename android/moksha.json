@@ -131,6 +131,12 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "translate": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "openReplies": {
       "context": "main",
       "actionClass": "toggle",

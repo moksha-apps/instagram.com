@@ -65,12 +65,16 @@ export function locate(element: Element) {
   return { css: `[data-moksha="${mark}"]` };
 }
 
-/** What scrolls the list on this page: the page itself, or the largest part that scrolls on its own. */
+/**
+ * What scrolls the list on this page: the page itself, or the largest part that scrolls on its own. A page around such
+ * a part can still move by a few points, so only one with half a screen left to scroll counts at once.
+ */
 export function scroller(doc: Document): Element {
   const root = doc.scrollingElement ?? doc.documentElement;
-  if (root.scrollHeight > root.clientHeight + 40) return root;
+  const own = root.scrollHeight - root.clientHeight;
+  if (own > root.clientHeight / 2) return root;
   let best: Element = root;
-  let most = 40;
+  let most = Math.max(40, own);
   for (const part of doc.querySelectorAll("div,main,section")) {
     const spare = part.scrollHeight - part.clientHeight;
     if (spare > most && /auto|scroll/.test(doc.defaultView!.getComputedStyle(part).overflowY)) { best = part; most = spare; }

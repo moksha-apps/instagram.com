@@ -115,7 +115,7 @@ private val spaces = Regex("\\s+")
 data class Post(val id: String, val code: String, val kind: String, val author: Author, val at: Long, val caption: String, val shots: List<Shot>, val likes: Long, val comments: Long, val reposts: Long,
            val shares: Long, val plays: Long, val liked: Boolean, val saved: Boolean, val reposted: Boolean, val hidden: Boolean, val noComments: Boolean, val noShare: Boolean, val paid: Boolean,
            val ai: String, val pinned: Boolean, val suggested: Boolean, val edited: Boolean, val tall: Boolean, val place: String, val placeId: String, val sound: Sound?, val with: List<Author>, val invited: List<Author>,
-           val known: List<String>, val likers: List<String>, val start: Int, val offer: Offer?, val scant: Boolean = false) {
+           val known: List<String>, val likers: List<String>, val start: Int, val offer: Offer?, val scant: Boolean = false, val captionId: String = "", val foreign: Boolean = false) {
     val words: Words by lazy(LazyThreadSafetyMode.NONE) { Words.of(caption, author.handle) }
     /** The caption on one line, so two lines of a list show as many of its words as fit. */
     val brief: Words by lazy(LazyThreadSafetyMode.NONE) { Words.of(caption.take(300).replace(spaces, " "), author.handle) }
@@ -197,7 +197,8 @@ object Read {
             sound = sound?.let { Sound(it.optString("id"), it.optString("title"), it.optString("by"), it.optString("cover")) },
             with = json.optJSONArray("with").items(::author), invited = json.optJSONArray("invited").items(::author), known = json.optJSONArray("known").strings(), likers = json.optJSONArray("likers").strings(),
             start = shots.indexOfFirst { it.id == json.optString("start") }.coerceAtLeast(0),
-            offer = offer?.let { Offer(it.optString("id"), it.optString("title"), it.optString("label"), it.optString("link"), it.optString("action")) }, scant = json.optBoolean("scant"))
+            offer = offer?.let { Offer(it.optString("id"), it.optString("title"), it.optString("label"), it.optString("link"), it.optString("action")) }, scant = json.optBoolean("scant"),
+            captionId = json.optString("captionId"), foreign = json.optBoolean("foreign"))
     }
 
     fun shot(json: JSONObject) = Shot(json.optString("id"), json.optInt("w"), json.optInt("h"), json.optString("alt"), json.optJSONArray("images").items { Pic(it.getString("u"), it.optInt("w"), it.optInt("h")) },

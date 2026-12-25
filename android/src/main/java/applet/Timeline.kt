@@ -92,7 +92,7 @@ fun LazyListScope.foot(live: Live, listing: Listing, place: Place, done: String 
 fun Foot(live: Live, listing: Listing, place: Place, done: String = "") = Box(Modifier.fillMaxWidth().heightIn(min = 96.dp), Alignment.Center) {
     when {
         listing.problem.isNotEmpty() -> Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Label(if (listing.problem == "limit") "Instagram is limiting how much you can read for now" else "The next posts didn’t load", size = 15, color = colors.quiet, align = TextAlign.Center)
+            Label(if (listing.problem == "limit") "Instagram is limiting how much you can read for now" else "The rest didn’t load", size = 15, color = colors.quiet, align = TextAlign.Center)
             Pill("Retry", quiet = true) { live.actions.more(listing, place) }
         }
         listing.more -> Ring()

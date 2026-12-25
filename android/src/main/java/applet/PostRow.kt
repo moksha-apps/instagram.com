@@ -43,7 +43,7 @@ fun PostRow(app: App, live: Live, read: Post, from: Place, whole: Boolean = fals
         } }
         ActionBar(app, live, post, mark, from)
         if (post.likers.isNotEmpty()) Linked(remember(post) { Words.of("Liked by @${post.likers[0]}" + if (mark.likes > 1) " and others" else "") }, 14, 20f, Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp)) { app.link(it) }
-        Caption(app, post, whole)
+        Caption(app, live, post, from, whole)
         Label(listOfNotNull(post.at.takeIf { it > 0 }?.let(::ago)?.let { if (it == "now") "Just now" else if (it.last() in "mhd" && it.first().isDigit() && !it.contains(' ')) "$it ago" else it }, "Edited".takeIf { post.edited }, post.ai.ifEmpty { null }).joinToString(" · "),
             Modifier.padding(horizontal = 16.dp).padding(top = 4.dp), 13, colors.quiet, height = 18f)
     }
@@ -224,13 +224,15 @@ fun Heart(mark: Mark, count: Long, quiet: Color, modifier: Modifier = Modifier, 
 
 /** The handle and the caption. A long one is cut to two lines until it is tapped. */
 @Composable
-private fun Caption(app: App, post: Post, whole: Boolean) {
+private fun Caption(app: App, live: Live, post: Post, from: Place, whole: Boolean) {
     if (post.caption.isEmpty()) return
+    val version = live.feeds.version(post.captionId)
     var open by remember(post.id) { mutableStateOf(whole) }
     // A guess until the words are laid out, so that most rows keep their height.
     var more by remember(post.id) { mutableStateOf(post.caption.length > 90) }
     Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, enabled = !open && more, onClickLabel = "Read more") { open = true }.padding(horizontal = 16.dp)) {
-        Linked(if (open) post.words else post.brief, 16, 23f, lines = if (open) Int.MAX_VALUE else 2, cut = { if (!open) more = it || post.caption.length > 300 }) { app.link(it) }
+        Linked(version.words(post.author.handle) ?: if (open) post.words else post.brief, 16, 23f, lines = if (open) Int.MAX_VALUE else 2, cut = { if (!open) more = it || post.caption.length > 300 }) { app.link(it) }
         if (!open && more) Label("more", size = 14, color = colors.quiet)
+        if (post.foreign) Translate(version) { live.actions.translate(post, from) }
     }
 }

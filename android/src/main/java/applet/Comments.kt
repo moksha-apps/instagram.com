@@ -42,6 +42,9 @@ class Said(json: JSONObject, val thread: String) {
     /** Instagram folds it away because it may offend. */
     val covered = json.optBoolean("covered")
     val author = json.optBoolean("author")
+    /** Instagram has it in the reader's language too. */
+    val foreign = json.optBoolean("foreign")
+    var pinned by mutableStateOf(json.optBoolean("pinned"))
     var liked by mutableStateOf(json.optBoolean("liked"))
     var likes by mutableLongStateOf(json.optLong("likes"))
     var busy by mutableStateOf(false)
@@ -189,7 +192,7 @@ class CommentsScreen(private val post: Post) : Screen {
             // The part of the panel below the screen's edge has to be reachable too.
             val rest = with(androidx.compose.ui.platform.LocalDensity.current) { panel.rest.toDp() }
             LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = 96.dp + (if (panel.shift > 0f) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
-                if (post.caption.isNotEmpty()) item("caption") { Written(app, post) }
+                if (post.caption.isNotEmpty()) item("caption") { Written(app, live, post) }
                 items(sending.filter { it.to == null }, { it.key }) { Waiting(app, live, it, 0) }
                 for (row in listing.rows) {
                     if (row.key in gone) continue
@@ -220,15 +223,18 @@ class CommentsScreen(private val post: Post) : Screen {
 
     /** The caption, cut to three lines so that a long one does not push every comment off the panel. */
     @Composable
-    private fun Written(app: App, post: Post) {
+    private fun Written(app: App, live: Live, post: Post) {
+        val foreign = post.captionId.takeIf { post.foreign } ?: live.feeds.info("foreign:${post.id}").value?.optString("captionId").orEmpty()
+        val version = live.feeds.version(foreign)
         val edge = colors.divider
         var open by rememberSaveable { mutableStateOf(false) }
         var more by remember { mutableStateOf(post.caption.length > 130) }
         Row(Modifier.fillMaxWidth().drawBehind { drawRect(edge, androidx.compose.ui.geometry.Offset(0f, size.height - 1f), size.copy(height = 1f)) }.padding(16.dp)) {
             Avatar(post.author.avatar, 36.dp, Modifier.clickable { app.person(post.author.handle) })
             Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, enabled = !open && more, onClickLabel = "Read more") { open = true }.padding(start = 12.dp)) {
-                Linked(post.words, 15, 21f, lines = if (open) Int.MAX_VALUE else 3, cut = { if (!open) more = it }) { app.link(it) }
+                Linked(version.words(post.author.handle) ?: post.words, 15, 21f, lines = if (open) Int.MAX_VALUE else 3, cut = { if (!open) more = it }) { app.link(it) }
                 Label(ago(post.at) + if (!open && more) " · more" else "", Modifier.padding(top = 4.dp), 13, colors.quiet)
+                if (foreign.isNotEmpty()) Translate(version) { live.actions.translate(post, place, foreign) }
             }
         }
     }
@@ -236,26 +242,27 @@ class CommentsScreen(private val post: Post) : Screen {
     @Composable
     private fun One(app: App, live: Live, comment: Said, reply: (Said) -> Unit) {
         var shown by remember(comment) { mutableStateOf(!comment.covered) }
-        val self = live.account.self
+        val version = live.feeds.version(comment.id)
         Row(Modifier.fillMaxWidth().combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Comment options", onLongClick = { app.show { Options(app, live, comment, reply) } }) { shown = true }
             .padding(start = if (comment.thread.isEmpty()) 16.dp else 64.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
             Avatar(comment.by.avatar, if (comment.thread.isEmpty()) 36.dp else 28.dp, Modifier.padding(top = 2.dp).clickable(onClickLabel = "Open profile") { app.person(comment.by.handle) })
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Named(comment.by, Modifier.weight(1f, false).clickable { app.person(comment.by.handle) }, 14)
-                    Label("  " + ago(comment.at * 1000) + (if (comment.edited) " · Edited" else "") + if (comment.by.id == post.author.id) " · Author" else "", size = 13, color = colors.quiet, lines = 1)
+                    Label("  " + ago(comment.at * 1000) + (if (comment.edited) " · Edited" else "") + (if (comment.by.id == post.author.id) " · Author" else "") + if (comment.pinned) " · Pinned" else "", size = 13, color = colors.quiet, lines = 1)
                 }
                 if (!shown) Label("This comment may offend. Tap to read it.", size = 15, color = colors.quiet)
                 else {
-                    if (comment.text.isNotEmpty()) Linked(comment.words, 15, 21f) { app.link(it) }
+                    if (comment.text.isNotEmpty()) Linked(version.words() ?: comment.words, 15, 21f) { app.link(it) }
                     if (comment.gif.isNotEmpty()) Picture(comment.gif, 320, Modifier.padding(vertical = 4.dp).size(128.dp), RoundedCornerShape(12.dp), "GIF", fit = true)
                 }
                 Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!post.noComments) Label("Reply", Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { reply(comment) }.padding(vertical = 8.dp).padding(end = 16.dp), 13, colors.quiet, FontWeight.SemiBold)
+                    if (comment.foreign && shown) Translate(version, Modifier.padding(end = 16.dp)) { live.actions.translate(post, comment, place) }
                     if (comment.author && comment.by.id != post.author.id) { Icon(Icons.HeartFill, colors.like, size = 12.dp); Label("by ${post.author.handle}", Modifier.padding(start = 4.dp), 13, colors.quiet, lines = 1) }
                 }
             }
-            Column(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { like(live, comment, !comment.liked) }
+            Column(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = "See who liked it".takeIf { comment.likes > 0 }, onLongClick = if (comment.likes > 0) {{ app.hearts(post, comment) }} else null) { like(live, comment, !comment.liked) }
                 .semantics(mergeDescendants = true) { contentDescription = (if (comment.liked) "Unlike" else "Like") + " comment" + if (comment.likes > 0) ", ${comment.likes}" else "" }.padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(if (comment.liked) Icons.HeartFill else Icons.Heart, if (comment.liked) colors.like else colors.quiet, size = 17.dp)
                 if (comment.likes > 0) Label(short(comment.likes), Modifier.clearAndSetSemantics { }, 12, colors.quiet)
@@ -268,6 +275,7 @@ class CommentsScreen(private val post: Post) : Screen {
         val self = live.account.self?.id
         if (!post.noComments) SheetRow("Reply", Icons.Reply) { app.hide(); reply(comment) }
         if (comment.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(comment.text) }
+        if (comment.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.hearts(post, comment) }
         if (comment.by.id == self || post.author.id == self) SheetRow("Delete", Icons.Trash, colors.danger) { app.ask("Delete this comment?", if (comment.replies > 0) "Its replies are deleted too." else "It can’t be brought back.", "Delete") { delete(live, comment) } }
         if (comment.by.id != self) SheetRow("Report or block", Icons.Flag, colors.danger) { app.reveal(place, "Comments") }
     }

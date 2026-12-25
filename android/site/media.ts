@@ -66,7 +66,7 @@ export function post(source: Json | null | undefined): Json | null {
   const value = {
     ...slim({
       id: pk, code: text(source.code, 40), kind: source.product_type === "clips" ? "reel" : album.length ? "album" : source.media_type === 2 ? "video" : "photo",
-      at: number(source.taken_at), caption: text(source.caption?.text, 2300), edited: source.caption_is_edited === true,
+      at: number(source.taken_at), caption: text(source.caption?.text, 2300), captionId: id(source.caption?.pk), foreign: source.caption?.has_translation === true, edited: source.caption_is_edited === true,
       liked: source.has_liked === true, saved: source.has_viewer_saved === true, reposted: reposters.includes(cookieOwner(document)),
       likes: number(source.like_count), comments: number(source.comment_count), reposts: number(source.media_repost_count), shares: number(source.reshare_count),
       plays: number(source.play_count) || number(source.view_count), hidden: source.like_and_view_counts_disabled === true,

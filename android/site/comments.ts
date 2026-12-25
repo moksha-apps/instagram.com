@@ -1,7 +1,7 @@
 import type { Command, CommandContext } from "@moksha/page";
-import { locate } from "./dom.ts";
-import { begin, pick, settled, type Call } from "./evidence.ts";
-import { replies } from "./store.ts";
+import { holder, locate } from "./dom.ts";
+import { begin, mark, pick, settled, type Call } from "./evidence.ts";
+import { knows, replies } from "./store.ts";
 import type { Json } from "./values.ts";
 
 /** A comment shows its number only once somebody liked it. Its writer, its second and its words tell it apart before that. */
@@ -58,6 +58,16 @@ function opener(doc: Document, named: Named): Element | null {
     if (found) return found;
   }
   return null;
+}
+
+/** The button that turns foreign words into the reader's language, and what it says once it has. */
+const TRANSLATE = "See translation";
+const ORIGINAL = "See original";
+
+/** What holds the words to translate: one comment, or the caption's article. Comments never count as part of the caption. */
+function foreign(doc: Document, code: string, comment?: Named): ((text: string) => HTMLElement | undefined) | null {
+  const root = comment ? row(doc, comment) : holder(doc, code) ?? (doc.location.pathname.includes(`/${code}/comments/`) ? doc.body : null);
+  return root && (text => [...root.querySelectorAll<HTMLElement>(BUTTON)].find(button => said(button) === text && (!!comment || !button.closest(ROW))));
 }
 
 const field = (doc: Document) => doc.querySelector<HTMLTextAreaElement>("form textarea");
@@ -141,5 +151,33 @@ export const comments: Record<string, Command<any>> = {
     if (!found) throw new Error("There are no more replies on the page");
     const before = replies(args.list);
     return { steps: [{ op: "click", target: locate(found) }], until: () => replies(args.list) > before, deadlineMs: 13_000 };
+  },
+
+  /**
+   * Asks Instagram for its translation of a caption or a comment, which arrives as a record of its own. The page then
+   * goes back to the words as they were written, since comments are told apart by them.
+   */
+  translate: ({ document }: CommandContext, args: Call & { id: string; code: string; comment?: Named }) => {
+    const key = `translation:${args.id}`;
+    if (knows(key)) { mark(args); return { satisfied: true }; }
+    const find = foreign(document, args.code, args.comment);
+    const found = find?.(TRANSLATE);
+    if (!find || !found) throw new Error("There is nothing to translate on the page");
+    let came = 0;
+    return {
+      steps: [{ op: "click", target: locate(found) }],
+      guard: (element: Element | null) => element === found && said(found) === TRANSLATE,
+      until: () => {
+        if (!knows(key)) return false;
+        came ||= Date.now();
+        const back = find(ORIGINAL);
+        // The answer is read a moment before the page draws it. An empty one may leave the button as it was.
+        if (!back && Date.now() - came < 1_000) return false;
+        back?.click();
+        mark(args);
+        return true;
+      },
+      deadlineMs: 13_000,
+    };
   },
 };

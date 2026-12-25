@@ -53,6 +53,9 @@ export function info(key: string, { rest, ...value }: Json) {
   if (first) page?.feed("info", key).set(value);
 }
 
+/** Whether this record was published on this page before. */
+export const knows = (key: string) => told.has(key);
+
 export const replies = (key: string) => lists.get(key)?.replies ?? 0;
 export const hasMore = (key: string) => lists.get(key)?.more ?? true;
 

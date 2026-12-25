@@ -63,6 +63,8 @@ class Feeds(private val session: Session, private val account: Account, private 
     val looked = Looked()
     /** The messages of the chats read last, by the chat, so one opened again is there at once. */
     val lines = object : LinkedHashMap<String, HashMap<String, Line>>(16, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<String, HashMap<String, Line>>) = size > 12 }
+    /** What Instagram made of foreign words, by the number of the caption or the comment. */
+    private val versions = HashMap<String, Version>()
     /** Words written in a chat and not sent, by the chat. */
     val drafts = HashMap<String, androidx.compose.foundation.text.input.TextFieldState>()
 
@@ -89,6 +91,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         wholes[post.id] = full
         mark(full).take(full)
     }
+    fun version(id: String): Version = versions.getOrPut(id) { Version() }
     fun change(post: Post) { changes[post.id] = post }
 
     /** Takes a deleted post or collection out of every list. */
@@ -153,6 +156,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         lives.clear()
         drafts.clear()
         lines.clear()
+        versions.clear()
         infos.clear()
         home.clear()
         marks.clear()
@@ -263,7 +267,7 @@ class Feeds(private val session: Session, private val account: Account, private 
 
     /** Lists that are different on every visit, so new rows go to the end. */
     private fun endless(key: String) = key == "clips" || key == "explore"
-    private fun paged(key: String) = key.substringBefore(':') in setOf("posts", "reels", "tagged", "reposts", "saved", "comments", "thread", "followers", "following", "results", "shelf")
+    private fun paged(key: String) = key.substringBefore(':') in setOf("posts", "reels", "tagged", "reposts", "saved", "comments", "thread", "followers", "following", "results", "shelf", "hearts")
     /** Lists that only the second page brings. */
     private fun second(key: String) = key.substringBefore('/').let { it == "shelves" || it == "planned" || it.startsWith("shelf:") || it.startsWith("tiles:") }
 
