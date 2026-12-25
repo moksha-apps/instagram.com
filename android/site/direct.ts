@@ -241,8 +241,8 @@ function meet(source: Json | null | undefined, folder?: Chat["folder"]): Chat | 
       const fbid = text(user.interop_messaging_user_fbid, 40);
       return who ? [{ ...known.get(who.id), ...who, fbid, nick: nicknames.get(fbid) || undefined }] : [];
     });
-    // Instagram names nobody in the chat that people have with themselves.
-    const self = !users.length && source.is_group !== true && page ? viewer(page.document) : null;
+    // Instagram names nobody in the chat that people have with themselves. The desktop page needs to know it too, and never starts this module.
+    const self = !users.length && source.is_group !== true ? viewer(document) : null;
     if (self) users.push({ id: self.id, handle: self.handle, name: self.name, pic: self.avatar, fbid: chat.me, nick: undefined });
     chat.head = { ...chat.head, title: text(source.thread_title, 200), users, group: source.is_group === true, image: media(source.thread_image_url) };
   }
