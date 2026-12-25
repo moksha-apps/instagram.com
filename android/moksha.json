@@ -323,6 +323,30 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "translateMessage": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "openNicknames": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "setNickname": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "setNicknameEditors": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "saveNote": {
       "context": "main",
       "actionClass": "toggle",

@@ -26,10 +26,19 @@ class Version {
     fun words(author: String = ""): Words? = if (!shown) null else made ?: Words.of(text.orEmpty(), author).also { made = it }
 }
 
-fun Actions.translate(post: Post, from: Place, caption: String = post.captionId) = translate(feeds.version(caption), post, caption, null, listOf(from, Site.comments(post.code, post.id)).distinct().filter { !it.desk })
-fun Actions.translate(post: Post, comment: Said, place: Place) = translate(feeds.version(comment.id), post, comment.id, comment.args(), listOf(place))
+fun Actions.translate(post: Post, from: Place, caption: String = post.captionId) = translate(caption) { listOf(from, Site.comments(post.code, post.id)).distinct().any { !it.desk && asks(post, caption, null, it) } }
+fun Actions.translate(post: Post, comment: Said, place: Place) = translate(comment.id) { asks(post, comment.id, comment.args(), place) }
 
-private fun Actions.translate(version: Version, post: Post, id: String, comment: JSONObject?, places: List<Place>) {
+private suspend fun Actions.asks(post: Post, id: String, comment: JSONObject?, place: Place) = web.at(place) {
+    // The page draws its words a moment after it was opened.
+    var came = false
+    while (!came) { came = view("translate", "translate $id", JSONObject().put("id", id).put("code", post.code).put("comment", comment)); if (!came && !web.filling) break; if (!came) delay(400) }
+    came
+} == true
+
+/** Turns the words of [id] to the reader's language or back. [ask] has the page fetch them, the first time only. */
+fun Actions.translate(id: String, ask: suspend () -> Boolean) {
+    val version = feeds.version(id)
     if (version.busy) return
     if (version.text != null) { version.shown = !version.shown; return }
     version.busy = true
@@ -37,13 +46,7 @@ private fun Actions.translate(version: Version, post: Post, id: String, comment:
         try {
             val key = "translation:$id"
             val info = feeds.info(key)
-            val asked = places.any { place -> web.at(place) {
-                // The page draws its words a moment after it was opened.
-                var came = false
-                while (!came) { came = view("translate", "translate $id", JSONObject().put("id", id).put("code", post.code).put("comment", comment)); if (!came && !web.filling) break; if (!came) delay(400) }
-                came
-            } == true }
-            val text = if (asked) withTimeoutOrNull(3_000) { while (info.value == null) delay(30); info.value?.optString("text") } else null
+            val text = if (ask()) withTimeoutOrNull(3_000) { while (info.value == null) delay(30); info.value?.optString("text") } else null
             feeds.drop(key)
             when {
                 text == null -> tell("Couldn’t translate this", null) {}

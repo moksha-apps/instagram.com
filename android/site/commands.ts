@@ -7,6 +7,7 @@ import { compose } from "./compose.ts";
 import { begin, pick, settled, type Call } from "./evidence.ts";
 import { desk } from "./desk.ts";
 import { hiding } from "./hiding.ts";
+import { nicknames } from "./nicknames.ts";
 import { own } from "./own.ts";
 import { people } from "./people.ts";
 import { replies } from "./store.ts";
@@ -84,6 +85,7 @@ const setAudioSaved: Command<Call & { id: string; on: boolean }> = ({ document }
 
 export const commands: Record<string, Command<any>> = {
   ...chat,
+  ...nicknames,
   ...tray,
   ...comments,
   ...deskComments,

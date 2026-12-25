@@ -316,6 +316,10 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         act(live, line, "setReaction", "react to", { put("emoji", emoji).put("on", on) }) { felt.remove(line.id) }
     }
 
+    private fun translate(live: Live, line: Line) = live.actions.translate(line.id) {
+        live.web.at(place) { show(live, line) && live.actions.view("translateMessage", "translate ${line.id}", JSONObject().put("chat", real).put("id", line.id)) } == true
+    }
+
     private fun mute(live: Live, seconds: Int) = live.actions.scope.launch {
         val result = live.actions.write("muteChat", "mute $real", JSONObject().put("chat", real).put("seconds", seconds), place)
         live.actions.tell(when (result) { Outcome.DONE -> if (seconds == 0) "Unmuted" else "Muted"; Outcome.FAILED -> "Couldn’t change this chat"; else -> "Not confirmed by Instagram" }, null) {}
@@ -460,7 +464,9 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                         Bubble(app, line, spot) { tap -> Modifier.combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Message options", onLongClick = menu,
                             onDoubleClick = { if (!ask) feel(live, line, me, FACES[0]) }) { tap?.invoke() ?: line.card?.to?.takeIf(String::isNotEmpty)?.let(app::link) ?: if (line.kind == "other") app.reveal(place, talk?.title ?: "Chat") else Unit } }
                         Felt(app, talk, line, me)
-                        val note = when (line.id) { in reworded -> "Saving…"; else -> if (line.edited) "Edited" else "" }
+                        val version = live.feeds.version(line.id)
+                        if (version.shown) version.text?.let { Label(it, Modifier.padding(top = 2.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, colors.divider, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp), 15, colors.text) }
+                        val note = when { line.id in reworded -> "Saving…"; version.busy -> "Translating…"; version.shown -> "Translated"; line.edited -> "Edited"; else -> "" }
                         if (note.isNotEmpty()) Label(note, Modifier.padding(horizontal = 12.dp, vertical = 2.dp), 12, colors.quiet)
                     }
                 }
@@ -574,6 +580,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         }
         SheetRow("Reply", Icons.Reply) { app.hide(); answer(line) }
         if (line.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(line.text) }
+        if (line.kind == "text" && !big(line.text)) SheetRow(if (live.feeds.version(line.id).shown) "Hide translation" else "Translate", Icons.Globe) { app.hide(); translate(live, line) }
         if (line.mine && line.kind == "text") SheetRow("Edit", Icons.Edit) { app.hide(); to = null; editing = line; draft.setTextAndPlaceCursorAtEnd(line.text) }
         SheetRow(if (line.pinned) "Unpin" else "Pin", Icons.Pin) { app.hide(); act(live, line, if (line.pinned) "unpinMessage" else "pinMessage", if (line.pinned) "unpin" else "pin") {} }
         if (line.mine) SheetRow("Unsend", Icons.Trash, colors.danger) { app.ask("Unsend this message?", "It’s removed for everyone in the chat. They may have read it already.", "Unsend") { unsend(live, line) } }
@@ -591,6 +598,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         for (line in pinned) SheetRow("Pinned: " + line.brief.take(60), Icons.Pin) { jump(app, line.id) }
         if (talk.muted) SheetRow("Unmute", Icons.Bell) { app.hide(); mute(live, 0) }
         else SheetRow("Mute", Icons.Mute) { app.show { MuteFor(app) { mute(live, it) } } }
+        SheetRow("Nicknames", Icons.Edit) { app.open(NicknamesScreen(real)) }
         SheetRow("More on Instagram", Icons.Globe) { app.reveal(place, talk.title) }
     }
 

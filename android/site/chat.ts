@@ -3,7 +3,7 @@ import { chatOf, isEmpty, ordered, others, ownNote, type Chat, type Message } fr
 import { locate } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
-import { replies } from "./store.ts";
+import { knows, replies } from "./store.ts";
 import { list, text, type Json } from "./values.ts";
 
 const ROW = '[role="group"]:has([role="article"][aria-roledescription="message"])';
@@ -48,8 +48,8 @@ export function owns(doc: Document, name: string, who = ""): boolean {
   const alike = others(chat).filter(other => named(doc, bar!, other));
   if (!alike.length) return true;
   const mine = standing(doc, chat);
-  // Photos without words look the same in any chat, so some of the words have to be there.
-  return !!mine && mine.rows.some((_, index) => mine.known[mine.start + index]!.face) && !alike.some(other => places(doc, other).starts.length);
+  // Photos without words look the same in any chat, so some of the words or numbers have to be there.
+  return !!mine && mine.rows.some((row, index) => numbered(row) || mine.known[mine.start + index]!.face) && !alike.some(other => places(doc, other).starts.length);
 }
 
 /** The reader's chat with themselves. */
@@ -95,7 +95,7 @@ export const button = (root: ParentNode, name: string | RegExp) => [...root.quer
 export const plain = (words: string) => words.replace(/[\s\ufe0f]+/g, "");
 
 /** The details of a chat cover it. They have a Back of their own, over the chat's, which would leave the chat. */
-function closeDetails(doc: Document) {
+export function closeDetails(doc: Document) {
   if (!doc.querySelector('[role="switch"]')) return;
   const back = [...doc.querySelectorAll<HTMLElement>('[role="button"]:has([aria-label="Back"])')].find(element => {
     const at = element.getBoundingClientRect();
@@ -113,8 +113,13 @@ function called(message: Message): string {
   return kind === "media" && shots?.length === 1 ? (shots[0].video ? "video" : "photo") : "";
 }
 
-/** Whether a row on the page can be this message: the same side, the same sort, and its words. */
+/** The message's own number, which the website leaves in its row. */
+const numbered = (row: Element) => row.querySelector('[id^="double_tappable_id.mid."]')?.id.slice("double_tappable_id.".length) ?? "";
+
+/** Whether a row on the page can be this message: by its number, or else the same side, the same sort, and its words. */
 function fits(row: Element, message: Message, me: string): boolean {
+  const number = numbered(row);
+  if (number && message.id.startsWith("mid.")) return number === message.id;
   const react = button(row, /^React to message from /);
   if (react && (label(react).slice("React to message from ".length) === me) !== message.mine) return false;
   const words = row.querySelector('[role="article"]')!.textContent ?? "";
@@ -129,7 +134,7 @@ function pane(doc: Document): Element | null {
   return at;
 }
 
-/** Up to two places where the rows on the page fit the messages known here. Rows have no id, so the whole run of them has to match. */
+/** Up to two places where the rows on the page fit the messages known here. A row can lack its number, so the whole run of them has to match. */
 function places(doc: Document, chat: Chat): { rows: Element[]; known: Message[]; starts: number[] } {
   const me = (viewer(doc) || null)?.handle ?? "";
   const rows = [...doc.querySelectorAll(ROW)];
@@ -248,6 +253,20 @@ export const chat: Record<string, Command<any>> = {
   unsendMessage: choice("Unsend", /UnsendDialog\w*Mutation$/, "Unsend"),
   pinMessage: choice("Pin", /IGDPinMessage\w*Mutation$/),
   unpinMessage: choice("Unpin", /IGDUnpinMessage\w*Mutation$/),
+
+  /** Asks for the words in the reader's language. The website writes them under the message and leaves the message as it was. */
+  translateMessage: ({ document }: CommandContext, args: Said) => {
+    const key = `translation:${args.id}`;
+    if (knows(key)) { mark(args); return { satisfied: true }; }
+    const found = here(document, args.chat);
+    const more = rowButton(document, found, args.id, /^See more options for message/);
+    return {
+      steps: [pressBeside(more), item("Translate")],
+      guard: (_: Element | null, completed: number) => completed > 0 || rowOf(document, found, args.id)?.contains(more) === true,
+      until: () => { if (!knows(key)) return false; mark(args); return true; },
+      deadlineMs: 14_000,
+    };
+  },
 
   /** Instagram offers six hearts and faces. Pressing the one that is there already takes it away. */
   setReaction: ({ document }: CommandContext, args: Said & { emoji: string; on: boolean }) => {

@@ -44,6 +44,8 @@ const chats = new Map<string, Chat>();
 const names = new Map<string, string>();
 /** The addresses of people with whom there is no chat yet. */
 const empty = new Set<string>();
+/** What people are called in the chats whose nicknames were asked for. */
+const calls = new Map<string, { setting: string; people: Json[] }>();
 let notes: Json[] = [];
 let page: PageRuntime | null = null;
 
@@ -233,13 +235,13 @@ function meet(source: Json | null | undefined, folder?: Chat["folder"]): Chat | 
   for (const name of [key, source.thread_fbid, source.thread_id, source.id]) if (id(name) || /^\d+$/.test(text(name, 60))) names.set(text(name, 60), key);
   chat.me = text(source.viewer?.interop_messaging_user_fbid, 40) || chat.me;
   if (Array.isArray(source.users)) {
-    const nicknames = new Map(list(source.nicknames).map(one => [text(one.participant_fbid ?? one.contact_id, 40), text(one.nickname, 80)]));
+    const nicknames = Array.isArray(source.nicknames) && new Map(list(source.nicknames).map(one => [text(one.participant_fbid ?? one.contact_id, 40), text(one.nickname, 80)]));
     // A short answer names people by their handle alone.
     const known = new Map(list(chat.head.users).map(one => [one.id, one]));
     const users: Json[] = list(source.users).slice(0, 60).flatMap(user => {
       const who = person(user);
       const fbid = text(user.interop_messaging_user_fbid, 40);
-      return who ? [{ ...known.get(who.id), ...who, fbid, nick: nicknames.get(fbid) || undefined }] : [];
+      return who ? [{ ...known.get(who.id), ...who, fbid, nick: nicknames ? nicknames.get(fbid) || undefined : known.get(who.id)?.nick }] : [];
     });
     // Instagram names nobody in the chat that people have with themselves.
     const self = !users.length && source.is_group !== true && page ? viewer(page.document) : null;
@@ -316,6 +318,23 @@ export const directAnswers = {
     const rows = nodes(source.slide_messages).map(one => add(chat, one, false)).filter(one => one !== null);
     accept(`chat:${chat.key}`, { rows: rows.map(entry), append: true, more: source.slide_messages.page_info?.has_next_page === true });
   },
+  /** What everyone is called in a chat, and who lets whom change that. */
+  ig_direct_viewer_thread_from_fbid: (value: Json) => {
+    const chat = chatOf(value.thread_id ?? value.id);
+    if (!chat || !Array.isArray(value.nicknames_setting)) return;
+    const called = new Map(list(value.nicknames).map(one => [text(one.eimu_id, 40), text(one.nickname, 80)]));
+    const allowed = new Map(list(value.nicknames_setting).map(one => [text(one.user_igid, 40), text(one.nickname_setting, 40)]));
+    const who = (user: Json, me: boolean) => ({ id: text(user.id, 40), handle: text(user.username, 60), name: text(user.fullName, 200), pic: media(user.profilePicUrl), fbid: text(user.interop_messaging_user_fbid, 40),
+      nick: called.get(text(user.interop_messaging_user_fbid, 40)) ?? "", locked: !me && (allowed.get(text(user.id, 40)) === "ONLY_YOU" || allowed.get(text(user.id, 40)) === "PEOPLE_YOU_FOLLOW" && user.friendship_status?.followed_by !== true) });
+    const self = value.viewer ? [who(value.viewer, true)] : [];
+    const people = [...self, ...list(value.users).filter(user => user.id !== value.viewer?.id).slice(0, 60).map(user => who(user, false))].filter(one => one.id && one.handle);
+    calls.set(chat.key, { setting: allowed.get(self[0]?.id ?? "") ?? "", people });
+    info(`nicknames:${chat.key}`, calls.get(chat.key)!);
+  },
+  igd_detect_and_translate_text_content_query: (value: Json, asked: { variables: Json }) => {
+    const key = text(asked.variables.message_id, 200);
+    if (key) info(`translation:${key}`, { text: text(list(value)[0]?.translated_text, 4000) });
+  },
   response: (value: Json) => { if (Array.isArray(value.inbox_tray_items)) { notes = list(value.inbox_tray_items).flatMap(note); publishNotes(); } },
 };
 
@@ -343,7 +362,7 @@ function publishNotes() {
 /** What a finished change of ours means for the chats here. The socket says the same, and only while it is connected. */
 export function directWrote(name: string, variables: Json, reply: Json | null) {
   const data = reply?.data;
-  const chat = chatOf(variables.ig_thread_igid ?? variables.thread_fbid ?? variables.thread_id ?? variables.input?.thread_id ?? variables.send_data?.thread_id);
+  const chat = chatOf(variables.metadata?.ig_thread_igid ?? variables.ig_thread_igid ?? variables.thread_fbid ?? variables.thread_id ?? variables.input?.thread_id ?? variables.send_data?.thread_id);
   if (/^IGDirect\w*SendMutation$/.test(name) && chat) {
     const refused = number(list(reply?.errors)[0]?.code);
     if (refused || chat.head.refused) { chat.head = { ...chat.head, refused }; publishHead(chat); }
@@ -365,7 +384,23 @@ export function directWrote(name: string, variables: Json, reply: Json | null) {
   if (name === "IGDirectReactionSendMutation") react(chat, variables.input?.message_id, chat.me, variables.input?.reaction_status === "created" ? text(variables.input?.emoji, 20) : "");
   if (name === "IGDirectEditMessageMutation") reword(chat, variables.target_message_id, text(variables.body?.sensitive_string_value, 4000));
   if (/UnsendDialog\w*Mutation$/.test(name)) remove(chat, variables.message_id);
+  const nicknames = data.xig_direct_change_nickname_with_validated_nickname?.nicknames;
+  if (Array.isArray(nicknames)) {
+    const called = new Map(list(nicknames).map(one => [text(one.eimu_id, 40), text(one.nickname, 80)]));
+    chat.head = { ...chat.head, users: list(chat.head.users).map(user => ({ ...user, nick: called.get(user.fbid) || undefined })) };
+    recall(chat, known => ({ ...known, people: known.people.map(one => ({ ...one, nick: called.get(one.fbid) ?? "" })) }));
+    publishHead(chat);
+    publishChats();
+  }
+  if (data.xig_direct_change_nickname_settings_with_validated_setting) recall(chat, known => ({ ...known, setting: text(variables.data?.nickname_setting, 40) }));
   if (data.xig_direct_mute_thread_with_fbid) mute(chat, data.xig_direct_mute_thread_with_fbid.is_muted === true);
+}
+
+function recall(chat: Chat, edit: (known: { setting: string; people: Json[] }) => { setting: string; people: Json[] }) {
+  const known = calls.get(chat.key);
+  if (!known) return;
+  calls.set(chat.key, edit(known));
+  info(`nicknames:${chat.key}`, calls.get(chat.key)!);
 }
 
 function fresh(chat: Chat, source: Json) {

@@ -92,17 +92,19 @@ fun SheetRow(label: String, glyph: Glyph? = null, tint: Color = colors.strong, a
 @Composable
 fun SheetTitle(text: String, modifier: Modifier = Modifier) = Label(text, modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() }, 20, colors.strong, FontWeight.Bold)
 
+/** One of several choices of which exactly one holds. */
+@Composable
+fun ChoiceRow(label: String, chosen: Boolean, enabled: Boolean = true, glyph: Glyph? = null, choose: () -> Unit) =
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(chosen, enabled, Role.RadioButton, onClick = choose).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (glyph != null) { Icon(glyph, colors.strong); Spacer(Modifier.width(16.dp)) }
+        Label(label, Modifier.weight(1f), 16, colors.text)
+        Box(Modifier.size(20.dp).then(if (chosen) Modifier.background(colors.action, CircleShape) else Modifier.border(2.dp, colors.quiet, CircleShape)), Alignment.Center) {
+            if (chosen) Icon(Icons.Check, colors.onAction, size = 14.dp)
+        }
+    }
+
 @Composable
 fun LookSheet(app: App) {
     SheetTitle("Appearance")
-    for (look in Look.entries) {
-        val chosen = app.appearance.look == look
-        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(chosen, role = Role.RadioButton) { app.appearance.choose(look) }.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Label(look.label, Modifier.weight(1f), 16, colors.text)
-            Box(Modifier.size(20.dp).then(if (chosen) Modifier.background(colors.action, CircleShape) else Modifier.border(2.dp, colors.quiet, CircleShape)), Alignment.Center) {
-                if (chosen) Icon(Icons.Check, colors.onAction, size = 14.dp)
-            }
-        }
-    }
+    for (look in Look.entries) ChoiceRow(look.label, app.appearance.look == look) { app.appearance.choose(look) }
 }

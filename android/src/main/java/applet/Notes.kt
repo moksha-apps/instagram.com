@@ -58,11 +58,7 @@ class NoteScreen : Screen {
                 Label("${LONGEST - size}", size = 13, color = if (size > LONGEST) colors.danger else colors.quiet)
                 Label(if (old) "It stays for a day and takes the place of the note you have." else "It stays for a day.", Modifier.padding(top = 8.dp), 14, colors.quiet, align = TextAlign.Center)
             }
-            for ((label, on) in listOf("Followers you follow back" to false, "Close friends" to true)) Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(close == on, !busy, Role.RadioButton) { close = on }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (on) Icons.Star else Icons.People, colors.strong)
-                Label(label, Modifier.weight(1f).padding(start = 16.dp), 16, colors.text)
-                Box(Modifier.size(20.dp).then(if (close == on) Modifier.background(colors.action, CircleShape) else Modifier.border(2.dp, colors.quiet, CircleShape)), Alignment.Center) { if (close == on) Icon(Icons.Check, colors.onAction, size = 14.dp) }
-            }
+            for ((label, on) in listOf("Followers you follow back" to false, "Close friends" to true)) ChoiceRow(label, close == on, !busy, if (on) Icons.Star else Icons.People) { close = on }
         }
     }
 }
