@@ -9,6 +9,7 @@ import { own } from "./own.ts";
 import { people } from "./people.ts";
 import { replies } from "./store.ts";
 import { settings } from "./settings.ts";
+import { planning } from "./plans.ts";
 import { shelving } from "./shelves.ts";
 import { share } from "./share.ts";
 import { stories } from "./stories.ts";
@@ -65,6 +66,7 @@ export const commands: Record<string, Command<any>> = {
   ...stories,
   ...share,
   ...desk,
+  ...planning,
   ...shelving,
   ...compose,
   ...own,

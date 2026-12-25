@@ -60,5 +60,11 @@ class Composer(private val live: Live) {
         if (names.isNotEmpty() && !step("deskSwitches", JSONObject().put("part", part).put("names", JSONArray(names)).put("on", on))) throw Stop("Couldn’t set every choice")
     }
 
+    /** Sets when it is shared, in seconds. */
+    suspend fun time(at: Long) {
+        val args = JSONObject().put("at", at)
+        if (!step("deskDay", args) || !step("deskClock", args)) throw Stop("Couldn’t set the time")
+    }
+
     suspend fun write(caption: String) { if (!step("deskCaption", JSONObject().put("text", caption))) throw Stop("Couldn’t write the caption") }
 }

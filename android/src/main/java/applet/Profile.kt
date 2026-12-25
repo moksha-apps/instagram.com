@@ -203,6 +203,7 @@ class ProfileScreen(private val given: String = "") : Screen {
         SheetRow("Settings", Icons.Settings) { app.settings() }
         SheetRow("Appearance", Icons.Eye) { app.show { LookSheet(app) } }
         SheetRow("Activity", Icons.Heart) { app.activity() }
+        SheetRow("Planned posts", Icons.Clock) { app.planned() }
         SheetRow("Find people", Icons.PersonAdd) { app.suggestions() }
     }
 

@@ -165,6 +165,8 @@ class Draft(val make: Make, items: List<Item>) {
     var quiet by mutableStateOf(false)
     var closed by mutableStateOf(false)
     var captions by mutableStateOf(false)
+    /** When Instagram shares it, in seconds. Null for at once. */
+    var at by mutableStateOf<Long?>(null)
     /** Around a story's photo when it does not fill the screen. */
     var back by mutableIntStateOf(Color.BLACK)
 

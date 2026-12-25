@@ -383,7 +383,7 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     private companion object {
         /** What the desktop page does that lasts. Its other commands only fill in a form, and a new post has its own note in the journal. */
-        val LASTING = setOf("deskFileSend", "deskTile", "postDone", "shelfDone", "shelfRename", "shelfDelete")
+        val LASTING = setOf("deskFileSend", "deskTile", "postDone", "shelfDone", "shelfRename", "shelfDelete", "planSave", "planNow", "planDelete")
         /** The reader has to hear of this one if it ended unknown. */
         val Journal.Left.matters get() = !told && (identity.context != DESK || identity.command in LASTING)
         val ENDED = setOf("confirmed", "rejected", "cancelled")

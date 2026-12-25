@@ -87,6 +87,7 @@ private val GROUPS = listOf(
         site("Log in to another account or log out", Icons.Person, "/accounts/settings/", "switch account log out sign out")),
     "How you use Instagram" to listOf(
         Way("Saved", Icons.Bookmark, "collections") { it.shelves() },
+        Way("Planned posts", Icons.Clock, "schedule scheduled later calendar reels") { it.planned() },
         site("Your activity", Icons.Clock, "/your_activity/", "likes comments history time interactions download"),
         site("Archive", Icons.Reload, "/archive/stories/", "stories"),
         site("Insights", Icons.Eye, "/accounts/insights/?timeframe=30", "views followers statistics analytics professional"),

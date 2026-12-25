@@ -106,7 +106,7 @@ private fun Departing(app: App) {
                 Label("Your ${draft.name} isn’t shared", size = 15, color = colors.strong, weight = FontWeight.Medium, lines = 1)
                 Label(now.problem, size = 13, color = colors.danger, lines = 2)
             } else {
-            Label(if (now.stage == Stage.SHARING) "Sharing your ${draft.name}" else "Getting ready to share", size = 15, color = colors.strong, weight = FontWeight.Medium, lines = 1)
+            Label(if (now.stage != Stage.SHARING) "Getting your ${draft.name} ready" else if (draft.at == null) "Sharing your ${draft.name}" else "Planning your ${draft.name}", size = 15, color = colors.strong, weight = FontWeight.Medium, lines = 1)
             Spacer(Modifier.padding(top = 8.dp).fillMaxWidth().height(3.dp).clip(androidx.compose.foundation.shape.CircleShape).drawBehind { drawRect(line); drawRect(fill, size = size.copy(width = size.width * part)) })
             }
         }

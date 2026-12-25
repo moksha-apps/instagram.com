@@ -11,7 +11,7 @@ import { id, list, media, number, slim, text, type Json } from "./values.ts";
  * Several of these changes move the page to another address, which ends the command before its answer. So the answer
  * itself is told to the applet here, and the command only says that the button was pressed.
  */
-export interface Shelved { did: "" | "add" | "new" | "rename" | "delete" | "failed"; /** The step this answers, as the applet named it. */ turn: string; id: string; name: string; added: number; left: number; tiles: number }
+export interface Shelved { /** "add", "new", "rename", "delete", "now" or "failed", and for a planned post "time", "words" or "time words". */ did: string; /** The step this answers, as the applet named it. */ turn: string; id: string; name: string; added: number; left: number; tiles: number }
 export const nothing: Shelved = { did: "", turn: "", id: "", name: "", added: 0, left: 0, tiles: 0 };
 let now = nothing;
 const say = (change: Partial<Shelved>) => tell({ shelf: now = { ...now, ...change } });
@@ -45,8 +45,12 @@ export function shelves(data: Json, variables: Json, path: string) {
 
 /** Reads the answer to a change. */
 export function shelved(name: string, reply: Json | null) {
-  if (!/^PolarisAPI(Create|Edit|Delete)Collection\w*Mutation$/.test(name)) return;
   const data = reply?.data ?? {};
+  if (/^PolarisScheduledContent\w*Mutation$/.test(name)) {
+    if (data.xig_reschedule_scheduled_ig_content?.scheduled_content) return both("time");
+    return say({ did: data.xig_publish_scheduled_ig_content_now?.success === true ? "now" : data.xig_delete_scheduled_ig_content?.deleted_id ? "delete" : "failed" });
+  }
+  if (!/^PolarisAPI(Create|Edit|Delete)Collection\w*Mutation$/.test(name)) return;
   const { collection: made } = data.xig_media_collection_create ?? {};
   const { collection: named } = data.xig_media_collection_edit ?? {};
   if (made) say({ did: "new", id: id(made.id), name: text(made.name, 300), added: number(made.media_count) });
@@ -55,6 +59,12 @@ export function shelved(name: string, reply: Json | null) {
   else if (data.xig_media_collection_delete?.did_delete === true) say({ did: "delete" });
   else say({ did: "failed" });
 }
+
+/** A planned post gets its new time and its new words in two answers, in any order. The applet waits for all it asked for. */
+const both = (did: "time" | "words") => say({ did: now.did === "failed" ? "failed" : ["time", "words"].filter(part => part === did || now.did.includes(part)).join(" ") });
+
+/** Reads the answer to a new caption. */
+export const worded = (done: boolean) => done ? both("words") : say({ did: "failed" });
 
 const BOX = '[role="dialog"]';
 const OPTIONS = 'main button:has(svg[aria-label="Edit options"])';
@@ -73,10 +83,10 @@ const menu = (doc: Document, row: string): Step[] => {
   return [...(shown ? [] : [press(OPTIONS, { timeoutMs: 8_000 })]), word(BOX, row)];
 };
 
-type Turn = Call & { turn: string };
+export type Turn = Call & { turn: string };
 
 /** Everything before the last press only opens things. That press is recorded at once, and its answer follows with [shelved]. */
-const last = (args: Turn, steps: Step[]) => ({
+export const last = (args: Turn, steps: Step[]) => ({
   steps,
   guard: (_: Element | null, completed: number) => {
     if (completed === steps.length - 1) { say({ ...nothing, turn: args.turn }); mark(args); }

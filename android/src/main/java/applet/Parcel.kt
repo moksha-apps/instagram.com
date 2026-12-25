@@ -118,7 +118,10 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         draft.place?.let { composer.place(it) }
         composer.invite(draft.mates)
         var shown = 0
-        draft.items.forEachIndexed { index, item ->
+        // A reel names people without a point on the picture.
+        if (reel) draft.items[0].people.forEachIndexed { index, one ->
+            if (!composer.step("deskName", JSONObject().put("first", index == 0).put("handle", one.who.handle), once = true)) throw Stop("Couldn’t tag ${one.who.handle}")
+        } else draft.items.forEachIndexed { index, item ->
             for (one in item.people) {
                 if (!composer.step("deskTag", JSONObject().put("turns", index - shown).put("x", one.x.toDouble()).put("y", one.y.toDouble()).put("handle", one.who.handle), once = true)) throw Stop("Couldn’t tag ${one.who.handle}")
                 shown = index
@@ -128,14 +131,15 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         composer.switch("", listOfNotNull("Add AI label".takeIf { draft.ai }))
         composer.switch("Advanced settings", listOfNotNull("Hide like and view counts on this post".takeIf { draft.quiet }, "Turn off commenting".takeIf { draft.closed }))
         if (reel && speech) composer.switch("Accessibility", listOfNotNull("Auto-generated captions".takeIf { draft.captions }))
+        draft.at?.let { composer.switch("", listOf("Schedule content")); composer.time(it) }
         val words = draft.words.text.trim().toString()
         if (words.isNotEmpty()) composer.write(words)
     }
 
     private suspend fun send() {
         if (!live.desk.prove()) throw Stop("Couldn’t reach your account")
-        val pledge = live.actions.pledge(draft.name) ?: throw Stop("Couldn’t share the post")
-        if (live.actions.submit("deskShare", "desk", JSONObject(), DESK) == Outcome.FAILED) { live.actions.redeem(listOf(pledge)); throw Stop("Couldn’t share the post") }
+        val pledge = live.actions.pledge(if (draft.at == null) draft.name else "$PLANNED ${draft.name}") ?: throw Stop("Couldn’t share the post")
+        if (live.actions.submit("deskShare", "desk", JSONObject().put("later", draft.at != null), DESK) == Outcome.FAILED) { live.actions.redeem(listOf(pledge)); throw Stop("Couldn’t share the post") }
         val total = draft.items.sumOf { if (it.film) 2 else 1 }.toFloat()
         val watch = live.actions.scope.launch { live.desk.upload.map { it.optInt("sent") }.distinctUntilChanged().collect { progress = (it / total).coerceIn(0f, .95f) } }
         val wait = if (draft.items.any { it.film }) 600_000L else 180_000L
@@ -184,7 +188,7 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
     private fun finish(code: String) {
         progress = 1f
         stage = Stage.DONE
-        live.account.self?.let {
+        if (draft.at == null) live.account.self?.let {
             val mine = Site.profile(it.handle)
             live.web.outdate(mine)
             // It may have been shared from there, and nothing else would load that page again while it is shown.
@@ -194,6 +198,15 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
     }
 
     private companion object { const val SENT = "story sent" }
+}
+
+/** Starts the name of a post that waits for its time, wherever it may not have arrived. */
+const val PLANNED = "planned"
+
+/** Says that a post may or may not have arrived, and leads to where the reader can see it. */
+fun App.doubt(name: String, whence: String) {
+    val later = name.startsWith(PLANNED)
+    tell("Instagram didn’t confirm your $name$whence. Look at your ${if (later) "planned posts" else "profile"} before you share it again.", if (later) "View" else "View profile") { if (later) planned() else choose(Tab.ME) }
 }
 
 /** The one post that is being made or sent. */
@@ -220,8 +233,8 @@ class Outbox(private val app: App) {
         val draft = which.draft
         val name = draft.name
         when (which.stage) {
-            Stage.DONE -> if (code.isEmpty()) app.tell("Your $name is shared", glyph = Icons.Check) else app.tell("Your $name is shared", "View", Icons.Check) { app.open(PostScreen(code, null)) }
-            else -> app.tell("Instagram didn’t confirm your $name. Look at your profile before you share it again.", "View profile") { app.choose(Tab.ME) }
+            Stage.DONE -> if (draft.at != null) app.tell("Your $name is planned for ${app.moment(draft.at!!)}", "View", Icons.Clock) { app.planned() } else if (code.isEmpty()) app.tell("Your $name is shared", glyph = Icons.Check) else app.tell("Your $name is shared", "View", Icons.Check) { app.open(PostScreen(code, null)) }
+            else -> app.doubt(if (draft.at == null) name else "$PLANNED $name", "")
         }
     }
 }

@@ -65,19 +65,32 @@ private fun Feeds.card(id: String, change: Folder.() -> Folder) {
     listing.rows = listing.rows.map { if (it.key == id) it.folder.change().entry() else it }
 }
 
-private fun fileOf(url: String) = url.substringBefore('?').substringAfterLast('/')
+fun fileOf(url: String) = url.substringBefore('?').substringAfterLast('/')
 private val Post.file get() = fileOf(cover?.pics?.firstOrNull()?.url.orEmpty())
 private val Post.small get() = cover?.url(320).orEmpty()
 
-/** Changes the reader's collections, on the second page. Each part ends with Instagram's own answer, or throws a [Stop]. */
-private class Shelver(private val live: Live, private val handle: String) {
-    private val composer = Composer(live)
-    private suspend fun <T> on(place: Place, anew: Boolean = false, work: suspend () -> T): T = live.desk.use(place, keep = true, anew = anew, work = work) ?: throw Stop("Couldn’t reach your collections")
+/** Makes changes on a page of [what] that only the second page has. */
+abstract class Changer(protected val live: Live, private val what: String) {
+    protected val composer = Composer(live)
+    protected suspend fun <T> on(place: Place, anew: Boolean = false, work: suspend () -> T): T = live.desk.use(place, keep = true, anew = anew, work = work) ?: throw Stop("Couldn’t reach $what")
 
-    private suspend fun answer(turn: String, wait: Long, good: (JSONObject) -> Boolean) = withTimeoutOrNull(wait) {
+    protected suspend fun answer(turn: String, wait: Long, good: (JSONObject) -> Boolean) = withTimeoutOrNull(wait) {
         live.desk.upload.map { it.optJSONObject("shelf") }.first { it != null && it.optString("turn") == turn && good(it) }
     }
 
+    /** Sends one change once. The page may move before its command can end, so only Instagram's answer counts. */
+    protected suspend fun finish(command: String, did: String, args: JSONObject = JSONObject(), good: (JSONObject) -> Boolean = { true }): JSONObject {
+        if (!live.desk.prove(40_000)) throw Stop("Couldn’t reach your account")
+        val turn = UUID.randomUUID().toString()
+        if (live.actions.submit(command, "desk", args.put("turn", turn), DESK) == Outcome.FAILED) throw Stop("That didn’t go through")
+        val found = answer(turn, 20_000) { it.optString("did") == "failed" || it.optString("did") == did && good(it) } ?: throw Stop("Instagram didn’t confirm it")
+        if (found.optString("did") == "failed") throw Stop("Instagram refused it")
+        return found
+    }
+}
+
+/** Changes the reader's collections, on the second page. Each part ends with Instagram's own answer, or throws a [Stop]. */
+private class Shelver(live: Live, private val handle: String) : Changer(live, "your collections") {
     /** Ticks [posts] in the list of everything saved, going down it as far as needed. Returns how many were not found. */
     private suspend fun tick(posts: List<Post>): Int {
         var left = posts.size
@@ -92,16 +105,6 @@ private class Shelver(private val live: Live, private val handle: String) {
             tiles = now.optInt("tiles")
         }
         return left
-    }
-
-    /** Sends one change once. The page may move before its command can end, so only Instagram's answer counts. */
-    private suspend fun finish(command: String, did: String, args: JSONObject = JSONObject(), good: (JSONObject) -> Boolean = { true }): JSONObject {
-        if (!live.desk.prove(40_000)) throw Stop("Couldn’t reach your account")
-        val turn = UUID.randomUUID().toString()
-        if (live.actions.submit(command, "desk", args.put("turn", turn), DESK) == Outcome.FAILED) throw Stop("That didn’t go through")
-        val found = answer(turn, 20_000) { it.optString("did") == "failed" || it.optString("did") == did && good(it) } ?: throw Stop("Instagram didn’t confirm it")
-        if (found.optString("did") == "failed") throw Stop("Instagram refused it")
-        return found
     }
 
     /** Puts saved [posts] into a collection. [anew] is for posts saved a moment ago, which the page does not list yet. */
@@ -140,7 +143,7 @@ private class Shelver(private val live: Live, private val handle: String) {
 
 /** Brings the second page to a list it has not read yet. */
 @Composable
-private fun Fetch(live: Live, listing: Listing, place: Place) = LaunchedEffect(live, listing, listing.known) {
+fun Fetch(live: Live, listing: Listing, place: Place) = LaunchedEffect(live, listing, listing.known) {
     if (listing.known) return@LaunchedEffect
     val open = live.desk.use(place, keep = true) { withTimeoutOrNull(30_000) { snapshotFlow { listing.known }.first { it } }; true }
     if (open == null) listing.problem = "failed"

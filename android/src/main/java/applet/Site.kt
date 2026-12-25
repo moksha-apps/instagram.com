@@ -73,6 +73,9 @@ object Site {
     }
 
     /** The reader's collections. */
+    /** Posts that wait for their time. */
+    val planned = Place("/scheduled_content/", "planned", true)
+
     fun shelves(handle: String): Place {
         require(name.matches(handle))
         return Place("/$handle/saved/", "shelves", true)

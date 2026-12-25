@@ -93,7 +93,7 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
     /** A post that was on its way when the applet was closed may be public or not. The reader is told, and it is never sent again. */
     private suspend fun warn(live: Live) {
         val left = live.actions.pledges().ifEmpty { return }
-        tell("Instagram didn’t confirm your ${left.values.last()} before the applet closed. Look at your profile before you share it again.", "View profile") { choose(Tab.ME) }
+        doubt(left.values.last(), " before the applet closed")
         snapshotFlow { fronted }.first { it }
         live.actions.redeem(left.keys)
     }

@@ -47,6 +47,7 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
 
     private fun share() {
         val now = sending ?: return
+        if (draft.at?.let { it < soonest() } == true) return app.tell("That time is too close now. Choose a later one.")
         now.share()
         // The editor below is done too. Going back from here leads to where the reader started.
         app.visits.stack.removeAll { it is EditScreen }
@@ -59,7 +60,7 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
         val size by remember { derivedStateOf { draft.words.text.trim().length } }
         val failed = sending?.stage == Stage.FAILED
         Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding().navigationBarsPadding().imePadding()) {
-            TopBar(app, if (draft.reel) "New reel" else "New post") { Pill("Share", Modifier.padding(end = 8.dp), enabled = size <= WORDS && !failed && sending != null) { share() } }
+            TopBar(app, if (draft.reel) "New reel" else "New post") { Pill(if (draft.at == null) "Share" else "Schedule", Modifier.padding(end = 8.dp), enabled = size <= WORDS && !failed && sending != null) { share() } }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Box(Modifier.width(72.dp)) {
@@ -84,13 +85,13 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
                     }
                 }
                 Divider()
-                if (draft.items.any { !it.film }) {
-                    val count = draft.items.sumOf { it.people.size }
-                    Step("Tag people", if (count == 0) "" else "$count", Icons.Person) { app.open(TagScreen(app, draft)) }
-                }
+                val count = draft.items.sumOf { it.people.size }
+                if (draft.reel) Step("Tag people", draft.items[0].people.joinToString { it.who.handle }, Icons.Person) { app.open(NamesScreen(app, draft.items[0].people)) }
+                else if (draft.items.any { !it.film }) Step("Tag people", if (count == 0) "" else "$count", Icons.Person) { app.open(TagScreen(app, draft)) }
                 Step(if (draft.place == null) "Add a location" else "Location", draft.place?.name.orEmpty(), Icons.Location) { app.open(SpotScreen(app, Spot(draft))) }
                 Step("Invite others to share it", draft.mates.joinToString { it.handle }, Icons.PersonAdd) { app.open(MatesScreen(app, draft.mates)) }
                 if (draft.items.any { !it.film }) Step("Describe the photos", draft.items.count { it.alt.text.isNotBlank() }.let { if (it == 0) "" else "$it of ${draft.items.size}" }, Icons.Eye) { app.open(AltScreen(app, draft.items.filter { !it.film }.map { item -> Described(item.alt) { Thumb(item, draft.ratio, 72.dp) } })) }
+                Step("Share later", draft.at?.let(app::moment).orEmpty(), Icons.Clock) { app.open(WhenScreen(app, draft.at, if (draft.at == null) null else "Share it at once") { draft.at = it }) }
                 Divider(Modifier.padding(vertical = 8.dp))
                 Toggle("Label as made with AI", "Instagram asks for this on realistic pictures or sound made with AI", draft.ai) { draft.ai = it }
                 Toggle("Hide like and view counts", "Only you will see them", draft.quiet) { draft.quiet = it }
@@ -117,7 +118,7 @@ fun Step(title: String, value: String, glyph: Glyph, action: () -> Unit) =
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action).heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(glyph, colors.strong)
         Label(title, Modifier.padding(start = 16.dp).weight(1f), 16, colors.text)
-        if (value.isNotEmpty()) Label(value, Modifier.widthIn(max = 150.dp).padding(start = 12.dp), 15, colors.action, FontWeight.Medium, 1)
+        if (value.isNotEmpty()) Label(value, Modifier.widthIn(max = 184.dp).padding(start = 12.dp), 15, colors.action, FontWeight.Medium, 1)
         Icon(Icons.Right, colors.quiet, Modifier.padding(start = 8.dp), 18.dp)
     }
 
@@ -193,14 +194,38 @@ class MatesScreen(private val app: App, private val mates: SnapshotStateList<Aut
     @Composable
     override fun Draw(app: App, live: Live) = Page(app, "Invite others", { if (mates.isNotEmpty()) Pill("Done", Modifier.padding(end = 8.dp)) { app.back() } }) {
         Label("When they accept, the post is on their page too. You can invite $MATES people.", Modifier.padding(horizontal = 16.dp), 14, colors.quiet)
-        if (mates.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-            for (who in mates) Row(Modifier.padding(top = 8.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).clickable(onClickLabel = "Remove") { mates.remove(who) }.padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(who.avatar, 28.dp); Label(who.handle, Modifier.padding(horizontal = 8.dp), 15, colors.strong, FontWeight.Medium); Icon(Icons.Close, colors.quiet, size = 14.dp)
-            }
-        }
+        Chosen(mates) { mates.remove(it) }
         PeopleSearch(app, live, words, Modifier.weight(1f), { who -> if ((held + mates).any { it.id == who.id }) Icon(Icons.Check, colors.action, label = "Invited") }) { who ->
             val old = mates.find { it.id == who.id }
             when { old != null -> mates.remove(old); held.any { it.id == who.id } -> Unit; who.id == live.account.self?.id -> app.tell("This is your own post already"); mates.size + held.size >= MATES -> app.tell("You can invite $MATES people"); else -> mates.add(who) }
+        }
+    }
+}
+
+/** Everyone who is chosen, each with a cross. */
+@Composable
+private fun Chosen(people: List<Author>, remove: (Author) -> Unit) {
+    if (people.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+        for (who in people) Row(Modifier.padding(top = 8.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).clickable(onClickLabel = "Remove") { remove(who) }.padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(who.avatar, 28.dp); Label(who.handle, Modifier.padding(horizontal = 8.dp), 15, colors.strong, FontWeight.Medium); Icon(Icons.Close, colors.quiet, size = 14.dp)
+        }
+    }
+}
+
+/** Who is in a reel. It has no point on a picture for them, so this is only a list. */
+@Stable
+private class NamesScreen(private val app: App, private val people: SnapshotStateList<Face>) : Screen {
+    override val key = "names"
+    override val place = Site.typing
+    override val bare = true
+    private val words = TextFieldState()
+
+    @Composable
+    override fun Draw(app: App, live: Live) = Page(app, "Tag people", { if (people.isNotEmpty()) Pill("Done", Modifier.padding(end = 8.dp)) { app.back() } }) {
+        Label("Their names are listed on the reel, and they hear about it.", Modifier.padding(horizontal = 16.dp), 14, colors.quiet)
+        Chosen(people.map { it.who }) { who -> people.removeAll { it.who.id == who.id } }
+        PeopleSearch(app, live, words, Modifier.weight(1f), { who -> if (people.any { it.who.id == who.id }) Icon(Icons.Check, colors.action, label = "Tagged") }) { who ->
+            when { people.removeAll { it.who.id == who.id } -> Unit; people.size >= TAGS -> app.tell("You can tag $TAGS people in one reel"); else -> people.add(Face(who, .5f, .5f)) }
         }
     }
 }

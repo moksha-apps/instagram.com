@@ -2,10 +2,12 @@ import { readBatch, type Command, type CommandContext, type NetResponse, type Pa
 import { EDITOR } from "./chat.ts";
 import { chatOf, directAnswers } from "./direct.ts";
 import { answers } from "./embedded.ts";
+import { locate } from "./dom.ts";
 import { mark, refusal, settle, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { question } from "./network.ts";
-import { nothing, shelved, shelves, type Shelved } from "./shelves.ts";
+import { plans } from "./plans.ts";
+import { nothing, shelved, shelves, worded, type Shelved } from "./shelves.ts";
 import { failedList, handlers, type Asked } from "./replies.ts";
 import { connect, reject } from "./store.ts";
 import { UPLOADS, uploaded } from "./tray.ts";
@@ -52,6 +54,7 @@ export function startDesk(page: PageRuntime) {
     }
     if (current) for (const { data, variables } of answers(page.document)) {
       shelves(data, variables, page.location.pathname);
+      plans(data);
       talk(data, { variables, url: null, path: page.location.pathname });
     }
   };
@@ -79,7 +82,8 @@ function read(response: NetResponse) {
     return;
   }
   if (path.startsWith("/api/v1/media/configure")) {
-    const media = reply?.media ?? reply?.payload?.media;
+    // One that waits for its time is answered in a list, without a public address.
+    const media = reply?.media ?? reply?.payload?.media ?? list(reply?.payload?.medias)[0]?.media_dict;
     if (media) return tell({ stage: "done", id: text(media.pk ?? media.id).split("_")[0], code: text(media.code) });
     // Instagram answers 202 while it still works on a film, and is then asked again.
     // Only a clear no is a failure: after an answer nobody here can read, the post may be there all the same.
@@ -87,9 +91,11 @@ function read(response: NetResponse) {
     return;
   }
   if (path.endsWith("/edit_media/")) {
-    if (refusal(response, reply)) tell({ stage: "failed", refused: true });
+    const refused = refusal(response, reply);
+    if (refused) tell({ stage: "failed", refused: true });
     else if (response.status === 200 && reply?.status === "ok") tell({ stage: "done" });
-    return;
+    else return;
+    return worded(!refused);
   }
   const { name, variables } = question(response.requestBody);
   settle(name, variables, response, reply);
@@ -97,7 +103,7 @@ function read(response: NetResponse) {
   const asked: Asked = { name, variables, url: new URL(response.url, location.origin), path: location.pathname };
   if (reply?.data) talk(reply.data, asked);
   else { const key = failedList(name, asked); if (key?.startsWith("tiles:")) reject(key, "failed"); }
-  if (reply?.data) shelves(reply.data, variables, location.pathname);
+  if (reply?.data) { shelves(reply.data, variables, location.pathname); plans(reply.data); }
   if (name !== "PolarisAPILocationSearchQuery") return;
   tell({
     query: text((variables.request as Json)?.search_query, 100),
@@ -108,10 +114,15 @@ function read(response: NetResponse) {
 const FILES = '[role="dialog"] input[type="file"]';
 const CROP = '[role="dialog"][aria-label="Crop"]';
 const EDIT = '[role="dialog"][aria-label="Edit"]';
-/** The last part of a new post. A post that is edited has nearly the same one. */
+/** The last part of a new post. A post that is edited has nearly the same one, and so has one that waits for its time, without a name. */
 const EDITING = '[role="dialog"][aria-label="Edit info"]';
-const LAST = `[role="dialog"]:is([aria-label="Create new post"], [aria-label="Edit info"])`;
+export const LAST = `[role="dialog"]:is([aria-label="Create new post"], [aria-label="Edit info"], :not([aria-label]):has(input[aria-label="Hours"]))`;
 const CAPTION = `${LAST} [role="textbox"][contenteditable="true"]`;
+/** The button with the day a post is planned for, such as "Wed, Jan 20, 2027". It opens a calendar. */
+const day = (doc: Document) => [...doc.querySelectorAll<HTMLElement>(`${LAST} [role="button"]`)].find(button => /^\w{3}, \w{3} \d{1,2}, \d{4}$/.test(button.innerText.trim()));
+const DAYS = '[role="grid"] [role="gridcell"]';
+/** The list of people in a reel is open. */
+const another = (doc: Document) => [...doc.querySelectorAll("button")].some(button => button.textContent?.trim() === "Add tag");
 const PLACE = 'input[name="creation-location-input"]';
 const MATES = 'input[name="creation-collaborator-input"]';
 /** The people Instagram found, in a window without a name. */
@@ -228,6 +239,48 @@ export const desk: Record<string, Command<any>> = {
     ], () => !shows(document, field), () => false);
   },
 
+  /** Names one person in a reel, where nobody has a point on the picture. After the [first], Instagram shows a list of them before it. */
+  deskName: ({ document }: CommandContext, args: Call & { first: boolean; handle: string }) => {
+    const field = 'input[name="userSearchInput"]';
+    return work(args, [
+      // The button closes the list again when it is open, as it is after the first name.
+      ...(another(document) ? [] : [press(`${LAST} button:has(svg[aria-label="Tags"])`)]),
+      ...(args.first ? [] : [{ op: "click", target: { css: "button", text: "Add tag", exact: true }, ...SOON } as Step]),
+      ...enter(field, args.handle),
+      { op: "click", target: { css: "button :is(span, div)", text: args.handle, exact: true }, ...SOON },
+    ], () => !shows(document, field), () => false);
+  },
+
+  /** Chooses the day of [at], in seconds. The calendar opens at the month that is chosen now. */
+  deskDay: ({ document }: CommandContext, args: Call & { at: number }) => {
+    const wanted = new Date(args.at * 1000);
+    const name = wanted.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+    const button = day(document);
+    if (!button) throw new Error("There is no day to choose");
+    const now = new Date(button.innerText);
+    const months = (wanted.getFullYear() - now.getFullYear()) * 12 + wanted.getMonth() - now.getMonth();
+    const open: Step = { op: "click", target: locate(button), ...SOON };
+    return work(args, [
+      // One left open may show any month, so it is closed first.
+      ...(shows(document, DAYS) ? [open] : []), open,
+      ...Array.from({ length: Math.min(2, Math.abs(months)) }, () => press(`button[aria-label="${months > 0 ? "Next" : "Previous"} month"]`)),
+      { op: "click", target: { css: `${DAYS}:not([aria-disabled="true"])`, text: `${wanted.getDate()}`, exact: true }, ...SOON },
+    ], () => day(document)?.innerText.trim() === name);
+  },
+
+  /** Types the time of [at] into the three small fields, which take one key after another. */
+  deskClock: ({ document }: CommandContext, args: Call & { at: number }) => {
+    const wanted = new Date(args.at * 1000);
+    const hour = wanted.getHours();
+    const css = (name: string) => `${LAST} input[role="spinbutton"][aria-label="${name}"]`;
+    const pad = (value: number) => `${value}`.padStart(2, "0");
+    const fields: [string, number, string][] = [["Hours", hour % 12 || 12, pad(hour % 12 || 12)], ["Minutes", wanted.getMinutes(), pad(wanted.getMinutes())], ["AM PM", hour < 12 ? 0 : 1, hour < 12 ? "a" : "p"]];
+    const right = ([name, value]: [string, number, string]) => document.querySelector(css(name))?.getAttribute("aria-valuenow") === `${value}`;
+    return work(args, fields.filter(field => !right(field)).flatMap(([name, , keys]): Step[] => [
+      { op: "focus", target: { css: css(name) }, ...SOON }, ...[...keys].map((key): Step => ({ op: "press", target: { css: css(name) }, key })),
+    ]), () => fields.every(right));
+  },
+
   /** What the photos show, in their order, for people who cannot see them. Null leaves one as it is. */
   deskAlt: ({ document }: CommandContext, args: Call & { texts: (string | null)[] }) => {
     const css = `${LAST} input[name^="alt-text-"]`;
@@ -248,9 +301,9 @@ export const desk: Record<string, Command<any>> = {
     ], () => args.names.every(name => is(name) === args.on));
   },
 
-  /** Sends it. The press is recorded at once, because sending takes longer than any command may. */
-  deskShare: (_: CommandContext, args: Call) => ({
-    steps: [word(LAST, "Share")],
+  /** Sends it, to be shared now or [later]. The press is recorded at once, because sending takes longer than any command may. */
+  deskShare: (_: CommandContext, args: Call & { later: boolean }) => ({
+    steps: [word(LAST, args.later ? "Schedule" : "Share")],
     guard: () => { tell({ stage: "sharing", sent: 0, refused: false }); mark(args); return true; },
     until: () => settled(args.submissionId),
     deadlineMs: 14_000,
