@@ -438,6 +438,6 @@ function noteTile(doc: Document): Element | null {
   const words = plain(text(ownNote()?.text, 300));
   return [...doc.querySelectorAll('li [role="button"]')].find(element => {
     const shown = plain(element.textContent ?? "");
-    return words ? shown.startsWith(words) : /Your note$/.test(shown);
+    return words ? shown.startsWith(words) : shown.endsWith(plain("Your note"));
   }) ?? null;
 }
