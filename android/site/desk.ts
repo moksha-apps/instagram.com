@@ -177,12 +177,20 @@ const first = (element: Element) => (element as HTMLElement).innerText.split("\n
 interface Person { handle: string; id: string }
 /** One handle with two people behind it says nothing about the row on the page, so then it is nobody's. */
 const isMet = ({ handle, id }: Person) => { const ids = met.get(handle.toLowerCase()); return !!id && ids?.size === 1 && ids.has(id); };
-/** The only row that starts with this handle. */
-const mate = (handle: string) => { const rows = found().filter(button => first(button) === handle); return rows.length === 1 ? rows[0] : undefined; };
+/** Where a person to name in a photo or reel is looked up. Instagram draws this outside the composer, with what it found right after the field. */
+const NAMES = 'input[name="userSearchInput"]';
+/** The only row that starts with this handle. While somebody is being named, only the rows nearest to that field count. */
+const mate = (handle: string) => {
+  let rows: HTMLElement[] = [];
+  const field = document.querySelector(NAMES);
+  if (!field) rows = found().filter(button => first(button) === handle);
+  else for (let box = field.parentElement; box && !rows.length; box = box.parentElement) rows = [...box.querySelectorAll("button")].filter(button => first(button) === handle);
+  return rows.length === 1 ? rows[0] : undefined;
+};
 const rowOf = (who: Person) => isMet(who) ? mate(who.handle) : undefined;
 /** The person the reader chose, while the composer looks for them. */
 let wanted: Person | null = null;
-const WANTED = '[role="dialog"] button[data-person="wanted"]';
+const WANTED = 'button[data-person="wanted"]';
 /** Marks the row of the wanted person, and no other. Rows are drawn anew all the time. */
 function point() {
   const row = wanted && rowOf(wanted);
@@ -271,25 +279,23 @@ export const desk: Record<string, Command<any>> = {
 
   /** Names one person at a point of the photo that is shown, after moving on by [turns] photos. */
   deskTag: ({ document }: CommandContext, args: Call & { turns: number; x: number; y: number } & Person) => {
-    const field = 'input[name="userSearchInput"]';
     return choosing(args, work(args, [
       ...Array.from({ length: Math.min(19, args.turns) }, () => press(icon(LAST, "Right chevron"))),
       { op: "click", target: { css: `${LAST} button[aria-label="Tag people"]` }, gesture: "mouse", at: { x: args.x, y: args.y }, ...SOON },
-      ...enter(field, args.handle),
+      ...enter(NAMES, args.handle),
       choose,
-    ], () => !shows(document, field), () => false));
+    ], () => !shows(document, NAMES), () => false));
   },
 
   /** Names one person in a reel, where nobody has a point on the picture. After the [first], Instagram shows a list of them before it. */
   deskName: ({ document }: CommandContext, args: Call & Person & { first: boolean }) => {
-    const field = 'input[name="userSearchInput"]';
     return choosing(args, work(args, [
       // The button closes the list again when it is open, as it is after the first name.
       ...(another(document) ? [] : [press(`${LAST} button:has(svg[aria-label="Tags"])`)]),
       ...(args.first ? [] : [{ op: "click", target: { css: "button", text: "Add tag", exact: true }, ...SOON } as Step]),
-      ...enter(field, args.handle),
+      ...enter(NAMES, args.handle),
       choose,
-    ], () => !shows(document, field), () => false));
+    ], () => !shows(document, NAMES), () => false));
   },
 
   /** Chooses the day of [at], in seconds. The calendar opens at the month that is chosen now. */
