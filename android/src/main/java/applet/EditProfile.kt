@@ -117,7 +117,7 @@ class EditProfileScreen(private val app: App) : Screen {
         live.actions.scope.launch {
             val uri = app.picker.photo() ?: return@launch
             val item = readItem(app.context, uri)?.takeIf { !it.film } ?: return@launch app.tell("This file can’t be opened. Use a JPEG, PNG, HEIC, AVIF or WebP photo.")
-            app.open(CropScreen(item) { send(live, item) })
+            if (live.actions.same()) app.open(CropScreen(item) { send(live, item) })
         }
     }
 
@@ -126,13 +126,14 @@ class EditProfileScreen(private val app: App) : Screen {
         live.actions.scope.launch {
             val export = Export(app.context)
             val room = export.room()
+            val lent = Lent(live.session)
             val result = try {
                 val file = export.photo(item, 1f, 0, Export.POST, room)
                 live.web.compose(place) {
-                    val lent = live.session.offerFiles(PRIMARY, listOf(file)).single().handle
+                    val handle = lent.give(PRIMARY, listOf(file)).single()
                     val since = System.currentTimeMillis()
                     // Instagram crops at an address of its own, so this step never hears how it ended. The next one finds out.
-                    if (live.actions.submit("profilePhoto", "picture", JSONObject().put("files", org.json.JSONArray().put(lent))) == Outcome.FAILED || !live.account.prove()) return@compose Outcome.FAILED
+                    if (live.actions.submit("profilePhoto", "picture", JSONObject().put("files", org.json.JSONArray().put(handle))) == Outcome.FAILED || !live.account.prove()) return@compose Outcome.FAILED
                     val saved = live.actions.submit("profilePhotoSave", "picture", JSONObject())
                     if (saved == Outcome.DONE || saved == Outcome.FAILED) return@compose saved
                     // It also leaves that address once it has the picture, which can come before the answer.
@@ -143,7 +144,7 @@ class EditProfileScreen(private val app: App) : Screen {
                     }
                 } ?: Outcome.FAILED
             } catch (gone: CancellationException) { throw gone } catch (_: Exception) { Outcome.FAILED } catch (_: OutOfMemoryError) { Outcome.FAILED }
-            finally { photo = false; room.deleteRecursively() }
+            finally { photo = false; lent.back(); room.deleteRecursively() }
             told(live, result, "Your profile photo is changed", "Couldn’t change your photo")
         }
     }

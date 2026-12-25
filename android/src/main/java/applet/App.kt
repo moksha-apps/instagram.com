@@ -11,6 +11,7 @@ import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -105,7 +106,12 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         live.web.start()
         scope.launch { snapshotFlow { visits.top.place }.filterNotNull().filter { !it.desk }.collect { live.web.want(it) } }
         scope.launch { snapshotFlow { sheet != null || question != null || visits.top.run { clear && rises } }.collect(playback::veil) }
-        scope.launch { snapshotFlow { live.account.phase }.collect { if (it == Phase.READY) { live.actions.recover(); warn(live) } } }
+        // Once for each person proven here, as that person. Another account can be proven without a sign-in between, and ends the work for the last.
+        scope.launch {
+            snapshotFlow { live.account.self?.id.takeIf { live.account.phase == Phase.READY } }.collectLatest { owner ->
+                if (owner != null) withContext(live.actions.scope.coroutineContext.minusKey(Job)) { live.actions.recover(); warn(live) }
+            }
+        }
         // The connection is back. What could not be read meanwhile is asked for again.
         scope.launch {
             snapshotFlow { net.round }.filter { it > 0 }.collect {

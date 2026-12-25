@@ -1,6 +1,6 @@
 import { readBatch, type Command, type CommandContext, type NetResponse, type PageRuntime, type Step } from "@moksha/page";
-import { EDITOR } from "./chat.ts";
-import { chatOf, directAnswers } from "./direct.ts";
+import { owns } from "./chat.ts";
+import { directAnswers } from "./direct.ts";
 import { answers } from "./embedded.ts";
 import { locate } from "./dom.ts";
 import { mark, refusal, settle, settled, type Call } from "./evidence.ts";
@@ -44,7 +44,7 @@ export function startDesk(page: PageRuntime) {
     const speech = at === "last" && [...page.document.querySelectorAll(`${LAST} [role="button"], ${LAST} button`)].some(button => button.textContent?.trim() === "Accessibility");
     if (at !== upload.at || speech !== upload.speech) tell({ at, speech });
     const chat = /^\/direct\/t\/(\d+)\//.exec(page.location.pathname)?.[1] ?? "";
-    const ready = chat && chatOf(chat) && page.document.querySelector(EDITOR) && page.document.querySelector('input[type="file"]') ? chat : "";
+    const ready = chat && owns(page.document, chat) && page.document.querySelector('input[type="file"]') ? chat : "";
     if (ready !== upload.chat) tell({ chat: ready });
     const current = viewer(page.document);
     const next = current ? "ready" : current === false ? "signin" : "pending";

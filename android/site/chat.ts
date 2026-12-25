@@ -4,7 +4,7 @@ import { locate } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { replies } from "./store.ts";
-import { text, type Json } from "./values.ts";
+import { list, text, type Json } from "./values.ts";
 
 const ROW = '[role="group"]:has([role="article"][aria-roledescription="message"])';
 /** The cross on a file that waits beside the words. */
@@ -24,10 +24,34 @@ export function here(doc: Document, name: string): Chat {
   return chat;
 }
 
-/** The same for a first message, before which Instagram has no chat to speak of. */
-export function hereOrNew(doc: Document, name: string): Chat | null {
-  if (isEmpty(name) && doc.location.pathname === `/direct/t/${name}/`) return null;
-  return here(doc, name);
+/**
+ * Whether the message box on the page is this chat’s. The address changes a moment before the page does, and until then the
+ * box still belongs to the chat before. The bar above the box names the people in it. [who] is the handle of the one
+ * a first message is for, before which Instagram has no chat to speak of.
+ */
+export function owns(doc: Document, name: string, who = ""): boolean {
+  const chat = chatOf(name);
+  const at = /^\/direct\/t\/(\d+)\//.exec(doc.location.pathname)?.[1];
+  if (chat ? chatOf(at) !== chat : !isEmpty(name) || at !== name || doc.querySelector(ROW)) return false;
+  let bar = button(doc, "Conversation information");
+  if (!bar || !composer(doc)) return false;
+  while (bar.parentElement && !bar.parentElement.querySelector(EDITOR) && !bar.parentElement.querySelector(ROW)) bar = bar.parentElement;
+  const users = list(chat?.head.users);
+  if (!chat?.head.group) {
+    const handle = chat ? text(users[0]?.handle, 60) : who;
+    return !!handle && [...bar.querySelectorAll("a[href]")].some(link => link.getAttribute("href")?.toLowerCase() === `/${handle.toLowerCase()}/`);
+  }
+  const words = plain(bar.textContent ?? "");
+  const says = (name: unknown) => { const wanted = plain(text(name, 200)); return !!wanted && words.includes(wanted); };
+  // A group without a name of its own is called by its people, of whom only the first few fit.
+  return chat.head.title ? says(chat.head.title) : users.filter(user => says(user.nick) || says(user.name) || says(user.handle)).length >= Math.min(2, users.length) && users.length > 0;
+}
+
+/** The chat whose message box is on the page. Anything that is typed or sent needs this and not only the address. */
+export function open(doc: Document, name: string): Chat {
+  const chat = here(doc, name);
+  if (!owns(doc, name)) throw new Error("The page still shows another chat");
+  return chat;
 }
 
 export const label = (element: Element) => element.getAttribute("aria-label") ?? element.querySelector("svg[aria-label]")?.getAttribute("aria-label") ?? "";
@@ -144,8 +168,9 @@ function choice(word: string, question: RegExp, confirm?: string): Command<Said>
 }
 
 export const chat: Record<string, Command<any>> = {
-  sendMessage: ({ document }: CommandContext, args: Call & { chat: string; text: string; reply?: string }) => {
-    const found = hereOrNew(document, args.chat);
+  sendMessage: ({ document }: CommandContext, args: Call & { chat: string; text: string; who?: string; reply?: string }) => {
+    const found = isEmpty(args.chat) ? null : open(document, args.chat);
+    if (!owns(document, args.chat, args.who)) throw new Error("The page still shows another chat");
     const text = args.text.trim();
     if (!composer(document)) throw new Error("Instagram shows no message box here");
     const before = [...reset(document), ...(args.reply && found ? [pressBeside(rowButton(document, found, args.reply, /^Reply to message/))] : [])];
@@ -153,6 +178,7 @@ export const chat: Record<string, Command<any>> = {
     return {
       steps,
       guard: (element: Element | null, completed: number) => {
+        if (!owns(document, args.chat, args.who)) return false;
         if (completed < steps.length - 1) return true;
         if (!isSend(element) || written(document) !== plain(text) || !!button(document, "Cancel reply") !== !!args.reply) return false;
         begin({ ...pick(args), question: /^IGDirectTextSendMutation$/, proof: reply => !!reply.data?.xig_direct_text_send_with_slide_messaging_response?.message_id,
@@ -165,7 +191,7 @@ export const chat: Record<string, Command<any>> = {
   },
 
   editMessage: ({ document }: CommandContext, args: Said & { text: string }) => {
-    const found = here(document, args.chat);
+    const found = open(document, args.chat);
     const text = args.text.trim();
     const steps = [...reset(document), pressBeside(rowButton(document, found, args.id, /^See more options for message/)), item("Edit"),
       { op: "wait" as const, for: { target: { css: '[role="button"]:has([aria-label="Cancel edit"]),[role="button"][aria-label="Cancel edit"]' }, state: "visible" as const }, timeoutMs: 4_000 },
@@ -173,6 +199,7 @@ export const chat: Record<string, Command<any>> = {
     return {
       steps,
       guard: (element: Element | null, completed: number) => {
+        if (!owns(document, args.chat)) return false;
         if (completed < steps.length - 1) return true;
         if (!isSend(element) || written(document) !== plain(text)) return false;
         begin({ ...pick(args), question: /^IGDirectEditMessageMutation$/, names: variables => variables.target_message_id === args.id });

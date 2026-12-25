@@ -96,9 +96,10 @@ fun App.make(make: Make) {
         if (last.busy) return tell("Your last ${last.draft.name} is still being shared")
         if (last.asked) return ask("Discard the ${last.draft.name} that isn’t shared?", "Its pictures and what you wrote will be lost.", "Discard") { outbox.clear(); make(make) }
     }
-    scope.launch {
+    val actions = live?.actions ?: return
+    actions.scope.launch {
         val items = items(make, 20)
-        if (items.isNotEmpty() && live != null) open(EditScreen(this@make, Draft(make, items)))
+        if (items.isNotEmpty() && actions.same()) open(EditScreen(this@make, Draft(make, items)))
     }
 }
 

@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.client.Codec
 import computer.nirvana.moksha.contracts.FailureCode
@@ -11,6 +12,7 @@ import java.util.UUID
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import android.os.SystemClock
@@ -58,6 +60,15 @@ class Actions(val session: Session, private val account: Account, private val ne
         val now = account.self?.id ?: return null
         val asked = context[Bearer] ?: return now
         return now.takeIf { it == asked.id }
+    }
+
+    /**
+     * Waits until the person is proven again after the applet was away, as for a file picker, and says whether it is still
+     * the one this work was started for. What was chosen before may go on only then.
+     */
+    suspend fun same(): Boolean {
+        snapshotFlow { account.phase == Phase.READY && !account.covered }.first { it }
+        return owner() != null
     }
 
     private class Wish(var on: Boolean, var job: Job?) { val done = mutableListOf<Pair<Boolean, (Outcome) -> Unit>>() }
