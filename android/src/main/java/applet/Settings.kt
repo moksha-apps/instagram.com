@@ -89,6 +89,8 @@ private val GROUPS = listOf(
         Way("Saved", Icons.Bookmark, "collections") { it.shelves() },
         site("Your activity", Icons.Clock, "/your_activity/", "likes comments history time interactions download"),
         site("Archive", Icons.Reload, "/archive/stories/", "stories"),
+        site("Insights", Icons.Eye, "/accounts/insights/?timeframe=30", "views followers statistics analytics professional"),
+        site("Your QR code", Icons.Grid, "/qr/", "share profile scan"),
         site("Notifications", Icons.Bell, "/accounts/notifications/", "push email pause")),
     "Who can see your content" to listOf(way(Settings.PRIVACY),
         site("Close friends", Icons.Star, "/accounts/close_friends/", "stories"),
@@ -109,6 +111,8 @@ private val GROUPS = listOf(
         site("Subscriptions", Icons.Seal, "/accounts/subscriptions/", "creators")),
     "App and website" to listOf(way(Settings.ARCHIVE), way(Settings.MOTION),
         site("Language", Icons.Globe, "/language/preferences/"),
+        site("Professional account", Icons.Star, "/accounts/convert_to_professional_account/", "creator business account type switch"),
+        site("Supervision for teens", Icons.Shield, "/dashboard/", "parents family"),
         site("Website permissions", Icons.Link, "/accounts/website_permissions/", "apps websites access")),
     "Help" to listOf(
         site("Help and support", Icons.Info, "/settings/help/", "report a problem privacy security support requests")),
