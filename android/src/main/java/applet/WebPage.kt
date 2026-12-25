@@ -115,6 +115,9 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** What the website holds of [place] is out of date, so the next time it is shown it is loaded again. */
     fun outdate(place: Place) { stale += place.path }
 
+    /** Loads [place] again if it is out of date and still what the screen wants, but never while the reader is on the website itself. */
+    suspend fun renew(place: Place) { lane.withLock { if (wanted.value == place && !account.visiting) go(place) } }
+
     /** Nothing came from where the website should be, so its address is looked at again before the next step. */
     fun doubt() { stood = 0L }
 

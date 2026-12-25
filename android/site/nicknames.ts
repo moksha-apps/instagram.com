@@ -1,5 +1,5 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
-import { button, closeDetails, here, press, SOON } from "./chat.ts";
+import { details, detailsBack, here, open, owns, SOON } from "./chat.ts";
 import { chatOf } from "./direct.ts";
 import { already, begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { knows } from "./store.ts";
@@ -17,10 +17,7 @@ const word = (text: string): Step => ({ op: "click", target: { css: `${WINDOW} [
 /** The way to the window from wherever an earlier action left the page. */
 function way(doc: Document): Step[] {
   if (doc.querySelector(WINDOW)) leave(doc);
-  const open = doc.querySelector('[role="switch"]');
-  const info = button(doc, "Conversation information");
-  if (!open && !info) throw new Error("The chat has no details on the page");
-  return [...(open ? [] : [press(info!)]), { op: "click", target: { css: '[role="button"]', text: "Nicknames", exact: true, nth: 0 }, ...SOON }];
+  return [...details(doc), { op: "click", target: { css: '[role="button"]', text: "Nicknames", exact: true, nth: 0 }, ...SOON }];
 }
 
 /** Closes the window and then the details below it. True once both are gone. */
@@ -30,7 +27,7 @@ function leave(doc: Document): boolean {
     return false;
   }
   // A window that is still fading takes the press, so this can need another go.
-  closeDetails(doc);
+  detailsBack(doc)?.click();
   return !doc.querySelector('[role="switch"]');
 }
 
@@ -48,13 +45,14 @@ export const nicknames: Record<string, Command<any>> = {
   openNicknames: ({ document }: CommandContext, args: Named) => {
     const key = () => `nicknames:${here(document, args.chat).key}`;
     if (knows(key())) return already(args);
+    open(document, args.chat);
     const back = after(document, () => knows(key()) && !!document.querySelector(WINDOW));
     return { steps: way(document), until: () => { if (!back()) return false; mark(args); return true; }, deadlineMs: 14_000 };
   },
 
   /** No [text] takes the name away. */
   setNickname: ({ document }: CommandContext, args: Named & { id: string; handle: string; text: string }) => {
-    const found = here(document, args.chat);
+    const found = open(document, args.chat);
     const steps: Step[] = [...way(document), { op: "click", target: { css: `${WINDOW} [role="button"] span`, text: args.handle, exact: true, nth: 0 }, ...SOON },
       { op: "fill", target: { css: FIELD }, value: args.text, ...SOON },
       { op: "click", target: { css: `${WINDOW} [role="button"] [role="button"]:has(svg[aria-label="Save"])`, nth: 0 }, ...SOON }];
@@ -62,7 +60,7 @@ export const nicknames: Record<string, Command<any>> = {
       steps,
       guard: (_: Element | null, completed: number) => {
         if (completed < steps.length - 1) return true;
-        if (document.querySelector<HTMLInputElement>(FIELD)?.value !== args.text) return false;
+        if (!owns(document, args.chat) || document.querySelector<HTMLInputElement>(FIELD)?.value !== args.text) return false;
         begin({ ...pick(args), question: /EditNickname\w*Mutation$/, names: ({ metadata, data }) => chatOf(metadata?.ig_thread_igid) === found && data?.user_igid === args.id && (data.nickname ?? "") === args.text });
         return true;
       },
@@ -73,14 +71,14 @@ export const nicknames: Record<string, Command<any>> = {
 
   /** Who else may change what the reader is called here. */
   setNicknameEditors: ({ document }: CommandContext, args: Named & { who: typeof WHO[number] }) => {
-    const found = here(document, args.chat);
+    const found = open(document, args.chat);
     const steps: Step[] = [...way(document), word("Change who can edit your nickname"), { op: "click", target: { css: `${WINDOW} input[type="radio"]`, nth: WHO.indexOf(args.who) }, force: true, ...SOON }];
     return {
       steps,
       guard: (element: Element | null, completed: number) => {
         if (completed < steps.length - 1) return true;
         const choice = element as HTMLInputElement | null;
-        if (choice?.value !== args.who || choice.checked) return false;
+        if (!owns(document, args.chat) || choice?.value !== args.who || choice.checked) return false;
         begin({ ...pick(args), question: /NicknameSettings\w*Mutation$/, names: ({ metadata, data }) => chatOf(metadata?.ig_thread_igid) === found && data?.nickname_setting === args.who });
         return true;
       },

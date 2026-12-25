@@ -116,12 +116,17 @@ class ProfileScreen(private val given: String = "") : Screen {
     @Composable
     override fun Draw(app: App, live: Live) {
         val self = live.account.self
-        if (handle.isEmpty()) { LaunchedEffect(self?.handle) { handle = self?.handle.orEmpty() }; return }
-        val own = self?.handle.equals(handle, true)
-        LaunchedEffect(own) { if (own) parts = Part.entries }
+        // The reader may have taken another name since.
+        if (given.isEmpty()) LaunchedEffect(self?.handle) {
+            val now = self?.handle.orEmpty()
+            if (now.isNotEmpty() && now != handle) { if (handle.isNotEmpty()) close(live); handle = now }
+        }
+        if (handle.isEmpty()) return
         val scope = rememberCoroutineScope()
         val info = live.feeds.info("profile:$name")
         val profile = remember(info.value) { info.value?.let(::Profile) }
+        val own = self != null && (profile?.who?.let { it.id == self.id } ?: self.handle.equals(handle, true))
+        LaunchedEffect(own) { parts = if (own) Part.entries else Part.entries - Part.SAVED }
         val who = profile?.who ?: remember(live) { live.feeds.person(handle) } ?: self?.takeIf { own }?.let { Author(it.id, it.handle, it.name, it.avatar, false, false, 0, "", null) }
         val bond = who?.let { remember(it.id, live) { live.feeds.bond(it) } }
         val first = live.feeds.follow(place(Part.POSTS).list)

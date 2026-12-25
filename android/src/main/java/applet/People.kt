@@ -30,7 +30,7 @@ fun Actions.follow(who: Author, on: Boolean) {
     wish("follow ${who.id}", on, { bond.pending += if (it) 1 else -1 }, show, { now ->
         web.at(Site.profile(who.handle)) {
             var state = 0
-            for (turn in 0..90) { state = revision("look", "follow ${who.handle}").toIntOrNull() ?: 0; if (state > 0) break; delay(120) }
+            for (turn in 0..90) { state = revision("look", "follow:${who.id} ${who.handle}").toIntOrNull() ?: 0; if (state > 0) break; delay(120) }
             when (state) {
                 0 -> Outcome.FAILED
                 if (now) 2 else 1 -> Outcome.DONE
@@ -147,7 +147,8 @@ class FavoritesScreen(self: Self, private val feed: Place) : PeopleScreen("Choos
         super.close(live)
         if (!changed) return
         changed = false
-        live.actions.scope.launch { live.actions.refresh(live.feeds.follow(feed.list), feed) }
+        // A star taken back while the first tap was on its way is a second change, and the posts are only right after the last one.
+        live.actions.scope.launch { live.actions.settled(Tie.FAVORITE.word); live.actions.renew(live.feeds.follow(feed.list), feed) }
     }
 
     @Composable

@@ -156,6 +156,11 @@ class Actions(val session: Session, private val account: Account, private val ne
         }
     }
 
+    /** Waits until every change of this [kind] has its last answer. */
+    suspend fun settled(kind: String) {
+        while (true) (wishes.entries.firstOrNull { it.key.startsWith("$kind ") } ?: return).value.job?.join() ?: yield()
+    }
+
     private suspend fun press(post: Post, command: String, button: String, on: Boolean, from: Place): Outcome {
         for (place in places(post, from)) {
             val result = web.at(place) {
@@ -384,6 +389,13 @@ class Actions(val session: Session, private val account: Account, private val ne
         listing.asked = false
         if (!came) tell("Couldn’t refresh", null) {}
         return came
+    }
+
+    /** What [listing] shows is out of date. It is read again at once if the reader is looking at it, and otherwise when they next do. */
+    suspend fun renew(listing: Listing, place: Place) {
+        listing.asked = true
+        web.outdate(place)
+        web.renew(place)
     }
 
     /** After a restart: writes that never got an answer here are looked up once, and only an unknown one is mentioned. */
