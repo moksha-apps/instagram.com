@@ -131,3 +131,27 @@ Keep player calls on their application thread and move cache cleanup to a serial
 ## Verification limits
 
 The reported software-rendered emulator timings cannot establish hardware scrolling or video latency. I did not verify TalkBack traversal, microphone or audio routing, memory peaks, frame timing, keyboard insets or rendered text on a device. The highest-value follow-up is to check the two blockers with synthetic content, then repeat background return, cancelled GIF loads and the mixed album journey. For performance, separate cold, warm and cached runs and record first displayed frames, buffering and restored offsets against the plan's measurement gates.
+
+## What was done
+
+All 19 findings were accepted and changed in commits `2b25798` and `b56bce6`. Each row says what was then seen on the emulator. "Read only" means that the code was changed and compiled, but the failing case was not reproduced.
+
+| Finding | Seen on the emulator |
+| --- | --- |
+| 1 | Read only. Replies need a second account |
+| 2 | Read only |
+| 3 | A recording stopped at Home after five seconds and stayed as a draft |
+| 4 | A reel and a story both went on after Home and return, on the same item |
+| 5 | An album of two videos and a photo was swiped to its end. Sound was not checked |
+| 6 | Read only |
+| 7 | Stickers were scrolled fast, then the newly visible ones loaded and Discover's pictures loaded after leaving the GIFs |
+| 8, 9, 10 | Read only |
+| 11 | Read only |
+| 12 | Read only |
+| 13 | Films now pause under every panel and menu. Unplugging headphones was not tried |
+| 14 | A draft survived a dark theme change and turning the phone. A restart of the whole process still restores nothing, by decision |
+| 15 | Read only |
+| 16 | A new search showed its own rows. The failure row was not produced |
+| 17 | Reels were readable over bright films in the Moksha theme. Light and dark were not compared again |
+| 18 | The controls fit at the normal size. Large text was not tried |
+| 19 | Read only. Frame times are measured separately |

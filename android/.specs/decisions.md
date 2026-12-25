@@ -37,3 +37,5 @@ Each entry gives the date, the choice, what else was considered, why, and what f
 **No forwarding of messages yet.** The website has it, but Instagram refuses it to anyone who has not accepted the chat, and even to oneself. It waits until a second account can confirm one real delivery.
 
 **Accepting or declining message requests opens the website.** No request was available to prove the buttons with.
+
+**A reply can become an ordinary comment.** Instagram's website sends the number of the answered comment as a JavaScript number, which rounds its last digits. When that changes the number, Instagram does not find the comment and keeps the reply without its place. The applet cannot change the request. It shows the reply where Instagram put it once the list is read again.

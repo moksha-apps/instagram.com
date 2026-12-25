@@ -55,3 +55,22 @@ Bind the upload to the current file and chat before pressing Send. If the page g
 ## Minor 10. A reconnect does not recover missed messages
 
 direct.ts:440-447 ignores open and close. A message arriving during a disconnect can stay missing until a later refresh if the website does not replay it. On a second open, refresh the inbox and the currently visible conversation under current proof. Do not open other chats.
+
+## What was done
+
+All ten findings were accepted and changed in commits `37eee7a` and `b56bce6`. "Read only" means that the code was changed and compiled, but the failing case was not reproduced.
+
+| Finding | Seen on the emulator |
+| --- | --- |
+| 1 | Read only. It needs a second account |
+| 2 | With two comments of the same words by the same writer, only the chosen one was liked and only the chosen one was deleted |
+| 3 | Read only |
+| 4 | Read only. The desktop page sent two photos and a video after the change |
+| 5 | A post with words reached one person. A partial failure was not produced |
+| 6 | Uploads through the desktop page were confirmed. An unfamiliar answer was not produced |
+| 7 | The publish request was held, the applet was closed and started again. The warning appeared and nothing was sent again |
+| 8 | Five switches were changed and restored, each confirmed by its own answer |
+| 9 | Several uploads in a row were each confirmed |
+| 10 | Read only. No needless reload was seen |
+
+Checking finding 2 also showed that Instagram rounds the number of an answered comment. The applet now accepts the rounded number as proof. Instagram may still keep such a reply as an ordinary comment.
