@@ -113,6 +113,18 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "openTie": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "setTie": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "addComment": {
       "context": "main",
       "actionClass": "toggle",

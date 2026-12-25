@@ -1,0 +1,94 @@
+import type { Command, CommandContext } from "@moksha/page";
+import { followButton, header, locate } from "./dom.ts";
+import { begin, mark, pick, settled, type Call } from "./evidence.ts";
+
+/** What can be set for a person besides following them. Each sits in one of the panels of their profile. */
+type Kind = "close" | "favorite" | "posts" | "stories" | "restrict" | "block";
+interface Tie extends Call { id: string; handle: string; kind: Kind; on: boolean }
+
+const BUTTON = '[role="button"],button';
+const said = (element: Element) => element.textContent?.trim() ?? "";
+const shown = (doc: Document) => [...doc.querySelectorAll(BUTTON)].filter(element => element.getBoundingClientRect().width > 0);
+
+/** The row that sets [kind], and what it is now. A panel that is not open has none. */
+function row(doc: Document, kind: Kind): { element: Element; on: boolean } | null {
+  const all = shown(doc);
+  const find = (on: RegExp, off: RegExp, inside = "") => {
+    const element = all.findLast(one => (on.test(said(one)) || off.test(said(one))) && (!inside || one.closest(inside)));
+    return element ? { element, on: on.test(said(element)) } : null;
+  };
+  switch (kind) {
+    case "close": return find(/^Close friend/, /^Add to close friends/);
+    case "favorite": return find(/^Remove from favorites/, /^Add to favorites/);
+    case "restrict": return find(/^Unrestrict$/, /^Restrict$/, '[role="dialog"]');
+    case "block": return find(/^Unblock$/, /^Block$/, '[role="dialog"]');
+    default: {
+      const name = kind === "posts" ? "Posts" : "Stories";
+      const element = all.find(one => said(one) === name && one.querySelector('input[role="switch"]'));
+      const box = element?.querySelector<HTMLInputElement>('input[role="switch"]');
+      return element && box ? { element, on: box.checked } : null;
+    }
+  }
+}
+
+const unblock = (doc: Document, handle: string) => [...header(doc, handle)?.querySelectorAll(BUTTON) ?? []].find(one => said(one) === "Unblock") ?? null;
+
+/** The question that makes each change, on and then off. */
+const QUESTIONS: Record<Kind, [RegExp, RegExp]> = {
+  close: [/SetBestiesMutation$/, /SetBestiesMutation$/],
+  favorite: [/UpdateFeedFavoritesMutation$/, /UpdateFeedFavoritesMutation$/],
+  posts: [/MutePostsMutation$/, /UnmutePostsMutation$/],
+  stories: [/MuteStoryMutation$/, /UnmuteStoryMutation$/],
+  restrict: [/RestrictMutation$/, /UnrestrictMutation$/],
+  block: [/BlockManyMutation$/, /Unblock\w*Mutation$/],
+};
+
+export const bonds: Record<string, Command<any>> = {
+  /**
+   * One step on the way to the panel that has the row for a change: behind Following, or behind the dots, and for muting
+   * one panel further. A page that was just loaded shows its buttons before they work, so a step may have to be repeated.
+   */
+  openTie: ({ document }: CommandContext, args: Tie) => {
+    if (row(document, args.kind)) return { satisfied: true };
+    const behind = args.kind === "restrict" || args.kind === "block";
+    const mute = () => args.kind === "posts" || args.kind === "stories" ? shown(document).findLast(one => said(one).startsWith("Mute")) : undefined;
+    const further = mute();
+    const first = further ?? (behind ? header(document, args.handle)?.querySelector('svg[aria-label="Options"]')?.closest(BUTTON) : followButton(document, args.handle)?.element);
+    if (!first || !behind && !further && !said(first).startsWith("Following")) throw new Error("The button is not on the page");
+    const end = Date.now() + 3_500;
+    return {
+      steps: [{ op: "click", target: locate(first) }],
+      until: () => {
+        const there = !!row(document, args.kind);
+        if (!there && (further || !mute()) && Date.now() < end) return false;
+        mark(args, there);
+        return true;
+      },
+      deadlineMs: 10_000,
+    };
+  },
+
+  /** Makes the change in the open panel. Someone blocked has no such panel, only a button in place of Follow. */
+  setTie: ({ document }: CommandContext, args: Tie) => {
+    const { kind, on } = args;
+    const back = kind === "block" && !on ? unblock(document, args.handle) : null;
+    const now = back ? { element: back, on: true } : row(document, kind);
+    if (!now || !header(document, args.handle)) throw new Error("The change is not on the page");
+    if (now.on === on) return { satisfied: true };
+    const next = kind === "block" ? { css: '[role="dialog"] button', text: on ? "Block" : "Unblock", exact: true, nth: -1 }
+      : kind === "restrict" && on ? { css: BUTTON, text: "Restrict Account", exact: true, nth: -1 }
+      // What is muted is only sent on the way back out of the panel.
+      : kind === "posts" || kind === "stories" ? { css: BUTTON, text: "Back", exact: true, nth: -1 } : null;
+    const steps = [{ op: "click" as const, target: locate(now.element) }, ...(next ? [{ op: "click" as const, target: next, timeoutMs: 5_000 }] : [])];
+    return {
+      steps,
+      guard: (element: Element | null, completed: number) => {
+        if (!element) return false;
+        if (completed === steps.length - 1) begin({ ...pick(args), question: QUESTIONS[kind][on ? 0 : 1], names: variables => JSON.stringify(variables).includes(args.id) });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 14_000,
+    };
+  },
+};

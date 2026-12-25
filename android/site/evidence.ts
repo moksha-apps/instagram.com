@@ -35,8 +35,8 @@ export const settled = (submissionId: string) => [...entries.values()].some(entr
 
 const answered = (reply: Json) => reply.status === "ok" || !!reply.data && Object.values(reply.data).some(value => value !== null);
 
-/** Records a move of the website that asks Instagram to change nothing, such as opening one of its panels. */
-export const mark = (call: Call) => record(pick(call), true);
+/** Records a move of the website that asks Instagram to change nothing, such as opening one of its panels. Without [there] it did not work, or not yet. */
+export const mark = (call: Call, there = true) => record(pick(call), there);
 
 function record(call: Call, accepted: boolean) {
   floor = Math.max(Date.now(), floor + 1);
@@ -91,6 +91,8 @@ export function viewEvidence(_: Document, args: unknown) {
 export function buttonEvidence(doc: Document, args: unknown) {
   const { target, submissionId, attemptId } = (args ?? {}) as Json;
   if (typeof target !== "string") return null;
+  // Which document this is. The one before a reload can still answer for a moment.
+  if (target === "document") return { target, submissionId, attemptId, revision: String(Math.round(performance.timeOrigin)), accepted: true };
   const [button = "", name = ""] = target.split(" ");
   if (button !== "follow" && button !== "story" && !Object.hasOwn(BUTTONS, button) || !/^[\w.-]{1,40}$/.test(name)) return null;
   const found = button === "follow" ? followButton(doc, name) : button === "story" ? storyHeart(doc, name) : control(doc, name, button as Button);

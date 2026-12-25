@@ -1,4 +1,5 @@
 import type { Command, CommandContext } from "@moksha/page";
+import { bonds } from "./bonds.ts";
 import { chat } from "./chat.ts";
 import { control, locate, scroller, type Button } from "./dom.ts";
 import { comments, deskComments } from "./comments.ts";
@@ -87,6 +88,7 @@ export const commands: Record<string, Command<any>> = {
   ...comments,
   ...deskComments,
   ...people,
+  ...bonds,
   ...stories,
   ...share,
   ...desk,

@@ -87,6 +87,9 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         current.value = 0
     }
 
+    /** The next proof has to be a fresh one. */
+    fun doubt() { epoch++; current.value = 0 }
+
     fun lost() {
         epoch++
         current.value = 0

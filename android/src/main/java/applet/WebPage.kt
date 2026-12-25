@@ -163,7 +163,25 @@ class WebPage(private val session: Session, private val account: Account, privat
         }
         trail.clear()
         trail.addLast(path)
-        return try { session.loadPath(PRIMARY, path) } catch (_: ClientFailure) { false }
+        val before = document()
+        val asked = try { session.loadPath(PRIMARY, path) } catch (_: ClientFailure) { false }
+        return asked && (before.isEmpty() || replaced(before))
+    }
+
+    /** Which document the website shows, or nothing while there is none. */
+    private suspend fun document() = try { session.actionRevision(PRIMARY, "look", "document") } catch (_: ClientFailure) { "" }
+
+    /** Waits until the document [before] is gone. It can still prove the account after the next one was asked for, and what is pressed on it then is lost. */
+    private suspend fun replaced(before: String): Boolean {
+        val end = SystemClock.elapsedRealtime() + 15_000
+        while (SystemClock.elapsedRealtime() < end) {
+            account.doubt()
+            if (!account.prove()) return false
+            val now = document()
+            if (now.isNotEmpty() && now != before) return true
+            delay(100)
+        }
+        return false
     }
 
     /** Shows the real website at [place] until the reader closes it. */
