@@ -129,7 +129,8 @@ class ProfileScreen(private val given: String = "") : Screen {
         LaunchedEffect(profile == null, late) { if (profile == null && !late) { delay(20_000); late = true } }
         val missing = profile == null && late && first.rows.isEmpty()
         val shut = profile?.who?.locked == true && !own && bond?.following != true
-        val open = !missing && !shut
+        val blocked = bond?.blocking == true
+        val open = !missing && !shut && !blocked
         val link = remember { FoldScroll(fold) }
         val pull = remember(live) { Pull(scope) { place?.let { live.actions.refresh(live.feeds.follow(it.list), it) } } }
         // A list can only be further down while the header is closed.
@@ -141,6 +142,7 @@ class ProfileScreen(private val given: String = "") : Screen {
             Box(Modifier.background(colors.page)) {
                 when {
                     missing -> Blank("This profile didn’t load", if (own) "Check the connection and try again." else "The name may have changed, or the account may be gone.", action = "Try again") { late = false; scope.launch { live.web.again(place(Part.POSTS)) } }
+                    blocked -> Blank("You blocked $handle", "They can’t find your profile, posts or stories. You don’t see theirs.", action = "Unblock") { who?.let { app.unblock(live, it) } }
                     shut -> Blank("This account is private", "Follow it to see its photos and videos.")
                     else -> HorizontalPager(pager, Modifier.fillMaxSize(), key = { parts[it].name }) { page -> Shelf(app, live, parts[page], own) }
                 }
@@ -195,7 +197,7 @@ class ProfileScreen(private val given: String = "") : Screen {
             if (who?.verified == true) Icon(Icons.Seal, colors.action, Modifier.padding(start = 6.dp), 18.dp, "Verified")
         }
         if (own) { Tap(Icons.Create, "Create") { app.create() }; Tap(Icons.Settings, "Settings") { app.show { MineSheet(app) } } }
-        else Tap(Icons.Dots, "More") { app.show { MoreSheet(app) } }
+        else Tap(Icons.Dots, "More") { app.show { MoreSheet(app, live, who) } }
     }
 
     @Composable
@@ -208,10 +210,11 @@ class ProfileScreen(private val given: String = "") : Screen {
     }
 
     @Composable
-    private fun MoreSheet(app: App) {
+    private fun MoreSheet(app: App, live: Live, who: Author?) {
         SheetRow("Share profile", Icons.Share) { app.send(place(Part.POSTS)) }
         SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place(Part.POSTS)), "Link copied") }
-        SheetRow("Block, restrict or report", Icons.Flag, colors.danger) { app.reveal(place(Part.POSTS), handle) }
+        if (who != null) TieRows(app, live, who)
+        SheetRow("Report on Instagram", Icons.Flag, colors.danger) { app.reveal(place(Part.POSTS), handle) }
     }
 
     @Composable
@@ -261,7 +264,7 @@ class ProfileScreen(private val given: String = "") : Screen {
                     Pill("Share profile", Modifier.weight(1f), quiet = true, wide = true) { app.send(place(Part.POSTS)) }
                 } else if (who != null && profile != null) {
                     FollowButton(app, live, who, Modifier.weight(1f), true)
-                    Pill("Message", Modifier.weight(1f), quiet = true, wide = true) { app.message(who) }
+                    if (!live.feeds.bond(who).blocking) Pill("Message", Modifier.weight(1f), quiet = true, wide = true) { app.message(who) }
                     if (similar.rows.isNotEmpty()) Tap(if (alike) Icons.PersonFill else Icons.PersonAdd, if (alike) "Hide similar accounts" else "Show similar accounts") { alike = !alike }
                 } else Spacer(Modifier.height(48.dp))
             }

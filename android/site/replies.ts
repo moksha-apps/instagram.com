@@ -233,7 +233,7 @@ export const rest: { path: RegExp; read: (whole: Json, asked: Asked, match: RegE
     accept(`${match[2]}:${match[1]}`, { rows: people(list(whole.users)), append: !!asked.url?.searchParams.get("max_id"), more: !!whole.next_max_id || whole.has_more === true }) },
   { path: /\/friendships\/show_many\//, read: whole => {
     const next = Object.entries(whole.friendship_statuses ?? {}).map(([key, value]) => [key, relation(value as Json)] as const);
-    bonds = Object.fromEntries([...Object.entries(bonds), ...next].slice(-300));
+    bonds = Object.fromEntries([...Object.entries(bonds), ...next].slice(-250));
     info("bonds", { people: bonds });
   } },
   /** The end of a story on its way out. */

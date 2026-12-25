@@ -32,12 +32,16 @@ export function control(doc: Document, code: string, button: Button): { element:
   return null;
 }
 
-/** The follow button in the header that names [handle]. The people suggested below it have the same button, and so may the page shown just before. */
-export function followButton(doc: Document, handle: string): { element: Element; on: boolean } | null {
+/** The header that names [handle]. The page shown just before may still have its own. */
+export function header(doc: Document, handle: string): Element | null {
   const wanted = handle.toLowerCase();
   if (doc.location.pathname.toLowerCase() !== `/${wanted}/`) return null;
-  const header = [...doc.querySelectorAll("main header")].find(one => [...one.querySelectorAll("h1,h2")].some(name => name.textContent?.trim().toLowerCase() === wanted));
-  for (const element of header?.querySelectorAll("button,[role=button]") ?? []) {
+  return [...doc.querySelectorAll("main header")].find(one => [...one.querySelectorAll("h1,h2")].some(name => name.textContent?.trim().toLowerCase() === wanted)) ?? null;
+}
+
+/** The follow button of [handle]. The people suggested below the header have the same one. */
+export function followButton(doc: Document, handle: string): { element: Element; on: boolean } | null {
+  for (const element of header(doc, handle)?.querySelectorAll("button,[role=button]") ?? []) {
     const word = element.textContent?.trim() ?? "";
     if (/^(Following|Requested)/.test(word)) return { element, on: true };
     if (/^Follow( back)?$/i.test(word)) return { element, on: false };

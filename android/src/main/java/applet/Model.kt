@@ -37,14 +37,17 @@ class Bond {
     var blocking by mutableStateOf(false)
     var muted by mutableStateOf(false)
     var mutedStories by mutableStateOf(false)
-    var busy by mutableStateOf(false)
+    /** How many changes are on their way. What Instagram says until they end may be from before them. */
+    var pending by mutableIntStateOf(0)
 
+    /** Takes what Instagram said. It says only some of it in each place, and the rest stays as it was. */
     fun take(json: JSONObject) {
-        if (busy) return
-        known = true
-        following = json.optBoolean("following"); requested = json.optBoolean("requested"); follower = json.optBoolean("follower"); asks = json.optBoolean("asks")
-        favorite = json.optBoolean("favorite"); close = json.optBoolean("close"); restricted = json.optBoolean("restricted"); blocking = json.optBoolean("blocking")
-        muted = json.optBoolean("muted"); mutedStories = json.optBoolean("mutedStories")
+        if (pending > 0) return
+        fun told(name: String, set: (Boolean) -> Unit) { if (json.has(name)) set(json.optInt(name) == 1 || json.optBoolean(name)) }
+        told("following") { following = it; known = true }
+        told("requested") { requested = it }; told("follower") { follower = it }; told("asks") { asks = it }
+        told("favorite") { favorite = it }; told("close") { close = it }; told("restricted") { restricted = it }; told("blocking") { blocking = it }
+        told("muted") { muted = it }; told("mutedStories") { mutedStories = it }
     }
 }
 

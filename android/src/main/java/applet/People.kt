@@ -26,7 +26,7 @@ fun Actions.follow(who: Author, on: Boolean) {
         bond.following = now && !who.locked
         bond.requested = now && who.locked
     }
-    wish("follow ${who.id}", on, { bond.busy = it }, show, { now ->
+    wish("follow ${who.id}", on, { bond.pending += if (it) 1 else -1 }, show, { now ->
         web.at(Site.profile(who.handle)) {
             var state = 0
             for (turn in 0..90) { state = revision("look", "follow ${who.handle}").toIntOrNull() ?: 0; if (state > 0) break; delay(120) }
@@ -52,8 +52,8 @@ fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifie
     val late by produceState(false, who.id) { delay(4_000); value = true }
     if (!bond.known && !late) return Pill("", modifier.width(96.dp), quiet = false, fill = colors.field, enabled = false, wide = true) {}
     val held = bond.following || bond.requested
-    Pill(if (bond.blocking) "Blocked" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, quiet = held, enabled = !bond.blocking, wide = wide) {
-        if (held) app.show { FollowSheet(app, live, who, bond) } else live.actions.follow(who, true)
+    Pill(if (bond.blocking) "Unblock" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, quiet = held || bond.blocking, wide = wide) {
+        if (bond.blocking) app.unblock(live, who) else if (held) app.show { FollowSheet(app, live, who, bond) } else live.actions.follow(who, true)
     }
 }
 
@@ -66,11 +66,11 @@ private fun FollowSheet(app: App, live: Live, who: Author, bond: Bond) {
             Label(if (bond.requested) "You asked to follow this account" else "You follow this account", size = 13, color = colors.quiet)
         }
     }
+    if (bond.following) Ties(live, who, bond)
     SheetRow(if (bond.requested) "Cancel request" else "Unfollow", Icons.Close, colors.danger) {
         if (who.locked && bond.following) app.ask("Unfollow ${who.handle}?", "This account is private. To follow again, you have to ask again.", "Unfollow") { live.actions.follow(who, false) }
         else { app.hide(); live.actions.follow(who, false) }
     }
-    if (bond.following) SheetRow("Favorites, mute and restrict", Icons.Settings) { app.reveal(Site.profile(who.handle), who.handle) }
 }
 
 /** Someone in a list, with why they are there. */

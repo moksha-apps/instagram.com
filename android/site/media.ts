@@ -15,11 +15,11 @@ export function person(user: Json | null | undefined): Json | null {
   };
 }
 
-export const relation = (bond: Json) => slim({
-  following: bond.following === true, requested: bond.outgoing_request === true, follower: bond.followed_by === true, asks: bond.incoming_request === true,
-  favorite: bond.is_feed_favorite === true, close: bond.is_bestie === true, restricted: bond.is_restricted === true, blocking: bond.blocking === true,
-  muted: bond.muting === true, mutedStories: bond.is_muting_reel === true,
-});
+/** Instagram says only some of these in each place, so one that is missing is not a no. */
+export const relation = (bond: Json): Json => Object.fromEntries(Object.entries({
+  following: bond.following, requested: bond.outgoing_request, follower: bond.followed_by, asks: bond.incoming_request, favorite: bond.is_feed_favorite,
+  close: bond.is_bestie, restricted: bond.is_restricted, blocking: bond.blocking, muted: bond.muting, mutedStories: bond.is_muting_reel,
+}).filter(([, value]) => typeof value === "boolean").map(([key, value]) => [key, value ? 1 : 0]));
 
 const picture = (item: Json): Json | null => {
   const url = media(item.url);
