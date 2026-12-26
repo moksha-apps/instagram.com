@@ -18,7 +18,7 @@ export function question(body = ""): { name: string; variables: Json } {
 
 function dispatch(data: Json, asked: Asked) {
   for (const [field, value] of Object.entries(data)) if (value && typeof value === "object" && Object.hasOwn(handlers, field)) {
-    try { handlers[field]!(value, asked, data); } catch (error) { console.warn("Instagram: an answer did not read", field, error); }
+    try { handlers[field]!(value, asked, data); } catch { console.warn("Instagram: an answer did not read"); }
   }
 }
 
@@ -58,10 +58,10 @@ export function startNetwork(page: PageRuntime) {
     if (id) info("attached", { id, at: Date.now() });
   });
   page.net.tap(["/graphql", "/api/v1/"], response => {
-    try { dated(response.sentAt, () => read(response)); } catch (error) { console.warn("Instagram: an answer did not read", error); }
+    try { dated(response.sentAt, () => read(response)); } catch { console.warn("Instagram: an answer did not read"); }
   }, { requestBody: true });
   page.net.tap(["/ajax/route-definition/"], response => {
-    try { dated(response.sentAt, () => moved(response)); } catch (error) { console.warn("Instagram: a page did not read", error); }
+    try { dated(response.sentAt, () => moved(response)); } catch { console.warn("Instagram: a page did not read"); }
   }, { requestBody: true });
 }
 

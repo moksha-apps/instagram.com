@@ -29,7 +29,7 @@ export function startDesk(page: PageRuntime) {
   // Whose page this is goes with every word of it, so that the applet can hold it against its own person.
   publish = () => { const me = viewer(page.document); if (me) page.feed("upload").set({ ...upload, me: me.id }); };
   page.net.tap(["/graphql", "/api/v1/media/configure", "/rupload_ig", "/edit_media"], response => {
-    try { dated(response.sentAt, () => read(response)); } catch (error) { console.warn("Instagram: an answer did not read", error); }
+    try { dated(response.sentAt, () => read(response)); } catch { console.warn("Instagram: an answer did not read"); }
   }, { requestBody: true });
   page.net.tap(UPLOADS, response => {
     const id = uploaded(response);
@@ -74,7 +74,7 @@ export function startDesk(page: PageRuntime) {
 /** What a chat needs before something can be sent in it: who and what is in it, and the stickers, GIFs and songs. */
 function talk(data: Json, asked: Asked) {
   for (const [field, value] of Object.entries(data)) if (value && (field in directAnswers || /^xig_igd_stickers|^xfb_ig_audio/.test(field))) {
-    try { handlers[field]?.(value, asked, data); } catch (error) { console.warn("Instagram: an answer did not read", field, error); }
+    try { handlers[field]?.(value, asked, data); } catch { console.warn("Instagram: an answer did not read"); }
   }
 }
 
