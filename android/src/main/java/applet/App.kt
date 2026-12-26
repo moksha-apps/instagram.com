@@ -2,6 +2,7 @@ package applet
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.core.Animatable
@@ -61,7 +62,7 @@ class Live(app: App, val session: Session, scope: CoroutineScope, floor: android
 }
 
 @Stable
-class App(val context: Context, val appearance: Appearance, val scope: CoroutineScope) {
+class App(val context: Activity, val appearance: Appearance, val scope: CoroutineScope) {
     val net = Net(context)
     val images = Images(context.applicationContext, scope, net)
     val visits = Visits(scope)
