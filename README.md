@@ -47,3 +47,7 @@ adb -s "${ANDROID_SERIAL:?}" install -r "$MOKSHA_HOME/apps/moksha/build/outputs/
 adb -s "$ANDROID_SERIAL" install -r build/outputs/apk/lite/developer/applet-lite-developer.apk
 adb -s "$ANDROID_SERIAL" shell am start -n app.moksha.a055878d4c9c9aa326800.lite.dev/applet.MainActivity
 ```
+
+## Contributing
+
+Start with [the contribution guide](CONTRIBUTING.md). See [project instructions](AGENTS.md) for local conventions and [open follow-ups](TODO.md) for work that still needs verification.
