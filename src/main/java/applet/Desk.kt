@@ -76,7 +76,7 @@ class Desk(private val session: Session, private val account: Account, private v
         while (true) {
             proven.value = ++proofs
             try {
-                session.observe(Query(DESK, "upload", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
+                session.observeObjects(Query(DESK, "upload", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)).use { watch ->
                     watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { now ->
                         (now as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")?.let { state.value = it }
                     }
@@ -113,7 +113,7 @@ class Desk(private val session: Session, private val account: Account, private v
 
     /** Whose page it is, from the page's own private value. */
     private suspend fun viewer(): String? = try {
-        session.observe(Query(DESK, "upload", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
+        session.observeObjects(Query(DESK, "upload", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)).use { watch ->
             withTimeoutOrNull(2_000) {
                 watch.states.firstOrNull { it is FeedState.Rows && it.items.isNotEmpty() || it is FeedState.Closed || it is FeedState.Failed }
                     .let { it as? FeedState.Rows }?.items?.singleOrNull()?.value?.optJSONObject("value")?.optString("me")

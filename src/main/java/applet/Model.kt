@@ -187,10 +187,9 @@ class Entry(val key: String, val kind: String, val post: Post?, val person: Auth
 object Read {
     private class Raw(val key: String, val kind: String, val data: JSONObject)
 
-    fun rows(records: List<Pair<String, String>>): List<Entry> {
+    fun rows(records: List<Pair<String, JSONObject>>): List<Entry> {
         val found = ArrayList<Raw>(records.size)
-        for ((id, json) in records) {
-            val record = JSONObject(json)
+        for ((id, record) in records) {
             val value = record.optJSONObject("value") ?: record
             val data = value.optJSONObject("data") ?: JSONObject()
             // The last pages of an album that was too long for one row.

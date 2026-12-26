@@ -187,7 +187,7 @@ class Feeds(private val session: Session, private val account: Account, private 
                             if (state !is FeedState.Rows || !state.complete || state.items.size < state.total) return@states
                             val last = held
                             val next = withContext(Dispatchers.Default) {
-                                state.items.mapNotNull { item -> last[item.id]?.takeIf { it.first == item.value } ?: Read.rows(listOf(item.id to item.value)).singleOrNull()?.let { item.value to it } }
+                                state.items.mapNotNull { item -> last[item.id]?.takeIf { it.first == item.value } ?: Read.rows(listOf(item.id to JSONObject(item.value))).singleOrNull()?.let { item.value to it } }
                             }
                             held = next.associateByTo(HashMap()) { it.second.key }
                             listing.rows = next.map { it.second }
@@ -226,7 +226,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         if (proof == 0L) return@collectLatest
         for (wait in WAITS) {
             try {
-                session.observe(query(feed, key), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
+                session.observeObjects(query(feed, key), Bounds(0, 1)).use { watch ->
                     watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.mapLatest { state ->
                         (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")?.let { take(it) } != false
                     }.first { !it }
@@ -275,7 +275,7 @@ class Feeds(private val session: Session, private val account: Account, private 
 
     private suspend fun read(key: String): List<Entry>? = reading.withPermit {
         val rows = withTimeoutOrNull(5_000) {
-            session.observe(query("batch", key), Bounds(0, 150)) { it }.use { watch ->
+            session.observeObjects(query("batch", key), Bounds(0, 150)).use { watch ->
                 val state = watch.states.first { it is FeedState.Failed || it is FeedState.Closed || it is FeedState.Rows && it.complete && it.items.size == it.total }
                 (state as? FeedState.Rows)?.let { found -> withContext(Dispatchers.Default) { Read.rows(found.items.map { it.id to it.value }) } }
             }
