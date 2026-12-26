@@ -510,6 +510,6 @@ export function startDirect(runtime: PageRuntime) {
     if (event !== "message" || data === undefined) return;
     let changes: Json[] = [];
     try { changes = frame(data); } catch { /* Frames that are not about chats have other forms. */ }
-    for (const one of changes) try { update(one); } catch (error) { console.warn("Instagram: a change in a chat did not read", error); }
+    for (const one of changes) try { update(one); } catch { console.warn("Instagram: a change in a chat did not read"); }
   });
 }
