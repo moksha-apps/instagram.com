@@ -4,7 +4,7 @@
 > Problem ID: instagram-applet
 > Problem: build a new Instagram applet with every feature of the web app and its own phone design.
 
-The table records the original planning bases. See [current Android behavior](../android/.specs/current.md) for implementation and verification status.
+The table records the original planning bases. See [current Android behavior](current.md) for implementation and verification status.
 
 | Owner | Checkout | Branch | Base |
 | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ Start with a signed-in reader. Swipe to a second photo, open comments and go Bac
 
 P1 is the local desktop mount option, P3 lazy teardown and P4 the shown chooser. These are proposed capabilities. The platform team can implement P1 alongside mobile work. P2 socket work is deferred. Keep the existing manifest shape and all current pins. Use the proposed new third-party Media3 dependencies at 1.11.2 in `build.gradle.kts` for ExoPlayer, DASH and Transformer. Confirm resolution before coding against them. Report any mismatch without changing project versions.
 
-Run **K** before every applet commit in `android/`. Set `ANDROID_HOME` to the Android SDK and `MOKSHA_HOME` to the Moksha checkout above. Run `node "$MOKSHA_HOME/cli/moksha/bin/moksha.mjs" applet kit api --target kotlin --json` on setup, `node "$MOKSHA_HOME/cli/moksha/bin/moksha.mjs" applet prepare .` after manifest edits, then `npm run check` and `npm run build`. Add `npm run build:lite` at provider boundaries and final acceptance. Expect clean validation, generated bindings and Dev APKs. Never edit generated output or use the untargeted starter start script.
+Run **K** before every applet commit at the repository root. Set `ANDROID_HOME` to the Android SDK and `MOKSHA_HOME` to the Moksha checkout above. Run `node "$MOKSHA_HOME/cli/moksha/bin/moksha.mjs" applet kit api --target kotlin --json` on setup, `node "$MOKSHA_HOME/cli/moksha/bin/moksha.mjs" applet prepare .` after manifest edits, then `npm run check` and `npm run build`. Add `npm run build:lite` at provider boundaries and final acceptance. Expect clean validation, generated bindings and Dev APKs. Never edit generated output or use the untargeted starter start script.
 
 Run **E** for each row on the assigned 4 GB Dev emulator through the device panel. Follow workspace emulator rules, target its serial and pass `--application computer.nirvana.moksha.dev` on every applet device command. Use Standalone for routine work and both distributions at integration. Keep existing sessions intact. For each journey check entry, Back, delayed or empty data, interruption and restored focus. Use approved test content only. Keep aggregate timings and gaps without private captures. Each row ends in one local commit after K and E. New Kotlin filenames below sit under `src/main/java/applet/`. Reader modules sit under proposed `site/` beside `page.ts`.
 
@@ -41,7 +41,7 @@ Steps 5, 6, 7 and 9 can proceed in separate worktrees after the shared interface
 
 ## Scope and evidence
 
-Build a fresh Kotlin and Compose applet in `android/` from this generated starter alone. Keep one client for both Dev distributions. No legacy implementation, service, existing pin or project version change, new tests, production operation, phone, release, push or tag. Live writes are authorized on the assigned test account. Use controlled recipients and disposable content. Never place calls or exercise account deletion, deactivation, credential or recovery changes. Keep those destinations entirely on the visible site. Keep identifiers, credentials, website payloads and personal content out of evidence and diagnostics.
+Build a fresh Kotlin and Compose applet at the repository root from this generated starter alone. Keep one client for both Dev distributions. No legacy implementation, service, existing pin or project version change, new tests, production operation, phone, release, push or tag. Live writes are authorized on the assigned test account. Use controlled recipients and disposable content. Never place calls or exercise account deletion, deactivation, credential or recovery changes. Keep those destinations entirely on the visible site. Keep identifiers, credentials, website payloads and personal content out of evidence and diagnostics.
 
 Read [05](exploration/05-mobile-site.md) before [feed](exploration/01-feed-posts-stories-reels.md), [discovery](exploration/02-search-profiles-saved.md), [messages](exploration/03-messages.md) and [creation](exploration/04-create-settings-auth.md). The narrow desktop findings about missing comments and squeezed chats do not apply to mobile. Mobile Explore has square and double-height cells. Settings, Notifications, own profile and Edit profile rendered. Five full loads took 5.2 to 19.7 seconds each in a single busy emulator run. Measure the new build separately. The follow-up mobile run confirmed in-page routing, a comment, JPEG publication through trusted Next and a photo story. These are go decisions for the site paths. Verify through the actual SDK before enabling them. The story took 16.8 seconds. A dispatched caption went missing and the profile grid stayed stale.
 
