@@ -15,6 +15,8 @@ In Settings, open Appearance to follow the phone or choose Light, Dark or `moksh
 
 ## Check and build
 
+The Kotlin feeds require a Moksha checkout that includes `Session.observeObjects` from commit `3d0645c3`.
+
 Start at this repository's root. Use a prepared Moksha checkout with the desktop page and file grant APIs, JDK 17 and Android SDK 37. Set `ANDROID_HOME` to the SDK directory and replace the checkout path below.
 
 ```sh
