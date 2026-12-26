@@ -22,9 +22,19 @@ function dispatch(data: Json, asked: Asked) {
   }
 }
 
+/** Tap patterns can also occur in a query. Check the final endpoint before reading any fields. */
+export function apiReply(address: string): URL | null {
+  const url = new URL(address, location.origin);
+  if (url.origin === "https://rupload.instagram.com" && url.pathname.startsWith("/rupload_ig")) return url;
+  if (url.origin !== location.origin && url.origin !== "https://i.instagram.com") return null;
+  return /^\/(?:api\/v1\/|(?:api\/)?graphql(?:\/|$)|rupload_ig)/.test(url.pathname) ? url : null;
+}
+
 function read(response: NetResponse) {
+  const url = apiReply(response.url);
+  if (!url) return;
   const { name, variables } = question(response.requestBody);
-  const asked: Asked = { name, variables, url: new URL(response.url, location.origin), path: location.pathname, form: new URLSearchParams(response.requestBody) };
+  const asked: Asked = { name, variables, url, path: location.pathname, form: new URLSearchParams(response.requestBody) };
   let whole: any = null;
   try { whole = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
   // An error can still hold a result, and then it is no clear no.
@@ -53,6 +63,7 @@ function read(response: NetResponse) {
 }
 
 export function startNetwork(page: PageRuntime) {
+  if (!page.net.supported) return;
   page.net.tap(UPLOADS, response => {
     const id = uploaded(response);
     if (id) info("attached", { id, at: Date.now() });
@@ -69,7 +80,11 @@ export function startNetwork(page: PageRuntime) {
 function moved(response: NetResponse) {
   const to = new URLSearchParams(response.requestBody).get("route_url");
   if (response.status !== 200 || !to) return;
-  const path = new URL(to, location.origin).pathname;
+  const endpoint = new URL(response.url, location.origin);
+  const destination = new URL(to, location.origin);
+  if (endpoint.origin !== location.origin || !endpoint.pathname.startsWith("/ajax/route-definition/") ||
+      destination.origin !== location.origin) return;
+  const path = destination.pathname;
   for (const { data, variables } of routed(response.body)) dispatch(data, { variables, url: null, path });
 }
 

@@ -24,7 +24,11 @@ const kept = new Map<string, Row[]>();
 
 /** Instagram names a file once it has all of it. The two layouts of the website upload to different addresses. */
 export const UPLOADS = ["/ajax/mercury/upload.php", "rupload.instagram.com/messenger_"];
-export function uploaded({ status, body, sentAt }: NetResponse): string {
+export function uploaded({ url, method, status, body, sentAt }: NetResponse): string {
+  if (method !== "POST") return "";
+  const { origin, pathname } = new URL(url, location.origin);
+  if (!(origin === location.origin && pathname === UPLOADS[0]) &&
+      !(origin === "https://rupload.instagram.com" && pathname.startsWith("/messenger_"))) return "";
   // A file of an earlier message may finish only now, and must not be taken for the one that waits.
   if (sentAt === undefined || sentAt < handed) return "";
   const media = status === 200 ? /"(?:media_id|fbid)"\s*:\s*"?(\d+)/.exec(body)?.[1] : null;
