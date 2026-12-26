@@ -6,7 +6,7 @@ import { locate } from "./dom.ts";
 import { mark, refusal, settle, settled, unclear, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { dated } from "./media.ts";
-import { question } from "./network.ts";
+import { apiReply, question } from "./network.ts";
 import { plans } from "./plans.ts";
 import { nothing, shelved, shelves, worded, type Shelved } from "./shelves.ts";
 import { failedList, handlers, type Asked } from "./replies.ts";
@@ -92,7 +92,9 @@ function meet(data: Json) {
 }
 
 function read(response: NetResponse) {
-  const path = new URL(response.url, location.origin).pathname;
+  const url = apiReply(response.url);
+  if (!url) return;
+  const path = url.pathname;
   const reply: Json | null = (() => { try { return JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { return null; } })();
   if (path.startsWith("/rupload_ig")) {
     if (upload.stage === "sharing" && reply?.upload_id) tell({ sent: upload.sent + 1 });
@@ -121,7 +123,7 @@ function read(response: NetResponse) {
   const { name, variables } = question(response.requestBody);
   settle(name, variables, response, reply);
   if (/Mutation$/.test(name)) return shelved(name, reply);
-  const asked: Asked = { name, variables, url: new URL(response.url, location.origin), path: location.pathname };
+  const asked: Asked = { name, variables, url, path: location.pathname };
   if (reply?.data) talk(reply.data, asked);
   else { const key = failedList(name, asked); if (key?.startsWith("tiles:")) reject(key, "failed"); }
   if (reply?.data) meet(reply.data);
