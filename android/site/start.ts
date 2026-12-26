@@ -27,6 +27,16 @@ export const feeds = {
   upload: feed({ shape: "value" }),
 };
 
+/**
+ * The ring at the end of a list turns for as long as the page is open, although the app covers it, and keeps the page
+ * drawing. It is left alone until someone is signed in, since Instagram's own sign-in page is shown to the reader.
+ */
+function quiet() {
+  const style = new CSSStyleSheet();
+  style.replaceSync('[data-visualcompletion="loading-state"] :is(svg,svg *){animation-play-state:paused!important}');
+  document.adoptedStyleSheets.push(style);
+}
+
 /** Runs once per document. Instagram keeps the document on its own moves, so this lasts for the visit. */
 export function start(page: PageRuntime) {
   if (page.location.origin !== "https://www.instagram.com") return;
@@ -34,6 +44,7 @@ export function start(page: PageRuntime) {
   connect(page);
   let open = false;
   let composing = false;
+  let still = false;
   images(page, open);
   whenComposing((on = true) => { composing = on; images(page, open = on); });
   page.net.holdMedia(true);
@@ -50,6 +61,7 @@ export function start(page: PageRuntime) {
     const next = current ? "ready" : current === false ? "signin" : "pending";
     if (next !== phase) page.feed("session").set({ phase: phase = next });
     if (!current) return;
+    if (!still) { still = true; quiet(); }
     publishSelf(page);
     readDocument(page);
     readSettings(page.document);
