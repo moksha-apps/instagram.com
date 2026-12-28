@@ -22,7 +22,7 @@ import org.json.JSONObject
 private val FOLLOWING = listOf("following", "requested")
 
 /** Follows or unfollows someone. The website does it on their own profile, wherever the reader is. */
-fun Actions.follow(who: Author, on: Boolean) {
+fun Actions.follow(who: Author, on: Boolean, undoable: Boolean = true) {
     val bond = feeds.bond(who)
     val show = { now: Boolean ->
         bond.known = true
@@ -44,6 +44,13 @@ fun Actions.follow(who: Author, on: Boolean) {
                 }
             }
         } ?: Outcome.FAILED
+    }, done = { result ->
+        if (undoable && result == Outcome.DONE && !who.locked) {
+            val owner = this
+            tell(if (on) "Following @${who.handle}" else "Unfollowed @${who.handle}", "Undo") {
+                if (bond.following == on && !bond.blocking) owner.follow(who, !on, undoable = false)
+            }
+        }
     }) { result, held ->
         bond.recent.drop(FOLLOWING)
         show(held)
@@ -67,7 +74,7 @@ fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun FollowSheet(app: App, live: Live, who: Author, bond: Bond) {
+internal fun FollowSheet(app: App, live: Live, who: Author, bond: Bond) {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(who.avatar, 44.dp)
         Column(Modifier.padding(start = 12.dp)) {

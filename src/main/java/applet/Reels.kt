@@ -51,19 +51,25 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         val pager = pager ?: PagerState(films.indexOfFirst { it.id == start }.coerceAtLeast(0)) { films.size }.also { pager = it }
         val front = LocalFront.current && app.fronted
         val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
-        LaunchedEffect(front, live) {
+        val automatic = app.autoplay
+        val quality = app.mediaSettings.quality
+        LaunchedEffect(front, live, automatic, quality) {
             if (!front) { delay(200); if (app.playback.owner === pager) app.playback.stop(); return@LaunchedEffect }
             // The next film is loaded once the one on screen plays, so a fast flick costs nothing.
             // Halfway through a swipe the film that comes in is loaded, and it plays once the swipe has settled on it.
-            launch { snapshotFlow { films.getOrNull(pager.currentPage)?.takeIf { pager.currentPage != pager.settledPage } }.collect { post -> post?.shots?.firstOrNull()?.let { app.playback.prepare(it.id, it.video, true) } } }
+            if (automatic) launch { snapshotFlow { films.getOrNull(pager.currentPage)?.takeIf { pager.currentPage != pager.settledPage } }.collect { post -> post?.shots?.firstOrNull()?.let { app.playback.prepare(it.id, quality.choose(it.video, it.qualities), true) } } }
             snapshotFlow { films.getOrNull(pager.settledPage) }.collectLatest { post ->
                 val shot = post?.shots?.firstOrNull() ?: return@collectLatest
                 app.playback.owner = pager
-                app.playback.play(shot.id, shot.video, true)
+                if (!automatic) {
+                    app.playback.stop()
+                    return@collectLatest
+                }
+                app.playback.play(shot.id, quality.choose(shot.video, shot.qualities), true)
                 app.playback.slot(shot.id)?.player?.setPlaybackSpeed(speed)
                 val next = films.getOrNull(pager.settledPage + 1)?.shots?.firstOrNull() ?: return@collectLatest
                 app.images.soon(next.url(width), width)
-                snapshotFlow { app.playback.slot(shot.id)?.let { it.drawn && !it.waiting } == true }.collect { if (it) app.playback.prepare(next.id, next.video, true) }
+                snapshotFlow { app.playback.slot(shot.id)?.let { it.drawn && !it.waiting } == true }.collect { if (it) app.playback.prepare(next.id, quality.choose(next.video, next.qualities), true) }
             }
         }
         DisposableEffect(pager) { onDispose { if (app.playback.owner === pager) app.playback.stop() } }
@@ -78,17 +84,26 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                     if (listing.problem.isNotEmpty() || late.value || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(from) } } }
                     else Night { Ring(Modifier.align(Alignment.Center), 32.dp) }
                 } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films[it].id },
-                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], from, width) { pager.settledPage == page } }
+                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], from, width, speed) { pager.settledPage == page } }
                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.66f), Color.Black.copy(.5f), Color.Transparent))).statusBarsPadding().padding(bottom = 16.dp).height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!root) Tap(Icons.Back, "Back", tint = Color.White) { app.back() }
                     Label(title.ifEmpty { "Reels" }, Modifier.padding(start = if (root) 12.dp else 8.dp).weight(1f).semantics { heading() }, if (root) 24 else 20, Color.White, FontWeight.Bold, 1)
-                    Tap(Icons.Clock, "Playback speed, ${speed}×", tint = Color.White) {
+                    Tap(Icons.Clock, "Playback speed and quality, ${speed}×", tint = Color.White) {
                         app.show {
                             SheetTitle("Playback speed")
                             for (rate in listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f)) ChoiceRow("${rate}×", speed == rate) {
                                 speed = rate
                                 if (app.playback.owner === pager)
                                     app.playback.slot(app.playback.current)?.player?.setPlaybackSpeed(rate)
+                                app.hide()
+                            }
+                            SheetTitle("Reel quality")
+                            Label("For this account on this phone, when Instagram offers multiple sizes.", Modifier.padding(horizontal = 16.dp), 14, colors.quiet)
+                            for (rate in Quality.entries) ChoiceRow(rate.label, quality == rate) {
+                                if (quality != rate) {
+                                    if (app.playback.owner === pager) app.playback.stop()
+                                    app.mediaSettings.choose(rate = rate)
+                                }
                                 app.hide()
                             }
                         }
@@ -106,7 +121,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
 fun Night(content: @Composable () -> Unit) = Themed(colors.night, content)
 
 @Composable
-private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, settled: () -> Boolean) {
+private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, speed: Float, settled: () -> Boolean) {
     val post = live.feeds.now(read)
     val playback = app.playback
     val shot = post.shots[0]
@@ -115,6 +130,15 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, sett
     val scope = rememberCoroutineScope()
     val slot = playback.slot(shot.id)
     val active = playback.current == shot.id
+    val toggle by rememberUpdatedState<() -> Unit> {
+        if (settled() && app.fronted) {
+            if (playback.current == shot.id && playback.slot(shot.id)?.failed != true) playback.pause(!playback.paused)
+            else {
+                playback.play(shot.id, app.mediaSettings.quality.choose(shot.video, shot.qualities), true)
+                playback.slot(shot.id)?.player?.setPlaybackSpeed(speed)
+            }
+        }
+    }
     var open by remember(post.id) { mutableStateOf(false) }
     val version = live.feeds.version(post.captionId)
     // A phone on its side has no height to spare: the film is shown whole and the buttons stand closer, without counts.
@@ -126,15 +150,15 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, sett
                 onPress = { val held = scope.launch { delay(250); if (settled() && playback.current == shot.id) playback.hold(true) }; tryAwaitRelease(); held.cancel(); if (playback.current == shot.id) playback.hold(false) },
                 onDoubleTap = { scope.launch { burst.play(it) }; if (!mark.liked) live.actions.like(post, from) else mark.burst++ },
                 onLongPress = { },
-                onTap = { if (playback.current == shot.id) playback.pause(!playback.paused) else if (settled()) playback.play(shot.id, shot.video, true) })
-        }.semantics { contentDescription = "Reel by ${post.author.handle}. " + shot.alt; onClick("Play or pause") { playback.pause(!playback.paused); true } }) {
+                onTap = { toggle() })
+        }.semantics { contentDescription = "Reel by ${post.author.handle}. " + shot.alt; onClick("Play or pause") { toggle(); true } }) {
             Picture(shot.url(width), width, Modifier.fillMaxSize(), fit = !fill, back = Color.Black)
             if (slot != null) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill)
             Burst(burst)
         }
         if (active && slot?.waiting == true && !playback.paused) Night { Late { Ring(Modifier.align(Alignment.Center), 36.dp) } }
-        if (active && playback.paused) Icon(Icons.Play, Color.White, Modifier.align(Alignment.Center).background(Color.Black.copy(.5f), CircleShape).padding(20.dp), 36.dp)
-        if (active && slot?.failed == true) Pill("Try again", Modifier.align(Alignment.Center)) { playback.play(shot.id, shot.video, true) }
+        if (active && playback.paused || !active && !app.autoplay) Icon(Icons.Play, Color.White, Modifier.align(Alignment.Center).background(Color.Black.copy(.5f), CircleShape).padding(20.dp), 36.dp)
+        if (active && slot?.failed == true) Pill("Try again", Modifier.align(Alignment.Center)) { toggle() }
         Night {
             // The shade is as high as what stands on it, so words and buttons stay readable on any picture.
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(if (low) Brush.verticalGradient(.45f to Color.Transparent, 1f to Color.Black.copy(.72f))

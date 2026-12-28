@@ -91,7 +91,12 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
     }
 
     /** Fetches what is about to be scrolled to. */
-    fun soon(url: String, width: Int) { if (url.isNotEmpty() && ready(url, width) == null) scope.launch { load(url, width, seen = false) } }
+    fun soon(url: String, width: Int) {
+        val expected = era
+        if (url.isNotEmpty() && ready(url, width) == null) expected.scope.launch {
+            if (expected.current) load(url, width, seen = false)
+        }
+    }
 
     /** The picture's place left the screen before it came: the ones on screen go first. */
     fun later(url: String) = fetching.move(url, false)
@@ -147,11 +152,19 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         decoding.withPermit { runCatching { decode(file, width).apply { prepareToDraw() }.asImageBitmap() }.onFailure { file.delete() }.getOrNull() }
     }
 
+    @Volatile private var diskMax = DISK_MAX
+    private val added = java.util.concurrent.atomic.AtomicLong()
+
+    fun limit(mebibytes: Int) {
+        diskMax = mebibytes.toLong() shl 20
+        scope.launch(Dispatchers.IO) { tidy() }
+    }
+
     private fun tidy() {
         // A picture that is shown meanwhile gets a new time, and a sort fails when the times change under it. So each is read once.
-        val files = shelf.folder.listFiles()?.map { it to it.lastModified() }?.sortedByDescending { it.second } ?: return
+        val files = shelf.folder.listFiles()?.filterNot { it.name.startsWith("part") }?.map { it to it.lastModified() }?.sortedByDescending { it.second } ?: return
         var held = 0L
-        for ((file) in files) { held += file.length(); if (held > DISK_MAX) file.delete() }
+        for ((file) in files) { held += file.length(); if (held > diskMax) file.delete() }
     }
 
     /** Writes the picture to [file] as it comes. One that turns out too large is given up on the way. */
@@ -182,7 +195,11 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
                         }
                         @Suppress("UNREACHABLE_CODE") false
                     } }
-                    return whole && era.current && room.renameTo(file)
+                    val committed = whole && era.current && room.renameTo(file)
+                    if (committed && added.addAndGet(file.length()) >= diskMax / 8 && added.getAndSet(0) > 0) {
+                        era.scope.launch(Dispatchers.IO) { tidy() }
+                    }
+                    return committed
                 }
                 connection.disconnect()
                 if (status < 500) return false

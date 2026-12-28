@@ -107,6 +107,7 @@ private val GROUPS = listOf(
         site("Restricted", Icons.Shield, "/accounts/restricted_accounts/", "restrict people"),
         way(Settings.WORDS)),
     "What you see" to listOf(
+        Way("Media and text", Icons.Play, "autoplay quality video reel wifi wi-fi mobile data storage clear free space cache pictures text size", "Playback, text size and storage on this phone") { app -> app.show { MediaSheet(app) } },
         Way("Appearance", Icons.Moon, "theme dark light moksha colours colors") { app -> app.show { LookSheet(app) } },
         site("Muted", Icons.Mute, "/accounts/muted_accounts/", "mute accounts"),
         way(Settings.SENSITIVE), way(Settings.COUNTS),
@@ -120,6 +121,14 @@ private val GROUPS = listOf(
     "Help" to listOf(
         site("Help and support", Icons.Info, "/settings/help/", "report a problem privacy security support requests"),
         site("Profile status", Icons.Shield, "/settings/help/account_status/", "account removed content limits"),
+        Way("About this applet", Icons.Info, "version reader updates software") { app ->
+            app.show {
+                val info = app.context.packageManager.getPackageInfo(app.context.packageName, 0)
+                SheetTitle("Instagram applet")
+                Label("Version " + info.versionName.orEmpty(), Modifier.padding(16.dp), 16)
+                Label("This independent reader updates with the applet. If a page has changed, check for an applet update from your installation source.", Modifier.padding(16.dp), 15, colors.quiet)
+            }
+        },
         site("About Instagram", Icons.Globe, "/accounts/more/", "terms privacy policy press jobs api")),
 )
 

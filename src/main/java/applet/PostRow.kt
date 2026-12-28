@@ -139,6 +139,9 @@ private fun Slide(app: App, shot: Shot, width: Int, touch: Modifier, fit: Boolea
             active -> if (!shot.silent) Box(Modifier.align(Alignment.BottomEnd).size(52.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { playback.sound() }, Alignment.Center) {
                 Icon(if (playback.muted) Icons.SoundOff else Icons.SoundOn, Color.White, Modifier.background(Color.Black.copy(.7f), CircleShape).padding(7.dp), 16.dp, if (playback.muted) "Turn sound on" else "Turn sound off")
             }
+            !app.autoplay -> Tap(Icons.Play, "Play video", Modifier.align(Alignment.Center).background(Color.Black.copy(.6f), CircleShape), tint = Color.White) {
+                if (app.fronted) playback.play(shot.id, shot.video, true)
+            }
             else -> Icon(Icons.Play, Color.White, Modifier.align(Alignment.Center).background(Color.Black.copy(.6f), CircleShape).padding(16.dp), 28.dp)
         }
         if (!active && shot.seconds > 0) Label(length(shot.seconds), Modifier.align(Alignment.BottomStart).padding(start = if (shot.tags.isEmpty()) 12.dp else 56.dp, bottom = if (shot.tags.isEmpty()) 12.dp else 16.dp).background(Color.Black.copy(.7f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp), 12, Color.White, FontWeight.Medium)

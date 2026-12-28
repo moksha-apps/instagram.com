@@ -113,7 +113,7 @@ class Tagged(val handle: String, val x: Float, val y: Float)
 
 /** One picture or video of a post. */
 @Immutable
-data class Shot(val id: String, val width: Int, val height: Int, val alt: String, val pics: List<Pic>, val video: String, val seconds: Double, val silent: Boolean, val tags: List<Tagged>) {
+data class Shot(val id: String, val width: Int, val height: Int, val alt: String, val pics: List<Pic>, val video: String, val seconds: Double, val silent: Boolean, val tags: List<Tagged>, val qualities: List<Pic> = emptyList()) {
     /** Some lists leave out the size of the original, while every picture made from it still has the same shape. */
     val ratio get() = if (width > 0 && height > 0) width.toFloat() / height
         else pics.firstOrNull { it.width > 0 && it.height > 0 }?.let { it.width.toFloat() / it.height } ?: 1f
@@ -224,7 +224,12 @@ object Read {
 
     fun shot(json: JSONObject) = Shot(json.optString("id"), json.optInt("w"), json.optInt("h"), json.optString("alt"), json.optJSONArray("images").items { Pic(it.getString("u"), it.optInt("w"), it.optInt("h")) },
         json.optJSONObject("video")?.optString("u").orEmpty(), json.optDouble("seconds", .0), json.optBoolean("silent"),
-        json.optJSONArray("tags").items { Tagged(it.getString("handle"), it.optDouble("x").toFloat(), it.optDouble("y").toFloat()) })
+        json.optJSONArray("tags").items { Tagged(it.getString("handle"), it.optDouble("x").toFloat(), it.optDouble("y").toFloat()) },
+        json.optJSONObject("video")?.let { video ->
+            val other = video.optJSONArray("other").items { Pic(it.optString("u"), it.optInt("w"), it.optInt("h")) }
+            if (other.isEmpty()) emptyList() else (other + Pic(video.optString("u"), video.optInt("w"), video.optInt("h")))
+                .filter { it.width > 0 && it.url.isNotBlank() }
+        }.orEmpty())
 
     fun author(json: JSONObject) = Author(json.getString("id"), json.optString("handle"), json.optString("name"), json.optString("pic"), json.optBoolean("verified"), json.optBoolean("private"),
         json.optLong("story"), json.optString("note"), json.optJSONObject("bond"))

@@ -46,6 +46,8 @@ suspend fun Actions.panel(word: String, who: Author, args: JSONObject?): Int {
 /** Sets one of them on the person's own profile, wherever the reader is. */
 fun Actions.tie(who: Author, tie: Tie, on: Boolean) {
     val bond = feeds.bond(who)
+    if (tie == Tie.FAVORITE && on && !bond.favorite && feeds.knownFavorites >= 50)
+        return tell("Remove someone from your 50 favorites before adding another.", null) {}
     val place = Site.profile(who.handle)
     val key = "${tie.word} ${who.id}"
     val args = { now: Boolean -> JSONObject().put("id", who.id).put("handle", who.handle).put("kind", tie.word).put("on", now) }

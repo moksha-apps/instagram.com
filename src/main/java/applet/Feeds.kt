@@ -58,6 +58,7 @@ class Feeds(private val session: Session, private val account: Account, private 
     private var age = 0
     private val gone = HashSet<String>()
     private val bonds = HashMap<String, Bond>()
+    val knownFavorites get() = bonds.values.count { it.favorite }
     private val people = HashMap<String, Author>()
     private val reading = Semaphore(2)
     val looked = Looked()

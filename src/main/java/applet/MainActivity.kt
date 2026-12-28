@@ -13,6 +13,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.AndroidUiDispatcher
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import computer.nirvana.moksha.client.SessionSignal
@@ -54,7 +56,13 @@ class MainActivity : ComponentActivity() {
                 // Its own opaque background is the only one the graphics chip has to paint.
                 SideEffect { setBackgroundColor(palette.page.argb()) }
                 LaunchedEffect(palette, dark) { paint(palette, dark) }
-                Themed(palette) { CompositionLocalProvider(LocalImages provides app.images) { Shell(app, ::recreate) } }
+                val phone = LocalDensity.current
+                val scaled = Density(phone.density, phone.fontScale * app.mediaSettings.textScale / 100f)
+                Themed(palette) {
+                    CompositionLocalProvider(LocalImages provides app.images, LocalDensity provides scaled) {
+                        Shell(app, ::recreate)
+                    }
+                }
             }
         }
         root.addView(screen)

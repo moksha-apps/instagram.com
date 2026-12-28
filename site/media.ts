@@ -41,7 +41,10 @@ function pictures(source: Json, most: number): Json[] {
 /** The progressive file nearest 720 wide. Instagram lists the same clip a few times. */
 function clip(source: Json): Json | null {
   const files = list(source.video_versions).map(picture).filter(item => item !== null).sort((a, b) => b.w - a.w);
-  return files.find(file => file.w <= 720) ?? files.at(-1) ?? null;
+  const chosen = files.find(file => file.w <= 720) ?? files.at(-1);
+  if (!chosen || files.length < 2) return chosen ?? null;
+  const other = [files[0]!, files[files.length - 1]!].filter(file => file.w > 0 && file.w !== chosen.w);
+  return other.length ? { ...chosen, other } : chosen;
 }
 
 const tags = (source: Json) => list(source.usertags?.in).slice(0, 20)
@@ -102,7 +105,10 @@ const encoder = new TextEncoder();
 function fitted(value: Json): Json {
   const large = () => encoder.encode(JSON.stringify(value)).length > ROW_MAX;
   if (!large()) return value;
-  for (const part of value.items) part.images = part.images?.slice(0, 1);
+  for (const part of value.items) {
+    if (part.video) delete part.video.other;
+    part.images = part.images?.slice(0, 1);
+  }
   const rest: Json[] = [];
   while (large() && value.items.length > 1) rest.unshift(value.items.pop());
   return rest.length ? { ...value, rest } : value;

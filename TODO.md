@@ -18,7 +18,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 - [ ] Refresh Following and Favorites. Confirm the website’s order, absence of suggested rows and Back position.
 - [ ] Verify the three-day marker before older posts in chronological feeds and the new-post notice on Home.
-- [ ] Set up Favorites.
+- [ ] Set Favorites from Home or Following options. Check the 50-person limit with partially and fully loaded profiles and verify feed order.
 - [ ] See a picture full screen.
 - [ ] Read one post on its own.
 
@@ -34,7 +34,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Hide a post you don't want.
 - [ ] Find out why a post was suggested.
 - [ ] Pause suggested posts.
-- [ ] Unfollow from a post.
+- [ ] Open Following options from a post. Check Undo for public profiles and the confirmation for private profiles.
 - [ ] Report something.
 - [ ] Edit your own post.
 - [ ] Archive your own post.
@@ -156,14 +156,14 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## 14. Settings and support
 
-- [ ] Find a setting.
+- [ ] Find Media and text, Appearance, account settings and applet version by searching. Confirm local preferences follow the active owner.
 - [ ] Confirm the Moksha theme on first launch. Switch to Classic Light and Classic Dark before sign-in and in Appearance, then restart after each choice.
 - [ ] Open Moksha Settings at startup, during recovery and from searchable Settings. Check which browser is active after switching and verify the separate sign-in.
 - [ ] Make your account private.
 - [ ] Choose who is in close friends.
 - [ ] Control what is suggested to you.
 - [ ] Hide words you don't want to see.
-- [ ] Free up space on this phone.
+- [ ] Choose a picture cache size and clear downloaded pictures and videos. Verify drafts and sign-ins survive.
 - [ ] Log out.
 - [ ] Change your account type.
 - [ ] Read the answer to a report.
@@ -190,8 +190,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Control reposts, embeds, story and message sharing, reel reuse and downloading. Filter comments and requests with built-in and personal word lists.
 - [ ] Manage muted accounts, hidden topics, sensitivity, political suggestions, recommendation reset and visible counts.
 - [ ] Set per-event alerts, message previews, quiet times, pauses and polling frequency.
-- [ ] Support captions, autoplay, reduced motion, text size and language.
-- [ ] Manage website permissions, saved forms, browsing data, media cache limits and Wi-Fi loading.
+- [ ] Check the autoplay choices on Wi-Fi and mobile data, manual playback and text scaling with large phone fonts. Verify caption availability, reduced motion and language.
+- [ ] Manage website permissions, saved forms and browsing data. Check image cache trimming during downloads and Wi-Fi transitions.
 - [ ] Separate cached pictures from offline messages and drafts.
 
 ## Recovery and decisions
@@ -204,7 +204,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Decide how multi-selection reaches carousel editing, how Back revisits crop, where deleted posts go and which accounts can schedule.
 - [ ] Show real initial engagement after publishing.
 - [ ] Confirm saved drafts are hidden at sign-out, return only after matching account checks, and disappear after successful profile removal. Check original-profile limitations separately.
-- [ ] Define quality selection, General, viewer options, polls, location and scheduled-message outcomes.
+- [ ] Verify the reel player selects only available sizes and preserves position across a quality change. Define General, viewer options, polls, location and scheduled-message outcomes.
 - [ ] Validate private actions and failure paths with controlled data.
 
 ## Remaining verification

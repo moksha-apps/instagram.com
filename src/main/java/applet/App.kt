@@ -66,6 +66,8 @@ class Live(app: App, val session: Session, scope: CoroutineScope, floor: android
 class App(val context: Activity, val appearance: Appearance, val scope: CoroutineScope) {
     val accounts = Accounts(context.getSharedPreferences("accounts", Context.MODE_PRIVATE))
     val net = Net(context)
+    internal val mediaSettings = MediaSettings(context, accounts.current)
+    val autoplay get() = mediaSettings.autoplay.allows(net.wifi)
     val images = Images(context.applicationContext, scope, net)
     val visits = Visits(scope)
     val bars = Bars()
@@ -216,6 +218,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     /** Another person, or nobody, is signed in. Nothing of the last one stays. */
     fun forget() {
+        mediaSettings.bind(null)
         outbox.clear()
         live?.actions?.stop()
         live?.feeds?.clear()
@@ -231,6 +234,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     /** Empties the stored pictures and films when they are not [owner]'s. The account can also change while the applet is closed. */
     fun belongs(owner: String?) {
+        mediaSettings.bind(owner)
+        images.limit(mediaSettings.cacheMiB)
         val store = context.getSharedPreferences("media", Context.MODE_PRIVATE)
         val name = owner?.let(::ownerKey).orEmpty()
         if (store.getString("owner", null) == name) return

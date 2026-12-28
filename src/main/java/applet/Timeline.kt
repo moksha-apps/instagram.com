@@ -142,6 +142,7 @@ fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) 
             val current = seen.find { it.first.id == app.playback.current }
             when {
                 app.sheet != null && best == null -> null
+                !app.autoplay -> current?.takeIf { it.second >= .45f }?.first
                 current != null && current.second >= .45f && (best == null || best.second < .65f || best.first.id == current.first.id) -> current.first
                 best != null && best.second >= .65f -> best.first
                 else -> null
