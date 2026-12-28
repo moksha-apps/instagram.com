@@ -72,6 +72,7 @@ class HomeScreen : Screen {
         val pull = rememberPull(live to shelf) { live.actions.refresh(listing, shelf.place) }
         val seen = remember(shelf) { Animatable(if (shelf === shelves[0]) 1f else 0f) }
         LaunchedEffect(shelf) { seen.animateTo(1f, Motion.tab()) }
+        if (!app.alerts.offered && listing.rows.isNotEmpty()) OfferAlerts(app)
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = seen.value }) {
                 key(shelf) {
@@ -80,7 +81,6 @@ class HomeScreen : Screen {
                             listing.rows.isNotEmpty() -> Timeline(app, live, listing, shelf.scroll, shelf.place, padding) {
                                 if (shelf === shelves[0]) {
                                     item("tray", "tray") { Tray(app, live) }
-                                    if (!app.alerts.offered) item("alerts") { OfferAlerts(app) }
                                 }
                             }
                             listing.problem.isNotEmpty() || late.value -> Failed(app, listing, shelf.place, Modifier.padding(padding)) { late.value = false; pull.run() }

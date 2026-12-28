@@ -71,18 +71,18 @@ class Bond {
 @Immutable
 class Words(val text: String, val spans: List<Span>) {
     private var styled: AnnotatedString? = null
-    private var styledFor = Color.Unspecified
+    private var styledFor: Pair<Color, Color>? = null
 
     /** The text with its links coloured. Kept, because a list asks for it again on every return to a row. */
-    fun styled(link: Color): AnnotatedString {
-        styled?.takeIf { styledFor == link }?.let { return it }
+    fun styled(link: Color, quiet: Color): AnnotatedString {
+        styled?.takeIf { styledFor == link to quiet }?.let { return it }
         return buildAnnotatedString {
             append(text)
-            for (span in spans) addStyle(if (span.kind == "author") SpanStyle(fontWeight = FontWeight.Bold) else SpanStyle(link), span.start, span.end)
-        }.also { styled = it; styledFor = link }
+            for (span in spans) addStyle(when (span.kind) { "author" -> SpanStyle(fontWeight = FontWeight.Bold); "time" -> SpanStyle(quiet); else -> SpanStyle(link) }, span.start, span.end)
+        }.also { styled = it; styledFor = link to quiet }
     }
 
-    fun linkAt(offset: Int) = spans.find { offset >= it.start && offset < it.end }
+    fun linkAt(offset: Int) = spans.find { it.to.isNotEmpty() && offset >= it.start && offset < it.end }
 
     companion object {
         private val marks = Regex("""(?<![\w@#/.])([@#])([\p{L}\p{N}_][\p{L}\p{N}_.]*)|https?://[^\s]+""")

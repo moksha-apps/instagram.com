@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 fun App.person(handle: String) { if (Site.isName(handle)) open(ProfileScreen(handle)) }
 fun App.suggestions() = open(PeopleScreen("People to follow", Site.people, "No suggestions right now"))
 fun App.follows(handle: String, id: String, part: String) = open(FollowsScreen(handle, id, part))
-fun App.requests() = open(PeopleScreen("Follow requests", Site.activity.copy(list = "requests"), "No requests", "People who ask to follow you will show here."))
+fun App.requests() = open(RequestsScreen())
 fun App.likers(post: Post) = open(PeopleScreen("Likes", Site.likers(post.code, post.id), "No likes yet", total = if (hideCounts(post)) "" else live?.feeds?.mark(post)?.likes?.takeIf { it > 0 }?.let { if (it == 1L) "1 like" else "%,d likes".format(it) }.orEmpty(), search = true))
 fun App.hearts(post: Post, comment: Said) = open(PeopleScreen("Likes", Site.hearts(post.code, comment.id), "No likes yet"))
 fun App.message(who: Author) = write(who)

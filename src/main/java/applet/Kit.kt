@@ -119,7 +119,7 @@ fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = colors.n
 fun Linked(words: Words, size: Float, height: Float, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE, cut: ((Boolean) -> Unit)? = null, ink: Color = colors.text, link: Color = colors.link, open: ((Span) -> Unit)? = null) {
     val laid = remember { arrayOfNulls<TextLayoutResult>(1) }
     val links = open != null && words.spans.any { it.to.isNotEmpty() }
-    val text: AnnotatedString = words.styled(link)
+    val text: AnnotatedString = words.styled(link, colors.quiet)
     BasicText(text, if (!links) modifier else modifier.pointerInput(words) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)

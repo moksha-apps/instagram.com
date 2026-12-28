@@ -47,7 +47,7 @@ fun Scenery(broken: Boolean, size: Dp = 120.dp, modifier: Modifier = Modifier) =
 /** What a screen says when it has nothing to list, with the next step when there is one. [site] opens the page itself. */
 @Composable
 fun Blank(title: String, detail: String = "", modifier: Modifier = Modifier, action: String = "", small: Boolean = false, kind: Kind = Kind.WINE, broken: Boolean = action == AGAIN, site: (() -> Unit)? = null, run: () -> Unit = {}) =
-    Column(modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = if (small) 24.dp else 40.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
+    Column(modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = if (small) 24.dp else 40.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(10.dp)) {
         if (!small) Scenery(broken, modifier = Modifier.padding(bottom = 12.dp))
         Label(title, Modifier.semantics { heading() }, if (small) 18 else 23, colors.strong, FontWeight.Bold, height = if (small) 23f else 28f)
         if (detail.isNotEmpty()) Label(detail, size = 15, color = colors.quiet)

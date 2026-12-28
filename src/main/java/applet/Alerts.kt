@@ -73,14 +73,34 @@ internal class Alerts(private val store: SharedPreferences) {
     }
 }
 
+/** Asks once which news may show, over the first page that has something to read. */
 @Composable
 internal fun OfferAlerts(app: App) {
     val owner = app.live?.account?.verifiedScope ?: return
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Label("Get alerts while using Instagram?", Modifier.weight(1f).padding(end = 8.dp), 15, colors.strong)
-        Button("Choose", small = true) { app.alerts.save(owner); app.show { AlertSheet(app) } }
-        Tap(Icons.Close, "Skip in-app alerts") { app.alerts.save(owner) }
+    val free = app.fronted && app.sheet == null && app.question == null && app.toast == null
+    LaunchedEffect(owner, free) {
+        if (!free || app.alerts.offered) return@LaunchedEffect
+        kotlinx.coroutines.delay(1_500)
+        if (app.live?.account?.verifiedScope != owner) return@LaunchedEffect
+        app.alerts.save(owner)
+        app.show { AlertOffer(app, owner) }
+    }
+}
+
+@Composable
+internal fun AlertOffer(app: App, owner: String) {
+    var kinds by remember { mutableStateOf(setOf(Alert.MESSAGES, Alert.COMMENTS, Alert.MENTIONS, Alert.FOLLOWERS)) }
+    @Composable
+    fun Choice(label: String, vararg of: Alert) = Toggle(label, "", of.all { it in kinds }) { on -> kinds = if (on) kinds + of else kinds - of.toSet() }
+    SheetTitle("Turn on notifications?")
+    Note("Choose what may reach you while this account is open. You can change this later in Settings.")
+    Choice("Messages", Alert.MESSAGES)
+    Choice("Comments and mentions", Alert.COMMENTS, Alert.MENTIONS)
+    Choice("Likes", Alert.LIKES)
+    Choice("New followers", Alert.FOLLOWERS)
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), Arrangement.spacedBy(10.dp)) {
+        Button("Allow notifications", wide = true) { app.alerts.save(owner, app.alerts.rules.copy(enabled = kinds)); app.hide() }
+        Button("Not now", kind = Kind.LINE, wide = true) { app.hide() }
     }
 }
 
