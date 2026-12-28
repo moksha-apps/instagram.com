@@ -12,7 +12,9 @@ import org.json.JSONObject
 fun ownerKey(owner: String) = MessageDigest.getInstance("SHA-256").digest(owner.toByteArray()).joinToString("") { "%02x".format(it) }
 
 /** What the website was asked to do and has not been cleared yet, by account. It holds identifiers only: no text and no names. */
-class Journal(private val session: Session) {
+class Journal(private val session: Session, private val profile: String?) {
+    private fun key(owner: String) = ownerKey(if (profile == null) owner else "$profile:$owner")
+
     private val lock = Mutex()
 
     /** A [quiet] one changes nothing on Instagram, so the reader never hears of it. */
@@ -55,14 +57,14 @@ class Journal(private val session: Session) {
     /** What was on its way out, by identifier: the word for each, such as "post". */
     suspend fun pledges(owner: String): Map<String, String> = lock.withLock { read(PLEDGES, owner)?.let { stored -> stored.keys().asSequence().associateWith(stored::getString) }.orEmpty() }
 
-    private suspend fun read(collection: String, owner: String) = try { session.get(collection, ownerKey(owner), Json)?.value } catch (_: ClientFailure) { null }
+    private suspend fun read(collection: String, owner: String) = try { session.get(collection, key(owner), Json)?.value } catch (_: ClientFailure) { null }
 
     private suspend fun change(collection: String, owner: String, edit: (JSONObject) -> Unit): Boolean = lock.withLock {
         try {
-            val stored = session.get(collection, ownerKey(owner), Json)
+            val stored = session.get(collection, key(owner), Json)
             val value = stored?.value ?: JSONObject()
             edit(value)
-            session.put(collection, ownerKey(owner), value, stored?.revision, Json)
+            session.put(collection, key(owner), value, stored?.revision, Json)
             true
         } catch (_: ClientFailure) { false }
     }

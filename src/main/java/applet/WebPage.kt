@@ -73,7 +73,13 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** A move lasts until the account is proven again, because the website may still correct its address after it has loaded. */
     private suspend fun <T> moving(work: suspend () -> T): T {
         account.moving++
-        try { return work() } finally { account.moving--; moved = SystemClock.elapsedRealtime() }
+        try { return work() } finally {
+            account.moving--
+            moved = SystemClock.elapsedRealtime()
+            // A failed load can short-circuit the normal check after a move.
+            if (account.moving == 0 && account.covered && account.phase == Phase.READY)
+                scope.launch { if (!account.visiting && !account.stopped) account.prove() }
+        }
     }
 
     private suspend fun <T> pressing(work: suspend () -> T): T {

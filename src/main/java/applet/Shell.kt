@@ -27,6 +27,15 @@ fun Shell(app: App, reconnect: () -> Unit) {
     app.bars.travel = with(LocalDensity.current) { BarHeight.toPx() }
     val live = app.live
     Box(Modifier.fillMaxSize()) {
+        val account = live?.account
+        LaunchedEffect(account?.phase, account?.self?.id) {
+            if (account != null && account.phase in setOf(Phase.SIGN_IN, Phase.READY))
+                app.accounts.announce(app, account.self?.handle)
+        }
+        if (app.accounts.switching) {
+            Ring(Modifier.align(Alignment.Center))
+            return@Box
+        }
         when {
             app.ended -> Blank("Instagram was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", reconnect)
             live == null || live.account.phase == Phase.STARTING -> Opening()
@@ -41,13 +50,34 @@ fun Shell(app: App, reconnect: () -> Unit) {
         if (!app.away && (live?.account?.phase != Phase.READY || live.account.covered)) {
             Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 8.dp)) {
                 if (live?.account?.self == null) {
+                    Tap(Icons.People, "Accounts") { app.accountsMenu() }
                     Tap(Icons.Moon, "Appearance") { app.show { LookSheet(app) } }
                 }
                 Tap(Icons.Settings, "Moksha Settings") { MokshaSettings.show(app.context) }
             }
-            if (live?.account?.self == null) SheetHost(app)
+            if (live?.account?.self == null) {
+                SheetHost(app)
+                AskHost(app)
+            }
         }
         if (live?.account?.covered != true) ToastHost(app)
+        val url = app.incoming
+        if (url != null && !app.away && live?.account?.covered == false && app.sheet == null &&
+            app.question == null && account != null && (account.phase == Phase.SIGN_IN || account.phase == Phase.READY)) {
+            val me = account.self
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(colors.card)
+                .navigationBarsPadding().padding(16.dp)) {
+                SheetTitle("Open this Instagram link")
+                if (me != null) SheetRow("Open as @${me.handle}", Icons.Person) {
+                    if (app.fronted && live.account.self?.id == me.id) {
+                        app.dismissLink()
+                        app.link(url)
+                    }
+                } else SheetRow("Sign in first", Icons.Person) { app.signIn() }
+                SheetRow("Choose another account", Icons.People) { app.accountsMenu() }
+                SheetRow("Cancel", Icons.Close) { app.dismissLink() }
+            }
+        }
     }
 }
 

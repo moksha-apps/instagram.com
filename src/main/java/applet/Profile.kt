@@ -196,7 +196,7 @@ class ProfileScreen(private val given: String = "") : Screen {
     @Composable
     private fun Strip(app: App, live: Live, who: Author?, own: Boolean) = Row(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (given.isNotEmpty()) Tap(Icons.Back, "Back") { app.back() } else Spacer(Modifier.width(12.dp))
-        Row(Modifier.weight(1f).padding(horizontal = if (given.isNotEmpty()) 8.dp else 0.dp).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).then(if (own) Modifier.clickable(role = Role.Button, onClickLabel = "Switch account") { app.accountsMenu() } else Modifier).padding(horizontal = if (given.isNotEmpty()) 8.dp else 0.dp).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
             if (who?.locked == true) Icon(Icons.Lock, colors.strong, Modifier.padding(end = 6.dp), 17.dp, "Private")
             Label(who?.handle ?: handle, Modifier.weight(1f, false), if (given.isEmpty()) 24 else 20, colors.strong, FontWeight.Bold, 1)
             if (who?.verified == true) Icon(Icons.Seal, colors.action, Modifier.padding(start = 6.dp), 18.dp, "Verified")
@@ -207,6 +207,7 @@ class ProfileScreen(private val given: String = "") : Screen {
 
     @Composable
     private fun MineSheet(app: App) {
+        SheetRow("Accounts", Icons.People) { app.accountsMenu() }
         SheetRow("Settings", Icons.Settings) { app.settings() }
         SheetRow("Appearance", Icons.Eye) { app.show { LookSheet(app) } }
         SheetRow("Activity", Icons.Heart) { app.activity() }

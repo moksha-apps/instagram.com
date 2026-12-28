@@ -197,6 +197,7 @@ class Actions(val session: Session, private val account: Account, private val ne
     private val begun = mutableSetOf<String>()
     /** What the website is doing for the applet right now. Anything else in the journal is left over. */
     private val running = mutableSetOf<String>()
+    val busy get() = running.isNotEmpty() || wishes.isNotEmpty() || talks.isNotEmpty() || account.pressing > 0
     /** Leftovers are looked at by one piece of work at a time, so the reader hears of each once. */
     private val tidying = Mutex()
     private val reviews = Mutex()

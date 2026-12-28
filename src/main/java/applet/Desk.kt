@@ -105,12 +105,17 @@ class Desk(private val session: Session, private val account: Account, private v
     /** Proves that the page still belongs to the person the applet shows. The page says itself who that is. */
     suspend fun prove(patience: Long = 15_000): Boolean {
         val self = account.self?.id ?: return false
+        val token = account.verifiedScope ?: return false
         return withTimeoutOrNull(patience) {
             while (true) {
-                if (try { session.verifyAccount(DESK) } catch (_: ClientFailure) { false } && viewer() == self) break
+                if (account.self?.id != self || account.verifiedScope != token) return@withTimeoutOrNull false
+                val matched = try {
+                    session.verifyAccount(DESK) && token == session.accountScope(DESK)
+                } catch (_: ClientFailure) { false }
+                if (matched && viewer() == self) break
                 delay(150)
             }
-            account.self?.id == self
+            account.self?.id == self && account.verifiedScope == token && account.proof.value != 0L
         } == true
     }
 

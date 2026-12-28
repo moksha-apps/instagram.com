@@ -1,5 +1,6 @@
 package applet
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -37,6 +38,7 @@ class MainActivity : ComponentActivity() {
         val appearance = Appearance(getSharedPreferences("appearance", MODE_PRIVATE), dark(resources.configuration))
         app = App(this, appearance, scope)
         app.picker = Picker(this)
+        receiveLink(intent)
         scope.launch(Dispatchers.IO) { Export(applicationContext).clear() }
         paint(appearance.palette())
         val root = FrameLayout(this)
@@ -67,7 +69,8 @@ class MainActivity : ComponentActivity() {
         }
         scope.launch {
             try {
-                val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE)
+                app.accounts.clean(applicationContext)
+                val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE, profile = app.accounts.handle)
                 session = opened
                 root.removeAllViews()
                 val live = app.begin(opened, floor)
@@ -80,11 +83,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveLink(intent)
+    }
+
+    private fun receiveLink(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        val url = intent.dataString ?: return
+        if (url.length <= 2048 && Site.inside(url) != null) app.incoming = url
+    }
+
     private fun dark(configuration: Configuration) = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     private fun react(live: Live, signal: SessionSignal) {
+        if (app.live !== live) return
         when (signal) {
-            is SessionSignal.Account -> if (signal.context == PRIMARY && !signal.verified) live.account.lost()
+            is SessionSignal.Account -> if (signal.context == PRIMARY && !signal.verified) {
+                app.recording?.end()
+                app.speaker.pause()
+                app.playback.stop()
+                live.account.lost()
+            }
             is SessionSignal.Website -> if (signal.context == PRIMARY) {
                 app.away = signal.visible
                 live.account.visiting = signal.visible
@@ -92,7 +113,7 @@ class MainActivity : ComponentActivity() {
                 when (live.account.phase) {
                     Phase.READY -> { live.account.cover(); if (!signal.visible) live.web.returned() }
                     Phase.STUCK -> if (!signal.visible) live.account.retry()
-                    else -> Unit
+                    Phase.SIGN_IN, Phase.STARTING -> if (!signal.visible) scope.launch { live.account.prove() }
                 }
             }
             else -> Unit

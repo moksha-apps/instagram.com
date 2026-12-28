@@ -90,6 +90,11 @@ class HomeScreen : Screen {
                 Icon(Icons.Down, colors.quiet, Modifier.padding(start = 4.dp, top = 2.dp), 18.dp)
             }
             Spacer(Modifier.weight(1f))
+            val avatar = live.account.self?.avatar.orEmpty()
+            Box(Modifier.size(48.dp).clickable(role = Role.Button, onClickLabel = "Switch account") { app.accountsMenu() }
+                .semantics { contentDescription = "Accounts" }, Alignment.Center) {
+                if (avatar.isEmpty()) Icon(Icons.Person, colors.strong) else Avatar(avatar, 28.dp)
+            }
             Tap(Icons.Create, "Create") { app.create() }
             Box(contentAlignment = Alignment.Center) {
                 val count = live.account.self?.activity ?: 0

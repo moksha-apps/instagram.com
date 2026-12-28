@@ -85,7 +85,7 @@ private val GROUPS = listOf(
     "Your account" to listOf(
         Way("Edit profile", Icons.Edit, "bio photo picture gender website links name username pronouns") { it.editProfile() },
         site("Meta Account", Icons.People, "/accounts/settings/", "accounts center password security email phone two-factor personal details delete deactivate ads payments"),
-        site("Log in to another account or log out", Icons.Person, "/accounts/settings/", "switch account log out sign out")),
+        Way("Accounts", Icons.Person, "switch add remove account log out sign out") { it.accountsMenu() }),
     "How you use Instagram" to listOf(
         Way("Saved", Icons.Bookmark, "collections") { it.shelves() },
         Way("Planned posts", Icons.Clock, "schedule scheduled later calendar reels") { it.planned() },

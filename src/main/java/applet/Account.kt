@@ -36,6 +36,8 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         private set
     private val current = MutableStateFlow(0L)
     val proof: StateFlow<Long> = current.asStateFlow()
+    var verifiedScope: String? = null
+        private set
     private var count = 0L
     private val proving = Mutex()
     private var profile: Job? = null
@@ -88,38 +90,36 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     }
 
     /** The next proof has to be a fresh one. */
-    fun doubt() { epoch++; current.value = 0 }
-
-    fun lost() {
+    fun doubt() {
         epoch++
         current.value = 0
-        if (visiting || phase != Phase.READY) return
-        if (moving == 0) scope.launch { prove() }
-        // The website moved by itself, so somebody else may be signed in. Nothing private is shown until that is known.
-        if (moving == 0 && pressing == 0) { covered = true; return }
-        // The applet moved it. A quick answer is not worth a flicker, but the wait has an end.
-        if (grace?.isActive != true) grace = scope.launch {
-            delay(if (moving > 0) 10_000 else 1_500)
-            if (current.value == 0L && !visiting && phase == Phase.READY && net.on) covered = true
-        }
+        if (phase == Phase.READY) covered = true
     }
-    private var grace: Job? = null
+
+    fun lost() {
+        if (phase != Phase.READY) { doubt(); return }
+        cover()
+        if (!visiting && moving == 0) scope.launch { prove() }
+    }
 
     /** Proves the account again and returns whether it is still the same person. */
     suspend fun prove(): Boolean = proving.withLock {
         if (current.value != 0L) return true
         // A person who was proven before is worth a longer wait than an error page over what they were reading.
-        val found = withTimeoutOrNull(if (self == null) 8_000 else 20_000) {
+        val verified = withTimeoutOrNull(if (self == null) 8_000 else 20_000) {
             while (!visiting && !stopped) {
                 val began = epoch
                 val proven = try { session.verifyAccount(PRIMARY) } catch (_: ClientFailure) { false }
-                val person = if (proven) read() else null
-                if (person != null && began == epoch) return@withTimeoutOrNull person
+                val token = if (proven) try { session.accountScope(PRIMARY) } catch (_: ClientFailure) { null } else null
+                val person = if (token != null) read() else null
+                if (person != null && token != null && began == epoch) {
+                    return@withTimeoutOrNull person to token
+                }
                 delay(120)
             }
             null
         }
-        if (found == null) {
+        if (verified == null) {
             if (phase == Phase.READY && !visiting && !stopped) {
                 // The applet's own move broke off with the connection. Nobody can sign in without one, so what is shown may stay.
                 if (!net.on && !covered) return false
@@ -128,12 +128,18 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
             }
             return false
         }
+        val (found, token) = verified
         val before = self
         if (before != null && before.id != found.id) forget()
-        if (before?.id != found.id) belongs(found.id)
+        verifiedScope = token
+        if (before?.id != found.id) {
+            belongs(verifiedScope)
+            scope.launch {
+                withTimeoutOrNull(2_000) { try { session.flushProfile() } catch (_: ClientFailure) { false } }
+            }
+        }
         self = found
         phase = Phase.READY
-        grace?.cancel()
         covered = false
         current.value = ++count
         before == null || before.id == found.id
@@ -192,6 +198,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         profile?.cancel()
         if (self != null) changed()
         self = null
+        verifiedScope = null
         covered = false
     }
 }

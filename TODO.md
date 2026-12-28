@@ -5,10 +5,12 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## 1. Identity and sign-in
 
 - [ ] Sign in for the first time.
-- [ ] Switch account.
-- [ ] Add another account.
-- [ ] Reorder accounts.
-- [ ] Sign out of or remove one account.
+- [ ] Switch from Home, the profile name or a long press on Profile. Verify Undo and restart with distinct controlled owners.
+- [ ] Add an isolated sign-in. Verify a refused profile remains locked and the original session is still available.
+- [ ] Reorder the numbered accounts, restart and check their order.
+- [ ] Verify site sign-out and deferred removal of an inactive added profile. Check cleanup after a failed browser start.
+- [ ] Resolve removal of the original unnumbered browser profile and cleanup of outstanding journal entries for removed owners.
+- [ ] Open a supported incoming link, choose another profile and verify that the destination opens only after confirming the newly verified identity.
 - [ ] Sign in again after the session ends.
 - [ ] Get the applet working after Instagram changes its pages.
 

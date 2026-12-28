@@ -57,12 +57,13 @@ class Live(app: App, val session: Session, scope: CoroutineScope, floor: android
     val desk = Desk(session, account, scope, app.net, floor)
     val feeds = Feeds(session, account, desk.proof, scope)
     val web = WebPage(session, account, scope, app.net, feeds::known)
-    val journal = Journal(session)
+    val journal = Journal(session, app.accounts.handle)
     val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.tell(text, action, run = run) }) { app.reveal(Site.post(it.code), "Post") }
 }
 
 @Stable
 class App(val context: Activity, val appearance: Appearance, val scope: CoroutineScope) {
+    val accounts = Accounts(context.getSharedPreferences("accounts", Context.MODE_PRIVATE))
     val net = Net(context)
     val images = Images(context.applicationContext, scope, net)
     val visits = Visits(scope)
@@ -71,6 +72,11 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     val speaker = Speaker(playback)
     val outbox = Outbox(this)
     lateinit var picker: Picker
+    var incoming by mutableStateOf<String?>(null)
+    fun dismissLink() {
+        incoming = null
+        context.intent.data = null
+    }
     var live by mutableStateOf<Live?>(null)
     /** The session ended. Only a new Activity can open another. */
     var ended by mutableStateOf(false)
@@ -85,7 +91,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** The reader can see the applet's window. */
     var shown by mutableStateOf(true)
     /** The applet is on screen, with nothing over it and the person proven. Only then does anything play or record. */
-    val fronted get() = shown && !away && live?.account?.phase == Phase.READY && live?.account?.covered == false
+    val fronted get() = !accounts.switching && shown && !away && live?.account?.phase == Phase.READY && live?.account?.covered == false
     /** The microphone listens for this one. It ends with the applet's time on screen, even when nothing is drawn any more. */
     var recording: Recorder? = null
     lateinit var palette: Palette
@@ -156,6 +162,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     /** Back closes the nearest layer first. False when nothing is left to close. */
     fun back(): Boolean = when {
+        accounts.switching -> true
+        incoming != null && sheet == null && question == null -> { dismissLink(); true }
         question != null -> { question = null; true }
         sheet != null -> { sheet = null; true }
         visits.top.back() -> true

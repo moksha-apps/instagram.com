@@ -51,6 +51,7 @@ class Bars : NestedScrollConnection {
     fun show() { shift = 0f }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier) {
     val edge = colors.divider
@@ -60,12 +61,14 @@ fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier) {
             val chosen = app.visits.tab == tab
             val count = if (tab == Tab.INBOX) self?.messages ?: 0 else 0
             val dot = tab == Tab.HOME && app.live?.feeds?.waiting == true
-            Column(Modifier.weight(1f).fillMaxHeight().clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { app.choose(tab) }
+            Column(Modifier.weight(1f).fillMaxHeight().combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Tab,
+                onLongClick = if (tab == Tab.ME) ({ app.accountsMenu() }) else null) { app.choose(tab) }
                 .clearAndSetSemantics {
                     selected = chosen
                     role = Role.Tab
                     contentDescription = tab.label + if (count > 0) ", $count unread" else if (dot) ", new posts" else ""
                     onClick { app.choose(tab); true }
+                    if (tab == Tab.ME) onLongClick("Switch account") { app.accountsMenu(); true }
                 }, Arrangement.Center, Alignment.CenterHorizontally) {
                 Box(contentAlignment = Alignment.Center) {
                     val tint = if (chosen) colors.action else colors.quiet
