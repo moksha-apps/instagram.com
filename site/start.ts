@@ -6,7 +6,8 @@ import { viewer } from "./identity.ts";
 import { images, readDocument, startNetwork } from "./network.ts";
 import { publishSelf } from "./self.ts";
 import { readSettings } from "./settings.ts";
-import { connect } from "./store.ts";
+import { connect, info } from "./store.ts";
+import { commentTools } from "./comment-tools.ts";
 
 export const feeds = {
   /** Whether someone is signed in, without saying who. */
@@ -65,6 +66,7 @@ export function start(page: PageRuntime) {
     publishSelf(page);
     readDocument(page);
     readSettings(page.document);
+    info("commentTools", commentTools(page.document) ?? { code: "" });
   };
   const batch = readBatch(look, 120, 400);
   const observer = new MutationObserver(() => batch.schedule());

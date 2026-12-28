@@ -107,7 +107,7 @@ export const comments: Record<string, Command<any>> = {
   /** Writes a comment. The words are read back from Instagram's own box just before Post is pressed. */
   addComment: ({ document }: CommandContext, args: Call & { text: string; post: string; to?: Named & { thread: string } }) => {
     const box = field(document);
-    if (!box) throw new Error("The comment box is not on the page");
+    if (!box || box.disabled || box.readOnly || box.getAttribute("aria-disabled") === "true") throw new Error("The comment box is unavailable");
     const { to } = args;
     const answer = () => { const found = to && row(document, to); return found ? words(found, "Reply") : null; };
     const reply = answer();
@@ -117,6 +117,8 @@ export const comments: Record<string, Command<any>> = {
     return {
       steps: [...first, { op: "fill", target: { css: "form textarea" }, value: args.text }, { op: "click", target: { css: 'form [role="button"],form button', text: "Post", exact: true } }],
       guard: (element: Element | null, completed: number) => {
+        const current = field(document);
+        if (!current || current.disabled || current.readOnly || current.getAttribute("aria-disabled") === "true") return false;
         if (completed < first.length) return !!element && answer() === element;
         // A desktop does not say whom the box answers. It puts the name in the box, which the words then replace.
         if (completed < first.length + 1) return !to || !isDesk() || !!field(document)?.value.startsWith(`@${to.handle}`);

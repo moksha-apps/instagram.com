@@ -51,12 +51,12 @@ The viewer shows progress, credits and music. It handles taps, a hold to pause a
 
 ## 6. Discussion
 
-Comments group replies under their parent and keep pinned comments first. The composer accepts text and shows a notice when comments are off. The applet displays existing GIFs. Editing options and reports open Instagram.
+Comments group replies under their parent and keep pinned comments first. A viewer limit keeps the thread readable and replaces text and reply controls with a notice. The reader recognizes English audience notices on the disabled composer or in a status message. A visible GIF button adds a shortcut to Instagram. More comment options opens the same comments page when support is unclear. Choose the reply target and GIF there. Editing options and reports also open Instagram.
 
 - [ ] Compare For you, Most recent, Verified first and Following first on loaded comments. Expand replies, change order and check pinned groups.
 - [ ] Check text comments, replies, likes, liker lists, copy, translation, deletion and owner moderation. Verify the three-pin limit with partially loaded comments.
 - [ ] Verify editing on Instagram inside and outside 15 minutes. Confirm a website action before adding editing in the applet.
-- [ ] Add GIF replies and show audience-specific restrictions when Instagram explains who can comment.
+- [ ] Check a restricted account and a post with comments off separately. Confirm Instagram’s audience text, missing or disabled GIF controls, selecting the right reply on Instagram and Back with the local draft. Native GIF search and sending remain open.
 
 ## 7. Reels and audio
 

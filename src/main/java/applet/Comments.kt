@@ -58,6 +58,14 @@ class Said(json: JSONObject, val thread: String) {
 /** What the reader wrote and Instagram has not shown yet. */
 private class Sending(val key: String, val text: String, val to: Said?) { var state by mutableStateOf(Outcome.CHANGED) }
 
+internal fun commentNotice(off: Boolean, limited: Boolean, disabled: Boolean, notice: String): String? = when {
+    off -> "Comments are turned off for this post."
+    notice.isNotBlank() -> notice
+    limited -> "Instagram limits who can comment on this post. You can still read the conversation."
+    disabled -> "Commenting is unavailable right now."
+    else -> null
+}
+
 /** The comments of a post, over the page they were opened from. */
 @Stable
 class CommentsScreen(private val post: Post) : Screen {
@@ -85,6 +93,7 @@ class CommentsScreen(private val post: Post) : Screen {
         live.feeds.forget(place.list)
         for (id in opened) live.feeds.forget("thread:$id")
         live.feeds.drop("said")
+        live.feeds.drop("commentTools")
         // The page still counts the replies it had when it was read.
         if (replied) live.web.outdate(place)
     }
@@ -119,7 +128,15 @@ class CommentsScreen(private val post: Post) : Screen {
         }
     }
 
+    private fun tools(live: Live) = live.feeds.info("commentTools").value?.takeIf { it.optString("code") == post.code }
+
+    private fun notice(live: Live): String? {
+        val tools = tools(live)
+        return commentNotice(post.noComments, post.viewerLimited, tools?.optBoolean("disabled") == true, tools?.optString("notice").orEmpty())
+    }
+
     private fun send(live: Live) {
+        if (notice(live) != null) return
         val text = field.text.trim().toString()
         if (text.isEmpty()) return
         val item = Sending("sending ${count++}", text, to)
@@ -130,6 +147,7 @@ class CommentsScreen(private val post: Post) : Screen {
     }
 
     private fun push(live: Live, item: Sending) {
+        if (notice(live) != null) return
         item.state = Outcome.CHANGED
         live.actions.scope.launch {
             val args = JSONObject().put("text", item.text).put("post", post.id)
@@ -206,7 +224,8 @@ class CommentsScreen(private val post: Post) : Screen {
         live.feeds.info("said")
         val focus = remember { FocusRequester() }
         val keys = LocalFocusManager.current
-        val reply = { comment: Said -> answer(comment); focus.requestFocus(); Unit }
+        val reason = notice(live)
+        val reply = { comment: Said -> if (notice(live) == null) { answer(comment); focus.requestFocus() }; Unit }
         val ordered by remember(listing.rows, order) {
             val comments = listing.rows.map { said(it, "") }
             val bonds = if (order == CommentOrder.FOLLOWING)
@@ -222,8 +241,8 @@ class CommentsScreen(private val post: Post) : Screen {
             }
         }
         Panel(app, this, panel, "Comments", {
-            if (!post.noComments) Bar(live, focus) { keys.clearFocus(); send(live) }
-            else Label("Comments are turned off for this post.", Modifier.padding(16.dp), 15, colors.quiet)
+            if (reason == null) Bar(app, live, focus) { keys.clearFocus(); send(live) }
+            else Label(reason, Modifier.padding(16.dp), 15, colors.quiet)
         }) {
             Ahead(live, listing, place) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
             var late by remember { mutableStateOf(false) }
@@ -265,7 +284,7 @@ class CommentsScreen(private val post: Post) : Screen {
                     listing.rows.isNotEmpty() -> foot(live, listing, place)
                     listing.problem.isNotEmpty() || late && !listing.known -> item { Blank("The comments didn’t load", problem(listing), action = "Try again") { late = false; listing.problem = ""; live.actions.scope.launch { live.web.again(place) } } }
                     !listing.known -> item { Lines(count = 5, face = 36.dp) }
-                    sending.isEmpty() -> item { Blank("No comments yet", if (post.noComments) "Comments are turned off for this post." else "Be the first to say something.") }
+                    sending.isEmpty() -> item { Blank("No comments yet", if (reason == null) "Be the first to say something." else "") }
                 }
             }
         }
@@ -324,7 +343,7 @@ class CommentsScreen(private val post: Post) : Screen {
                     if (comment.gif.isNotEmpty()) Picture(comment.gif, 320, Modifier.padding(vertical = 4.dp).size(128.dp), RoundedCornerShape(12.dp), "GIF", fit = true)
                 }
                 Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!post.noComments) Label("Reply", Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { reply(comment) }.padding(vertical = 8.dp).padding(end = 16.dp), 13, colors.quiet, FontWeight.SemiBold)
+                    if (notice(live) == null) Label("Reply", Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { reply(comment) }.padding(vertical = 8.dp).padding(end = 16.dp), 13, colors.quiet, FontWeight.SemiBold)
                     if (comment.foreign && shown) Translate(version, Modifier.padding(end = 16.dp)) { live.actions.translate(post, comment, place) }
                     if (comment.author && comment.by.id != post.author.id) { Icon(Icons.HeartFill, colors.like, size = 12.dp); Label("by ${post.author.handle}", Modifier.padding(start = 4.dp), 13, colors.quiet, lines = 1) }
                 }
@@ -340,7 +359,7 @@ class CommentsScreen(private val post: Post) : Screen {
     @Composable
     private fun Options(app: App, live: Live, comment: Said, reply: (Said) -> Unit) {
         val self = live.account.self?.id
-        if (!post.noComments) SheetRow("Reply", Icons.Reply) { app.hide(); reply(comment) }
+        if (notice(live) == null) SheetRow("Reply", Icons.Reply) { app.hide(); reply(comment) }
         if (comment.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(comment.text) }
         if (comment.likes > 0 && !app.library.counts.hideComment(comment.by.id, self)) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.hearts(post, comment) }
         if (comment.by.id == self && comment.text.isNotBlank() && withinEditWindow(comment.at * 1000, System.currentTimeMillis())) {
@@ -374,7 +393,7 @@ class CommentsScreen(private val post: Post) : Screen {
                     Outcome.DONE -> Label("now", size = 13, color = colors.quiet)
                     Outcome.UNSURE -> Label("Not confirmed. Refresh to see if it was sent.", size = 13, color = colors.quiet)
                     Outcome.FAILED -> Row {
-                        Pill("Send again") { push(live, item) }
+                        if (notice(live) == null) Pill("Send again") { push(live, item) }
                         Pill("Discard", Modifier.padding(start = 8.dp), quiet = true) { sending -= item }
                     }
                 }
@@ -384,7 +403,7 @@ class CommentsScreen(private val post: Post) : Screen {
     }
 
     @Composable
-    private fun Bar(live: Live, focus: FocusRequester, send: () -> Unit) {
+    private fun Bar(app: App, live: Live, focus: FocusRequester, send: () -> Unit) {
         val edge = colors.divider
         val ready by remember { derivedStateOf { field.text.isNotBlank() && field.text.trim().toString() != to?.let { "@${it.by.handle}" } } }
         LaunchedEffect(to) { if (to != null) runCatching { focus.requestFocus() } }
@@ -397,6 +416,22 @@ class CommentsScreen(private val post: Post) : Screen {
                 Avatar(live.account.self?.avatar.orEmpty(), 36.dp, Modifier.padding(bottom = 4.dp))
                 Box(Modifier.padding(horizontal = 8.dp).weight(1f).clip(RoundedCornerShape(12.dp)).background(colors.field).heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 10.dp), Alignment.CenterStart) {
                     Typing(field, "Add a comment", Modifier.fillMaxWidth(), 5, focus = focus)
+                }
+                if (!ready) {
+                    val gif = tools(live)?.optBoolean("gif") == true
+                    Tap(if (gif) Icons.Smile else Icons.Dots, if (gif) "GIF on Instagram" else "More comment options") {
+                        app.show {
+                            SheetTitle(if (gif) "GIF on Instagram" else "Comment options on Instagram")
+                            val target = to
+                            val hint = if (target == null) "Choose a GIF there if available." else "Find @${target.by.handle}’s comment and tap Reply there. Choose a GIF if available."
+                            Label("$hint Your text stays here.", Modifier.padding(16.dp), 15, colors.quiet)
+                            SheetRow("Open comments on Instagram", Icons.Comment) {
+                                if (app.live === live && app.fronted && app.visits.top === this@CommentsScreen && notice(live) == null)
+                                    app.reveal(place, "Comments on Instagram")
+                                else app.hide()
+                            }
+                        }
+                    }
                 }
                 Tap(Icons.ArrowUp, "Post comment", Modifier.graphicsLayer { alpha = if (ready) 1f else .35f }, colors.action) { if (ready) send() }
             }

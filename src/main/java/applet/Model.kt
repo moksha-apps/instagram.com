@@ -134,7 +134,7 @@ private val spaces = Regex("\\s+")
 data class Post(val id: String, val code: String, val kind: String, val author: Author, val at: Long, val caption: String, val shots: List<Shot>, val likes: Long, val comments: Long, val reposts: Long,
            val shares: Long, val plays: Long, val liked: Boolean, val saved: Boolean, val reposted: Boolean, val hidden: Boolean, val noComments: Boolean, val noShare: Boolean, val paid: Boolean,
            val ai: String, val pinned: Boolean, val suggested: Boolean, val edited: Boolean, val tall: Boolean, val place: String, val placeId: String, val sound: Sound?, val with: List<Author>, val invited: List<Author>,
-           val known: List<String>, val likers: List<String>, val start: Int, val offer: Offer?, val scant: Boolean = false, val captionId: String = "", val foreign: Boolean = false, val asked: Long = 0, val followedLikers: List<String> = emptyList()) {
+           val known: List<String>, val likers: List<String>, val start: Int, val offer: Offer?, val scant: Boolean = false, val captionId: String = "", val foreign: Boolean = false, val asked: Long = 0, val followedLikers: List<String> = emptyList(), val viewerLimited: Boolean = false) {
     val words: Words by lazy(LazyThreadSafetyMode.NONE) { Words.of(caption, author.handle) }
     /** The caption on one line, so two lines of a list show as many of its words as fit. */
     val brief: Words by lazy(LazyThreadSafetyMode.NONE) { Words.of(caption.take(300).replace(spaces, " "), author.handle) }
@@ -216,7 +216,7 @@ object Read {
             id = json.getString("id"), code = json.optString("code"), kind = json.optString("kind"), author = author(json.getJSONObject("user")), at = json.optLong("at") * 1000,
             caption = json.optString("caption"), shots = shots, likes = json.optLong("likes"), comments = json.optLong("comments"), reposts = json.optLong("reposts"), shares = json.optLong("shares"),
             plays = json.optLong("plays"), liked = json.optBoolean("liked"), saved = json.optBoolean("saved"), reposted = json.optBoolean("reposted"), hidden = json.optBoolean("hidden"),
-            noComments = json.optBoolean("noComments"), noShare = json.optBoolean("noShare"), paid = json.optBoolean("paid"), ai = json.optString("ai"), pinned = json.optBoolean("pinned"),
+            noComments = json.optBoolean("noComments"), viewerLimited = json.optBoolean("viewerLimited"), noShare = json.optBoolean("noShare"), paid = json.optBoolean("paid"), ai = json.optString("ai"), pinned = json.optBoolean("pinned"),
             suggested = json.optBoolean("suggested"), edited = json.optBoolean("edited"), tall = json.optBoolean("tall"),
             place = place?.optString("name").orEmpty(), placeId = place?.optString("id").orEmpty(),
             sound = sound?.let { Sound(it.optString("id"), it.optString("title"), it.optString("by"), it.optString("cover")) },
