@@ -224,24 +224,30 @@ private val Bloom = listOf(
 private val Dawn = Color(0xFFF1CEB9)
 private val Dusk = Color(0xFFEA8F61)
 private val Seed = Color(0xFF1C0B1E)
+private val Glow = Color(0xFFFFFAF4).copy(alpha = .55f)
+private val ArtHeight = 330.dp
 
-/** The full-bleed flower at the top of the welcome. It reaches under the status bar and the petals
- * overlap at a low opacity, so where they cross they deepen toward the dark middle. */
+/** The flower at the top of the welcome. A warm gradient fills the width and runs under the status
+ * bar; the nine petals are sized from the band's height, so they stay inside it and keep their
+ * proportion however wide the screen is. They overlap at a low opacity, so where they cross they
+ * deepen toward the dark middle on their own. A soft light wash sits under the top-right controls so
+ * the Accounts, Appearance and Settings glyphs stay legible over the art. */
 @Composable
 private fun Welcome() {
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Box(Modifier.fillMaxWidth().height(status + 300.dp).background(Brush.verticalGradient(listOf(Dawn, Dusk)))
+    Box(Modifier.fillMaxWidth().height(status + ArtHeight).background(Brush.verticalGradient(listOf(Dawn, Dusk)))
         .semantics { contentDescription = "Instagram" }) {
-        Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(300.dp)) {
+        Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(ArtHeight).clipToBounds()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val len = size.width * 0.46f
-            val wide = size.width * 0.17f
+            val len = size.height / 2f - 6.dp.toPx()
+            val wide = len * 0.41f
             Bloom.forEachIndexed { i, petal ->
                 rotate(i * 40f, center) {
                     drawOval(petal.copy(alpha = .72f), Offset(center.x - wide / 2f, center.y - len), Size(wide, len))
                 }
             }
-            drawCircle(Seed, size.width * 0.085f, center)
+            drawCircle(Seed, len * 0.17f, center)
+            drawRect(Brush.radialGradient(listOf(Glow, Color.Transparent), Offset(size.width - 44.dp.toPx(), 28.dp.toPx()), 160.dp.toPx()))
         }
     }
 }
