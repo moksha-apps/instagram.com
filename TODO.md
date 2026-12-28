@@ -155,6 +155,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## 14. Settings and support
 
 - [ ] Find a setting.
+- [ ] Confirm the Moksha theme on first launch. Switch to Classic Light and Classic Dark before sign-in and in Appearance, then restart after each choice.
+- [ ] Open Moksha Settings at startup, during recovery and from searchable Settings. Check which browser is active after switching and verify the separate sign-in.
 - [ ] Make your account private.
 - [ ] Choose who is in close friends.
 - [ ] Control what is suggested to you.
@@ -194,7 +196,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 - [ ] Keep loading, empty, missing, offline, expired, rate-limited and changed-site states distinct.
 - [ ] Allow failed feeds, links and media to recover independently.
-- [ ] Preserve interrupted uploads and verify uncertain writes before retrying.
+- [ ] Preserve edited media and upload drafts across process loss. Verify the last upload on Instagram before trying again.
+- [ ] Interrupt a write on each browser, reconnect, acknowledge its warning, then reopen. Confirm that acknowledgement survives a lost review reply and dispatches no new action.
 - [ ] Resolve hidden counts, activity filter access, group detail routing and destinations for notification types beyond likes.
 - [ ] Decide how multi-selection reaches carousel editing, how Back revisits crop, where deleted posts go and which accounts can schedule.
 - [ ] Show real initial engagement after publishing.
@@ -204,7 +207,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## Remaining verification
 
-- [ ] Search Settings for "debug" and open Accessibility with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
+- [ ] Search Settings for "debug" and open Moksha Settings with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
 - [ ] With test data, start a diagnostic recording. Confirm the timer and Stop control stay visible across navigation, then stop and preview the report.
 - [ ] Delete the test report and reopen the menu. Confirm the report actions disappear.
 - [ ] Inspect the app icon in the Android launcher and confirm the artwork is centered and recognizable.

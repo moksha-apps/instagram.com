@@ -5,22 +5,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-enum class Look(val label: String) { SYSTEM("Same as the phone"), LIGHT("Light"), DARK("Dark"), MOKSHA("moksha-light-theme") }
+enum class Look(val label: String) { MOKSHA("Moksha theme"), LIGHT("Classic Light"), DARK("Classic Dark") }
 
 /** The chosen theme. It belongs to this phone, not to an account, so it is known before anyone signs in. */
-class Appearance(private val store: SharedPreferences) {
-    var look by mutableStateOf(Look.entries.find { it.name == store.getString("look", null) } ?: Look.SYSTEM)
+class Appearance(private val store: SharedPreferences, night: Boolean) {
+    private val saved = store.getString("look", null)
+    var look by mutableStateOf(restoredLook(saved, night))
         private set
+
+    init { if (saved == "SYSTEM") choose(look) }
 
     fun choose(next: Look) {
         look = next
         store.edit().putString("look", next.name).apply()
     }
 
-    fun palette(night: Boolean): Palette = when (look) {
-        Look.SYSTEM -> if (night) Dark else Light
+    fun palette(): Palette = when (look) {
         Look.LIGHT -> Light
         Look.DARK -> Dark
         Look.MOKSHA -> MokshaLight
     }
+}
+
+// Migrate the old automatic setting once, keeping its current appearance.
+internal fun restoredLook(saved: String?, night: Boolean) = when (saved) {
+    "SYSTEM" -> if (night) Look.DARK else Look.LIGHT
+    else -> Look.entries.find { it.name == saved } ?: Look.MOKSHA
 }

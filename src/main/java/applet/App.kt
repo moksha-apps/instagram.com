@@ -85,7 +85,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** The reader can see the applet's window. */
     var shown by mutableStateOf(true)
     /** The applet is on screen, with nothing over it and the person proven. Only then does anything play or record. */
-    val fronted get() = shown && !away && live?.account?.covered == false
+    val fronted get() = shown && !away && live?.account?.phase == Phase.READY && live?.account?.covered == false
     /** The microphone listens for this one. It ends with the applet's time on screen, even when nothing is drawn any more. */
     var recording: Recorder? = null
     lateinit var palette: Palette
@@ -110,7 +110,10 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         // Once for each person proven here, as that person. Another account can be proven without a sign-in between, and ends the work for the last.
         scope.launch {
             snapshotFlow { live.account.self?.id.takeIf { live.account.phase == Phase.READY } }.collectLatest { owner ->
-                if (owner != null) withContext(live.actions.scope.coroutineContext.minusKey(Job)) { live.actions.recover(); warn(live) }
+                if (owner != null) withContext(live.actions.scope.coroutineContext.minusKey(Job)) {
+                    launch { live.actions.recover() }
+                    warn(live)
+                }
             }
         }
         // The connection is back. What could not be read meanwhile is asked for again.
@@ -229,6 +232,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     fun end() {
         outbox.clear()
+        sheet = null
+        question = null
+        toast = null
         live = null
         away = false
         ended = true

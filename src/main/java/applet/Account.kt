@@ -181,7 +181,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         scope.launch {
             // The page itself may never have loaded, and then asking it again would never help.
             val loaded = try { session.loadPath(PRIMARY, "/") } catch (_: ClientFailure) { false }
-            if (!prove() && (!loaded || phase == Phase.STARTING)) phase = Phase.STUCK
+            if (!prove() && phase != Phase.SIGN_IN && (!loaded || phase == Phase.STARTING)) phase = Phase.STUCK
         }
     }
 
@@ -192,5 +192,6 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         profile?.cancel()
         if (self != null) changed()
         self = null
+        covered = false
     }
 }

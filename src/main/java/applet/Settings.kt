@@ -1,6 +1,6 @@
 package applet
 
-import computer.nirvana.moksha.runtime.DebugControls
+import computer.nirvana.moksha.runtime.MokshaSettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -112,7 +112,7 @@ private val GROUPS = listOf(
         way(Settings.SENSITIVE), way(Settings.COUNTS),
         site("Subscriptions", Icons.Seal, "/accounts/subscriptions/", "creators")),
     "App and website" to listOf(way(Settings.ARCHIVE), way(Settings.MOTION),
-        Way("Accessibility", Icons.Info, "shortcuts debug diagnostics reports") { DebugControls.showSettings(it.context) },
+        Way("Moksha Settings", Icons.Settings, "accessibility shortcuts debug diagnostics reports browser webview geckoview", "Browser and diagnostics on this phone") { MokshaSettings.show(it.context) },
         site("Language", Icons.Globe, "/language/preferences/"),
         site("Professional account", Icons.Star, "/accounts/convert_to_professional_account/", "creator business account type switch"),
         site("Supervision for teens", Icons.Shield, "/accounts/supervision/?supervision_entrypoint=main_settings_screen", "parents family center"),

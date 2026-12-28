@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import computer.nirvana.moksha.client.ClientFailure
@@ -14,6 +15,7 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import android.os.SystemClock
@@ -197,6 +199,23 @@ class Actions(val session: Session, private val account: Account, private val ne
     private val running = mutableSetOf<String>()
     /** Leftovers are looked at by one piece of work at a time, so the reader hears of each once. */
     private val tidying = Mutex()
+    private val reviews = Mutex()
+    private val unresolved = mutableStateListOf<Submission>()
+    val pending get() = unresolved.firstOrNull()
+
+    /** Acknowledging a warning permits a new gesture. It never repeats the old one. */
+    fun acknowledge(identity: Submission) {
+        scope.launch {
+            val owner = owner() ?: return@launch
+            tidying.withLock {
+                if (pending != identity || !proven(owner, PRIMARY)) return@withLock
+                if (journal.review(owner, identity, false)) {
+                    unresolved.remove(identity)
+                    finishReview(owner, identity, false)
+                } else tell("Couldn’t record your choice. Try again.", null) {}
+            }
+        }
+    }
 
     init { desk.opened = { owner()?.let { tidy(it, DESK) } } }
 
@@ -247,21 +266,20 @@ class Actions(val session: Session, private val account: Account, private val ne
                 BLOCKED, FULL -> Outcome.FAILED
                 else -> Outcome.UNSURE
             }
-            // Whoever asked for it tells the reader now, so it is not news after a restart.
-            if (reviewed(identity)) journal.close(owner, identity) else if (outcome == Outcome.UNSURE) journal.mention(owner, identity)
+            if (outcome == Outcome.DONE) review(owner, identity, false)
+            else reconcile(owner, Journal.Left(identity, false, false))
             return outcome
         } finally { running -= identity.submissionId }
     }
 
-    /** Runs [send], and once more when older leftovers held it back and could be cleared. A write held back sends nothing. */
+    /** A conflict may be an earlier delivery. Check it without issuing the input again. */
     private suspend fun cleanly(owner: String, identity: Submission, send: suspend () -> String): String {
         val status = send()
-        val clear = when (status) {
-            BLOCKED -> cleared(owner, identity) ?: return "uncertain"
-            FULL -> { tidy(owner, identity.context); true }
-            else -> return status
+        if (status == BLOCKED || status == FULL) {
+            tidy(owner, identity.context)
+            if (status == BLOCKED) return "uncertain"
         }
-        return if (clear) send() else status
+        return status
     }
 
     private suspend fun answer(identity: Submission, args: JSONObject): String =
@@ -274,51 +292,49 @@ class Actions(val session: Session, private val account: Account, private val ne
         else -> "uncertain"
     }
 
-    /**
-     * Clears what is left of older writes for the target of [next], such as one the applet was closed in the middle of.
-     * False when there was none. Null when one may have reached Instagram and the reader does not know yet: they have to look first.
-     */
-    private suspend fun cleared(owner: String, next: Submission): Boolean? = tidying.withLock {
-        val old = journal.left(owner).filter { with(it.identity) { context == next.context && command == next.command && target == next.target && submissionId !in running } }
-        var news = false
-        for (one in old) {
-            if (one.matters && !ended(one.identity)) { news = true; journal.mention(owner, one.identity) }
-            if (reviewed(one.identity)) journal.close(owner, one.identity, one.quiet)
+    private fun proven(owner: String, context: String) =
+        account.self?.id == owner && account.proof.value != 0L &&
+            (context == PRIMARY || context == DESK && desk.proof.value != 0L)
+
+    private suspend fun tidy(owner: String, context: String) = tidying.withLock {
+        if (!proven(owner, context)) return@withLock
+        for (one in journal.left(owner)) {
+            if (one.identity.context != context || one.identity.submissionId in running) continue
+            reconcile(owner, one)
         }
-        if (news) null else old.isNotEmpty()
     }
 
-    /** Whether Instagram is known to have answered [identity], or it never began. */
-    private suspend fun ended(identity: Submission): Boolean =
-        try { session.lookup(identity)?.status.let { it == null || it in ENDED } } catch (failure: ClientFailure) { failure.code == FailureCode.conflict }
-
-    /** Clears every leftover of one page, which has to be open and proven. The reader is told once of those that ended unknown. */
-    private suspend fun tidy(owner: String, context: String) {
-        var unknown = 0
-        tidying.withLock {
-            for (one in journal.left(owner)) {
-                val identity = one.identity
-                if (identity.context != context || identity.submissionId in running) continue
-                if (one.matters && !ended(identity) && journal.mention(owner, identity)) unknown++
-                if (reviewed(identity)) journal.close(owner, identity, one.quiet)
-            }
+    private suspend fun reconcile(owner: String, one: Journal.Left) {
+        val identity = one.identity
+        if (!proven(owner, identity.context)) return
+        if (one.reviewing) return finishReview(owner, identity, one.quiet)
+        val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) { return }
+        if (!proven(owner, identity.context)) return
+        when (receiptStep(status, one.quiet)) {
+            ReceiptStep.REMOVE -> journal.close(owner, identity, one.quiet)
+            ReceiptStep.WAIT -> Unit
+            ReceiptStep.ASK -> if (identity !in unresolved) unresolved.add(identity)
+            ReceiptStep.REVIEW -> review(owner, identity, one.quiet)
         }
-        if (unknown > 0) tell("Your last action was not confirmed by Instagram", null) {}
     }
 
-    /** Clears a finished write, which would otherwise hold back the next one for its target. While Instagram moves its page, the account has to be proven again first. */
-    private suspend fun reviewed(identity: Submission): Boolean {
-        repeat(10) {
-            // One that was refused before it began left nothing to clear.
-            if (runCatching { session.markReviewed(identity) }.isSuccess || runCatching { session.lookup(identity) }.let { it.isSuccess && it.getOrNull() == null }) return true
-            delay(100)
+    private suspend fun review(owner: String, identity: Submission, quiet: Boolean) {
+        if (proven(owner, identity.context) && journal.review(owner, identity, quiet)) {
+            finishReview(owner, identity, quiet)
         }
-        return false
+    }
+
+    private suspend fun finishReview(owner: String, identity: Submission, quiet: Boolean) {
+        reviews.withLock {
+            if (!proven(owner, identity.context)) return
+            try { session.markReviewed(identity) } catch (_: ClientFailure) { return }
+            journal.close(owner, identity, quiet)
+        }
     }
 
     /** Runs one [view], and gives it up when nobody waits for it any more. */
     private suspend fun read(identity: Submission, args: JSONObject): String {
-        val action = session.perform(identity, args, Json)
+        val action = try { session.perform(identity, args, Json) } catch (failure: ClientFailure) { return ending(identity, failure) }
         return try { action.await().status }
         catch (failure: ClientFailure) { ending(identity, failure) }
         catch (left: CancellationException) { withContext(NonCancellable) { withTimeoutOrNull(1_000) { runCatching { action.cancel(); action.await() } } }; throw left }
@@ -333,10 +349,13 @@ class Actions(val session: Session, private val account: Account, private val ne
         if (!journal.open(owner, identity, quiet = true)) { running -= identity.submissionId; return false }
         args.put("owner", owner)
         var status = "cancelled"
-        try { status = cleanly(owner, identity) { read(identity, args) } }
+        try {
+            if (owner() != owner) return false
+            status = cleanly(owner, identity) { read(identity, args) }
+        }
         finally {
             // Moksha keeps every result until it is cleared, and takes no more commands when too many are left.
-            val clearing = base.launch { try { if (reviewed(identity)) journal.close(owner, identity, quiet = true) } finally { running -= identity.submissionId } }
+            val clearing = base.launch { try { reconcile(owner, Journal.Left(identity, false, true)) } finally { running -= identity.submissionId } }
             if (status != "confirmed") withContext(NonCancellable) { clearing.join() }
         }
         return status == "confirmed"
@@ -401,23 +420,13 @@ class Actions(val session: Session, private val account: Account, private val ne
         web.renew(place)
     }
 
-    /** After a restart: writes that never got an answer here are looked up once, and only an unknown one is mentioned. */
-    fun recover() {
-        val owner = account.self?.id ?: return
-        scope.launch {
-            tidy(owner, PRIMARY)
-            // The desktop page is closed now, so nobody can say how something sent from it ended. It is cleared when that page is next open.
-            val sent = journal.left(owner).filter { it.identity.context == DESK && it.matters && it.identity.submissionId !in running }
-            if (sent.count { journal.mention(owner, it.identity) } > 0) tell("Your last action was not confirmed by Instagram", null) {}
-        }
+    /** Watch every new proof, including one restored after a browser interruption. */
+    suspend fun recover() {
+        val owner = owner() ?: return
+        account.proof.filter { it != 0L }.collect { tidy(owner, PRIMARY) }
     }
 
     private companion object {
-        /** What the desktop page does that lasts. Its other commands only fill in a form, and a new post has its own note in the journal. */
-        val LASTING = setOf("deskChat", "deskFileSend", "deskTile", "postDone", "shelfDone", "shelfRename", "shelfDelete", "planSave", "planNow", "planDelete")
-        /** The reader has to hear of this one if it ended unknown. */
-        val Journal.Left.matters get() = !told && (identity.context != DESK || identity.command in LASTING)
-        val ENDED = setOf("confirmed", "rejected", "cancelled")
         /** An older command for the same target is in the way, and nothing was sent. */
         const val BLOCKED = "blocked"
         /** Moksha keeps no more results until some are cleared, and nothing was sent. */
@@ -429,6 +438,8 @@ class Actions(val session: Session, private val account: Account, private val ne
         works?.cancel()
         works = null
         wishes.clear()
+        unresolved.clear()
+        talks.clear()
         // What was on its way is given up, so the next proof of the same person has to find it and warn.
         begun.clear()
     }

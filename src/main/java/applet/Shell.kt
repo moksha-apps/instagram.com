@@ -1,5 +1,6 @@
 package applet
 
+import computer.nirvana.moksha.runtime.MokshaSettings
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -36,6 +37,15 @@ fun Shell(app: App, reconnect: () -> Unit) {
                 Pill("Open Instagram", Modifier.padding(start = 24.dp), quiet = true, height = 44.dp) { app.signIn() }
             }
             else -> Signed(app, live)
+        }
+        if (!app.away && (live?.account?.phase != Phase.READY || live.account.covered)) {
+            Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 8.dp)) {
+                if (live?.account?.self == null) {
+                    Tap(Icons.Moon, "Appearance") { app.show { LookSheet(app) } }
+                }
+                Tap(Icons.Settings, "Moksha Settings") { MokshaSettings.show(app.context) }
+            }
+            if (live?.account?.self == null) SheetHost(app)
         }
         if (live?.account?.covered != true) ToastHost(app)
     }
@@ -79,6 +89,22 @@ private fun Signed(app: App, live: Live) {
         val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         if (!visits.top.bare && !visits.top.tall) Spacer(Modifier.fillMaxWidth().height(status).background(colors.page))
         if (!visits.top.bare) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { Themed(if (visits.top.dark) colors.night else colors) { Column { Departing(app); if (!app.net.on) Offline(); BottomBar(app, live.account.self) } } }
+        if (!covered && app.fronted) live.actions.pending?.let { pending ->
+            val task = when (pending.command) {
+                "share", "sendMessage", "sendMedia", "deskFileSend", "deskTile" -> "message"
+                "storyShare" -> "story"
+                "deskShare" -> "post"
+                "setLiked" -> "like"
+                else -> "change"
+            }
+            Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
+                .padding(bottom = if (visits.top.bare) 56.dp else DockHeight)
+                .fillMaxWidth().background(colors.card).padding(12.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+                Label("Instagram didn’t confirm your $task. Check it before trying again.", Modifier.weight(1f), 14)
+                Pill("Reviewed") { live.actions.acknowledge(pending) }
+            }
+        }
         SheetHost(app)
         AskHost(app)
         }
@@ -134,9 +160,16 @@ private fun Opening() = Column(Modifier.statusBarsPadding()) {
 }
 
 @Composable
-private fun SignIn(app: App) = Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), Arrangement.Center) {
-    Icon(Icons.Shield, colors.action, size = 44.dp)
-    Label("Sign in to Instagram", Modifier.padding(top = 20.dp).semantics { heading() }, 28, colors.strong, FontWeight.Bold, height = 34f)
-    Label("You sign in on Instagram’s own website. This app never sees your password.", Modifier.padding(top = 8.dp), 16, colors.quiet, height = 23f)
-    Pill("Continue", Modifier.padding(top = 28.dp).fillMaxWidth(), height = 52.dp, wide = true) { app.signIn() }
+private fun SignIn(app: App) = Column(Modifier.fillMaxSize().systemBarsPadding().padding(top = 48.dp)) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 28.dp)) {
+        Icon(Icons.Photo, colors.action, size = 52.dp)
+        Label("MOKSHA  ·  INSTAGRAM.COM", Modifier.padding(top = 28.dp), 12, colors.danger, FontWeight.Medium)
+        Label("Pictures from people,", Modifier.padding(top = 14.dp).semantics { heading() }, 32, colors.strong, FontWeight.Bold, height = 36f)
+        Label("at your own pace.", size = 32, color = colors.action, weight = FontWeight.Bold, height = 36f)
+        Label("You sign in on instagram.com itself. Your password goes only to Instagram and the session stays on this phone.", Modifier.padding(top = 16.dp), 16, colors.text, height = 23f)
+    }
+    Divider()
+    Box(Modifier.background(colors.card).padding(16.dp)) {
+        Pill("Sign in on instagram.com", Modifier.fillMaxWidth(), height = 52.dp, wide = true) { app.signIn() }
+    }
 }

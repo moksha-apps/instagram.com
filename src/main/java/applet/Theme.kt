@@ -36,24 +36,24 @@ class Palette(
 }
 
 val Light = Palette(
-    dark = false, page = Color(0xfff8f9fc), card = Color(0xffffffff), field = Color(0xffeceaf9), text = Color(0xff171a24), strong = Color(0xff171a24), quiet = Color(0xff535969),
-    divider = Color(0xffdadce7), action = Color(0xff4537a8), onAction = Color(0xfff8f9fc), danger = Color(0xffa02538), mark = Color(0xffffe08a), onMark = Color(0xff171a24),
+    dark = false, page = Color(0xffffffff), card = Color(0xfff5f5f5), field = Color(0xffefefef), text = Color(0xff191c1b), strong = Color(0xff101010), quiet = Color(0xff555555),
+    divider = Color(0xffdbdbdb), action = Color(0xff174ea6), onAction = Color(0xffffffff), danger = Color(0xffa02020), mark = Color(0xffc52b47), onMark = Color(0xffffffff),
 )
 
 val Dark = Palette(
-    dark = true, page = Color(0xff10131b), card = Color(0xff1c2030), field = Color(0xff292e43), text = Color(0xfff7f8ff), strong = Color(0xfff7f8ff), quiet = Color(0xffb9c1d8),
-    divider = Color(0xff393e50), action = Color(0xffb6acff), onAction = Color(0xff10131b), danger = Color(0xffff98a6), mark = Color(0xffffe08a), onMark = Color(0xff10131b),
+    dark = true, page = Color(0xff121212), card = Color(0xff202124), field = Color(0xff303134), text = Color(0xfff5f5f5), strong = Color(0xffffffff), quiet = Color(0xffc4c7c5),
+    divider = Color(0xff454746), action = Color(0xffa8c7fa), onAction = Color(0xff062e6f), danger = Color(0xffffb4ab), mark = Color(0xffff98a6), onMark = Color(0xff161616),
 )
 
-/** Moksha's own light theme: warm paper, maroon words, orange actions and gold for what is new. */
+/** Moksha's own light theme: white pages, warm sheets and wine controls. */
 val MokshaLight = Palette(
-    dark = false, page = Color(0xfffdf6e3), card = Color(0xfffffbf0), field = Color(0xffeee8d5), text = Color(0xff4e1430), strong = Color(0xff4e1430), quiet = Color(0xff695244),
-    divider = Color(0xffe0d9c3), action = Color(0xffa43a0b), onAction = Color(0xfffdf6e3), danger = Color(0xff971e37), mark = Color(0xfff7ce58), onMark = Color(0xff4e1430),
+    dark = false, page = Color(0xffffffff), card = Color(0xfffbf7ef), field = Color(0xfff1e8da), text = Color(0xff1e1419), strong = Color(0xff22100c), quiet = Color(0xff65585e),
+    divider = Color(0xffe8e3e5), action = Color(0xff5e1a14), onAction = Color(0xffffffff), danger = Color(0xffa0322f), mark = Color(0xffa0322f), onMark = Color(0xffffffff),
 )
 
 /** The same warmth for what is always dark: reels, stories and the viewer. */
 private val MokshaNight = Palette(
-    dark = true, page = Color(0xff1a0f10), card = Color(0xff2a191a), field = Color(0xff3b2627), text = Color(0xfffdf6e3), strong = Color(0xfffdf6e3), quiet = Color(0xffd3c0ad),
+    dark = true, page = Color(0xff231a1d), card = Color(0xff2a191a), field = Color(0xff3b2627), text = Color(0xfffdf6e3), strong = Color(0xfffdf6e3), quiet = Color(0xffd3c0ad),
     divider = Color(0xff4b3434), action = Color(0xffffa45c), onAction = Color(0xff2b0f0a), danger = Color(0xffff98a6), mark = Color(0xfff7ce58), onMark = Color(0xff4e1430),
 )
 

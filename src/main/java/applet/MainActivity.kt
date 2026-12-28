@@ -27,7 +27,6 @@ class MainActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.Main + pace)
     private lateinit var app: App
     private var session: Session? = null
-    private var night by mutableStateOf(false)
     /** The applet's view fills the window, so nothing shows the window's own background. */
     private var filled = false
         set(value) { field = value; back() }
@@ -35,12 +34,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DebugControls.install(this)
-        val appearance = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
-        night = dark(resources.configuration)
+        val appearance = Appearance(getSharedPreferences("appearance", MODE_PRIVATE), dark(resources.configuration))
         app = App(this, appearance, scope)
         app.picker = Picker(this)
         scope.launch(Dispatchers.IO) { Export(applicationContext).clear() }
-        paint(appearance.palette(night))
+        paint(appearance.palette())
         val root = FrameLayout(this)
         // The desktop page lies under everything, where it is laid out and never seen.
         val floor = FrameLayout(this)
@@ -49,7 +47,7 @@ class MainActivity : ComponentActivity() {
             // Opening the session moves this view. Its pages must survive that.
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
-                val palette = appearance.palette(night)
+                val palette = appearance.palette()
                 val dark = app.visits.run { top.dark || top.clear && stack.getOrNull(stack.lastIndex - 1)?.dark == true } && app.live?.account?.phase == Phase.READY && !app.away
                 // Its own opaque background is the only one the graphics chip has to paint.
                 SideEffect { setBackgroundColor(palette.page.argb()) }
@@ -80,12 +78,6 @@ class MainActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { ended() }
         }
-    }
-
-    /** The activity is kept through every change of the phone's settings, so nothing opened or written is lost. */
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        night = dark(newConfig)
     }
 
     private fun dark(configuration: Configuration) = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES

@@ -82,7 +82,10 @@ fun App.link(address: String) {
         inside == null -> {
             val session = live?.session ?: return
             if (!address.startsWith("https://")) return tell("This link can’t be opened")
-            scope.launch { try { session.openLink(PRIMARY, address, website("")) } catch (_: ClientFailure) { tell("Couldn’t open the link") } }
+            live?.actions?.scope?.launch {
+                val opened = try { session.openLink(PRIMARY, address, website("")) } catch (_: ClientFailure) { false }
+                if (!opened) tell("This browser couldn’t open the link", "Copy link") { copy(address) }
+            }
         }
         inside.list.startsWith("info whole:") -> open(PostScreen(inside.list.substringAfter(':'), null))
         inside.list.startsWith("chat:") -> open(ChatScreen(inside.list.substringAfter(':'), null))

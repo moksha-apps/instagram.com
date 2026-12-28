@@ -53,6 +53,7 @@ class Desk(private val session: Session, private val account: Account, private v
             val there = net.on && enter() && (!anew && (keep && at == place || !used && place == Site.editProfile) || fresh(place))
             at = null
             if (!there) return@withLock null
+            if (account.proof.value == 0L || account.covered) return@withLock null
             used = true
             stays = keep
             opened()
@@ -82,6 +83,8 @@ class Desk(private val session: Session, private val account: Account, private v
                     }
                 }
             } catch (_: ClientFailure) { }
+            proven.value = 0
+            state.value = JSONObject()
             delay(400)
             while (!prove()) delay(1_000)
         }
@@ -126,7 +129,11 @@ class Desk(private val session: Session, private val account: Account, private v
             session.mount(DESK, floor, View(floor.context), android.graphics.Color.BLACK, SiteOptions(desktop = DesktopPage())) { }
             open = true
         } catch (_: ClientFailure) { return false }
-        return prove().also { if (it) { if (watch?.isActive != true) watch = scope.launch { follow() } } else leave() }
+        return prove().also { matched ->
+            if (matched) {
+                if (watch?.isActive != true) watch = scope.launch(start = CoroutineStart.UNDISPATCHED) { follow() }
+            } else leave()
+        }
     }
 
     private suspend fun leave() {
