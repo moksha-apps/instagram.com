@@ -47,6 +47,7 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
 
     private fun share() {
         val now = sending ?: return
+        if (now.asked || !app.fronted || app.visits.top !== this) return
         if (draft.at?.let { it < soonest() } == true) return app.tell("That time is too close now. Choose a later one.")
         now.share()
         // The editor below is done too. Going back from here leads to where the reader started.

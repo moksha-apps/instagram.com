@@ -59,6 +59,7 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
 
     /** Also starts over after a failure. */
     fun start() {
+        if (job?.isActive == true || stage == Stage.DONE || stage == Stage.UNSURE) return
         problem = ""
         progress = 0f
         stage = Stage.PREPARING
@@ -193,14 +194,23 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         stage = Stage.SHARING
         val sent = live.web.compose {
             live.feeds.drop(SENT)
-            val self = live.account.self?.id
-            val since = System.currentTimeMillis()
+            val self = live.account.self?.id ?: return@compose false
             val handle = lent.give(PRIMARY, listOf(file)).single()
             // Instagram moves to an address of its own here, so this step never hears how it ended. The next one finds out.
             if (live.actions.submit("storyAttach", "story $self", JSONObject().put("files", JSONArray(listOf(handle)))) == Outcome.FAILED || !live.account.prove()) return@compose false
             pressed = live.actions.pledge(draft.name) ?: return@compose false
-            if (live.actions.submit("storyShare", "story $self", JSONObject().put("ai", draft.ai)) == Outcome.FAILED) { redeem(); return@compose false }
-            withTimeoutOrNull(60_000) { snapshotFlow { live.feeds.info(SENT).value }.first { it != null && it.optLong("at") >= since } }?.optBoolean("ok")
+            val ask = pressed
+            val args = JSONObject().put("ai", draft.ai).put("ask", ask)
+            val result = live.actions.submit("storyShare", "story $self", args, lateAnswer = {
+                withTimeoutOrNull(60_000) {
+                    snapshotFlow { live.feeds.info(SENT).value }.first { it?.optString("ask") == ask }?.opt("ok") as? Boolean
+                }
+            })
+            when (result) {
+                Outcome.DONE -> true
+                Outcome.FAILED -> false
+                else -> null
+            }
         }
         if (sent == null && pressed.isNotEmpty()) return unsure()
         redeem()

@@ -412,6 +412,7 @@ private fun StorySheet(app: App, draft: Draft) {
     Label("People can see it for a day. A recovery copy stays on this phone until Instagram confirms your upload.", Modifier.padding(horizontal = 16.dp), 15, colors.quiet)
     Toggle("Label as made with AI", "", draft.ai) { draft.ai = it }
     Pill("Share", Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(), height = 48.dp, wide = true) {
+        if (!app.fronted || app.outbox.current != null || (app.visits.top as? EditScreen)?.draft !== draft) return@Pill
         app.hide()
         app.outbox.begin(live, draft).share()
         app.visits.pop()

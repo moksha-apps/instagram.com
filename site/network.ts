@@ -39,6 +39,7 @@ function read(response: NetResponse) {
   try { whole = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
   // An error can still hold a result, and then it is no clear no.
   const proven = settle(name, variables, response, whole);
+  if (url.pathname.startsWith("/rupload_igphoto/")) return;
   const reply = response.status === 200 ? whole : null;
   asked.denied = denies(reply);
   if (/Mutation$/.test(name)) {
@@ -68,9 +69,11 @@ export function startNetwork(page: PageRuntime) {
     const id = uploaded(response);
     if (id) info("attached", { id, at: Date.now() });
   });
-  page.net.tap(["/graphql", "/api/v1/"], response => {
+  const observe = (response: NetResponse) => {
     try { dated(response.sentAt, () => read(response)); } catch { console.warn("Instagram: an answer did not read"); }
-  }, { requestBody: true });
+  };
+  page.net.tap(["/rupload_igphoto/"], observe);
+  page.net.tap(["/graphql", "/api/v1/"], observe, { requestBody: true });
   page.net.tap(["/ajax/route-definition/"], response => {
     try { dated(response.sentAt, () => moved(response)); } catch { console.warn("Instagram: a page did not read"); }
   }, { requestBody: true });

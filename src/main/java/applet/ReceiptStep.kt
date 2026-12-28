@@ -9,3 +9,15 @@ internal fun receiptStep(status: String?, quiet: Boolean): ReceiptStep = when (s
     "uncertain" -> if (quiet) ReceiptStep.REVIEW else ReceiptStep.ASK
     else -> ReceiptStep.WAIT
 }
+
+/** A late site answer can resolve an uncertain receipt, never an in-flight one. */
+internal fun lateOutcome(status: String?, accepted: Boolean?): Outcome = when (status) {
+    "confirmed" -> if (accepted == false) Outcome.UNSURE else Outcome.DONE
+    "cancelled", "rejected" -> if (accepted == true) Outcome.UNSURE else Outcome.FAILED
+    "uncertain" -> when (accepted) {
+        true -> Outcome.DONE
+        false -> Outcome.FAILED
+        null -> Outcome.UNSURE
+    }
+    else -> Outcome.UNSURE
+}

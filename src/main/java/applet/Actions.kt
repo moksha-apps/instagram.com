@@ -238,7 +238,10 @@ class Actions(val session: Session, private val account: Account, private val ne
      * comes back, with nothing sent, when an older write for the same target ended unknown and the reader has not heard of it.
      * After [Outcome.FAILED] nothing was sent either, and [refused] also stops retries for cancelled or rejected commands.
      */
-    suspend fun submit(command: String, target: String, args: JSONObject, context: String = PRIMARY, patience: Long = 0, refused: () -> Unit = {}): Outcome {
+    suspend fun submit(
+        command: String, target: String, args: JSONObject, context: String = PRIMARY, patience: Long = 0,
+        lateAnswer: (suspend () -> Boolean?)? = null, refused: () -> Unit = {}
+    ): Outcome {
         val paired = requiresOwnerPair(command, context)
         // Desktop commands already run inside Desk.use. A mobile send can outlive
         // the share sheet or start on a story without a desktop page open.
@@ -254,7 +257,7 @@ class Actions(val session: Session, private val account: Account, private val ne
             val end = SystemClock.elapsedRealtime() + patience
             while (true) {
                 if (proof?.current(account.proof.value, desk.proof.value) == false) return Outcome.FAILED
-                val outcome = attempt(command, target, args, context, proof, refused)
+                val outcome = attempt(command, target, args, context, proof, lateAnswer, refused)
                 // Only missing evidence before dispatch can be checked again.
                 if (outcome != null || (if (context == PRIMARY) !web.filling else SystemClock.elapsedRealtime() > end)) return outcome ?: Outcome.FAILED
                 delay(400)
@@ -265,7 +268,10 @@ class Actions(val session: Session, private val account: Account, private val ne
     }
 
     /** Null only before creating a submission, while the page is loading. */
-    private suspend fun attempt(command: String, target: String, args: JSONObject, context: String, proof: OwnerProof?, refused: () -> Unit): Outcome? {
+    private suspend fun attempt(
+        command: String, target: String, args: JSONObject, context: String, proof: OwnerProof?,
+        lateAnswer: (suspend () -> Boolean?)?, refused: () -> Unit
+    ): Outcome? {
         // Without a connection a press would only leave everyone guessing.
         if (!net.on) return Outcome.FAILED
         val owner = owner() ?: return Outcome.FAILED
@@ -284,6 +290,19 @@ class Actions(val session: Session, private val account: Account, private val ne
                 "cancelled", "rejected" -> { refused(); Outcome.FAILED }
                 BLOCKED, FULL -> Outcome.FAILED
                 else -> Outcome.UNSURE
+            }
+            // A slow upload can finish after the page command times out.
+            // Keep this submission in flight until its own answer arrives.
+            if (outcome == Outcome.UNSURE && lateAnswer != null && proof != null) {
+                val accepted = lateAnswer()
+                if (owner() == owner && proof.current(account.proof.value, desk.proof.value)) {
+                    val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) { null }
+                    val result = lateOutcome(status, accepted)
+                    if (result != Outcome.UNSURE && owner() == owner && proof.current(account.proof.value, desk.proof.value)) {
+                        review(owner, identity, false)
+                        return result
+                    }
+                }
             }
             if (outcome == Outcome.DONE) review(owner, identity, false)
             else reconcile(owner, Journal.Left(identity, false, false))

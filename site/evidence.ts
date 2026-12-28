@@ -11,7 +11,7 @@ export interface Attempt {
   attemptId: string;
   /** The question that makes the change, by name, and whether its variables are the ones asked for. */
   question: RegExp;
-  names: (variables: Json, response: NetResponse) => boolean;
+  names: (variables: Json, response: NetResponse, reply: Json | null) => boolean;
   /** Whether the answer says that this very change was made. See `became` and `made`. */
   proof: (reply: Json) => boolean;
   /** For a press that makes several changes: told how each went, and says how all of them did once the last is known. */
@@ -85,7 +85,7 @@ export const refusal = (response: NetResponse, reply: Json | null) =>
 /** Records an answer only when it names the same thing and was sent after the press. Returns whether it proves that the change was made. */
 export function settle(name: string, variables: Json, response: NetResponse, reply: Json | null): boolean {
   const attempt = active;
-  if (!attempt || !attempt.question.test(name || response.url) || !attempt.names(variables, response)) return false;
+  if (!attempt || !attempt.question.test(name || response.url) || !attempt.names(variables, response, reply)) return false;
   if (response.sentAt !== undefined && response.sentAt < attempt.startedAt - 50) return false;
   const refused = refusal(response, reply);
   const proven = !refused && !failed(reply) && response.status === 200 && !!reply && !denies(reply) && attempt.proof(reply);

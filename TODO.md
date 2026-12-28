@@ -43,7 +43,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## 4. Reading outside links
 
-- [ ] Read a linked page and keep the post in reach.
+- [ ] Open an article in WebView. Use Reader view, resize text and check that Back restores the original article, then the source post at its previous position. Test PDF handoff cancellation.
+- [ ] Keep the post in reach while reading a linked page.
 - [ ] Like or comment without leaving the page.
 
 ## 5. Stories and highlights
@@ -200,7 +201,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 - [ ] Keep loading, empty, missing, offline, expired, rate-limited and changed-site states distinct.
 - [ ] Allow failed feeds, links and media to recover independently.
-- [ ] Interrupt a post and a story after pressing Share. Check the recovery copy, confirm Instagram’s result before trying again, and verify that only the confirmed revision is retired. Test full storage and a lost picker grant.
+- [ ] Interrupt a post and a story after pressing Share. Verify one press per gesture and a matching upload ID and published media ID before confirming a story. Check the recovery copy, confirm Instagram’s result before trying again, and verify that only the confirmed revision is retired. Test full storage and a lost picker grant.
 - [ ] Interrupt a write on each browser, reconnect, acknowledge its warning, then reopen. Confirm that acknowledgement survives a lost review reply and dispatches no new action.
 - [ ] Resolve hidden counts and native group details. Confirm unknown events return to Instagram Activity.
 - [ ] Decide how multi-selection reaches carousel editing, how Back revisits crop, where deleted posts go and which accounts can schedule.
@@ -214,6 +215,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [x] ✅ On a Samsung phone, reach the signed-out welcome screen and Instagram login form. Confirm the Appearance radio selection changes to Classic Dark, Classic Light and back to Moksha.
 - [ ] Check welcome, Accounts, Appearance and Moksha Settings after restart on the latest build. Investigate the earlier emulator WebView graphics exit separately before comparing launch times.
 
+- [x] ✅ Test story publication with synthetic replies on the host. Confirm that a press alone, processing, mismatched account or upload IDs and late replies to an earlier request leave the result unknown. Check explicit refusal and success separately.
 - [x] ✅ Test Direct command coverage, partial shares and uncertain replies on the host. Compare the Dev APK Reader script with the platform source.
 - [x] ✅ Test missing and mismatched account scopes and viewer IDs. Verify that replacing either proof invalidates a previously matched pair on the host.
 - [x] ✅ Test alert opt-in, event selection, quiet hours, pause expiry and the 30-day suggestion boundary on the host.
