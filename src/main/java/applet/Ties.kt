@@ -47,7 +47,8 @@ suspend fun Actions.panel(word: String, who: Author, args: JSONObject?): Int {
 }
 
 /** Sets one of them on the person's own profile, wherever the reader is. */
-fun Actions.tie(who: Author, tie: Tie, on: Boolean) {
+/** [said] tells about a changed favorite, where no button shows it. */
+fun Actions.tie(who: Author, tie: Tie, on: Boolean, said: Boolean = false) {
     val bond = feeds.bond(who)
     if (tie == Tie.FAVORITE && on && !bond.favorite && feeds.knownFavorites >= 50)
         return tell("Remove someone from your 50 favorites before adding another.", null) {}
@@ -71,8 +72,8 @@ fun Actions.tie(who: Author, tie: Tie, on: Boolean) {
             result
         } ?: Outcome.FAILED
     }, done = { result ->
-        val said = when (tie) { Tie.RESTRICT -> if (on) "Restricted" else "No longer restricted"; Tie.BLOCK -> if (on) "Blocked ${who.handle}" else "Unblocked ${who.handle}"; else -> "" }
-        if (result == Outcome.DONE && said.isNotEmpty()) tell(said, null) {}
+        val words = when (tie) { Tie.RESTRICT -> if (on) "Restricted" else "No longer restricted"; Tie.BLOCK -> if (on) "Blocked ${who.handle}" else "Unblocked ${who.handle}"; Tie.FAVORITE -> if (!said) "" else if (on) "Added ${who.handle} to favorites" else "Removed ${who.handle} from favorites"; else -> "" }
+        if (result == Outcome.DONE && words.isNotEmpty()) tell(words, if (tie == Tie.FAVORITE) "Undo" else null) { if (bond.favorite == on) tie(who, tie, !on, said) }
     }) { result, held ->
         bond.recent.drop(tie.names)
         bond[tie] = held

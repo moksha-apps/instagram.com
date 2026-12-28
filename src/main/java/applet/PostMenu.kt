@@ -38,7 +38,7 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place, reel: B
         if (bond.following) SheetRow(if (bond.favorite) "Remove from favorites" else "Add to favorites", if (bond.favorite) Icons.StarFill else Icons.Star) {
             val on = !bond.favorite
             app.hide()
-            live.actions.tie(who, Tie.FAVORITE, on)
+            live.actions.tie(who, Tie.FAVORITE, on, said = true)
         }
         if (bond.following || bond.requested) SheetRow(if (bond.requested) "Cancel request" else "Unfollow ${who.handle}", Icons.PersonOff) { app.unfollow(live, who, bond) }
     }

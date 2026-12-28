@@ -71,7 +71,7 @@ private fun Day(date: LocalDate, on: Boolean, open: Boolean, marked: Boolean, mo
     val dot = if (on) colors.onAction else colors.note
     Box(modifier.height(44.dp).padding(1.dp).clip(Control).background(if (on) colors.action else Color.Transparent)
         .clickable(enabled = open, role = Role.RadioButton, onClick = choose)
-        .clearAndSetSemantics { contentDescription = date.said("EEEEdMMMM") + if (marked) ", has a planned post" else ""; selected = on; role = Role.RadioButton; if (open) onClick { choose(); true } else disabled() }
+        .clearAndSetSemantics { contentDescription = date.said("EEEEdMMMM") + if (marked) ", has a scheduled post" else ""; selected = on; role = Role.RadioButton; if (open) onClick { choose(); true } else disabled() }
         .drawBehind { if (marked) drawCircle(dot, 2.dp.toPx(), Offset(size.width / 2, size.height - 6.dp.toPx())) }, Alignment.Center) {
         Label("${date.dayOfMonth}", size = 14.5f, color = ink, weight = if (on || marked) FontWeight.Bold else FontWeight.Normal, lines = 1)
     }

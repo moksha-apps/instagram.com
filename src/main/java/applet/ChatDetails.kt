@@ -148,7 +148,7 @@ class ChatSharedScreen(private val chat: ChatScreen) : Screen {
             val to = line.card?.to.orEmpty().ifEmpty { line.words.spans.firstOrNull { it.to.startsWith("http") }?.to.orEmpty() }
             if (to.isEmpty() || to.contains("/reel")) null else line to to
         } }
-        Tabs(listOf("Photos and videos", "Reels", "Links"), part) { part = it }
+        Tabs(listOf("Photos and videos", "Reels", "Links"), part, fit = true) { part = it }
         val listing = live.feeds.follow("chat:${chat.real}")
         key(part) {
             LazyColumn(Modifier.weight(1f), scrolls[part], PaddingValues(bottom = 24.dp)) {

@@ -259,7 +259,7 @@ const val PLANNED = "planned"
 /** Says that a post may or may not have arrived, and leads to where the reader can see it. */
 fun App.doubt(name: String, whence: String) {
     val later = name.startsWith(PLANNED)
-    tell("Instagram didn’t confirm your $name$whence. Look at your ${if (later) "planned posts" else "profile"} before you share it again.", if (later) "View" else "View profile") { if (later) planned() else choose(Tab.ME) }
+    tell("Instagram didn’t confirm your ${name.replaceFirst(PLANNED, "scheduled")}$whence. Look at your ${if (later) "scheduled posts" else "profile"} before you share it again.", if (later) "View" else "View profile") { if (later) planned() else choose(Tab.ME) }
 }
 
 /** The one post that is being made or sent. */

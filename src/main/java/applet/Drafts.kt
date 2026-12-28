@@ -167,11 +167,12 @@ internal class DraftStore(private val context: Context, private val profile: Str
         catch (_: Exception) { null }
     }
 
-    suspend fun list(): List<File> {
-        val parent = root() ?: return emptyList()
+    /** Null while it is not known whose drafts to show, which is not the same as having none. */
+    suspend fun list(): List<File>? {
+        val parent = root() ?: return null
         return withContext(Dispatchers.IO) {
             draftLock.withLock {
-                val files = parent.listFiles().orEmpty()
+                val files = parent.listFiles() ?: return@withLock if (parent.exists()) null else emptyList()
                 files.filter { it.name.startsWith(".") && revision.matches(it.name.drop(1)) }.forEach { it.deleteRecursively() }
                 files.filter { it.isDirectory && revision.matches(it.name) }.sortedByDescending { it.lastModified() }
             }
@@ -195,8 +196,8 @@ internal class DraftStore(private val context: Context, private val profile: Str
                 val own = folder.resolve(POSTER)
                 val picture = if (own.isFile) readItem(context, Uri.fromFile(own), false) else readItem(context, Uri.fromFile(folder.resolve("0")), film)?.apply { restore(info) }
                 Glance(folder, name, data.getString("words").trim().ifEmpty { data.optString("text") }, folder.lastModified(), data.optInt("back"), picture)
-            } catch (gone: CancellationException) { throw gone } catch (_: Exception) { null }
-        }?.takeIf { folder.parentFile == root() }
+            } catch (gone: CancellationException) { throw gone } catch (_: Exception) { Glance(folder, "", "", folder.lastModified(), 0, null) }
+        }.takeIf { folder.parentFile == root() }
     }
 
     suspend fun load(folder: File): Pair<Draft, Boolean>? {
@@ -252,6 +253,7 @@ internal class DraftStore(private val context: Context, private val profile: Str
 }
 
 /** One draft as its list shows it. */
+/** Without a [name] it could not be read. It is still listed, so that nothing disappears without a word. */
 @Immutable
 internal class Glance(val folder: File, val name: String, val words: String, val at: Long, val back: Int, val picture: Item?)
 
@@ -290,14 +292,15 @@ class DraftsScreen(private val app: App) : Screen {
     @Composable
     override fun Draw(app: App, live: Live) = Page(app, "Drafts") {
         val top = app.visits.top === this@DraftsScreen
-        LaunchedEffect(live, top) { if (top) rows = live.drafts.list().mapNotNull { live.drafts.glance(it) } }
+        val proof by live.account.proof.collectAsState()
+        LaunchedEffect(live, top, proof) { if (top && proof != 0L) live.drafts.list()?.let { all -> rows = all.mapNotNull { live.drafts.glance(it) } } }
         val shown = rows
         when {
             shown == null -> Lines(count = 5, face = 48.dp)
             shown.isEmpty() -> Blank("No drafts", "Leave a post, a reel or a story before you share it, and you can keep it here.")
             else -> LazyColumn(Modifier.weight(1f)) {
                 items(shown, { it.folder.name }) { row ->
-                    ItemRow(row.words.ifEmpty { "No caption yet" }, moving(Modifier).clickable(enabled = !busy, role = Role.Button) { open(live, row) }, "${row.name} · ${whenKept(app, row.at)}", subLines = 1, lead = {
+                    ItemRow(if (row.name.isEmpty()) "This draft can’t be read" else row.words.ifEmpty { "No caption yet" }, moving(Modifier).clickable(enabled = !busy, role = Role.Button) { open(live, row) }, listOf(row.name, whenKept(app, row.at)).filter(String::isNotEmpty).joinToString(" · "), subLines = 1, lead = {
                         val ground = colors.fog
                         Spacer(Modifier.size(48.dp).clip(Control).drawBehind { drawRect(ground); row.picture?.let { picture -> drawIntoCanvas { picture.small(it.nativeCanvas, 1f, size.width, row.back) } } })
                     }) { Tap(Icons.Trash, "Delete this draft") { delete(live, row) } }

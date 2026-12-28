@@ -134,7 +134,12 @@ private fun Signed(app: App, live: Live) {
         }
         if (known) { MenuHost(app); SheetHost(app); AskHost(app) }
         }
-        if (covered) Box(Modifier.fillMaxSize().background(colors.page).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
+        // The tabs keep their place while the account is proven again, so coming back to the applet does not flash.
+        if (covered) Box(Modifier.fillMaxSize().background(colors.page), Alignment.Center) {
+            Ring()
+            if (!visits.top.bare) BottomBar(app, null, Modifier.align(Alignment.BottomCenter))
+            Spacer(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }.clearAndSetSemantics { contentDescription = "Checking your account" })
+        }
     }
 }
 

@@ -57,7 +57,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     internal var lit by mutableStateOf("")
 
     override fun back(): Boolean = when {
-        editing != null -> { editing = null; draft.clearText(); true }
+        editing != null -> { settle(); true }
         to != null -> { to = null; true }
         else -> false
     }
@@ -66,7 +66,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         closed = true
         voice?.drop()
         leave()
-        if (editing != null) draft.clearText()
+        if (editing != null) settle()
         live.feeds.mute("chat:$real")
         live.feeds.forget("chat:$real")
         live.feeds.drop("chat:$real")
@@ -96,8 +96,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val text = draft.text.trim().toString()
         if (text.isEmpty() || text.length > MESSAGE_MOST) return
         val edit = editing
+        if (edit != null) { settle(); if (text != edit.text) reword(live, edit, text); return }
         draft.clearText()
-        if (edit != null) { editing = null; if (text != edit.text) reword(live, edit, text); return }
         add(live, Unsent("sending ${count++}", text, to).also { it.before = held(live).keys.toSet() })
     }
 
@@ -283,7 +283,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val waiting = unsent.filter { it.state == Outcome.FAILED || !arrived(live, it) }.asReversed()
         val focus = remember { FocusRequester() }
         val scope = rememberCoroutineScope()
-        val answer = { line: Line -> editing = null; to = line; runCatching { focus.requestFocus() }; Unit }
+        val answer = { line: Line -> settle(); to = line; runCatching { focus.requestFocus() }; Unit }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (request) TopBar(app, talk?.title ?: "Request")
             else TopBar(app, talk?.title.orEmpty(), talk?.let { if (it.group) "${it.mates.size + 1} people" else it.mates.firstOrNull()?.who?.handle }.orEmpty(),
@@ -396,7 +396,18 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         return line.reactions.filter { it.second != me } + if (mine.isEmpty()) emptyList() else listOf(mine to me)
     }
 
-    internal fun edit(line: Line) { to = null; editing = line; draft.setTextAndPlaceCursorAtEnd(line.text) }
+    /** What was being written when an older message was opened for changes. It comes back afterwards. */
+    private var aside = ""
+
+    /** The older message is let go of. */
+    private fun settle() {
+        if (editing == null) return
+        editing = null
+        draft.setTextAndPlaceCursorAtEnd(aside)
+        aside = ""
+    }
+
+    internal fun edit(line: Line) { if (editing == null) aside = draft.text.toString(); to = null; editing = line; draft.setTextAndPlaceCursorAtEnd(line.text) }
 
     internal fun say(live: Live, tile: Tile) = add(live, Unsent("sending ${count++}", "", null, tile = tile))
     internal fun say(live: Live, spoken: Pair<Spoken, File>) = add(live, Unsent("sending ${count++}", "", to, spoken = spoken))

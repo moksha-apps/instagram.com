@@ -25,9 +25,9 @@ data class Plan(val id: String, val at: Long, val caption: String, val cover: St
 private val Entry.plan get() = Plan(data.optString("id"), data.optLong("at"), data.optString("caption"), data.optString("cover"), data.optBoolean("film"), data.optInt("count"))
 
 /** Changes planned posts in Instagram's own calendar. */
-private class Planner(live: Live) : Changer(live, "your planned posts") {
+private class Planner(live: Live) : Changer(live, "your scheduled posts") {
     private suspend fun open(plan: Plan) {
-        if (!composer.step("planOpen", JSONObject().put("at", plan.at).put("file", fileOf(plan.cover)))) throw Stop("Couldn’t find it among your planned posts")
+        if (!composer.step("planOpen", JSONObject().put("at", plan.at).put("file", fileOf(plan.cover)))) throw Stop("Couldn’t find it among your scheduled posts")
     }
 
     private fun put(old: Plan, new: Plan?) {

@@ -91,7 +91,7 @@ fun CreateSheet(app: App) {
     live.account.self?.let { self -> SheetRow("Highlight", Icons.Star, note = OPENS) { app.reveal(Site.profile(self.handle), "Instagram") } }
     SheetRow("Note", Icons.Chat) { app.hide(); app.note() }
     SheetRow("Live", Icons.Globe, note = OPENS) { app.reveal(Site.home, "Instagram") }
-    val drafts by produceState(0) { value = live.drafts.list().size }
+    val drafts by produceState(0) { value = live.drafts.list()?.size ?: 0 }
     SheetRow("Drafts", Icons.Draft, value = if (drafts > 0) "$drafts" else "") { app.hide(); app.open(DraftsScreen(app)) }
 }
 

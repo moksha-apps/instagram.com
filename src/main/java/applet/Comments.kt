@@ -105,8 +105,10 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false)
     internal fun answer(who: Said?) {
         val old = to?.let { "@${it.by.handle} " }
         to = who
-        if (who != null) field.setTextAndPlaceCursorAtEnd("@${who.by.handle} ")
-        else if (old != null && field.text.toString() == old) field.clearText()
+        // Only the name in front changes. What was already written stays.
+        val written = field.text.toString().let { if (old != null) it.removePrefix(old) else it }
+        if (who != null) field.setTextAndPlaceCursorAtEnd("@${who.by.handle} $written")
+        else if (old != null && written.isEmpty()) field.clearText()
     }
 
     private fun open(live: Live, comment: Said) {
@@ -201,7 +203,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false)
             if (held == comment.liked) return@wish
             comment.liked = held
             comment.likes = (comment.likes + if (held) 1 else -1).coerceAtLeast(0)
-            actions.tell(if (result == Outcome.FAILED) "Couldn’t like this comment" else "Not confirmed by Instagram", null) {}
+            actions.tell(if (result == Outcome.FAILED) "Couldn’t ${if (on) "like" else "unlike"} this comment" else "Not confirmed by Instagram", null) {}
         }
     }
 

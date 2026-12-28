@@ -64,7 +64,7 @@ internal fun Actions.heart(slide: String, on: Boolean, place: Place) =
         } ?: Outcome.FAILED
     }) { result, held ->
         feeds.looked.hearts[slide] = held
-        tell(if (result == Outcome.FAILED) "Couldn’t like this story" else "Not confirmed by Instagram", null) {}
+        tell(if (result == Outcome.FAILED) "Couldn’t ${if (on) "like" else "unlike"} this story" else "Not confirmed by Instagram", null) {}
     }
 
 internal fun Sticker.middle(width: Int, height: Int, frame: Size) = Offset((width - frame.width) / 2 + x * frame.width, (height - frame.height) / 2 + y * frame.height)
