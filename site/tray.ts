@@ -1,5 +1,5 @@
 import type { Command, CommandContext, NetResponse } from "@moksha/page";
-import { button, composer, EDITOR, here, isSend, open, owns, plain, press, pressBeside, REMOVE, reset, rowButton, SEND, SOON, TRAY, TRAY_TAB, written } from "./chat.ts";
+import { answersOnly, button, composer, EDITOR, here, isSend, open, owns, plain, press, pressBeside, REMOVE, reset, rowButton, SEND, SOON, TRAY, TRAY_TAB, written } from "./chat.ts";
 import { pictures } from "./compose.ts";
 import { locate } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
@@ -99,16 +99,20 @@ function reach(doc: Document, kind: Kind, query: string) {
 const files: Record<"attach" | "send", Command<any>> = {
   /** Hands one file to the website, which starts to upload it at once. Nothing is sent by this. */
   attach: ({ document }: CommandContext, args: Call & { chat: string; files: string[]; reply?: string }) => {
-    const found = open(document, args.chat);
+    open(document, args.chat);
     if (!document.querySelector(FILE) || !composer(document)) throw new Error("Instagram takes no files here");
     pictures(true);
     last = "";
     handed = Date.now();
     const clear = written(document) ? [{ op: "press" as const, target: { css: EDITOR }, key: "a", modifiers: ["Control" as const], ...SOON }, { op: "press" as const, target: { css: EDITOR }, key: "Backspace", ...SOON }] : [];
+    const before = [...reset(document), ...clear];
     return {
-      steps: [...reset(document), ...clear, ...(args.reply ? [pressBeside(rowButton(document, found, args.reply, /^Reply to message/))] : []),
+      steps: [...before, ...(args.reply ? [pressBeside(rowButton(document, args.reply, /^Reply to message/))] : []),
         { op: "attachFiles", target: { css: FILE }, files: args.files }],
-      guard: () => { handed = Date.now(); return owns(document, args.chat); },
+      guard: (element: Element | null, completed: number) => {
+        handed = Date.now();
+        return owns(document, args.chat) && (!args.reply || completed !== before.length || answersOnly(document, args.reply, element));
+      },
       until: () => {
         if (document.querySelectorAll(REMOVE).length !== 1) return false;
         mark(args);

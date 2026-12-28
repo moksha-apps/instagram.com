@@ -47,6 +47,12 @@ object Site {
     /** A post with its comments, as a desktop gets it. */
     fun wide(shortcode: String): Place { require(code.matches(shortcode)); return Place("/p/$shortcode/", desk = true) }
 
+    /** One comment on a page of its own. Laid out for a desktop, the number of every comment shows there. */
+    fun comment(shortcode: String, comment: String, desk: Boolean = false): Place {
+        require(code.matches(shortcode) && number.matches(comment))
+        return Place("/p/$shortcode/c/$comment/", desk = desk)
+    }
+
     fun comments(shortcode: String, id: String): Place {
         require(code.matches(shortcode) && number.matches(id))
         return Place("/p/$shortcode/comments/", "comments:$id")

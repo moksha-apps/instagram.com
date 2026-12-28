@@ -210,18 +210,32 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     /** The website keeps only the messages near its own scroll, so it is brought to this one before it is touched. */
     private suspend fun show(live: Live, line: Line) = live.actions.view("showMessage", "show ${line.id}", JSONObject().put("chat", real).put("id", line.id))
 
+    /**
+     * Changes one message. Its menu is opened first, which changes nothing, and the change is made only if the website itself
+     * says that this menu is about this message. Otherwise the reader can finish it on Instagram.
+     */
     internal fun act(live: Live, line: Line, command: String, word: String, args: JSONObject.() -> Unit = {}, done: (Outcome) -> Unit) {
         live.actions.scope.launch {
-            val all = JSONObject().put("chat", real).put("id", line.id).apply(args)
-            val result = live.web.at(place) { if (show(live, line)) live.actions.submit(command, "$word ${line.id}", all) else Outcome.FAILED } ?: Outcome.FAILED
+            fun all() = JSONObject().put("chat", real).put("id", line.id).apply(args)
+            val result = live.web.at(place) {
+                if (show(live, line) && live.actions.view("messageMenu", "menu ${line.id}", all().put("change", when (command) { "setReaction" -> "react"; else -> word }))) live.actions.submit(command, "$word ${line.id}", all())
+                else Outcome.FAILED
+            } ?: Outcome.FAILED
+            // A menu may still be open there.
+            if (result != Outcome.DONE) live.web.outdate(place)
             done(result)
-            if (result != Outcome.DONE) live.actions.tell(if (result == Outcome.FAILED) "Couldn’t $word this message" else "Not confirmed by Instagram", null) {}
+            if (result == Outcome.FAILED) live.app.changeMessage(this@ChatScreen, line, word)
+            else if (result == Outcome.UNSURE) live.actions.tell("Not confirmed by Instagram", "Check on Instagram") { live.app.reveal(place, "Chat") }
         }
     }
 
     private fun reword(live: Live, line: Line, text: String) {
         reworded[line.id] = text
-        act(live, line, "editMessage", "edit", { put("text", text) }) { reworded.remove(line.id) }
+        act(live, line, "editMessage", "edit", { put("text", text) }) {
+            reworded.remove(line.id)
+            // What was written stays at hand when it did not get through.
+            if (it == Outcome.FAILED && !closed && editing == null && draft.text.isEmpty()) { edit(line); draft.setTextAndPlaceCursorAtEnd(text) }
+        }
     }
 
     internal fun unsend(live: Live, line: Line) {

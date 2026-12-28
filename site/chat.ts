@@ -1,6 +1,6 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
-import { chatOf, isEmpty, ordered, others, outdated, ownNote, translated, type Chat, type Message } from "./direct.ts";
-import { locate } from "./dom.ts";
+import { chatOf, isEmpty, noteKeys, ordered, others, outdated, ownNote, translated, type Chat, type Message } from "./direct.ts";
+import { keptNumber, locate } from "./dom.ts";
 import { already, begin, became, made, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { replies } from "./store.ts";
@@ -47,9 +47,9 @@ export function owns(doc: Document, name: string, who = ""): boolean {
   // Two groups, or a group and a person, can be called the same. Only their messages tell them apart then, and without that nothing is sent.
   const alike = others(chat).filter(other => named(doc, bar!, other));
   if (!alike.length) return true;
-  const mine = standing(doc, chat);
-  // Photos without words look the same in any chat, so some of the words or numbers have to be there.
-  return !!mine && mine.rows.some((row, index) => numbered(row) || mine.known[mine.start + index]!.face) && !alike.some(other => places(doc, other).starts.length);
+  // Words can be the same in any chat, so the numbers of the messages decide.
+  const shown = [...doc.querySelectorAll(ROW)].map(numbered).filter(Boolean);
+  return shown.some(id => chat.messages.has(id)) && !shown.some(id => alike.some(other => other.messages.has(id)));
 }
 
 /** The reader's chat with themselves. */
@@ -125,7 +125,16 @@ function called(message: Message): string {
 /** The message's own number, which the website leaves in its row. */
 const numbered = (row: Element) => row.querySelector('[id^="double_tappable_id.mid."]')?.id.slice("double_tappable_id.".length) ?? "";
 
-/** Whether a row on the page can be this message: by its number, or else the same side, the same sort, and its words. */
+/** The message that a menu, a question or a button on the page is about, going by what the website itself keeps for it. */
+const messageOf = (element: Element | null) => keptNumber(element, /^mid\./);
+
+/** The one row that carries this message's own number. Only this row may be changed, answered or reacted to. */
+function exactRow(doc: Document, id: string): Element | null {
+  const found = [...doc.querySelectorAll(ROW)].filter(row => (numbered(row) || messageOf(row.querySelector('[role="article"]'))) === id);
+  return id.startsWith("mid.") && found.length === 1 ? found[0]! : null;
+}
+
+/** Whether a row on the page can be this message, for finding the way through a long chat. By its number, or else the same side, the same sort, and its words. */
 function fits(row: Element, message: Message, me: string): boolean {
   const number = numbered(row);
   if (number && message.id.startsWith("mid.")) return number === message.id;
@@ -169,8 +178,8 @@ function rowOf(doc: Document, chat: Chat, id: string): Element | null {
   return found.rows[found.known.findIndex(message => message.id === id) - found.start] ?? null;
 }
 
-export function rowButton(doc: Document, chat: Chat, id: string, name: RegExp): Element {
-  const row = rowOf(doc, chat, id);
+export function rowButton(doc: Document, id: string, name: RegExp): Element {
+  const row = exactRow(doc, id);
   const found = row && button(row, name);
   if (!found) throw new Error("The message is not on the page");
   return found;
@@ -199,21 +208,38 @@ const says = (variables: Json, value: string) => JSON.stringify(variables).inclu
 /** Leaves the composer empty and answering nobody, whatever an action that broke off had left there. */
 export const reset = (doc: Document) => [button(doc, "Cancel reply"), button(doc, "Cancel edit"), ...doc.querySelectorAll(REMOVE), doc.querySelector(TRAY_TAB) && button(doc, TRAY)].filter(one => one !== null).map(press);
 
+/** Whether pressing Reply now would answer this very message: it is the row's own button, and the box answers nobody else. */
+export const answersOnly = (doc: Document, id: string, element: Element | null) => !!element && exactRow(doc, id)?.contains(element) === true && !button(doc, "Cancel reply");
+
 /** The messages that are pinned after a change of that. */
 const pinned = ({ data }: Json) => { const now = data?.xig_direct_pin_message ?? data?.xig_direct_unpin_message; return now && Array.isArray(now.pinned_messages) ? list(now.pinned_messages).map(one => one.message_id) : null; };
 
-/** Presses "See more options" of one message, and then one of its choices. */
-function choice(word: string, question: RegExp, proof: (id: string) => (reply: Json) => boolean, confirm?: string): Command<Said> {
-  return ({ document }: CommandContext, args: Said) => {
-    const chat = open(document, args.chat);
-    const more = rowButton(document, chat, args.id, /^See more options for message/);
-    const steps = [pressBeside(more), item(word), ...(confirm ? [option(confirm)] : [])];
+type Change = "edit" | "unsend" | "pin" | "unpin" | "react";
+/** The button that makes the change, once the menu or the question that holds it is open. */
+function last(doc: Document, change: Change, emoji = ""): Element | null {
+  const word = change === "react" ? emoji : change === "unsend" ? "Unsend" : change === "pin" ? "Pin" : "Unpin";
+  for (const dialog of doc.querySelectorAll(DIALOG)) {
+    const found = change === "pin" || change === "unpin" ? button(dialog, word)
+      : [...dialog.querySelectorAll('[role="button"],button')].find(one => plain(one.textContent ?? "") === plain(word)) ?? null;
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The last press of a change that [messageMenu] made ready. Both the row and the open menu or question still have to be about this message. */
+function change(kind: Change, question: RegExp, proof: (args: any) => (reply: Json) => boolean, named = (variables: Json, args: any) => says(variables, args.id)): Command<any> {
+  return ({ document }: CommandContext, args: Said & { emoji?: string }) => {
+    const found = () => {
+      const button = owns(document, args.chat) && exactRow(document, args.id) ? last(document, kind, args.emoji) : null;
+      return messageOf(button) === args.id ? button : null;
+    };
+    const element = found();
+    if (!element) throw new Error("No menu of this message is open");
     return {
-      steps,
-      guard: (_: Element | null, completed: number) => {
-        if (!owns(document, args.chat)) return false;
-        if (completed === 0) return rowOf(document, chat, args.id)?.contains(more) === true;
-        if (completed === steps.length - 1) begin({ ...pick(args), question, names: variables => says(variables, args.id), proof: proof(args.id) });
+      steps: [{ ...press(element), force: true, ...SOON }],
+      guard: (now: Element | null) => {
+        if (!now || now !== found()) return false;
+        begin({ ...pick(args), question, names: variables => named(variables, args), proof: proof(args) });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -228,12 +254,13 @@ export const chat: Record<string, Command<any>> = {
     if (!owns(document, args.chat, args.who)) throw new Error("The page still shows another chat");
     const text = args.text.trim();
     if (!composer(document)) throw new Error("Instagram shows no message box here");
-    const before = [...reset(document), ...(args.reply && found ? [pressBeside(rowButton(document, found, args.reply, /^Reply to message/))] : [])];
+    const before = [...reset(document), ...(args.reply && found ? [pressBeside(rowButton(document, args.reply, /^Reply to message/))] : [])];
     const steps = [...before, ...write(EDITOR, text), SEND];
     return {
       steps,
       guard: (element: Element | null, completed: number) => {
         if (!owns(document, args.chat, args.who)) return false;
+        if (args.reply && completed === before.length - 1) return answersOnly(document, args.reply, element);
         if (completed < steps.length - 1) return true;
         if (!isSend(element) || written(document) !== plain(text) || !!button(document, "Cancel reply") !== !!args.reply) return false;
         begin({ ...pick(args), question: /^IGDirectTextSendMutation$/, proof: reply => !!reply.data?.xig_direct_text_send_with_slide_messaging_response?.message_id,
@@ -245,16 +272,41 @@ export const chat: Record<string, Command<any>> = {
     };
   },
 
+  /**
+   * Opens what changes one message, without changing it: its menu, the question after it, or the box with its words. It has worked
+   * only when the website itself says that the open part is about this message. Anything else is left for Instagram's own page.
+   */
+  messageMenu: ({ document }: CommandContext, args: Said & { change: Change; emoji?: string }) => {
+    open(document, args.chat);
+    if (document.querySelector(DIALOG)) throw new Error("Something else is open on the page");
+    const { change } = args;
+    const first = change === "edit" ? reset(document) : [];
+    const more = rowButton(document, args.id, change === "react" ? /^React to message/ : /^See more options for message/);
+    return {
+      steps: [...first, pressBeside(more), ...(change === "edit" ? [item("Edit")] : change === "unsend" ? [item("Unsend")] : [])],
+      guard: (element: Element | null, completed: number) => owns(document, args.chat) && (completed < first.length
+        || (completed === first.length ? exactRow(document, args.id)?.contains(element) === true && !button(document, "Cancel edit") : messageOf(element) === args.id)),
+      until: () => {
+        if (change === "edit" ? !button(document, "Cancel edit") : messageOf(last(document, change, args.emoji)) !== args.id) return false;
+        mark(args);
+        return true;
+      },
+      deadlineMs: 7_000,
+    };
+  },
+
+  /** Needs `messageMenu` to have opened the message's words just before. */
   editMessage: ({ document }: CommandContext, args: Said & { text: string }) => {
-    const found = open(document, args.chat);
+    open(document, args.chat);
     const text = args.text.trim();
-    const steps = [...reset(document), pressBeside(rowButton(document, found, args.id, /^See more options for message/)), item("Edit"),
-      { op: "wait" as const, for: { target: { css: '[role="button"]:has([aria-label="Cancel edit"]),[role="button"][aria-label="Cancel edit"]' }, state: "visible" as const }, timeoutMs: 4_000 },
-      ...write(EDITOR, text), SEND];
+    const editing = () => owns(document, args.chat) && !!button(document, "Cancel edit");
+    if (!editing()) throw new Error("The message is not open for changes");
+    const steps = [...write(EDITOR, text), SEND];
     return {
       steps,
       guard: (element: Element | null, completed: number) => {
-        if (!owns(document, args.chat)) return false;
+        // Once the page stops editing, the same press would send the words as a new message.
+        if (!editing()) return false;
         if (completed < steps.length - 1) return true;
         if (!isSend(element) || written(document) !== plain(text)) return false;
         begin({ ...pick(args), question: /^IGDirectEditMessageMutation$/, names: variables => variables.target_message_id === args.id, proof: made(/edit_message/, value => value?.message_id === args.id) });
@@ -265,9 +317,11 @@ export const chat: Record<string, Command<any>> = {
     };
   },
 
-  unsendMessage: choice("Unsend", /UnsendDialog\w*Mutation$/, () => made(/unsend_message$/, value => value === true), "Unsend"),
-  pinMessage: choice("Pin", /IGDPinMessage\w*Mutation$/, id => reply => pinned(reply)?.includes(id) === true),
-  unpinMessage: choice("Unpin", /IGDUnpinMessage\w*Mutation$/, id => reply => pinned(reply)?.includes(id) === false),
+  unsendMessage: change("unsend", /UnsendDialog\w*Mutation$/, () => made(/unsend_message$/, value => value === true)),
+  pinMessage: change("pin", /IGDPinMessage\w*Mutation$/, ({ id }) => reply => pinned(reply)?.includes(id) === true),
+  unpinMessage: change("unpin", /IGDUnpinMessage\w*Mutation$/, ({ id }) => reply => pinned(reply)?.includes(id) === false),
+  /** Instagram offers six hearts and faces. Pressing the one that is there already takes it away. */
+  setReaction: change("react", /^IGDirectReactionSendMutation$/, () => became("success", true), ({ input }, args) => input?.message_id === args.id && (input.reaction_status === "created") === args.on),
 
   /** Asks for the words in the reader's language. The website writes them under the message and leaves the message as it was. */
   translateMessage: ({ document }: CommandContext, args: Said) => {
@@ -277,33 +331,14 @@ export const chat: Record<string, Command<any>> = {
     if (outdated(found)) throw new Error("Only the words before have a translation here");
     const ready = () => translated(found);
     if (ready()) return already(args);
-    const chat = open(document, args.chat);
-    const more = rowButton(document, chat, args.id, /^See more options for message/);
+    open(document, args.chat);
+    if (document.querySelector(DIALOG)) throw new Error("Something else is open on the page");
+    const more = rowButton(document, args.id, /^See more options for message/);
     return {
       steps: [pressBeside(more), item("Translate")],
-      guard: (_: Element | null, completed: number) => {
-        if (!owns(document, args.chat) || completed === 0 && rowOf(document, chat, args.id)?.contains(more) !== true) return false;
-        return true;
-      },
+      guard: (element: Element | null, completed: number) => owns(document, args.chat) && (completed === 0 ? exactRow(document, args.id)?.contains(more) === true : messageOf(element) === args.id),
       // The website may still ask about the words before, and then its page has to be loaded anew.
       until: () => { if (!ready() && !outdated(found)) return false; mark(args, ready()); return true; },
-      deadlineMs: 14_000,
-    };
-  },
-
-  /** Instagram offers six hearts and faces. Pressing the one that is there already takes it away. */
-  setReaction: ({ document }: CommandContext, args: Said & { emoji: string; on: boolean }) => {
-    const found = open(document, args.chat);
-    const react = rowButton(document, found, args.id, /^React to message/);
-    return {
-      steps: [pressBeside(react), { ...option(args.emoji), force: true }],
-      guard: (_: Element | null, completed: number) => {
-        if (!owns(document, args.chat)) return false;
-        if (completed === 0) return rowOf(document, found, args.id)?.contains(react) === true;
-        begin({ ...pick(args), question: /^IGDirectReactionSendMutation$/, names: ({ input }) => input?.message_id === args.id && (input.reaction_status === "created") === args.on, proof: became("success", true) });
-        return true;
-      },
-      until: () => settled(args.submissionId),
       deadlineMs: 14_000,
     };
   },
@@ -389,24 +424,28 @@ export const chat: Record<string, Command<any>> = {
     };
   },
 
-  /** Shares a note, in place of the one there is. */
-  saveNote: ({ document }: CommandContext, args: Call & { text: string; close: boolean }) => {
-    const tile = noteTile(document);
-    if (!tile) throw new Error("The notes are not on the page");
+  /** Shares a note. [note] is the one it takes the place of, which has to be the one the reader was shown, or "" when they have none. */
+  saveNote: ({ document }: CommandContext, args: Call & { text: string; close: boolean; note: string }) => {
+    const tile = noteTile(document, args.note);
+    if (!tile) throw new Error("This note is not on the page");
     const text = args.text.trim();
     const box = '[role="textbox"][contenteditable="true"],textarea';
-    const steps = [press(tile), ...(ownNote() ? [{ op: "click" as const, target: { css: '[role="button"],button', text: "Leave a new note", exact: true }, ...SOON }] : []),
+    const change = args.note ? 1 : 0;
+    const steps = [press(tile), ...(change ? [{ op: "click" as const, target: { css: '[role="button"],button', text: "Leave a new note", exact: true }, ...SOON }] : []),
       ...write(box, text),
-      ...(args.close ? [{ op: "click" as const, target: { css: '[role="button"]', text: "Shared with followers you follow back", exact: true }, ...SOON }, { op: "click" as const, target: { css: `${DIALOG} input[type="radio"][aria-label="1"]` }, ...SOON }] : []),
+      ...(args.close ? [{ op: "click" as const, target: { css: '[role="button"]', text: AUDIENCE.all, exact: true }, ...SOON }, { op: "click" as const, target: { css: `${DIALOG} input[type="radio"][aria-label="1"]` }, ...SOON }] : []),
       { op: "click" as const, target: { css: '[role="button"]', text: "Share", exact: true }, ...SOON }];
     return {
       steps,
-      guard: (_: Element | null, completed: number) => {
-        if (completed < steps.length - 1) return true;
+      guard: (element: Element | null, completed: number) => {
+        if ((ownNote()?.key ?? "") !== args.note) return false;
+        if (completed === 0) return element === noteTile(document, args.note);
+        if (completed < steps.length - 1) return completed !== change || !change || noteOf(element) === args.note;
         const shown = document.querySelector<HTMLElement>(box);
         if (plain(shown instanceof HTMLTextAreaElement ? shown.value : shown?.innerText ?? "") !== plain(text)) return false;
-        // Choosing an audience closes its dialog, and the button then names the choice.
-        if (args.close && ![...document.querySelectorAll('[role="button"]')].some(button => /close friends/i.test(button.textContent ?? ""))) return false;
+        // Choosing an audience closes its dialog, and the button then names the choice. Nothing else may be named there.
+        const named = [...document.querySelectorAll('[role="button"],button')].map(button => button.textContent?.trim() ?? "").filter(word => /^Shared? with /i.test(word));
+        if (named.length !== 1 || !(args.close ? AUDIENCE.close.test(named[0]!) : named[0] === AUDIENCE.all)) return false;
         begin({ ...pick(args), question: /CreateInboxTrayItem\w*Mutation$/, proof: reply => !!reply.data?.xdt_create_inbox_tray_item?.inbox_tray_item,
           names: ({ input }) => plain(input?.additional_params?.note_create_params?.text ?? "") === plain(text) && Number(input?.audience) === (args.close ? 1 : 0) });
         return true;
@@ -416,15 +455,29 @@ export const chat: Record<string, Command<any>> = {
     };
   },
 
-  deleteNote: ({ document }: CommandContext, args: Call) => {
-    const note = ownNote();
-    const tile = note && noteTile(document);
-    if (!tile) throw new Error("The note is not on the page");
+  /** Opens the reader's own note, without changing it. It has worked only when the open part is about this very note. */
+  noteMenu: ({ document }: CommandContext, args: Call & { note: string }) => {
+    const tile = noteTile(document, args.note);
+    if (!args.note || !tile || document.querySelector(DIALOG)) throw new Error("This note is not on the page");
     return {
-      steps: [press(tile), { op: "click", target: { css: '[role="button"],button', text: "Delete note", exact: true }, ...SOON }],
-      guard: (_: Element | null, completed: number) => {
+      steps: [press(tile)],
+      guard: (element: Element | null) => element === noteTile(document, args.note),
+      until: () => { if (noteOf(button(document, "Delete note")) !== args.note) return false; mark(args); return true; },
+      deadlineMs: 6_000,
+    };
+  },
+
+  /** Needs `noteMenu` to have opened this note just before. */
+  deleteNote: ({ document }: CommandContext, args: Call & { note: string }) => {
+    const found = () => { const element = button(document, "Delete note"); return args.note && ownNote()?.key === args.note && noteOf(element) === args.note ? element : null; };
+    const element = found();
+    if (!element) throw new Error("This note is not open on the page");
+    return {
+      steps: [press(element)],
+      guard: (now: Element | null) => {
+        if (!now || now !== found()) return false;
         // Instagram answers with nothing in place of the note.
-        if (completed) begin({ ...pick(args), question: /DeleteInboxTrayItem\w*Mutation$/, names: variables => variables.inbox_tray_item_id === note.key, proof: reply => reply.data?.xdt_delete_inbox_tray_item === null });
+        begin({ ...pick(args), question: /DeleteInboxTrayItem\w*Mutation$/, names: variables => variables.inbox_tray_item_id === args.note, proof: reply => reply.data?.xdt_delete_inbox_tray_item === null });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -433,11 +486,14 @@ export const chat: Record<string, Command<any>> = {
   },
 };
 
-/** The viewer's own tile is the first above the list. It says so until it holds a note, and then shows the note and their name. */
-function noteTile(doc: Document): Element | null {
-  const words = plain(text(ownNote()?.text, 300));
-  return [...doc.querySelectorAll('li [role="button"]')].find(element => {
-    const shown = plain(element.textContent ?? "");
-    return words ? shown.startsWith(words) : shown.endsWith(plain("Your note"));
-  }) ?? null;
+/** What the button under a note says about who sees it. */
+const AUDIENCE = { all: "Shared with followers you follow back", close: /^Shared with (?:your )?close friends$/i };
+/** The one note that a part of the page is about, going by what the website itself keeps for it. */
+const noteOf = (element: Element | null) => { const keys = noteKeys().filter(key => /^\w+$/.test(key)); return keys.length ? keptNumber(element, new RegExp(`^(?:${keys.join("|")})$`)) : ""; };
+
+/** The viewer's own tile above the list, while it holds [note]. Without a note it says so in words, and there is no other like it. */
+function noteTile(doc: Document, note: string): Element | null {
+  if ((ownNote()?.key ?? "") !== note) return null;
+  const found = [...doc.querySelectorAll('li [role="button"]')].filter(element => note ? noteOf(element) === note : (element.textContent ?? "").replace(/\s+/g, "").endsWith("Yournote"));
+  return found.length === 1 ? found[0]! : null;
 }

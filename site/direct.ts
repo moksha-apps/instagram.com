@@ -59,6 +59,8 @@ export const chatOf = (name: unknown): Chat | undefined => chats.get(names.get(t
 export const others = (chat: Chat) => [...chats.values()].filter(other => other !== chat);
 export const isEmpty = (name: string) => empty.has(name) && !chatOf(name);
 export const ordered = (chat: Chat) => [...chat.messages.values()].sort((a, b) => a.at - b.at);
+/** The numbers of all the notes shown now. */
+export const noteKeys = () => notes.map(one => String(one.key));
 export const ownNote = () => notes.find(note => note.mine === true);
 
 const nodes = (connection: Json) => list(connection?.edges).map(edge => edge.node).filter(Boolean) as Json[];

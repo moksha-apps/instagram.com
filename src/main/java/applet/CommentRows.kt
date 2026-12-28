@@ -93,20 +93,15 @@ private fun CommentsScreen.CommentMenu(app: App, live: Live, comment: Said, repl
     val mine = comment.by.id == self
     val host = post.author.id == self
     SheetTitle(if (mine) "Your comment" else comment.by.handle)
-    if (host && comment.thread.isEmpty()) SheetRow(if (comment.pinned) "Unpin comment" else "Pin comment", Icons.Pin, note = if (comment.pinned) "" else "Up to 3") {
-        app.hide()
-        if (!comment.pinned && made.values.count { it.pinned && it.thread.isEmpty() && it.id !in gone } >= 3)
-            app.tell("Unpin a comment before pinning another.")
-        else pin(live, comment, !comment.pinned)
-    }
+    if (host && comment.thread.isEmpty()) SheetRow(if (comment.pinned) "Unpin comment" else "Pin comment", Icons.Pin, note = OPENS) { app.changeComment(post, comment, if (comment.pinned) "Unpin comment" else "Pin comment") }
     if (mine && comment.text.isNotBlank() && withinEditWindow(comment.at * 1000, System.currentTimeMillis()))
-        SheetRow("Edit", Icons.Edit, note = "For 15 minutes after posting. $OPENS") { app.reveal(place, "Comments") }
+        SheetRow("Edit", Icons.Edit, note = "For 15 minutes after posting. $OPENS") { app.changeComment(post, comment, "Edit comment") }
     if (notice(live) == null && !mine) SheetRow("Reply", Icons.Reply) { app.hide(); reply(comment) }
     if (comment.text.isNotEmpty()) SheetRow("Copy text", Icons.Copy) { app.hide(); app.copy(comment.text) }
     if (comment.likes > 0 && !app.library.counts.hideComment(comment.by.id, self)) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.hearts(post, comment) }
     if (!mine) TieRows(app, live, comment.by)
-    if (mine || host) SheetRow("Delete", Icons.Trash, colors.danger, note = if (comment.replies > 0) "Its replies are deleted too" else "") { app.hide(); remove(live, comment) }
-    if (!mine) SheetRow("Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(place, "Comments") }
+    if (mine || host) SheetRow("Delete", Icons.Trash, colors.danger, note = if (comment.replies > 0) "Its replies are deleted too. $OPENS" else OPENS) { app.changeComment(post, comment, "Delete comment") }
+    if (!mine) SheetRow("Report", Icons.Flag, colors.danger, note = OPENS) { app.revealComment(post, comment.id) }
 }
 
 /** The reader's own words, until Instagram has them. */

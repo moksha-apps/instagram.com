@@ -58,6 +58,25 @@ export const mentions = (value: unknown, id: string): boolean => value !== null 
   ? Object.values(value).some(part => mentions(part, id))
   : String(value).split(/\D+/).includes(id);
 
+/** The number of the comment a link leads to. An answer comes after the comment it is under. */
+const commentOf = (link: HTMLAnchorElement) => /\/c\/\d+\/r\/(\d+)\/$/.exec(link.pathname)?.[1] ?? /\/c\/(\d+)\//.exec(link.pathname)?.[1] ?? "";
+
+/** The part of the page that holds comment [id], proven by its own link, and no other comment. Null when the page does not show the number. */
+export function commentRow(doc: Document, id: string): Element | null {
+  let found: Element | null = [...doc.querySelectorAll<HTMLAnchorElement>('a[href*="/c/"]')].find(link => commentOf(link) === id) ?? null;
+  while (found && !found.querySelector('svg[aria-label="Like"],svg[aria-label="Unlike"]')) found = found.parentElement;
+  return found && [...found.querySelectorAll<HTMLAnchorElement>('a[href*="/c/"]')].every(link => commentOf(link) === id)
+    && found.querySelectorAll("time").length <= 1 && found.querySelectorAll('svg[aria-label="Like"],svg[aria-label="Unlike"]').length === 1 ? found : null;
+}
+
+/** The heart of comment [id] and what it says now. */
+export function commentHeart(doc: Document, id: string): { element: Element; on: boolean } | null {
+  const row = commentRow(doc, id);
+  const drawing = row?.querySelector('svg[aria-label="Like"],svg[aria-label="Unlike"]');
+  const element = drawing?.closest('[role="button"],button');
+  return element && row!.contains(element) && element !== row ? { element, on: drawing!.getAttribute("aria-label") === "Unlike" } : null;
+}
+
 /** The follow button of [handle]. The people suggested below the header have the same one. */
 export function followButton(doc: Document, handle: string): { element: Element; on: boolean } | null {
   for (const element of header(doc, handle)?.querySelectorAll("button,[role=button]") ?? []) {
@@ -89,6 +108,25 @@ export function kept(element: Element | null, read: (props: Json) => unknown, fa
     const props = part.memoizedProps;
     const value = props && typeof props === "object" ? read(props) : null;
     if (typeof value === "string" && value) return value;
+  }
+  return "";
+}
+
+/**
+ * The one number of this [shape] that the website keeps nearest to [element], for a menu or a question that names nothing in sight. It is
+ * "" when the nearest part that holds any holds more than one, since then nothing says which of them is meant.
+ */
+export function keptNumber(element: Element | null, shape: RegExp, far = 200): string {
+  const name = element && Object.keys(element).find(key => key.startsWith("__reactFiber$"));
+  let part: Json | null = name ? (element as unknown as Json)[name] : null;
+  for (; part && far > 0; part = part.return, far--) {
+    const found = new Set<string>();
+    const look = (value: unknown, deep: number) => {
+      if (typeof value === "string") { if (shape.test(value)) found.add(value); }
+      else if (value && typeof value === "object" && deep < 3 && !(value instanceof Node) && !("$$typeof" in value)) for (const [key, one] of Object.entries(value).slice(0, 60)) if (key !== "children") look(one, deep + 1);
+    };
+    look(part.memoizedProps, 0);
+    if (found.size) return found.size === 1 ? [...found][0]! : "";
   }
   return "";
 }

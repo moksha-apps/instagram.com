@@ -137,12 +137,6 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
-    "deleteComment": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
     "seekPost": {
       "context": "main",
       "actionClass": "toggle",
@@ -173,12 +167,6 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
-    "setPinned": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
     "deskSay": {
       "context": "desk",
       "actionClass": "toggle",
@@ -186,18 +174,6 @@
       "evidenceReader": "writeEvidence"
     },
     "deskHeart": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskPin": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskGone": {
       "context": "desk",
       "actionClass": "toggle",
       "accountReader": "account",
@@ -676,6 +652,18 @@
       "actionClass": "toggle",
       "accountReader": "account",
       "evidenceReader": "viewEvidence"
+    },
+    "messageMenu": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "noteMenu": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
     }
   },
   "services": [],

@@ -65,7 +65,7 @@ function connection(key: string, value: Json, asked: Asked, rows: Row[]) {
   accept(key, { rows, append: further(asked), more: value.page_info?.has_next_page === true });
 }
 
-function comment(node: Json): Row | null {
+export function comment(node: Json): Row | null {
   const by = person(node.user);
   const pk = id(node.pk);
   return by && pk ? row(pk, "comment", slim({
@@ -173,11 +173,6 @@ export const handlers: Record<string, Handler> = {
   xdt_api__v1__comment_translate: (value: Json, asked) => {
     const key = id(asked.variables.comment_id);
     if (key) info(`translation:${key}`, { text: text(value.translation, 4000) });
-  },
-  /** The reader's own new comment, with the number Instagram gave it and the one it was sent to. */
-  xig_comment_create: (value: Json, asked) => {
-    const made = value.comment && comment(value.comment);
-    if (made) info("said", { ...made.data, to: String(asked.variables.data?.replied_to_comment_id ?? "") });
   },
   xig_recent_searches: (value: Json) => recent(people(list(value.recent_searches))),
   ...shareAnswers,
