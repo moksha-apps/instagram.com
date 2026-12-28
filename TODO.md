@@ -121,8 +121,11 @@ Create opens the media picker for posts, a video reel or a photo story. Posts ac
 
 In Saved, search matches the handle, caption, place or audio of loaded posts in the grid or the open collection. The Collections screen searches the names of loaded collections separately. The collection menu offers Add from saved, Rename and Delete. Archive and Your activity open Instagram.
 
+Select posts in Saved or in a collection, then choose Next. Adding to a collection keeps the originals in place. The picker excludes the source and collections already known to contain a selected post. Confirmation names the destination and count. Unsave everywhere removes the selected posts from Saved and all collections. It stops at the first unconfirmed result and reports how many removals Instagram confirmed.
+
 - [ ] Try each search field, load more and clear the query. Check that returning from a collection keeps its title filter and clearing it restores the unfiltered grid position. Create and rename a collection, add a selection, unsave one post and delete the collection while keeping the remaining posts saved.
-- [ ] Support sharing collections and moving or removing selections. Check the effect on the original saved posts.
+- [ ] Check Select, Next, Cancel, destination names, counts and the original collection on a controlled account. Confirm that the site reports each added post and the right collection. Interrupt Unsave everywhere after one confirmation and check the remaining posts. Switch accounts during confirmation and check that the next removal stops.
+- [ ] Open the collection on Instagram from its menu or the selection sheet. Check the desktop page, Back, refresh and sign-in changes. The selection stays in the applet until return. Verify whether Instagram offers sharing, moving or removing only from that collection before adding native actions.
 - [ ] Check whether Archive supports creating and editing highlights. Verify activity filters, undoing likes in bulk and account history on Instagram. Add routes for any missing steps.
 
 ## 14. Settings and support
@@ -190,10 +193,13 @@ First display can show the Home loading screen. The "Your story" label can appea
 
 ### Host and package checks
 
-At `0c290b7`, 55 Kotlin checks and 10 adapter checks passed on the host. The checks below include earlier package comparisons. Host checks do not measure the first frame or confirm live website actions.
+The comments and Saved update passed 62 Kotlin tests, 16 adapter tests, strict TypeScript checking and the applet check. The default Dev build passed. These host checks do not measure the first frame or confirm live website actions.
 
-- [x] ✅ The welcome illustration uses the height of its band to size and clip its petals. The [sample screens](README.md) show Welcome and Settings in Android Layoutlib.
-- [x] ✅ The Moksha theme uses Zen Maru Gothic for body text and maps semibold to the bold file. Classic uses Android body text. Both use IBM Plex Mono for fixed-width labels. All four font files matched the Dev APK byte for byte.
+- [x] ✅ Synthetic comment checks distinguished viewer limits from comments turned off for everyone. They covered audience notices, hidden and disabled GIF buttons and navigation away from the comments page.
+- [x] ✅ Saved fixtures covered account changes, disappearing rows, destination exclusions, ambiguous pictures and stale, duplicate or partial replies. The removal loop stopped on a refusal, uncertainty, a changed request or leaving the selection. A queued removal requires both account proofs.
+
+- [x] ✅ The welcome screen sizes and clips the gradient flower to its illustration band. The [sample screens](README.md) show Welcome and Settings in Android Layoutlib.
+- [x] ✅ Moksha uses Zen Maru Gothic for body text and maps semibold to the bold file. Classic Light and Classic Dark use Android body text. Both use IBM Plex Mono for fixed-width labels. All four font files matched the Dev APK byte for byte.
 - [x] ✅ The Dev APK contains the shared offline license reader `LicenseNoticesKt`. Both bundled OFL notices and `res/raw/moksha_reader.js` matched their source files byte for byte.
 - [x] ✅ Synthetic link checks covered host display, account changes, repeated opens, explicit retries, cancellation, late failure and the per-account source panel preference. The Dev APK includes the panel.
 - [x] ✅ Host checks covered title matching, local audio shortcut limits and ordering, quiet hours across midnight and within a day, restart, owner separation and stale callbacks.
@@ -208,7 +214,7 @@ At `0c290b7`, 55 Kotlin checks and 10 adapter checks passed on the host. The che
 - [x] ✅ The quality selector used only the supplied video sizes. The Wi-Fi autoplay rule rejected mobile data in host tests.
 - [x] ✅ Drawing checks covered coordinates, per-stroke color, Undo and draft drawing limits.
 - [x] ✅ Draft checks covered owner and profile separation, cancelled copies and byte limits. Upload checks covered file types and the 100 MB per-file limit.
-- [x] ✅ The APK browser trust file matched the generated Dev asset byte for byte.
+- [x] ✅ The Dev APK’s `assets/moksha-runtime.txt` matched the generated browser trust file byte for byte. The APK also contained the Comments and Saved selection screens.
 - [x] ✅ Host checks covered theme restoration, recovery decisions, profile handles, pending removal, supported incoming links and the three-day and 15-minute boundaries.
 
 ### Device checks on the current build

@@ -94,7 +94,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     var toast by mutableStateOf<Toast?>(null)
         private set
     /** The website layer is over the applet. */
-    var away by mutableStateOf(false)
+    var websiteContext by mutableStateOf<String?>(null)
+    val away get() = websiteContext != null
     /** The reader can see the applet's window. */
     var shown by mutableStateOf(true)
     /** The applet is on screen, with nothing over it and the person proven. Only then does anything play or record. */
@@ -210,7 +211,10 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         scope.launch { if (!live.web.signIn(website("Sign in to Instagram"))) tell("Couldn’t open Instagram") }
     }
 
-    suspend fun closeWebsite() { if (away) try { live?.session?.showWebsite(PRIMARY, false) } catch (_: ClientFailure) { } }
+    suspend fun closeWebsite() {
+        val context = websiteContext ?: return
+        try { live?.session?.showWebsite(context, false) } catch (_: ClientFailure) { }
+    }
 
     fun send(place: Place) {
         sheet = null
@@ -263,7 +267,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         question = null
         toast = null
         live = null
-        away = false
+        websiteContext = null
         ended = true
         playback.stop()
     }

@@ -149,15 +149,21 @@ class MainActivity : ComponentActivity() {
                 app.playback.stop()
                 live.account.lost()
             }
-            is SessionSignal.Website -> if (signal.context == PRIMARY) {
-                app.away = signal.visible
+            is SessionSignal.Website -> if (signal.context == PRIMARY || signal.context == DESK && live.desk.visiting) {
+                if (!signal.visible && app.websiteContext != signal.context) return
+                app.websiteContext = signal.context.takeIf { signal.visible }
                 live.account.visiting = signal.visible
                 if (signal.visible) { app.recording?.end(); app.speaker.pause(); app.playback.stop() }
                 when (live.account.phase) {
-                    Phase.READY -> { live.account.cover(); if (!signal.visible) live.web.returned() }
+                    Phase.READY -> {
+                        live.account.cover()
+                        if (!signal.visible && signal.context == PRIMARY) live.web.returned()
+                        if (!signal.visible && signal.context == DESK) scope.launch { live.account.prove() }
+                    }
                     Phase.STUCK -> if (!signal.visible) live.account.retry()
                     Phase.SIGN_IN, Phase.STARTING -> if (!signal.visible) scope.launch { live.account.prove() }
                 }
+                if (signal.context == DESK && !signal.visible) live.desk.returned()
             }
             else -> Unit
         }

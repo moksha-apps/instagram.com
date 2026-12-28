@@ -112,9 +112,41 @@ class Actions(val session: Session, private val account: Account, private val ne
     /** [done] runs with the result once Instagram has answered. */
     fun save(post: Post, on: Boolean, from: Place, done: (Outcome) -> Unit) {
         val mark = feeds.mark(post)
+        if ("unsaveSelected" in mark.busy) { done(Outcome.CHANGED); return }
         toggle(post, "setSaved", "save", on, from, if (on) "save" else "remove", done) { now ->
             mark.saved = now
             mark.decided = true
+        }
+    }
+
+    /** A batch waits for each post’s own answer. Keep its bookmark until removal is confirmed. */
+    internal suspend fun unsaveSelected(post: Post, current: () -> Boolean): Outcome {
+        val mark = feeds.mark(post)
+        if (!current() || !mark.saved || "setSaved" in mark.busy || "unsaveSelected" in mark.busy) return Outcome.CHANGED
+        mark.busy += setOf("setSaved", "unsaveSelected")
+        val resource = listOf("setSaved")
+        mark.recent.set(resource, true)
+        var confirmed = false
+        try {
+            val outcome = web.at(Site.post(post.code)) {
+                val state = find("save", post.code)
+                when {
+                    !current() -> Outcome.CHANGED
+                    state == 1 -> Outcome.DONE
+                    state == 2 -> submit("setSaved", "save ${post.code}",
+                        JSONObject().put("id", post.id).put("code", post.code).put("on", false), queued = current)
+                    else -> Outcome.FAILED
+                }
+            } ?: Outcome.FAILED
+            if (outcome == Outcome.DONE) {
+                mark.saved = false
+                mark.decided = true
+                confirmed = true
+            }
+            return outcome
+        } finally {
+            if (confirmed) mark.recent.set(resource, false) else mark.recent.drop(resource)
+            mark.busy -= setOf("setSaved", "unsaveSelected")
         }
     }
 
@@ -240,9 +272,9 @@ class Actions(val session: Session, private val account: Account, private val ne
      */
     suspend fun submit(
         command: String, target: String, args: JSONObject, context: String = PRIMARY, patience: Long = 0,
-        lateAnswer: (suspend () -> Boolean?)? = null, refused: () -> Unit = {}
+        lateAnswer: (suspend () -> Boolean?)? = null, queued: (() -> Boolean)? = null, refused: () -> Unit = {}
     ): Outcome {
-        val paired = requiresOwnerPair(command, context)
+        val paired = requiresOwnerPair(command, context, queued != null)
         // Desktop commands already run inside Desk.use. A mobile send can outlive
         // the share sheet or start on a story without a desktop page open.
         val acquire = paired && context == PRIMARY
@@ -257,7 +289,7 @@ class Actions(val session: Session, private val account: Account, private val ne
             val end = SystemClock.elapsedRealtime() + patience
             while (true) {
                 if (proof?.current(account.proof.value, desk.proof.value) == false) return Outcome.FAILED
-                val outcome = attempt(command, target, args, context, proof, lateAnswer, refused)
+                val outcome = attempt(command, target, args, context, proof, lateAnswer, queued, refused)
                 // Only missing evidence before dispatch can be checked again.
                 if (outcome != null || (if (context == PRIMARY) !web.filling else SystemClock.elapsedRealtime() > end)) return outcome ?: Outcome.FAILED
                 delay(400)
@@ -270,7 +302,7 @@ class Actions(val session: Session, private val account: Account, private val ne
     /** Null only before creating a submission, while the page is loading. */
     private suspend fun attempt(
         command: String, target: String, args: JSONObject, context: String, proof: OwnerProof?,
-        lateAnswer: (suspend () -> Boolean?)?, refused: () -> Unit
+        lateAnswer: (suspend () -> Boolean?)?, queued: (() -> Boolean)?, refused: () -> Unit
     ): Outcome? {
         // Without a connection a press would only leave everyone guessing.
         if (!net.on) return Outcome.FAILED
@@ -280,7 +312,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         running += identity.submissionId
         try {
             if (!journal.open(owner, identity)) return Outcome.FAILED
-            if (owner() != owner || !proven(owner, context) || proof?.current(account.proof.value, desk.proof.value) == false) {
+            if (owner() != owner || !proven(owner, context) || proof?.current(account.proof.value, desk.proof.value) == false || queued?.invoke() == false) {
                 withContext(NonCancellable) { journal.close(owner, identity) }
                 return Outcome.FAILED
             }

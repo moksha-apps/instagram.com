@@ -14,9 +14,8 @@ internal data class OwnerProof(val mobile: Long, val desktop: Long) {
 internal fun matchingViewer(expected: String?, scope: String?, viewer: String?, desktopScope: String?) =
     !expected.isNullOrBlank() && !scope.isNullOrBlank() && expected == viewer && scope == desktopScope
 
-/** A reply to a story goes to Direct. Publishing a story uses the mobile composer,
- * but its queued upload must pass the same account check before either step. */
-internal fun requiresOwnerPair(command: String, context: String) = context == DESK || command in pairedMobileWrites
+/** Direct, queued uploads and selected removals need both owners even on the mobile page. */
+internal fun requiresOwnerPair(command: String, context: String, queued: Boolean = false) = queued || context == DESK || command in pairedMobileWrites
 
 private val pairedMobileWrites = setOf(
     "share", "replyStory", "attachMedia", "sendMedia", "sendMessage", "editMessage", "unsendMessage",

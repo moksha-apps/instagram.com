@@ -110,20 +110,29 @@ private class Shelver(live: Live, private val handle: String) : Changer(live, "y
     }
 
     /** Puts saved [posts] into a collection. [anew] is for posts saved a moment ago, which the page does not list yet. */
-    suspend fun add(id: String, posts: List<Post>, anew: Boolean = false) = on(Site.shelf(handle, id), anew) {
-        if (!composer.step("shelfPick")) throw Stop("Couldn’t open your saved posts")
-        val added = posts.size - tick(posts)
-        if (added == 0) throw Stop("Couldn’t find it among your saved posts")
-        finish("shelfDone", "add") { it.optInt("added") >= added }
+    suspend fun add(id: String, posts: List<Post>, anew: Boolean = false, active: () -> Boolean = { true }) = on(Site.shelf(handle, id), anew) {
+        val files = posts.map { it.file }
+        val ids = posts.map { it.id }
+        if (files.isEmpty() || files.any { it.isBlank() } || files.distinct().size != files.size || ids.distinct().size != ids.size || id in ids)
+            throw Stop("Couldn’t identify every selected post")
+        if (!active() || !composer.step("shelfPick")) throw Stop("Couldn’t open your saved posts")
+        if (tick(posts) != 0) throw Stop("Couldn’t find every post. Nothing was added.")
+        if (!live.desk.prove() || !active() || posts.any { post ->
+            val mark = live.feeds.mark(post)
+            !mark.saved || "setSaved" in mark.busy || live.feeds.shelved(post.id).any { it.key == "shelf:$id" }
+        }) throw Stop("Your selection changed. Check the collection again.")
+        val args = JSONObject().put("collection", id).put("posts", JSONArray(ids)).put("files", JSONArray(files))
+        if (live.actions.submit("shelfDone", "desk", args, DESK, queued = active) != Outcome.DONE)
+            throw Stop("Instagram didn’t confirm every post. Check the collection before adding again.")
         val known = live.feeds.follow("shelf:$id")
         if (known.known) known.rows = posts.map { Entry(it.id, "post", it, null, JSONObject()) }.let { fresh -> fresh + known.rows.filter { old -> fresh.none { it.key == old.key } } }
-        live.feeds.card(id) { copy(count = count + added, covers = (posts.map { it.small } + covers).take(4)) }
-        if (added < posts.size) throw Stop("Added $added of ${posts.size}. The others weren’t found among your saved posts.")
+        live.feeds.card(id) { copy(count = count + posts.size, covers = (posts.map { it.small } + covers).take(4)) }
     }
 
     suspend fun make(name: String, posts: List<Post>, anew: Boolean = false): Folder = on(Site.shelves(handle), anew) {
         if (!composer.step("shelfNew", JSONObject().put("name", name))) throw Stop("Couldn’t name the collection")
-        val count = posts.size - tick(posts)
+        if (tick(posts) != 0) throw Stop("Couldn’t find every post. Nothing was added.")
+        val count = posts.size
         live.desk.moves()
         val made = Folder(finish("shelfDone", "new").optString("id"), name, count, posts.take(4).map { it.small })
         live.feeds.follow(SHELVES).let { if (it.known) it.rows = listOf(made.entry()) + it.rows.filter { row -> row.key != made.id } }
@@ -156,6 +165,13 @@ fun Fetch(live: Live, listing: Listing, place: Place) = LaunchedEffect(live, lis
 fun ShelvesRow(app: App) = Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button) { app.shelves() }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
     Icon(Icons.Album, colors.strong)
     Label("Collections", Modifier.weight(1f).padding(horizontal = 16.dp), 16, colors.strong, FontWeight.Medium)
+    app.live?.account?.let { account ->
+        val owner = account.verifiedScope
+        val handle = account.self?.handle
+        if (owner != null && handle != null) Pill("Select", Modifier.padding(end = 8.dp), quiet = true) {
+            app.open(ManageSaved(app, handle, owner, null))
+        }
+    }
     Icon(Icons.Right, colors.quiet, size = 18.dp)
 }
 
@@ -277,7 +293,16 @@ class ShelfScreen(private val handle: String, private val folder: Folder) : Scre
                 TopBar(app, now.name) {
                     Tap(Icons.Dots, "Collection options") {
                         app.show {
+                            live.account.verifiedScope?.let { owner ->
+                                if (listing.rows.isNotEmpty()) SheetRow("Select posts", Icons.Check) {
+                                    app.open(ManageSaved(app, handle, owner, now))
+                                }
+                            }
                             SheetRow("Add from saved", Icons.Plus) { app.hide(); add() }
+                            SheetRow("Open collection on Instagram", Icons.Right) {
+                                app.hide()
+                                app.reviewCollection(live, place, this@ShelfScreen)
+                            }
                             SheetRow("Rename", Icons.Edit) { app.hide(); app.open(RenameScreen(app, handle, now)) }
                             SheetRow("Delete", Icons.Trash, colors.danger) { app.ask("Delete “${now.name.take(60)}”?", "The posts in it stay saved.", "Delete") { delete(app, live, now) } }
                         }
@@ -404,14 +429,163 @@ private class ChooseScreen(app: App, private val handle: String, private val fol
             }
         }
     }
+}
+
+@Composable
+private fun Pick(post: Post, width: Int, on: Boolean, press: () -> Unit) =
+    Box(Modifier.aspectRatio(.8f).clickable(onClick = press).clearAndSetSemantics { contentDescription = "Post by ${post.author.handle}"; selected = on; role = Role.Checkbox; onClick { press(); true } }) {
+        Picture(post.cover?.url(width).orEmpty(), width, Modifier.fillMaxSize())
+        if (on) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f)))
+        Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).background(if (on) colors.action else Color.Black.copy(alpha = .35f), CircleShape), Alignment.Center) { if (on) Icon(Icons.Check, colors.onAction, size = 16.dp) }
+    }
+
+/** Collection controls only exist in the desktop layout. Never translate a move into a global unsave. */
+private fun App.reviewCollection(live: Live, place: Place, screen: Screen, clear: () -> Unit = {}) {
+    val owner = live.account.verifiedScope ?: return
+    fun current() = this.live === live && visits.top === screen && fronted && owner == live.account.verifiedScope
+    if (!current() || live.desk.visiting) return
+    playback.stop()
+    scope.launch {
+        val shown = live.desk.visit(place, website("Collection on Instagram"), ::current)
+        if (!shown) {
+            if (current()) tell("Couldn’t open the collection on Instagram")
+            return@launch
+        }
+        if (live.account.prove() && current()) {
+            clear()
+            live.actions.refresh(live.feeds.follow(place.list), place)
+            if (current()) live.actions.refresh(live.feeds.follow(SHELVES), Site.shelves(live.account.self?.handle ?: return@launch))
+        }
+    }
+}
+
+/** Keep only IDs during selection. Re-read the source and destination when the reader confirms. */
+@Stable
+private class ManageSaved(app: App, private val handle: String, private val owner: String, private val folder: Folder?) : Shelving(app) {
+    override val place = if (folder == null) Site.profile(handle, "saved") else Site.shelf(handle, folder.id)
+    override val key = "select ${place.list}"
+    private val scroll = LazyGridState()
+    private val selected = mutableStateListOf<String>()
+
+    private fun current(live: Live) = app.live === live && app.fronted && app.visits.top === this &&
+        owner.isNotBlank() && live.account.verifiedScope == owner && live.account.self?.handle == handle
+
+    private fun available(live: Live, post: Post): Boolean {
+        val mark = live.feeds.mark(post)
+        return selectable(post.id, post.code, post.file, mark.saved, "setSaved" in mark.busy) && mark.out == null
+    }
 
     @Composable
-    private fun Pick(post: Post, width: Int, on: Boolean, press: () -> Unit) =
-        Box(Modifier.aspectRatio(.8f).clickable(onClick = press).clearAndSetSemantics { contentDescription = "Post by ${post.author.handle}"; selected = on; role = Role.Checkbox; onClick { press(); true } }) {
-            Picture(post.cover?.url(width).orEmpty(), width, Modifier.fillMaxSize())
-            if (on) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f)))
-            Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).background(if (on) colors.action else Color.Black.copy(alpha = .35f), CircleShape), Alignment.Center) { if (on) Icon(Icons.Check, colors.onAction, size = 16.dp) }
+    override fun Draw(app: App, live: Live) {
+        if (live.account.verifiedScope != owner) return
+        val listing = live.feeds.follow(place.list)
+        val posts by remember(live, listing) {
+            derivedStateOf { listing.rows.mapNotNull { it.post }.filter { available(live, it) }.distinctBy { it.id } }
         }
+        LaunchedEffect(posts) { if (!busy) selected.retainAll(posts.mapTo(HashSet()) { it.id }) }
+        Page(app, if (selected.isEmpty()) "Select posts" else "${selected.size} selected", {
+            Send("Next", selected.isNotEmpty()) {
+                val selection = SavedSelection(owner, folder?.id, selected.toList())
+                app.show { Options(live, selection) }
+            }
+        }) {
+            Problem()
+            Label(folder?.name ?: "All saved posts", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 15, colors.quiet, lines = 1)
+            val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() } / 3
+            Ahead(live, listing, place) { !busy && posts.size - scroll.firstVisibleItemIndex < 24 }
+            LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f), scroll, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                items(posts, { it.id }) { post ->
+                    Pick(post, width, post.id in selected) {
+                        if (!busy && !selected.remove(post.id)) selected.add(post.id)
+                    }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    when {
+                        listing.loading -> Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { Ring() }
+                        listing.problem.isNotEmpty() -> Blank("Couldn’t load more posts", action = "Try again") { live.actions.more(listing, place) }
+                        posts.isEmpty() && !busy -> Blank("No posts available to select")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun resolve(live: Live, selection: SavedSelection): List<Post>? {
+        if (!current(live) || selected.toList() != selection.ids) return null
+        val posts = live.feeds.follow(place.list).rows.mapNotNull { it.post }.associateBy { it.id }
+        if (!selection.current(live.account.verifiedScope, posts.keys)) return null
+        return selection.ids.map { posts.getValue(it) }.takeIf { rows -> rows.all { available(live, it) } }
+    }
+
+    @Composable
+    private fun Options(live: Live, selection: SavedSelection) {
+        SheetTitle(size(selection.ids.size))
+        SheetRow(if (folder == null) "Add to collection" else "Add to another collection", Icons.Album) {
+            app.show { Destinations(live, selection) }
+        }
+        SheetRow("Unsave everywhere", Icons.Bookmark, colors.danger) {
+            app.ask("Unsave ${size(selection.ids.size)}?", "This removes the selected posts from Saved and every collection.", "Unsave") {
+                val posts = resolve(live, selection)?.associateBy { it.id } ?: return@ask app.tell("Your selection changed. Choose the posts again.")
+                send(live, "Unsaved ${size(posts.size)}") {
+                    selected.clear()
+                    val count = selection.unsave({ id ->
+                        current(live) && available(live, posts.getValue(id)) &&
+                            live.feeds.follow(place.list).rows.any { it.post?.id == id }
+                    }, { id ->
+                        live.actions.unsaveSelected(posts.getValue(id)) {
+                            current(live) && live.feeds.follow(place.list).rows.any { it.post?.id == id }
+                        }
+                    }, { id ->
+                        live.feeds.shelved(id).forEach { live.feeds.unshelve(it, posts.getValue(id)) }
+                    })
+                    if (count != posts.size) throw Stop("Confirmed $count of ${posts.size}. Check Saved on Instagram before selecting again.")
+                }
+            }
+        }
+        if (folder != null) {
+            Label("To move posts or remove them only from this collection, check Instagram’s options. Select the posts again there.", Modifier.padding(16.dp), 15, colors.quiet)
+            SheetRow("Open collection on Instagram", Icons.Right) {
+                app.hide()
+                if (current(live)) app.reviewCollection(live, place, this@ManageSaved) { selected.clear() }
+            }
+        }
+    }
+
+    private fun destinations(live: Live, selection: SavedSelection, listing: Listing): List<Folder> {
+        val existing = selection.ids.flatMap { live.feeds.shelved(it) }.mapTo(HashSet()) { it.key.removePrefix("shelf:") }
+        return listing.rows.map { it.folder }.filter {
+            it.name.isNotBlank() && selection.destination(it.id, existing)
+        }
+    }
+
+    @Composable
+    private fun Destinations(live: Live, selection: SavedSelection) {
+        val listing = live.feeds.follow(SHELVES)
+        val page = Site.shelves(handle)
+        Fetch(live, listing, page)
+        val choices = destinations(live, selection, listing)
+        SheetTitle("Add ${size(selection.ids.size)}")
+        for (target in choices) Line(target.name, size(target.count), { Covers(target, 48.dp) }) {
+            app.ask("Add ${size(selection.ids.size)} to “${target.name}”?", "The posts stay in Saved and their current collections.", "Add") {
+                val posts = resolve(live, selection)
+                if (posts == null || target !in destinations(live, selection, listing))
+                    return@ask app.tell("Your selection or the collection changed. Check it again.")
+                send(live, "Added ${size(posts.size)} to “${target.name.take(40)}”") {
+                    selected.clear()
+                    Shelver(live, handle).add(target.id, posts, anew = true) {
+                        current(live) && target in destinations(live, selection, listing) &&
+                            selection.current(live.account.verifiedScope, live.feeds.follow(place.list).rows.mapTo(HashSet()) { it.key })
+                    }
+                }
+            }
+        }
+        when {
+            listing.problem.isNotEmpty() -> SheetRow("Try again", Icons.Down) { live.actions.scope.launch { live.actions.refresh(listing, page) } }
+            !listing.known || listing.loading -> Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { Ring() }
+            listing.more -> SheetRow("Load more collections", Icons.Down) { live.actions.more(listing, page) }
+            choices.isEmpty() -> Label("No other collection can take every selected post.", Modifier.padding(16.dp), 15, colors.quiet)
+        }
+    }
 }
 
 /** Saves [post] unless it is already saved. True when it was saved only now. */
@@ -465,6 +639,6 @@ private fun App.put(live: Live, handle: String, post: Post, folder: Folder, from
             val fresh = keep(live, post, from)
             Shelver(live, handle).add(folder.id, listOf(post), fresh)
             tell("Added to “${folder.name.take(40)}”", "Open") { shelf(folder) }
-        } catch (stop: Stop) { tell(stop.message.orEmpty(), "Try again") { put(live, handle, post, folder, from) } }
+        } catch (stop: Stop) { tell(stop.message.orEmpty(), "Open") { shelf(folder) } }
     }
 }

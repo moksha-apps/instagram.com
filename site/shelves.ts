@@ -1,7 +1,7 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
 import { SOON, press, tell, word, work } from "./desk.ts";
 import { locate } from "./dom.ts";
-import { mark, settled, type Call } from "./evidence.ts";
+import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { post } from "./media.ts";
 import { accept, type Row } from "./store.ts";
 import { id, list, media, number, slim, text, type Json } from "./values.ts";
@@ -11,7 +11,7 @@ import { id, list, media, number, slim, text, type Json } from "./values.ts";
  * Several of these changes move the page to another address, which ends the command before its answer. So the answer
  * itself is told to the applet here, and the command only says that the button was pressed.
  */
-export interface Shelved { /** "add", "new", "rename", "delete", "now" or "failed", and for a planned post "time", "words" or "time words". */ did: string; /** The step this answers, as the applet named it. */ turn: string; id: string; name: string; added: number; left: number; tiles: number }
+export interface Shelved { /** "new", "rename", "delete", "now" or "failed", and for a planned post "time", "words" or "time words". */ did: string; /** The step this answers, as the applet named it. */ turn: string; id: string; name: string; added: number; left: number; tiles: number }
 export const nothing: Shelved = { did: "", turn: "", id: "", name: "", added: 0, left: 0, tiles: 0 };
 let now = nothing;
 const say = (change: Partial<Shelved>) => tell({ shelf: now = { ...now, ...change } });
@@ -55,7 +55,7 @@ export function shelved(name: string, reply: Json | null) {
   const { collection: named } = data.xig_media_collection_edit ?? {};
   if (made) say({ did: "new", id: id(made.id), name: text(made.name, 300), added: number(made.media_count) });
   else if (named) say({ did: "rename", id: id(named.id), name: text(named.name, 300) });
-  else if (data.xig_media_collection_add_media?.collection) say({ did: "add", added: now.added + 1 });
+  else if (data.xig_media_collection_add_media?.collection) return; // The per-post receipts belong to addSelection.
   else if (data.xig_media_collection_delete?.did_delete === true) say({ did: "delete" });
   else say({ did: "failed" });
 }
@@ -96,6 +96,66 @@ export const last = (args: Turn, steps: Step[]) => ({
   deadlineMs: 14_000,
 });
 
+type Addition = Call & { collection: string; files: string[]; posts: string[] };
+
+/** The same thumbnail can occur twice. Stop before Done if the mapping is ambiguous or a stale tick survives. */
+function sameSelection(doc: Document, button: Element | null, { collection, files, posts }: Addition) {
+  const dialog = button?.closest(BOX);
+  if (!dialog || NUMBER.exec(doc.location.pathname)?.[1] !== collection || !id(collection)) return false;
+  if (!files.length || files.length !== posts.length || files.some(name => !name) || posts.some(pk => !id(pk))) return false;
+  if (new Set(files).size !== files.length || new Set(posts).size !== posts.length) return false;
+  const wanted = new Set(files);
+  const selected = new Set<string>();
+  for (const tile of tiles(doc)) {
+    if (tile.closest(BOX) !== dialog) return false;
+    const name = file(tile);
+    if (ticked(tile) !== wanted.has(name) || selected.has(name)) return false;
+    if (wanted.has(name)) selected.add(name);
+  }
+  return selected.size === wanted.size;
+}
+
+/** An add is one mutation per post. Count each requested post once, only for this destination. */
+function addSelection(doc: Document, args: Addition) {
+  const pending = new Set(args.posts);
+  let current = "";
+  return {
+    steps: [word(BOX, "Done")],
+    guard: (button: Element | null) => {
+      if (!sameSelection(doc, button, args)) return false;
+      begin({
+        ...pick(args), question: /^PolarisAPIEditCollection\w*Mutation$/,
+        names: variables => {
+          const ids = new Set<string>();
+          function collect(value: unknown) {
+            if (value && typeof value === "object") Object.values(value).forEach(collect);
+            else if (typeof value === "string" || Number.isSafeInteger(value)) {
+              const key = /^(\d{1,30})(?:_\d+)?$/.exec(String(value));
+              if (key) ids.add(key[1]!);
+            }
+          }
+          collect(variables);
+          const found = args.posts.filter(pk => ids.has(pk));
+          current = found.length === 1 ? found[0]! : "";
+          return pending.has(current) && ids.has(args.collection) && current !== args.collection;
+        },
+        proof: reply => {
+          const destination = reply.data?.xig_media_collection_add_media?.collection;
+          return id(destination?.collection_id ?? destination?.id) === args.collection;
+        },
+        part: accepted => {
+          if (!accepted) return args.posts.length === 1 ? false : undefined;
+          pending.delete(current);
+          return pending.size ? undefined : true;
+        },
+      });
+      return true;
+    },
+    until: () => settled(args.submissionId),
+    deadlineMs: 20_000,
+  };
+}
+
 export const shelving: Record<string, Command<any>> = {
   /** Shows everything saved, to choose from for the collection on the page. */
   shelfPick: ({ document }: CommandContext, args: Call) => work(args, menu(document, "Add from saved"), () => tiles(document).length > 0),
@@ -126,7 +186,8 @@ export const shelving: Record<string, Command<any>> = {
     };
   },
 
-  shelfDone: (_: CommandContext, args: Turn) => last(args, [word(BOX, "Done")]),
+  shelfDone: ({ document }: CommandContext, args: Turn | Addition) => "collection" in args
+    ? addSelection(document, args) : last(args, [word(BOX, "Done")]),
   shelfRename: ({ document }: CommandContext, args: Turn & { name: string }) => last(args, [
     ...(document.querySelector(NAME) ? [] : menu(document, "Edit collection")),
     { op: "fill", target: { css: NAME }, value: args.name, ...SOON }, word(BOX, "Done"),
