@@ -10,6 +10,7 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 internal const val ORIGINAL = "original"
+private const val UNSTORED = "Couldn’t save that on this phone. Nothing was changed."
 private val handlePattern = Regex("[0-9a-f]{32}")
 
 internal fun newProfile(): String = ByteArray(16).also { SecureRandom().nextBytes(it) }
@@ -80,6 +81,11 @@ class Accounts(private val store: SharedPreferences) {
         if (switching) return
         app.hide()
         if (app.outbox.current != null) return app.tell("Finish your upload before adding an account")
+        // A place where nobody was seen to sign in is used again, so giving up twice leaves one of them and not two.
+        order.find { it != current && it != ORIGINAL && holders[it] == null && store.contains("from.$it") }?.let {
+            store.edit().putString("from.$it", current).apply()
+            return switch(app, it)
+        }
         val id = newProfile()
         val number = store.getInt("next", 2)
         order = order + id
@@ -88,17 +94,19 @@ class Accounts(private val store: SharedPreferences) {
         switch(app, id)
     }
 
-    /** True once for a place that was just added, so its sign-in page opens by itself only the first time. */
-    fun opening(): Boolean {
-        if (from == null || store.getBoolean("opened.$current", false)) return false
-        store.edit().putBoolean("opened.$current", true).apply()
-        return true
-    }
+    /** True for a place whose sign-in page was never opened, so that the page opens by itself only the first time. */
+    fun opening() = from != null && !store.getBoolean("opened.$current", false)
 
-    /** Back to the account the reader came from. The new place goes only when Instagram said nobody is signed in there. */
+    /** Notes that the sign-in page is about to be seen here. False when that could not be stored, and then it may not open. */
+    fun shows(): Boolean = from == null || store.getBoolean("opened.$current", false) || stored { putBoolean("opened.$current", true) }
+
+    /**
+     * Back to the account the reader came from. The new place goes only when its sign-in page was never opened. Once it was,
+     * somebody may have signed in without the applet having heard of it, so it stays on the list, where it can be removed.
+     */
     fun cancel(app: App) {
         val back = from ?: return
-        switch(app, back, drop = app.live?.account?.phase == Phase.SIGN_IN && holders[current] == null)
+        switch(app, back, drop = opening() && holders[current] == null)
     }
 
     fun remove(app: App, id: String) {
@@ -109,18 +117,40 @@ class Accounts(private val store: SharedPreferences) {
             app.ask("Remove $name?", "You’ll be signed out here only. Your Instagram account stays as it is." + when (drafts) {
                 0 -> ""; 1 -> " 1 draft for this account is deleted from this phone."; else -> " $drafts drafts for this account are deleted from this phone."
             }, "Remove") {
-                if (id == current) switch(app, order.first { it != id }, drop = true) else { store.edit().drop(id).apply(); cleanupPending = true }
+                if (id == current) switch(app, order.first { it != id }, drop = true)
+                else if (stored { drop(id) }) dropped(id) else app.tell(UNSTORED)
             }
         }
     }
 
+    /**
+     * Writes [change] and says whether it reached the phone's storage. Preferences keep a change in memory even when writing
+     * it failed, and a later write would then carry it along, so the old values go back.
+     */
+    private fun stored(change: SharedPreferences.Editor.() -> Unit): Boolean {
+        val before = store.all
+        val edit = store.edit().apply(change)
+        if (edit.commit()) return true
+        val back = store.edit()
+        for (key in store.all.keys - before.keys) back.remove(key)
+        for ((key, value) in before) when (value) {
+            is String -> back.putString(key, value)
+            is Boolean -> back.putBoolean(key, value)
+            is Int -> back.putInt(key, value)
+            is Set<*> -> back.putStringSet(key, value.filterIsInstance<String>().toSet())
+        }
+        back.apply()
+        return false
+    }
+
     /** Takes [id] off the list. What it kept is deleted by [clean], at a start where nothing uses it. */
-    private fun SharedPreferences.Editor.drop(id: String): SharedPreferences.Editor {
-        val name = title(id)
+    private fun SharedPreferences.Editor.drop(id: String) = putStringSet("removing", removing + id).putString("gone.$id", title(id))
+        .remove("number.$id").remove("who.$id").remove("from.$id").remove("opened.$id").putString("order", (order - id).joinToString(","))
+
+    private fun dropped(id: String) {
         order = order - id
         holders.remove(id)
-        return putStringSet("removing", removing + id).putString("gone.$id", name)
-            .remove("number.$id").remove("who.$id").remove("from.$id").remove("opened.$id").putString("order", order.joinToString(","))
+        cleanupPending = true
     }
 
     suspend fun clean(context: Context) {
@@ -129,8 +159,8 @@ class Accounts(private val store: SharedPreferences) {
             val removed = try { Session.removeProfile(context, Bindings.CONFIG, Bindings.MODULE, id) }
                 catch (_: ClientFailure) { false }
             if (removed && context.removeDrafts(id) && context.deleteSharedPreferences(mediaFile(id))) {
-                gone = gone + (store.getString("gone.$id", null) ?: "The account")
-                store.edit().putStringSet("removing", removing - id).remove("gone.$id").apply()
+                val name = store.getString("gone.$id", null) ?: "The account"
+                if (stored { putStringSet("removing", removing - id).remove("gone.$id") }) gone = gone + name
             }
         }
         cleanupPending = removing.isNotEmpty()
@@ -160,10 +190,14 @@ class Accounts(private val store: SharedPreferences) {
                 try { live.session.flushProfile() } catch (_: ClientFailure) { false }
             } == true
             if (id !in order) { switching = false; return@launch }
+            val written = stored {
+                putString("current", id).putBoolean("flushFailed", !flushed)
+                if (drop) { remove("previous"); drop(current) } else putString("previous", current)
+            }
+            if (!written) { switching = false; app.tell(UNSTORED); return@launch }
+            if (drop) dropped(current)
             live?.account?.cover()
             live?.actions?.stop()
-            store.edit().putString("current", id).putBoolean("flushFailed", !flushed)
-                .apply { if (drop) { remove("previous"); drop(current) } else putString("previous", current) }.commit()
             app.context.recreate()
         }
     }
