@@ -75,6 +75,15 @@ private fun Draft.record(submitting: Boolean) = JSONObject().apply {
     put("closed", closed)
     put("captions", captions)
     put("back", back)
+    if (make == Make.STORY) {
+        val art = item.art
+        put("text", art.words)
+        put("ink", art.textColor)
+        put("position", art.position.toDouble())
+        put("drawing", JSONArray(art.strokes.map { line ->
+            JSONObject().put("color", line.color).put("points", JSONArray(line.points))
+        }))
+    }
     at?.let { put("at", it) }
     place?.let { put("place", JSONObject().put("id", it.id).put("name", it.name).put("note", it.note).put("words", it.words)) }
     put("mates", JSONArray(mates.map { it.identity() }))
@@ -178,6 +187,21 @@ internal class DraftStore(private val context: Context, private val profile: Str
                 closed = data.getBoolean("closed")
                 captions = data.getBoolean("captions")
                 back = data.getInt("back")
+                if (make == Make.STORY) {
+                    require(items.size == 1 && !item.film)
+                    val art = item.art
+                    art.words = data.optString("text")
+                    art.textColor = data.optInt("ink", -1)
+                    art.position = data.optDouble("position", .5).toFloat().coerceIn(.08f, .92f)
+                    data.optJSONArray("drawing")?.let { lines ->
+                        for (index in 0 until lines.length()) {
+                            val line = lines.getJSONObject(index)
+                            val points = line.getJSONArray("points")
+                            val color = line.getInt("color")
+                            for (i in 0 until points.length()) require(art.add(points.getInt(i), i == 0, color))
+                        }
+                    }
+                }
                 at = data.optLong("at").takeIf { it > 0 }
                 place = data.optJSONObject("place")?.let { Venue(it.getString("id"), it.getString("name"), it.getString("note"), it.getString("words")) }
                 mates.addAll(data.getJSONArray("mates").items(Read::author))

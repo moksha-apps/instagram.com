@@ -113,7 +113,8 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
             val name = if (items.size == 1) if (item.film) "the video" else "the photo" else "number ${index + 1}"
             try {
                 (if (item.film) export.film(item, ratio, rate, room) { progress = (index + it) / items.size }
-                else export.photo(item, ratio, draft.back, if (draft.make == Make.STORY) Export.STORY else Export.POST, room)).also { progress = (index + 1f) / items.size }
+                else if (draft.make == Make.STORY) export.photo(item, ratio, draft.back, Export.STORY, room, item.art)
+                else export.photo(item, ratio, draft.back, Export.POST, room)).also { progress = (index + 1f) / items.size }
             } catch (gone: CancellationException) { throw gone } catch (_: Exception) { throw Stop("Couldn’t prepare $name") }
         }.also { files ->
             if (withContext(Dispatchers.IO) { files.any { it.length() !in 1L..MAX_UPLOAD_BYTES } })

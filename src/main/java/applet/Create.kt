@@ -120,7 +120,8 @@ fun App.make(make: Make) {
 }
 
 private enum class Tool(val label: String, val glyph: Glyph) {
-    FRAME("Frame", Icons.Crop), LOOK("Filters", Icons.Filters), LEVELS("Adjust", Icons.Settings), TRIM("Trim", Icons.Cut), COVER("Cover", Icons.Photo), SOUND("Sound", Icons.SoundOn)
+    FRAME("Frame", Icons.Crop), LOOK("Filters", Icons.Filters), LEVELS("Adjust", Icons.Settings), TRIM("Trim", Icons.Cut), COVER("Cover", Icons.Photo), SOUND("Sound", Icons.SoundOn),
+    TEXT("Text", Icons.Edit), DRAW("Draw", Icons.Edit)
 }
 
 /** Everything that changes the pictures themselves. */
@@ -167,6 +168,7 @@ class EditScreen(private val app: App, val draft: Draft) : Screen {
 
     private val tools get() = when {
         draft.item.film -> listOfNotNull(Tool.FRAME, Tool.TRIM, Tool.COVER.takeIf { draft.reel }, Tool.SOUND)
+        draft.make == Make.STORY -> listOf(Tool.FRAME, Tool.LOOK, Tool.LEVELS, Tool.TEXT, Tool.DRAW)
         else -> listOf(Tool.FRAME, Tool.LOOK, Tool.LEVELS)
     }
 
@@ -208,6 +210,7 @@ class EditScreen(private val app: App, val draft: Draft) : Screen {
             }
             if (draft.make == Make.POST) Strip(app)
             Box(Modifier.fillMaxWidth().height(132.dp), Alignment.Center) { key(item.key) { when (tool) {
+                Tool.TEXT, Tool.DRAW -> ArtControls(app, item.art, tool == Tool.DRAW)
                 Tool.FRAME -> Frame(item)
                 Tool.LOOK -> Looks(item)
                 Tool.LEVELS -> Levels(item)
@@ -218,7 +221,8 @@ class EditScreen(private val app: App, val draft: Draft) : Screen {
             Row(Modifier.fillMaxWidth().height(60.dp), Arrangement.SpaceEvenly) {
                 for (one in tools) Column(Modifier.weight(1f).fillMaxHeight().selectable(tool == one, role = Role.Tab) { tool = one }, Arrangement.Center, Alignment.CenterHorizontally) {
                     val tint = if (tool == one) colors.action else colors.quiet
-                    Icon(if (one == Tool.SOUND && !item.sound) Icons.SoundOff else one.glyph, tint, size = 22.dp)
+                    if (one == Tool.TEXT) Label("Aa", size = 19, color = tint, weight = FontWeight.Bold)
+                    else Icon(if (one == Tool.SOUND && !item.sound) Icons.SoundOff else one.glyph, tint, size = 22.dp)
                     Label(one.label, Modifier.padding(top = 3.dp), 12, tint, FontWeight.Medium, 1)
                 }
             }
@@ -229,9 +233,16 @@ class EditScreen(private val app: App, val draft: Draft) : Screen {
     private fun Photo(item: Item, ratio: Float) {
         var touched by remember { mutableStateOf(false) }
         val least = if (draft.make == Make.STORY) .4f else 1f
-        Spacer(Modifier.fillMaxSize().framing(item, ratio, least) { touched = it }.semantics { contentDescription = "Preview" }.drawBehind {
+        val drawing = tool == Tool.DRAW
+        val gestures = if (drawing) Modifier.sketch(item.art) else Modifier.framing(item, ratio, least) { touched = it }
+        Spacer(Modifier.fillMaxSize().then(gestures).semantics {
+            contentDescription = if (draft.make == Make.STORY && item.art.words.isNotEmpty()) "Story preview. " + item.art.words else "Preview"
+        }.drawBehind {
             drawIntoCanvas { paint(it.nativeCanvas, item.still ?: item.thumb, item, ratio, size.width, draft.back) }
-            if (touched) thirds()
+            if (touched && !drawing) thirds()
+        })
+        if (draft.make == Make.STORY) Spacer(Modifier.fillMaxSize().drawBehind {
+            drawIntoCanvas { item.art.draw(it.nativeCanvas, size.width, size.height) }
         })
     }
 

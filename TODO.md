@@ -138,7 +138,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Describe the picture and choose who sees it.
 - [ ] Schedule a post and look after it.
 - [ ] Save on Back, restart and restore a draft from Create. Check crop, trim, cover, caption, alt text, tags, place, collaborators, disclosure and scheduling. Verify discarding changes leaves the prior saved revision intact.
-- [ ] Make a story.
+- [ ] Edit a photo story with text and freehand strokes. Check the preview, undo, draft restoration and exported image at different screen sizes. Verify sharing with controlled media.
+- [ ] Check whether Instagram offers music and interactive stickers when creating a story. The photo editor exports only static decoration.
 - [ ] Check whether Live is available through Create on the Instagram website for an eligible account.
 
 ## 13. Personal library
@@ -213,6 +214,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Verify default welcome, Accounts, Appearance and Moksha Settings after a fresh launch. The controls were present before the renderer exited.
 
 - [x] ✅ Test whole hashtag matches and hidden likes in the Friends filter on the host.
+- [x] ✅ Test drawing coordinates, per-stroke color, Undo and draft drawing limits on the host.
 - [x] ✅ Test draft owner separation, cancelled copies and byte limits on host.
 
 - [x] ✅ Compare the APK browser trust file byte for byte with the generated Dev asset.

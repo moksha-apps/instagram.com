@@ -82,6 +82,7 @@ class Item(val uri: Uri, val film: Boolean, val width: Int, val height: Int, val
     val moments = mutableStateMapOf<Int, Bitmap>()
     /** The small picture that stands for it, close to the chosen cover of a video. */
     val face: Bitmap get() = if (cover < 0) thumb else moments[(cover * 8 / length.coerceAtLeast(1)).toInt().coerceIn(0, 7)] ?: thumb
+    internal val art by lazy { StoryArt() }
     val alt = TextFieldState()
     val people = mutableStateListOf<Face>()
 
@@ -152,7 +153,7 @@ fun paint(canvas: Canvas, picture: Bitmap, item: Item, ratio: Float, wide: Float
     canvas.restore()
 }
 
-/** Everything the reader puts into one post. It lives in memory only. */
+/** The editable revision. A saved revision keeps its own media and settings. */
 @Stable
 class Draft(val make: Make, items: List<Item>) {
     internal var saved: java.io.File? = null

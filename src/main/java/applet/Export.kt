@@ -31,21 +31,23 @@ class Export(private val context: Context) {
 
     fun room(): File = File(folder, System.nanoTime().toString()).apply { mkdirs() }
 
-    suspend fun photo(item: Item, ratio: Float, back: Int, wide: Int, room: File): File = withContext(Dispatchers.IO) {
+    internal suspend fun photo(item: Item, ratio: Float, back: Int, wide: Int, room: File, art: StoryArt? = null): File = withContext(Dispatchers.IO) {
         val frame = item.frame(ratio)
         // A story always fills the phone. A post never gets more pixels than its photo has.
         val out = even(if (item.zoom < 1f || wide == STORY) wide.toFloat() else min(wide.toFloat(), frame.width()))
         val most = (max(item.width, item.height) * min(1f, out / frame.width())).roundToInt().coerceIn(1, 6_000)
-        write(photo(context.contentResolver, item.uri, most).first, item, ratio, back, out, room)
+        write(photo(context.contentResolver, item.uri, most).first, item, ratio, back, out, room, art)
     }
 
     suspend fun cover(item: Item, ratio: Float, room: File): File = withContext(Dispatchers.IO) {
         write(reader(context, item.uri) { shot(it, item.cover, 1_920, true) } ?: throw IllegalStateException("No picture there"), item, ratio, 0, 1_080, room)
     }
 
-    private fun write(picture: Bitmap, item: Item, ratio: Float, back: Int, wide: Int, room: File): File {
+    private fun write(picture: Bitmap, item: Item, ratio: Float, back: Int, wide: Int, room: File, art: StoryArt? = null): File {
         val done = Bitmap.createBitmap(wide, even(wide / ratio), Bitmap.Config.ARGB_8888)
-        paint(Canvas(done), picture, item, ratio, wide.toFloat(), back)
+        val canvas = Canvas(done)
+        paint(canvas, picture, item, ratio, wide.toFloat(), back)
+        art?.draw(canvas, wide.toFloat(), done.height.toFloat())
         return File(room, "${item.key}.jpg").also { file ->
             file.outputStream().use { check(done.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
             picture.recycle(); done.recycle()
