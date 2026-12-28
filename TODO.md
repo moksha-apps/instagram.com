@@ -1,228 +1,182 @@
 # Instagram tasks
 
-Use the matching sections of the [product specification](SPEC.md) for scope. An unmarked task can still need assessment.
+These sections follow the [product specification](SPEC.md). Each introduction describes the current code and identifies steps that open Instagram. Unchecked items cover missing controls, open decisions and device checks. [Verification](#remaining-verification) separates host checks from device observations.
 
 ## 1. Identity and sign-in
 
-- [x] ✅ On a phone, complete first sign-in after the human step and reach Home. Confirm an in-place Dev update retains the session.
-- [ ] Switch from Home, the profile name or a long press on Profile. Verify Undo and restart with distinct controlled owners.
-- [ ] Add an isolated sign-in. Verify a refused profile remains locked and the original session is still available.
-- [ ] Reorder the numbered accounts, restart and check their order.
-- [ ] Verify site sign-out and deferred removal of an inactive added profile. Check cleanup after a failed browser start.
-- [ ] Resolve removal of the original unnumbered browser profile and cleanup of outstanding journal entries for removed owners.
-- [ ] Open a supported incoming link, choose another profile and verify that the destination opens only after confirming the newly verified identity.
-- [ ] Sign in again after the session ends.
-- [ ] Get the applet working after Instagram changes its pages.
+Instagram handles sign-in and security checks. The applet opens Accounts from the Home avatar, the profile name or a long press on Me. It keeps a separate browser profile for each added sign-in. Messages, drafts and queued actions require matching mobile and desktop accounts.
+
+- [ ] Switch accounts from all three entries. Check the new identity, Undo, the order after a restart and isolation of drafts, preferences and counts.
+- [ ] Add an account, cancel sign-in and return to the original account. Sign out on Instagram, then sign in again.
+- [ ] Remove an inactive added profile. Verify cleanup on restart and after a failed browser start. Resolve removal of the original profile and cleanup of pending actions for removed owners.
+- [ ] Open an incoming post, reel, profile or chat link. Choose another account and check that the destination waits for identity confirmation.
 
 ## 2. Reading Home
 
-- [ ] Refresh Following and Favorites. Confirm the website’s order, absence of suggested rows and Back position.
-- [ ] Verify the three-day marker before older posts in chronological feeds and the new-post notice on Home.
-- [ ] Set Favorites from Home or Following options. Check the 50-person limit with partially and fully loaded profiles and verify feed order.
-- [ ] See a picture full screen.
-- [ ] Read one post on its own.
+The applet draws a Home loading screen while the session opens. The feed has a story tray, Your story, a New posts button and a three-day catch-up marker. Following and Favorites filter the posts Instagram supplies. Each list keeps its own scroll position.
+
+- [ ] Check chronological order, refresh, absence of suggestions and the transition to older posts in Following and Favorites. Verify that new posts wait while the reader scrolls.
+- [ ] Choose favorites from Home and Following options. Check the 50-person limit when the applet knows only part of the list. Verify whether Instagram prioritizes favorites on Home.
+- [ ] Open a single post, then a full-screen photo. Check Back, inline reels, carousel position, joint authors, timestamps, location, music, tags, ad labels, suggestions and disabled comments.
+- [ ] Check the AI label Instagram supplies on posts, reels and stories. Confirm it stays visible alongside a paid partnership label.
 
 ## 3. Post actions and ownership
 
-- [ ] Like or unlike a post.
-- [ ] See who liked a post.
-- [ ] Save a post to a collection.
-- [ ] Repost.
-- [ ] Open the share sheet for a post, reel or story. Refuse a mismatched account before showing recipients. Verify the owner again before each send, including a manual retry.
-- [ ] Copy a link.
-- [ ] Embed a post.
-- [ ] Hide a post you don't want.
-- [ ] Find out why a post was suggested.
-- [ ] Pause suggested posts for 30 days on this phone. Check Undo, the Home menu, account switching and automatic expiry. Ads and suggested people should remain visible.
-- [ ] Open Following options from a post. Check Undo for public profiles and the confirmation for private profiles.
-- [ ] Report something.
-- [ ] Edit your own post.
-- [ ] Archive your own post.
-- [ ] Delete your own post.
-- [ ] Check the Insights destination with eligible and ineligible posts. Distinguish reach, views and follower breakdowns.
+The post menu changes for authors, followed accounts and suggestions. Holding Save opens the collection picker. Sharing to Direct tracks the post and optional text separately for each person. Reporting and eligible post insights open Instagram.
+
+- [ ] Check double-tap, unlike, the liker list with visible counts, save, repost, copy link and Android sharing. Verify Undo wherever offered.
+- [ ] Share a post, reel or story. Refuse mismatched accounts before showing recipients and verify the owner before each send or manual retry.
+- [ ] Check Not interested, its feedback choices and Undo. Pause suggestions for 30 days on this phone. Verify early resume, expiry and account separation. Ads and suggested people should remain visible.
+- [ ] Unfollow from Following options. Check Undo for a public account and confirmation for a private one.
+- [ ] Check the author's edit, count, commenting and delete controls with controlled posts. Verify the destination of deleted posts.
+- [ ] Provide clear routes for embedding, recommendation explanations, ad options, account information and archiving. Check which actions Instagram actually offers under More.
+- [ ] Check reporting and Insights with eligible and ineligible posts. Distinguish views, reach, reactions, saves and follower breakdowns.
 
 ## 4. Reading outside links
 
-- [ ] Open an article in WebView. Use Reader view, resize text and check that Back restores the original article, then the source post at its previous position. Test PDF handoff cancellation.
-- [ ] Keep the post in reach while reading a linked page.
-- [ ] Like or comment without leaving the page.
+The applet opens supported external links in the browser and offers to copy the address if opening fails.
+
+- [ ] In WebView, check the address, reload, page options, close, Reader text size and PDF cancellation. Use Back to return to the article, then the original feed position.
+- [ ] Add a collapsible source post with reactions and comments. Remember the panel choice and keep the post usable if the page fails.
 
 ## 5. Stories and highlights
 
-- [ ] Watch stories.
-- [ ] Reply to a story with text and a quick reaction. Check that a desktop owner mismatch blocks both sends.
-- [ ] Like a story.
-- [ ] Check links, mentions, location and shared-post stickers by touch and from Story options. Verify that questions, polls, quizzes and countdowns work on Instagram.
-- [ ] Mute someone's stories.
-- [ ] See who watched your story.
-- [ ] Delete a picture from your story.
+The viewer shows progress, credits and music. It handles taps, a hold to pause and a downward swipe to close. The applet plays highlights. It opens Instagram for viewer lists, highlight management, insights, reports and interactive stickers.
+
+- [ ] Move between photos, videos, people and highlights. Check labeled ads and paid partnerships separately. Start a story after an audible reel and verify muted playback and the sound control.
+- [ ] Check likes, muting, forwarding, text replies and quick reactions. Block replies if the desktop account differs.
+- [ ] Open link, mention, place and shared-post stickers by touch and through Story options. Verify whether Instagram offers questions, polls, quizzes and countdowns for the selected frame.
+- [ ] Check viewers, highlighting, sharing and individual frame deletion on your own story. Your own story and highlights share a link through Android. Check whether Instagram also permits forwarding your own frames in Direct.
 
 ## 6. Discussion
 
-- [ ] Verify For you, Most recent, Verified first and Following first with pins and replies kept together. Check disabled comments explain the restriction.
-- [ ] Write a comment or reply.
-- [ ] Comment with a GIF.
-- [ ] Translate a comment.
-- [ ] Check editing availability on Instagram within 15 minutes and deletion in the applet. Native editing needs a confirmed website command.
-- [ ] Manage a comment.
+Comments group replies under their parent and keep pinned comments first. The composer accepts text and shows a notice when comments are off. The applet displays existing GIFs. Editing options and reports open Instagram.
+
+- [ ] Compare For you, Most recent, Verified first and Following first on loaded comments. Expand replies, change order and check pinned groups.
+- [ ] Check text comments, replies, likes, liker lists, copy, translation, deletion and owner moderation. Verify the three-pin limit with partially loaded comments.
+- [ ] Verify editing on Instagram inside and outside 15 minutes. Confirm a website action before adding editing in the applet.
+- [ ] Add GIF replies and show audience-specific restrictions when Instagram explains who can comment.
 
 ## 7. Reels and audio
 
-- [ ] Open a reel from Home, a grid and a link. Swipe through the same viewer, then check that Back restores the source. Check the Friends filter against visible activity in loaded reels.
-- [ ] Respond to a reel.
-- [ ] Check all six playback speeds, switching reels and returning to normal speed in Home. Verify the Create shortcut.
-- [ ] Use or save a sound.
+The vertical viewer offers Reels and Friends. Friends uses followed authors and visible activity from people you follow in loaded reels. The audio page offers a preview, Save audio and related reels.
+
+- [ ] Open a reel from Home, a grid and a link. Check the same viewer, swipe, tap to pause, friend attribution and Back. Check reactions, sharing, recommendation feedback and reporting on Instagram.
+- [ ] Try all six speeds. Check that Home returns to normal speed and a quality change keeps the current position using only available sizes.
+- [ ] Verify audio preview, save and related reels. Add a saved audio library separate from post collections and a way to start creating with a selected track.
+- [ ] Check the Create shortcut to the picker. Add playback captions, permitted downloads and direct camera capture where supported.
 
 ## 8. Discovery
 
-- [ ] Hold a grid tile to preview its full cover, read the caption or open post options. Check TalkBack and Back.
-- [ ] Type two queries in quick succession and check that the first result cannot replace the second. Verify account, tag and place suggestions plus Reels and Audio from loaded results.
-- [ ] Remove recent searches.
-- [ ] Follow a tag in local Search or hide it from Home. Test Undo, restart and account separation. Check site-wide tag support separately.
-- [ ] Open a place, switch Top, Recent and Nearby, open maps and verify share and copy links. Save a place on this phone and reopen it from Places and tags in Search or Settings.
+Discover previews a grid item on hold. Search combines recent results and live suggestions with filters for accounts, tags and places. Reels and Audio use loaded posts. Tag shortcuts, hidden tags and saved places apply on this phone.
+
+- [ ] Preview a cover and caption, open options and check Back and TalkBack. Type two queries quickly and reject stale results. Check each filter and recent search removal.
+- [ ] Follow a tag locally or hide matching posts on Home. Verify Undo, restart and account separation. Check Instagram-wide tag support separately.
+- [ ] Switch a place between Top, Recent and Nearby. Open maps, share and copy its link. Reopen the saved place through Places and tags in Search and Settings.
 
 ## 9. Profiles and relationships
 
-- [ ] Look at someone's profile.
-- [ ] Follow someone.
-- [ ] Ask to follow a private account.
-- [ ] Contact a business.
-- [ ] Change how you follow someone.
-- [ ] Mute or unmute someone.
-- [ ] Restrict or unrestrict someone.
-- [ ] Block or unblock someone.
-- [ ] Get notifications from one person.
-- [ ] Find similar accounts.
-- [ ] Look through someone's followers.
-- [ ] Look after who you follow and who follows you.
-- [ ] Edit your profile.
-- [ ] Share your code, or scan one.
-- [ ] Open Create from an empty personal grid and verify that an empty public grid has no Create button.
+Profiles show a bio, links, highlights and grids. Following options include Favorites, Close friends and separate post and story mutes. The editor handles the photo, bio, gender and profile suggestions. Name, username, links, pronouns and the QR code open Instagram.
+
+- [ ] Compare posts, reels, reposts and tagged grids for public, private, pending, blocked and empty profiles. Offer the first post only on your own empty grid.
+- [ ] Check follow, request, cancel, mute, restrict, block and their reversals. Verify similar accounts and follower and following lists.
+- [ ] Verify profile edits and QR sharing. Check whether the site supports scanning, follower removal, alerts for one person, business contact and shopping. Add missing routes for eligible accounts.
 
 ## 10. Activity and alerts
 
-- [ ] Check local day headings. Verify supported event links, post and profile fallbacks, then return to the same filter.
-- [ ] Exercise the Activity header filter for likes, comments, mentions, followers and other events. Check requests in All and Followers.
-- [ ] Answer follow requests.
-- [ ] Implement notification routing and replies after confirming delivery and active account proof. Do not infer another account’s unread counts.
+Activity groups events by local day. Optional banners use updates from the open account. Alerts for likes start off. The applet hides message text and offers a one-hour pause and quiet hours from 10 PM to 8 AM.
+
+- [ ] Check All activity, Likes, Comments and replies, Mentions and tags, Followers and Other activity. Answer follow requests under All activity and Followers. Check event links, post and profile fallbacks, unknown events on Instagram and Back to the same filter.
+- [ ] Opt in on Home. Test unread chats, comments, mentions, likes, follows, pause expiry and the overnight window. Verify isolation after switching accounts.
+- [ ] Establish delivery before adding phone notifications, previews, polling choices or replies. Label other accounts only with verified counts and confirm the recipient account before replying.
 
 ## 11. Conversations
 
-- [ ] Start a new chat.
-- [ ] Send a message.
-- [ ] Send something other than text.
-- [ ] Send a voice message.
-- [ ] Reply to or react to a message.
-- [ ] Edit or unsend your message.
-- [ ] Search chats by person and last message. Combine with Unread, clear filters and verify the three-pin limit.
-- [ ] Mute a chat.
-- [ ] Delete a chat.
-- [ ] Leave, change or answer a note.
-- [ ] Handle message requests.
-- [ ] Create a group.
-- [ ] Manage a group.
-- [ ] Leave a group.
-- [ ] Set a nickname.
-- [ ] Make messages disappear.
-- [ ] Search loaded chat history, switch to Shared media and jump to the selected message after a new arrival.
-- [ ] Call someone.
+Inbox searches loaded chats and requests, including a separate folder for requests Instagram hid. Chat details offer message and media search, pins and nicknames. New groups, group settings, calls, reports and request decisions open Instagram.
+
+- [ ] Start a chat. Search by person and last message, combine with Unread and clear the filters. Verify mark unread, three chat pins, mute and deletion.
+- [ ] Publish, replace, delete and answer a note. Check the 80-character limit and 24-hour expiry.
+- [ ] Send text, voice, gallery media, GIFs, stickers, songs and shared posts. Check quoted replies, reactions, timestamps, Seen, copy, translation, nicknames, message pins, unsend and the 15-minute text edit window.
+- [ ] Search loaded messages, choose Shared media and jump to the same message after a new arrival. Verify filtered requests stay hidden during search.
+- [ ] Provide owner-only offline history. Define General inbox access and show presence and typing only when Instagram supplies them.
+- [ ] Add message forwarding, camera capture, view-once photos and disappearing messages. The chat currently labels forwarded messages.
+- [ ] Confirm support and outcomes for location, scheduled messages and group polls before adding send controls.
+- [ ] Check request handling, abuse controls and calls on Instagram. Resolve group creation and details for names, pictures, roles, invite links, admission and exit.
 
 ## 12. Publishing
 
-- [ ] Share a picture post.
-- [ ] Choose and reorder up to 20 files, cancel an addition, reject a mixed invalid selection and check exported file sizes before any upload.
-- [ ] Share a reel.
-- [ ] Write a caption with a mention.
-- [ ] Tag people in a picture.
-- [ ] Add a place or music.
-- [ ] Invite collaborators.
-- [ ] Describe the picture and choose who sees it.
-- [ ] Schedule a post and look after it.
-- [ ] Save on Back, restart and restore a draft from Create. Check crop, trim, cover, caption, alt text, tags, place, collaborators, disclosure and scheduling. Verify discarding changes leaves the prior saved revision intact.
-- [ ] Edit a photo story with text and freehand strokes. Check the preview, undo, draft restoration and exported image at different screen sizes. Verify sharing with controlled media.
-- [ ] Check whether Instagram offers music and interactive stickers when creating a story. The photo editor exports only static decoration.
-- [ ] Check whether Live is available through Create on the Instagram website for an eligible account.
+Create opens the media picker for posts, a video reel or a photo story. Posts accept up to 20 items. The applet checks JPG, PNG and MP4 files against a 100 MB limit per file. Back in the editor offers Save draft. Live on Instagram opens the website to check availability.
+
+- [ ] Launch from Home and Profile. Reorder a mixed selection, cancel an addition and reject invalid files. Check the export size before upload and Back from details to the crop editor.
+- [ ] Compare original, square, portrait and landscape crops after pan and zoom. Check filters, brightness, contrast, fade, saturation, warmth and vignette against the exported media.
+- [ ] Publish controlled posts and reels. Check the 2,200-character caption limit, mentions, tags, place, collaborators, alt text, AI disclosure, comment and count choices. Verify initial engagement against Instagram.
+- [ ] Verify trim, cover, sound and Instagram-generated captions when offered. Add music selection, audience, reel audio name, grid visibility and reuse choices where Instagram supports them.
+- [ ] Check scheduling eligibility for professional and personal accounts. In Planned posts, change the time and caption, share now and remove a scheduled item.
+- [ ] Save on Back and reopen Drafts after restart. Compare media, crop, trim, cover, caption, alt text, tags, place, collaborators, disclosure and scheduling. Discard edits and verify the previous saved revision survives.
+- [ ] Edit a photo story with text and drawing. Check stroke Undo, previews, restored drafts, exports at different sizes and controlled sharing. The editor exports static artwork. Check Instagram for story music and interactive stickers.
+- [ ] Check whether an eligible account can reach a live broadcast from the Instagram page that Create opens.
 
 ## 13. Personal library
 
-- [ ] Search loaded saved posts and collections by handle, caption, place or audio. Load more and clear the query.
-- [ ] Create a collection.
-- [ ] Rename or share a collection.
-- [ ] Move or remove several saved posts.
-- [ ] Delete a collection.
-- [ ] Make or change a highlight.
-- [ ] Look through your archive.
-- [ ] Look back over what you did.
-- [ ] Take back likes in bulk.
-- [ ] See your account history.
+In Saved, search matches the handle, caption, place or audio of loaded posts in the grid or the open collection. The collection menu offers Add from saved, Rename and Delete. Archive and Your activity open Instagram.
+
+- [ ] Try each search field, load more and clear the query. Create and rename a collection, add a selection, unsave one post and delete the collection while keeping the remaining posts saved.
+- [ ] Support sharing collections and moving or removing selections. Check the effect on the original saved posts.
+- [ ] Check whether Archive supports creating and editing highlights. Verify activity filters, undoing likes in bulk and account history on Instagram. Add routes for any missing steps.
 
 ## 14. Settings and support
 
-- [ ] Find Media and text, Appearance, account settings and applet version by searching. Confirm local preferences follow the active owner.
-- [x] ✅ In signed-in Me, open Settings and Appearance on a phone. Select Classic Dark, Classic Light and Moksha in turn.
-- [ ] Confirm the Moksha default on a fresh install and restart after each theme choice. Check Zen Maru Gothic and IBM Plex Mono in Moksha, Android sans in Classic and fallback for other scripts.
-- [ ] Open Moksha Settings at startup, during recovery and from searchable Settings. Check which browser is active after switching and verify the separate sign-in.
-- [ ] Make your account private.
-- [ ] Choose who is in close friends.
-- [ ] Control what is suggested to you.
-- [ ] Hide words you don't want to see.
-- [ ] Choose a picture cache size and clear downloaded pictures and videos. Verify drafts and sign-ins survive.
-- [ ] Log out.
-- [ ] Change your account type.
-- [ ] Read the answer to a report.
-- [ ] Limit when notifications arrive.
+Search includes applet settings and Instagram destinations. A globe marks entries that open Instagram. About this applet shows the installed version and explains how the reader updates. Appearance applies to the phone across accounts.
+
+- [ ] Find Media and text, Appearance, account settings and version through search. Confirm a fresh install starts with the Moksha theme. Restart after each choice. Check Zen Maru Gothic and IBM Plex Mono in Moksha, Android sans in Classic and fallback for other scripts.
+- [ ] Open Moksha Settings at startup, during recovery and through search. Switch between WebView and GeckoView, confirm the active browser and check the separate sign-in.
+- [ ] Verify the paths to passwords, supervision, account type changes, data export, account status, problem reports, support replies and sign-out on Instagram.
+- [ ] Check that people can find license notices for the applet and its bundled fonts in the installed build.
 
 ## Interaction details
 
-- [ ] Keep account, timestamp, media, caption and actions together.
-- [ ] Show carousel position, offer older posts after catch-up and distinguish views, reach, reactions, saves and follower breakdown in insights.
-- [ ] Verify story video starts muted after a reel with sound. Check the sound control and story transitions.
-- [ ] Support highlighting and forwarding one's own story.
-- [ ] Check captions, quality selection, permitted downloads, recommendation controls, reporting and direct camera capture.
-- [ ] Check the proposed 15-minute comment and message edit windows and three pinned comments per post.
-- [ ] Support comment copy, message forwarding, pins and view-once photos.
-- [ ] Offer original, square, portrait and landscape cropping with pan and zoom. Adjust brightness, contrast, fade, saturation, warmth and vignette.
-- [ ] Set reel audio name, captions, grid visibility and reuse.
-- [ ] Keep saved audio separate from post collections.
-- [ ] Offer Undo for reversible account, relationship, feed, archive and discussion changes.
+- [ ] Check that account, timestamp, media, caption and actions stay together at large text sizes. Verify TalkBack reads the carousel position and image description.
+- [ ] Verify Undo across account switches, public unfollows and feed changes. Identify which archive and discussion actions Instagram can reverse before offering Undo.
 
 ## Privacy and device preferences
 
-- [ ] Configure private accounts, close friends, blocked and restricted people, story visibility, replies, archiving and local copies.
-- [ ] Set message routing by sender group, presence, read receipts, sensitive image blur, tags, manual approval, mentions, GIFs and comment permissions.
-- [ ] Control reposts, embeds, story and message sharing, reel reuse and downloading.
-- [ ] Verify Instagram’s built-in filters and account-wide personal list in Hidden words. Compare Instagram’s hidden requests folder with Reading filters on this phone.
-- [ ] Open a direct link before the mailbox loads. With request filtering on, confirm matching previews, messages and search results stay hidden. Verify the reveal action appears for a confirmed request and an accepted conversation displays normally.
-- [ ] With two controlled accounts, add and remove personal words on this phone. Check comments, replies, translations, Activity previews, request previews, linked threads, pinned messages, search and TalkBack. Reveal a match, follow its link, go Back and verify the same row. Check unread state, pagination and restart.
-- [ ] Manage muted accounts, hidden topics, sensitivity, political suggestions, recommendation reset and the Instagram count setting. Reopen Like and share counts after a change on another device.
-- [ ] Opt into in-app alerts on Home. Test unread chat counts, fresh comments, mentions, likes and follows, the overnight quiet window and one-hour pause. Confirm account isolation.
-- [ ] Evaluate phone notification delivery, preview controls and polling frequency. In-app banners use only events the open website sends.
-- [ ] Check the autoplay choices on Wi-Fi and mobile data, manual playback and text scaling with large phone fonts. Verify caption availability, reduced motion and language.
-- [ ] Manage website permissions, saved forms and browsing data. Check image cache trimming during downloads and Wi-Fi transitions.
-- [ ] Separate cached pictures from offline messages and drafts.
+Reading filters and Media and text store choices for the active account on this phone. Instagram settings use separate forms. The applet sends account changes to Instagram and opens the site to edit the account-wide word list.
+
+- [ ] Check private profiles, activity status, message requests and group invitations, tags, manual approval, mentions, archiving and Sensitive content. Verify reposts, embeds, sharing stories in messages and sharing posts and reels in stories. Reopen the forms after changing a setting elsewhere.
+- [ ] Check Close friends, blocked, restricted and muted people, story visibility and replies, comment permissions and website permissions on Instagram.
+- [ ] Confirm support for local copies, sender groups, read receipts, sensitive image blur, GIF permissions, reel reuse and downloads. Check hidden topics, political suggestions and recommendation reset separately.
+- [ ] Test Instagram's built-in filters and personal list in Hidden words. Compare Instagram's hidden requests folder with Reading filters on this phone.
+- [ ] Open a linked chat before the mailbox loads. With request filtering on, keep matching previews, messages and search results hidden. Allow reveal for a confirmed request and display accepted chats normally.
+- [ ] Add and remove local words with two controlled accounts. Check comments, replies, translations, Activity, requests, pins, search and TalkBack. Reveal a match, follow its link and go Back to the same row. Check unread state, pagination and restart.
+- [ ] Compare the local count switch with Like and share counts on Instagram across accounts and restarts. Check own, other and restricted posts, comment likes, Reels, Friends, profile and preview grids and spoken labels.
+- [ ] Try each autoplay choice on Wi-Fi and mobile data. Check manual play, text scaling, captions, reduced motion and language.
+- [ ] Verify picture cache limits during downloads and network changes. Clear cached pictures and videos without losing drafts, sign-ins or messages. Check Wi-Fi loading separately from autoplay.
+- [ ] Establish where to manage saved forms and browsing data for each browser.
 
 ## Recovery and decisions
 
-- [ ] Keep loading, empty, missing, offline, expired, rate-limited and changed-site states distinct.
-- [ ] Allow failed feeds, links and media to recover independently.
-- [ ] Interrupt a post and a story after pressing Share. Verify one press per gesture and a matching upload ID and published media ID before confirming a story. Check the recovery copy, confirm Instagram’s result before trying again, and verify that only the confirmed revision is retired. Test full storage and a lost picker grant.
-- [ ] Interrupt a write on each browser, reconnect, acknowledge its warning, then reopen. Confirm that acknowledgement survives a lost review reply and dispatches no new action.
-- [ ] Check Reading filters and the separate Instagram count switch on two accounts. Compare other people's posts, your own, restricted posts, comment likes, Reels, Friends, profile and preview grids, and TalkBack after a restart.
-- [ ] Resolve native group details. Confirm unknown events return to Instagram Activity.
-- [ ] Decide how multi-selection reaches carousel editing, how Back revisits crop, where deleted posts go and which accounts can schedule.
-- [ ] Show real initial engagement after publishing.
-- [ ] Confirm saved drafts are hidden at sign-out, return only after matching account checks, and disappear after successful profile removal. Check original-profile limitations separately.
-- [ ] Verify the reel player selects only available sizes and preserves position across a quality change. Define General, viewer options, polls, location and scheduled-message outcomes.
-- [ ] Validate private actions and failure paths with controlled data.
+The applet keeps a journal of uncertain submissions. Acknowledging a warning must never repeat an action.
+
+- [ ] Distinguish loading, empty, missing, offline, expired, rate-limited and changed-site states. Recover feeds, links and media independently. Check how a reader finds an update after a site change.
+- [ ] Interrupt a post and a story after Share. Check one press per gesture and require matching upload and published media IDs for story success. Review the recovery copy, check Instagram before retrying and retire only the confirmed revision. Test full storage and a lost picker grant.
+- [ ] Interrupt a write on each browser, reconnect, acknowledge its warning and reopen. Confirm that acknowledgement survives a lost reply and dispatches no new action.
+- [ ] Confirm that sign-out hides saved drafts, matching account checks restore them and successful profile removal deletes them. Check the original profile separately.
 
 ## Remaining verification
 
-- [x] ✅ On a Samsung phone, reach the signed-out welcome screen and Instagram login form. Confirm the Appearance radio selection changes to Classic Dark, Classic Light and back to Moksha.
-- [x] ✅ Draw the welcome flower over the gradient, size its petals from the illustration height and clip the artwork to its band. Keep startup controls above it.
-- [x] ✅ Bundle the Moksha theme’s three Zen Maru Gothic weights and IBM Plex Mono. Verify all four font files byte for byte in the Dev APK.
-- [ ] Check the gradient flower on the welcome screen after the artwork fix. Confirm petals stay inside the illustration at narrow widths and large font sizes.
-- [ ] Check welcome, Accounts, Appearance and Moksha Settings after restart on the latest build. Investigate the earlier emulator WebView graphics exit separately before comparing launch times.
+### Earlier device observations
 
+- [x] ✅ A phone reached Home after the user completed sign-in. An in-place Dev upgrade retained the session.
+- [x] ✅ A Samsung phone showed the signed-out welcome screen and Instagram login form. Appearance reflected Classic Dark, Classic Light and the Moksha theme in turn.
+- [x] ✅ On build `805c0dc`, the Samsung showed signed-in Home navigation and the story, Inbox and Appearance labels. In Me, the theme changed from Classic Dark to Classic Light and back to Moksha. Viewing a story and exchanging messages still need checks on the current build.
+- [x] ✅ [Earlier emulator checks](docs/verification.md) covered one signed-in account, including feeds, stories, reels, self-chat, settings and a draft across rotation. They do not establish cross-account isolation or draft recovery after process restart.
+
+### Host and package checks
+
+The run through `943c103` passed 44 Kotlin checks and 10 adapter checks. The checks below include earlier package comparisons. Host checks do not measure the first frame or confirm live website actions.
+
+- [x] ✅ The welcome illustration uses the height of its band to size and clip its petals. The [sample screens](README.md) show Welcome and Settings in Android Layoutlib.
+- [x] ✅ A byte comparison confirmed all three Zen Maru Gothic weights and IBM Plex Mono in the Dev APK.
 - [x] ✅ Test story publication with synthetic replies on the host. Confirm that a press alone, processing, mismatched account or upload IDs and late replies to an earlier request leave the result unknown. Check explicit refusal and success separately.
 - [x] ✅ Test Direct command coverage, partial shares and uncertain replies on the host. Compare the Dev APK Reader script with the platform source.
 - [x] ✅ Test missing and mismatched account scopes and viewer IDs. Verify that replacing either proof invalidates a previously matched pair on the host.
@@ -233,12 +187,17 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [x] ✅ Test count visibility for own, other and restricted posts, comment likes and spoken labels with synthetic data.
 - [x] ✅ Test whole hashtag matches and hidden likes in the Friends filter on the host.
 - [x] ✅ Test drawing coordinates, per-stroke color, Undo and draft drawing limits on the host.
-- [x] ✅ Test draft owner separation, cancelled copies and byte limits on host.
-
+- [x] ✅ Test draft owner separation, cancelled copies and byte limits on the host.
 - [x] ✅ Compare the APK browser trust file byte for byte with the generated Dev asset.
 - [x] ✅ Check theme restoration, recovery decisions, profile handles, pending profile removal and supported incoming link routing in host tests.
 - [x] ✅ Check event classification, three-day and 15-minute boundaries, saved search fields and per-file MIME and size limits in host tests.
 
+### Device checks on the current build
+
+The new Home loading frame has no device timing yet. Measure it separately from live content.
+
+- [ ] Check the gradient flower on the welcome screen after the artwork fix. Confirm petals stay inside the illustration at narrow widths and large font sizes.
+- [ ] Check welcome, Accounts, Appearance and Moksha Settings after restart on the latest build. Investigate the earlier emulator WebView graphics exit separately before comparing launch times.
 - [ ] Search Settings for "debug" and open Moksha Settings with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
 - [ ] With test data, start a diagnostic recording. Confirm the timer and Stop control stay visible across navigation, then stop and preview the report.
 - [ ] Delete the test report and reopen the menu. Confirm the report actions disappear.
@@ -250,9 +209,9 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ### Account and media checks
 
-- [ ] Lose either page’s proof while reading Direct or restoring a draft. Check that private rows disappear and Retry and Back work. Verify that desktop actions do not interrupt a recording or replace a composer.
+- [ ] Lose either page's proof while reading Direct or restoring a draft. Check that private rows disappear and Retry and Back work. Verify that desktop actions do not interrupt a recording or replace a composer.
 - [ ] With two controlled accounts, check incoming messages, reactions, media, story replies, notes, follow requests and account switching. Verify the old owner's cache, accessibility actions and pending writes stay inaccessible on proof loss.
-- [ ] Verify forwarding to an accepted chat and the site fallback for message requests and group creation. Track native group management separately from opening the site.
+- [ ] Verify sending a shared post to an accepted chat. Keep the reply composer unavailable for requests until Instagram confirms acceptance.
 - [ ] Interrupt a multi-recipient share, change a staged file and restart with unresolved desktop receipts. Confirm no completed delivery repeats and each remaining target is clear.
 - [ ] Delay a story image or advance while replying. Check the seen marker, reply, deletion and comment parent against the intended item.
 - [ ] Check voice recording on backgrounding, headphone removal, large story controls, bright reels in light and dark themes, interrupted media downloads and stale searches.

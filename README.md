@@ -1,12 +1,31 @@
 # Instagram for Android
 
-An independent, unofficial Instagram applet built with [Moksha](https://github.com/nirvanacp/moksha). Kotlin and Jetpack Compose draw the screens. Instagram's website handles sign-in and account changes inside the applet.
+Finish the post you're reading without losing your place. When more posts arrive, tap **New posts** to return to the top. To see posts from people you follow, tap the **Home** heading and choose **Following** or **Favorites**.
 
-Browse Home, stories and reels. Search profiles, save posts to collections, read notifications and join conversations. Create posts and stories with edited photos or videos. Chats support attachments and voice messages.
+This independent, unofficial Android applet uses [Moksha](https://github.com/nirvanacp/moksha). Sign in on Instagram's website inside the applet. Instagram handles security checks and account changes.
 
-In Settings, open Appearance to follow the phone or choose Light, Dark or `moksha-light-theme`.
+<p>
+  <a href="docs/screenshots/welcome.png"><img src="docs/screenshots/welcome.png" width="260" alt="Welcome screen with a flower above the Instagram sign-in button and shortcuts for accounts, appearance and settings"></a>
+  <a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="260" alt="Searchable Settings screen with links to saved places, collections, planned posts and Instagram account tools"></a>
+</p>
+
+*Welcome and Settings in the Moksha theme. Android Layoutlib rendered the applet's screens with sample data. Neither image shows a live account.*
+
+## Try it
+
+- **Save a recipe.** Hold the bookmark under a post and choose a collection or start a new one. Open **Saved** in Settings to find it again.
+- **Avoid spoilers in comments.** Search Settings for **Reading filters**, add a phrase such as "final score" and turn on **Filter comments**. You can reveal one comment without removing the phrase. A separate switch covers message requests.
+- **Choose when videos play.** In **Media and text**, set autoplay for posts and reels to **Only on Wi-Fi** or **Tap to play**. You can also enlarge the text here.
+- **Find a photo in a chat.** In **Inbox**, open the chat and tap its name. Choose **Search messages and media**, then **Shared media**. Scroll up in the chat to load older messages.
+- **Finish a post later.** In **Create**, choose **Post**, pick photos and arrange them. Press Back in the editor and save a draft. Reopen **Create** and choose **Drafts** to continue.
+
+Reading filters and playback choices apply to the current account on this phone. A globe beside a Settings entry means it opens on Instagram.
+
+The applet starts in the **Moksha theme**. Open **Appearance** on the welcome screen or in Settings under **Me** to switch to **Classic Light** or **Classic Dark**. The applet remembers one theme for all accounts on the phone.
 
 ## Find the code
+
+Kotlin draws the first Home screen with Android views while the session opens. Jetpack Compose draws the interactive feed and the other screens. The applet bundles [Zen Maru Gothic](src/main/assets/licenses/zenmarugothic-OFL.txt) and [IBM Plex Mono](src/main/assets/licenses/ibmplexmono-OFL.txt) under the SIL Open Font License.
 
 - [MainActivity.kt](src/main/java/applet/MainActivity.kt) opens the session and [Shell.kt](src/main/java/applet/Shell.kt) hosts the screens.
 - [page.ts](page.ts) starts the [site adapter](site/). It reads the phone site and coordinates uploads.
