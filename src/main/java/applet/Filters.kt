@@ -34,7 +34,7 @@ private val metric = Regex("""(?i)(?<![\p{L}\p{N}])\p{N}[\p{N}.,\p{Zs}]*[kmb]?\s
 internal fun mediaDescription(alt: String, hidden: Boolean): String =
     if (hidden) metric.replace(alt, "").trim() else alt
 
-internal const val FILTER_TERMS = "hidden hide counts likes shares reposts views plays comments phone"
+internal const val FILTER_TERMS = "hidden hide counts likes and shares reposts views plays comments phone personal custom word list words phrases emoji requests message messages filter"
 
 internal class FiltersScreen : Screen {
     override val key = "reading-filters"
@@ -54,6 +54,7 @@ internal class FiltersScreen : Screen {
             if (counts.instagram) Label("Instagram’s last reported setting also hides counts on other people’s posts.",
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 14, colors.quiet)
             Step("Like and share counts on Instagram", "", Icons.Heart) { app.open(SettingScreen(Settings.COUNTS)) }
+            WordSettings(app, owner)
             Spacer(Modifier.height(DockHeight + 24.dp))
         }
     }

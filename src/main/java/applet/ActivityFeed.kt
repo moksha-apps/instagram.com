@@ -133,7 +133,15 @@ private fun Event(app: App, live: Live, row: Entry) {
     Row(Modifier.fillMaxWidth().background(if (data.optBoolean("fresh")) colors.card else colors.page).clickable(role = Role.Button) { open() }.heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Faces(listOf(data.optString("pic"), data.optString("second")).filter(String::isNotEmpty))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Linked(said, 15, 20f, lines = 4) { app.person(it.to) }
+            val rules = app.library.words
+            val covered = remember(row, rules) {
+                val kind = data.optString("name")
+                (kind.contains("comment", true) || kind.contains("reply", true) || kind.contains("mention", true)) &&
+                    rules.comment(false, said.text)
+            }
+            if (covered) key(row, rules) {
+                Filtered("activity preview") { Linked(said, 15, 20f, lines = 4) { app.person(it.to) } }
+            } else Linked(said, 15, 20f, lines = 4) { app.person(it.to) }
             Label(ago(data.optLong("at") * 1000), size = 13, color = colors.quiet, height = 18f)
         }
         if (follow != null) FollowButton(app, live, follow)

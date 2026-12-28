@@ -1,6 +1,8 @@
 package applet
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,8 +16,9 @@ internal fun hiddenCaption(caption: String, hidden: Set<String>) = hidden.isNotE
     Words.of(caption).spans.any { it.kind == "tag" && it.to.lowercase() in hidden }
 
 /** Private shortcuts and filters. No website change is implied. */
-internal class Library(context: Context, profile: String) {
-    private val prefs = context.getSharedPreferences(mediaFile(profile), Context.MODE_PRIVATE)
+internal class Library(private val prefs: SharedPreferences) {
+    constructor(context: Context, profile: String) :
+        this(context.getSharedPreferences(mediaFile(profile), Context.MODE_PRIVATE))
     private var scope = ""
     var counts by mutableStateOf(CountRules())
         private set
@@ -23,14 +26,27 @@ internal class Library(context: Context, profile: String) {
     fun localCounts(owner: String, hide: Boolean) {
         if (scope != ownerKey(owner)) return
         counts = counts.copy(local = hide)
-        prefs.edit().putBoolean("$scope.localCounts", hide).apply()
+        prefs.edit { putBoolean("$scope.localCounts", hide) }
     }
 
     /** Separate from the switch on this phone. Only a site read or confirmed write can change this. */
     fun instagramCounts(owner: String, hide: Boolean) {
         if (scope != ownerKey(owner) || counts.instagram == hide) return
         counts = counts.copy(instagram = hide)
-        prefs.edit().putBoolean("$scope.instagramCounts", hide).apply()
+        prefs.edit { putBoolean("$scope.instagramCounts", hide) }
+    }
+
+    var words by mutableStateOf(PersonalWords())
+        private set
+
+    fun saveWords(owner: String, next: PersonalWords) {
+        if (scope != ownerKey(owner)) return
+        words = next
+        prefs.edit {
+            putStringSet("$scope.words", next.entries)
+            putBoolean("$scope.filterComments", next.comments)
+            putBoolean("$scope.filterRequests", next.requests)
+        }
     }
 
     var places by mutableStateOf<Map<String, String>>(emptyMap())
@@ -52,6 +68,11 @@ internal class Library(context: Context, profile: String) {
     fun bind(owner: String?) {
         scope = owner?.let(::ownerKey).orEmpty()
         fun read(name: String) = if (scope.isEmpty()) emptySet() else prefs.getStringSet("$scope.$name", emptySet()).orEmpty().toSet()
+        words = if (scope.isEmpty()) PersonalWords() else PersonalWords(
+            entries = read("words"),
+            comments = prefs.getBoolean("$scope.filterComments", true),
+            requests = prefs.getBoolean("$scope.filterRequests", true)
+        )
         counts = if (scope.isEmpty()) CountRules() else CountRules(
             local = prefs.getBoolean("$scope.localCounts", false),
             instagram = prefs.getBoolean("$scope.instagramCounts", false)

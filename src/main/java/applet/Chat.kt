@@ -184,6 +184,18 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
 
     private fun held(live: Live) = live.feeds.lines.getOrPut(real) { HashMap() }
 
+    // A link can name a thread by a different ID. Use the resolved mailbox key.
+    private fun isRequest(live: Live) = ask || seed == null &&
+        (live.feeds.live("asks").rows.any { it.key == real } || live.feeds.live("hidden").rows.any { it.key == real })
+
+    private fun Line.filtered(live: Live, rules: PersonalWords?): Boolean {
+        if (rules == null || !rules.requests || rules.entries.isEmpty()) return false
+        val translated = version(live, this).let { if (it.shown) it.text else null }
+        val quote = replyText.ifEmpty { held(live)[replyTo]?.brief.orEmpty() }
+        return rules.request(false, quote) || rules.request(mine, text, translated, card?.title, card?.label, card?.about,
+            moving?.alt, song?.title, song?.by)
+    }
+
     private fun send(live: Live) {
         val text = draft.text.trim().toString()
         if (text.isEmpty() || text.length > LONGEST) return
@@ -355,6 +367,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             for (row in live0.rows) held[row.key] = Line(row)
             held.values.filter { !it.gone }.sortedByDescending { it.at }
         }
+        val request = isRequest(live)
         val left = gone.keys.toSet()
         val spots = remember(lines, left) { place(lines.filter { it.id !in left }) }
         val waiting = unsent.filter { it.state == Outcome.FAILED || !arrived(live, it) }.asReversed()
@@ -375,7 +388,15 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                         items(waiting, { it.key }, { "unsent" }) { Waiting(app, live, it, talk, me) }
                         val read = spots.firstOrNull { it.line.mine && it.line.kind != "system" }?.line?.takeIf { it === newest && talk != null && !talk.group && saw(talk, it) }
                         if (read != null && waiting.isEmpty()) item("seen") { Label("Seen", Modifier.fillMaxWidth().padding(end = 18.dp, top = 2.dp), 12, colors.quiet, align = TextAlign.End) }
-                        items(spots, { it.line.id }, { if (it.line.kind == "system") "system" else "line" }) { spot -> One(app, live, talk, spot, me, answer) { id -> scope.launch { jump(app, spots, id) } } }
+                        items(spots, { it.line.id }, { if (it.line.kind == "system") "system" else "line" }) { spot ->
+                            val rules = app.library.words.takeIf { request }
+                            val line = spot.line
+                            val hidden = line.filtered(live, rules)
+                            val open = { id: String -> scope.launch { jump(app, spots, id) }; Unit }
+                            if (hidden) key(line, rules) {
+                                Filtered("message") { One(app, live, talk, spot, me, request, answer, open) }
+                            } else One(app, live, talk, spot, me, request, answer, open)
+                        }
                         if (older.loading || older.more && older.known) item("foot") { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) {
                             if (older.problem.isEmpty()) Ring(size = 20.dp) else Pill("Load older messages", quiet = true) { older(live, older) }
                         } }
@@ -391,7 +412,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                     Label("Latest", Modifier.padding(start = 8.dp), 14, colors.onAction, FontWeight.SemiBold)
                 }
             }
-            if (ask) Asked(app, talk) else Bar(app, live, talk, me, focus, lines.any { it.kind != "system" })
+            if (request) Asked(app, talk) else Bar(app, live, talk, me, focus, lines.any { it.kind != "system" })
         }
     }
 
@@ -446,7 +467,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
 
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
-    private fun One(app: App, live: Live, talk: Talk?, spot: Spot, me: String, answer: (Line) -> Unit, jump: (String) -> Unit) {
+    private fun One(app: App, live: Live, talk: Talk?, spot: Spot, me: String, request: Boolean, answer: (Line) -> Unit, jump: (String) -> Unit) {
         val line = spot.line
         Column(Modifier.fillMaxWidth()) {
             if (spot.time.isNotEmpty()) Label(spot.time, Modifier.fillMaxWidth().padding(vertical = 14.dp), 12, colors.quiet, FontWeight.Medium, align = TextAlign.Center)
@@ -456,8 +477,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             val slide = remember { Animatable(0f) }
             val by = if (line.mine) null else talk?.mates?.find { it.fbid == line.by }
             val glow = colors.field
-            Row(Modifier.fillMaxWidth().drawBehind { if (lit == line.id) drawRect(glow) }.pointerInput(line.id) {
-                if (ask) return@pointerInput
+            Row(Modifier.fillMaxWidth().drawBehind { if (lit == line.id) drawRect(glow) }.pointerInput(line.id, request) {
+                if (request) return@pointerInput
                 val far = 56.dp.toPx()
                 detectHorizontalDragGestures(onDragEnd = { if (slide.value >= far) answer(line); scope.launch { slide.animateTo(0f, Motion.quick()) } }, onDragCancel = { scope.launch { slide.animateTo(0f, Motion.quick()) } }) { change, by ->
                     val next = (slide.value + by * .6f).coerceIn(0f, far * 1.3f)
@@ -474,9 +495,9 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                         val marks = listOfNotNull("Pinned".takeIf { line.pinned }, "Forwarded".takeIf { line.forwarded })
                         if (marks.isNotEmpty()) Label(marks.joinToString(" · "), Modifier.padding(horizontal = 12.dp, vertical = 2.dp), 12, colors.quiet)
                         if (line.replyTo.isNotEmpty()) Quote(line.replyBy, line.replyText.ifEmpty { held(live)[line.replyTo]?.brief.orEmpty() }, talk, me) { jump(line.replyTo) }
-                        val menu = { if (!ask) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.show { Options(app, live, talk, line, me, answer) } } }
+                        val menu = { if (!request) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.show { Options(app, live, talk, line, me, answer) } } }
                         Bubble(app, line, spot) { tap -> Modifier.combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Message options", onLongClick = menu,
-                            onDoubleClick = { if (!ask) feel(live, line, me, FACES[0]) }) { tap?.invoke() ?: line.card?.to?.takeIf(String::isNotEmpty)?.let(app::link) ?: if (line.kind == "other") app.reveal(place, talk?.title ?: "Chat") else Unit } }
+                            onDoubleClick = { if (!request) feel(live, line, me, FACES[0]) }) { tap?.invoke() ?: line.card?.to?.takeIf(String::isNotEmpty)?.let(app::link) ?: if (line.kind == "other") app.reveal(place, talk?.title ?: "Chat") else Unit } }
                         Felt(app, talk, line, me)
                         val version = version(live, line)
                         if (version.shown) version.text?.let { Label(it, Modifier.padding(top = 2.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, colors.divider, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp), 15, colors.text) }
@@ -608,9 +629,10 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val query = remember { TextFieldState() }
         var media by remember { mutableStateOf(false) }
         val term = query.text.trim().toString()
+        val rules = app.library.words.takeIf { isRequest(live) }
         val lines = held(live).values.asSequence().filter { !it.gone && it.id !in gone && it.kind != "system" }
             .filter { !media || it.card != null || it.kind !in setOf("text", "other") }
-            .filter { it.brief.contains(term, ignoreCase = true) }
+            .filter { !it.filtered(live, rules) && it.brief.contains(term, ignoreCase = true) }
             .sortedByDescending { it.at }.take(50).toList()
         SheetTitle("Search loaded messages")
         Typing(query, "Search this chat", Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp))
@@ -629,7 +651,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         }
         SheetRow("Search messages and media", Icons.Search) { app.show { FindMessages(app, live, jump) } }
         SheetRow(if (talk.group) "Group settings and calls on Instagram" else "Call on Instagram", Icons.Globe) { app.reveal(place, talk.title) }
-        for (line in lines.filter { it.pinned }) SheetRow("Pinned: " + line.brief.take(60), Icons.Pin) { jump(app, line.id) }
+        val rules = app.library.words.takeIf { isRequest(live) }
+        for (line in lines.filter { it.pinned && !it.filtered(live, rules) }) SheetRow("Pinned: " + line.brief.take(60), Icons.Pin) { jump(app, line.id) }
         if (talk.muted) SheetRow("Unmute", Icons.Bell) { app.hide(); mute(live, 0) }
         else SheetRow("Mute", Icons.Mute) { app.show { MuteFor(app) { mute(live, it) } } }
         PinRow(app, live, talk)

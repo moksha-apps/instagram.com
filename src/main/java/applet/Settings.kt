@@ -55,7 +55,7 @@ enum class Settings(val title: String, val glyph: Glyph, path: String, val setti
         Setting("advanced", "Advanced comment filtering", "Hides more comments that fit the filter"),
         Setting("requests", "Hide message requests", "Requests that may be offensive go to a folder of their own"),
         Setting("ownComments", "Hide comments", "Comments with words from your list", head = "Your own words and phrases"),
-        Setting("ownRequests", "Hide message requests", "Requests with words from your list")), "Your list of words" to "/accounts/hide_custom_words/"),
+        Setting("ownRequests", "Hide message requests", "Requests with words from your list")), "Your word list on Instagram" to "/accounts/hide_custom_words/"),
     CONTACT("Who can message you", Icons.Plane, "settings/v2/message_controls", listOf(
         Setting("write", "Who can send you message requests", answers = listOf("everyone" to "Everyone", "people_i_may_know" to "Your followers", "nobody" to "No one")),
         Setting("group", "Who can add you to group chats", answers = listOf("everyone" to "Everyone", "people_i_follow" to "People you follow or have messaged")))),
@@ -72,10 +72,14 @@ enum class Settings(val title: String, val glyph: Glyph, path: String, val setti
     val place = Place("/accounts/$path/", "info form:${path.substringAfterLast('/')}")
 }
 
-private class Way(val label: String, val glyph: Glyph, val words: String = "", val note: String = "", val outside: Boolean = false, val go: (App) -> Unit) {
+internal class SettingSearch(label: String, words: String) {
     private val parts = "$label $words".lowercase().split(Regex("[^\\p{L}\\p{N}]+"))
-    /** Every word asked for has to begin a word of this one. */
-    fun found(asked: String) = asked.split(' ').filter(String::isNotEmpty).all { part -> parts.any { it.startsWith(part) } }
+    fun found(asked: String) = asked.lowercase().split(' ').filter(String::isNotEmpty).all { part -> parts.any { it.startsWith(part) } }
+}
+
+private class Way(val label: String, val glyph: Glyph, val words: String = "", val note: String = "", val outside: Boolean = false, val go: (App) -> Unit) {
+    private val search = SettingSearch(label, words)
+    fun found(asked: String) = search.found(asked)
 }
 
 private fun way(page: Settings) = Way(page.title, page.glyph, page.settings.joinToString(" ") { "${it.head} ${it.label} ${it.note}" }) { it.open(SettingScreen(page)) }
@@ -109,7 +113,7 @@ private val GROUPS = listOf(
         site("Restricted", Icons.Shield, "/accounts/restricted_accounts/", "restrict people"),
         way(Settings.WORDS)),
     "What you see" to listOf(
-        Way("Reading filters", Icons.Filters, FILTER_TERMS, "Counts on this phone") { it.open(FiltersScreen()) },
+        Way("Reading filters", Icons.Filters, FILTER_TERMS, "Counts and personal words on this phone") { it.open(FiltersScreen()) },
         Way("Media and text", Icons.Play, "autoplay quality video reel wifi wi-fi mobile data storage clear free space cache pictures text size", "Playback, text size and storage on this phone") { app -> app.show { MediaSheet(app) } },
         Way("Appearance", Icons.Moon, "theme dark light moksha colours colors") { app -> app.show { LookSheet(app) } },
         site("Muted", Icons.Mute, "/accounts/muted_accounts/", "mute accounts"),

@@ -1,0 +1,101 @@
+package applet
+
+import android.content.SharedPreferences
+import java.lang.reflect.Proxy
+import org.junit.Assert.*
+import org.junit.Test
+
+class PersonalWordsTest {
+    @Test fun phrasesAreLiteralAndMatchAcrossCaseSpacingAndUnicodeForms() {
+        val words = PersonalWords(setOf("café", "red fox", "a+b", "🐆", "example"))
+        for (text in listOf("CAFE\u0301!", "red\n fox", "Red\u00a0FOX", "(a+b)", "first🐆last", "ｅｘａｍｐｌｅ", "ex\u200Bample"))
+            assertTrue(text, words.comment(false, text))
+        for (text in listOf("cafés", "red foxes", "aaaab", "counterexample", "example_id", "xexample example2"))
+            assertFalse(text, words.comment(false, text))
+        assertTrue(words.comment(false, "examples, example!"))
+    }
+
+    @Test fun limitsRejectEmptyDuplicateAndOverlongEntries() {
+        val rules = PersonalWords(setOf("One two"))
+        for (entry in listOf("  ", "\u200B", "ONE   TWO", "🐆".repeat(81))) assertNotNull(rules.problem(entry))
+        assertNull(rules.problem("🐆".repeat(80)))
+        assertNotNull(PersonalWords((1..100).map { it.toString() }.toSet()).problem("extra"))
+    }
+
+    @Test fun independentSwitchesCoverRepliesTranslationsAndCards() {
+        val rules = PersonalWords(setOf("violet"))
+        assertTrue(rules.comment(false, "hello", "Violet"))
+        assertFalse(rules.comment(true, "violet"))
+        assertTrue(rules.request(false, "hello", null, "violet"))
+        assertFalse(rules.request(true, "violet"))
+        assertFalse(rules.copy(comments = false).comment(false, "violet"))
+        assertTrue(rules.copy(comments = false).request(false, "violet"))
+        assertFalse(rules.copy(requests = false).request(false, "violet"))
+        assertTrue(rules.copy(requests = false).comment(false, "violet"))
+        assertFalse(rules.copy(entries = emptySet()).comment(false, "violet"))
+    }
+
+    @Test fun searchesUseVisiblePreviewsAndKeepTheOriginalSender() {
+        val rules = PersonalWords(setOf("red fox"))
+        val names = listOf("Test sender", "example_handle")
+        val text = "A Red Fox near the pond"
+        val preview = rules.preview(false, text)
+        assertNull(preview)
+        assertFalse(matchesRequest("pond", names, preview))
+        assertTrue(matchesRequest("sender", names, preview))
+        assertTrue(matchesRequest("HANDLE", names, preview))
+        assertTrue(matchesRequest("", names, preview))
+        assertTrue(matchesRequest("Pond", names, rules.copy(requests = false).preview(false, text)))
+        assertEquals(text, rules.preview(true, text))
+        val search = SettingSearch("Reading filters", FILTER_TERMS)
+        for (term in listOf("Hidden words", "READING", "MESSAGE REQUESTS", "hide like counts", "personal list", "plays", "emoji"))
+            assertTrue(term, search.found(term))
+        assertFalse(search.found("red fox"))
+    }
+
+    @Test fun switchingAccountsClearsMemoryAndRejectsOldCallbacks() {
+        val prefs = preferences()
+        val library = Library(prefs)
+        val rules = PersonalWords(setOf("violet"), requests = false)
+        library.bind("first")
+        library.saveWords("first", rules)
+        library.localCounts("first", true)
+        library.bind("second")
+        library.instagramCounts("second", true)
+        library.saveWords("first", rules)
+        library.localCounts("first", true)
+        assertEquals(PersonalWords(), library.words)
+        assertEquals(CountRules(instagram = true), library.counts)
+        library.bind(null)
+        library.saveWords("second", rules)
+        assertEquals(PersonalWords(), library.words)
+        assertEquals(CountRules(), library.counts)
+        val restarted = Library(prefs)
+        restarted.bind("first")
+        assertEquals(rules, restarted.words)
+        assertEquals(CountRules(local = true), restarted.counts)
+        restarted.bind("second")
+        assertEquals(PersonalWords(), restarted.words)
+        assertEquals(CountRules(instagram = true), restarted.counts)
+        assertNotEquals(mediaFile("profile1"), mediaFile("profile2"))
+    }
+
+    private fun preferences(): SharedPreferences {
+        val data = mutableMapOf<String, Any>()
+        val loader = javaClass.classLoader
+        val editor = Proxy.newProxyInstance(loader, arrayOf(SharedPreferences.Editor::class.java)) { proxy, method, args ->
+            when (method.name) {
+                "putBoolean", "putStringSet" -> { data[args[0] as String] = args[1]; proxy }
+                "apply" -> null
+                else -> error(method.name)
+            }
+        }
+        return Proxy.newProxyInstance(loader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
+            when (method.name) {
+                "getBoolean", "getLong", "getStringSet" -> data[args[0] as String] ?: args[1]
+                "edit" -> editor
+                else -> error(method.name)
+            }
+        } as SharedPreferences
+    }
+}

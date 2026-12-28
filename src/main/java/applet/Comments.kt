@@ -89,7 +89,11 @@ class CommentsScreen(private val post: Post) : Screen {
         if (replied) live.web.outdate(place)
     }
 
-    private fun said(row: Entry, thread: String) = made.getOrPut(row.key) { Said(row.data, thread) }
+    private fun said(row: Entry, thread: String): Said {
+        val old = made[row.key]
+        if (old != null && old.text == row.data.optString("text") && old.covered == row.data.optBoolean("covered")) return old
+        return Said(row.data, thread).also { made[row.key] = it }
+    }
 
     private fun answer(who: Said?) {
         val old = to?.let { "@${it.by.handle} " }
@@ -287,10 +291,26 @@ class CommentsScreen(private val post: Post) : Screen {
 
     @Composable
     private fun One(app: App, live: Live, comment: Said, reply: (Said) -> Unit) {
+        val rules = app.library.words
+        val version = live.feeds.version(comment.id)
+        val translated = version.text.takeIf { version.shown }
+        val match = remember(rules, comment, translated, live.account.self?.id) {
+            rules.comment(comment.by.id == live.account.self?.id, comment.text, translated)
+        }
+        if (match) key(comment, rules, translated) {
+            Filtered(if (comment.thread.isEmpty()) "comment" else "reply",
+                Modifier.padding(start = if (comment.thread.isEmpty()) 0.dp else 48.dp)) {
+                CommentBody(app, live, comment, reply)
+            }
+        } else CommentBody(app, live, comment, reply)
+    }
+
+    @Composable
+    private fun CommentBody(app: App, live: Live, comment: Said, reply: (Said) -> Unit) {
         val likes = visibleCount(comment.likes, app.library.counts.hideComment(comment.by.id, live.account.self?.id))
         var shown by remember(comment) { mutableStateOf(!comment.covered) }
         val version = live.feeds.version(comment.id)
-        Row(Modifier.fillMaxWidth().combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Comment options", onLongClick = { app.show { Options(app, live, comment, reply) } }) { shown = true }
+        Row(Modifier.fillMaxWidth().combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Comment options", onLongClick = if (shown) {{ app.show { Options(app, live, comment, reply) } }} else null) { shown = true }
             .padding(start = if (comment.thread.isEmpty()) 16.dp else 64.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
             Avatar(comment.by.avatar, if (comment.thread.isEmpty()) 36.dp else 28.dp, Modifier.padding(top = 2.dp).clickable(onClickLabel = "Open profile") { app.person(comment.by.handle) })
             Column(Modifier.weight(1f).padding(start = 12.dp)) {

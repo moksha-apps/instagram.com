@@ -64,7 +64,7 @@ class InboxScreen : Screen {
         Box(Modifier.fillMaxSize()) {
             Pulled(pull, top) {
                 LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
-                    item("find") { Find() }
+                    item("find") { ChatSearch(query, "Search chats") }
                     if (term.isEmpty()) item("notes") { Notes(app, live, notes.rows) }
                     item("title") { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Label("Messages", Modifier.weight(1f).semantics { heading() }, 17, colors.strong, FontWeight.Bold)
@@ -95,15 +95,6 @@ class InboxScreen : Screen {
     }
 
     @Composable
-    private fun Find() = Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
-        .heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(colors.field)
-        .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Search, colors.quiet, size = 20.dp)
-        Typing(query, "Search chats", Modifier.padding(start = 10.dp).weight(1f))
-        if (query.text.isNotEmpty()) Tap(Icons.Close, "Clear search") { query.clearText() }
-    }
-
-    @Composable
     private fun Notes(app: App, live: Live, notes: List<Entry>) {
         val self = live.account.self
         val own = notes.find { it.data.optBoolean("mine") }
@@ -131,6 +122,10 @@ class InboxScreen : Screen {
 @Composable
 private fun TalkRow(app: App, talk: Talk, modifier: Modifier = Modifier, ask: Boolean = false, doing: Alter? = null, options: () -> Unit) {
     val fresh = talk.unread
+    val rules = app.library.words
+    val preview = remember(ask, talk, rules) {
+        if (ask) rules.preview(talk.mine, talk.text) ?: "Message hidden by your word list" else talk.text
+    }
     Row(modifier.fillMaxWidth().combinedClickable(onLongClickLabel = "Chat options", onLongClick = options, role = Role.Button) { app.chat(talk, ask) }
         .semantics(mergeDescendants = true) { stateDescription = if (fresh) "Unread" else "Read" }.heightIn(min = 76.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Faces(talk.faces, 56.dp)
@@ -141,12 +136,21 @@ private fun TalkRow(app: App, talk: Talk, modifier: Modifier = Modifier, ask: Bo
                 if (talk.pinned) Icon(Icons.Pin, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Pinned")
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Label((doing?.doing ?: talk.text).ifEmpty { "Say hello" }.replace('\n', ' '), Modifier.weight(1f, false), 14, if (fresh) colors.strong else colors.quiet, if (fresh) FontWeight.SemiBold else FontWeight.Normal, 1, height = 20f)
+                Label((doing?.doing ?: preview).ifEmpty { "Say hello" }.replace('\n', ' '), Modifier.weight(1f, false), 14, if (fresh) colors.strong else colors.quiet, if (fresh) FontWeight.SemiBold else FontWeight.Normal, 1, height = 20f)
                 if (talk.at > 0) Label(" · " + ago(talk.at), size = 14, color = colors.quiet, lines = 1, height = 20f)
             }
         }
         if (fresh) Spacer(Modifier.size(10.dp).background(colors.action, CircleShape))
     }
+}
+
+@Composable
+private fun ChatSearch(query: TextFieldState, hint: String) = Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
+    .heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(colors.field)
+    .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Icon(Icons.Search, colors.quiet, size = 20.dp)
+    Typing(query, hint, Modifier.padding(start = 10.dp).weight(1f))
+    if (query.text.isNotEmpty()) Tap(Icons.Close, "Clear search") { query.clearText() }
 }
 
 /** Chats from people the reader does not know. Reading one here tells them nothing. */
@@ -156,6 +160,10 @@ class AsksScreen : Screen {
     override val key = "asks"
     override val place = Site.asks
     private val scroll = LazyListState()
+    private val query = TextFieldState()
+    private var open by mutableStateOf(false)
+
+    override fun back(): Boolean = query.text.isNotEmpty().also { if (it) query.clearText() }
 
     override fun close(live: Live) = live.feeds.forget(place.list)
 
@@ -168,21 +176,33 @@ class AsksScreen : Screen {
         val padding = PaddingValues(top = top, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
         val late = late(listing)
-        val rows = remember(asks.rows) { asks.rows.map(::Talk) }
-        val folded = remember(hidden.rows) { hidden.rows.map(::Talk) }
-        var open by remember { mutableStateOf(false) }
-        Ahead(live, listing, place) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
+        val rules = app.library.words
+        val term = query.text.trim().toString()
+        val loaded = remember(asks.rows) { asks.rows.map(::Talk) }
+        val filtered = remember(hidden.rows, open) { if (open) hidden.rows.map(::Talk) else emptyList() }
+        fun matches(talk: Talk): Boolean = term.isEmpty() || matchesRequest(term,
+            listOf(talk.title) + talk.mates.flatMap { listOf(it.name, it.who.handle) },
+            rules.preview(talk.mine, talk.text))
+        val rows = remember(loaded, rules, term) { loaded.filter(::matches) }
+        // Instagram's own hidden folder stays closed even if a matching query is typed.
+        val folded = remember(filtered, rules, term) { filtered.filter(::matches) }
+        Ahead(live, listing, place) { term.isEmpty() && scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
         Box(Modifier.fillMaxSize()) {
             Pulled(pull, top) {
                 LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
+                    item("search") { ChatSearch(query, "Search loaded requests") }
                     items(rows, { it.key }) { TalkRow(app, it, ask = true) { app.reveal(place, "Requests") } }
-                    if (folded.isNotEmpty()) item("hidden") { SheetRow(if (open) "Hide filtered requests" else "Filtered requests, ${folded.size}", Icons.EyeOff) { open = !open } }
+                    if (hidden.rows.isNotEmpty()) item("hidden") { SheetRow(if (open) "Close Instagram’s hidden requests" else "Hidden by Instagram, ${hidden.rows.size}", Icons.EyeOff) { open = !open } }
                     if (open) items(folded, { "hidden ${it.key}" }) { TalkRow(app, it, ask = true) { app.reveal(place, "Requests") } }
-                    if (rows.isEmpty() && folded.isEmpty()) item("blank") { when {
+                    if (rows.isEmpty() && folded.isEmpty() && (hidden.rows.isEmpty() || term.isNotEmpty())) item("blank") { when {
                         listing.problem.isNotEmpty() || late.value -> Blank("The requests didn’t load", problem(listing), action = "Try again") { late.value = false; pull.run() }
                         !listing.known -> Lines(face = 56.dp)
+                        term.isNotEmpty() -> Blank("No matching requests", "Search skips hidden previews.", action = "Clear search") { query.clearText() }
                         else -> Blank("No requests", "Messages from people you don’t follow show here first. They don’t know you’ve read them until you accept.")
                     } }
+                    if (listing.known && (listing.more || listing.problem.isNotEmpty()) && listing.rows.isNotEmpty()) {
+                        if (term.isEmpty()) foot(live, listing, place) else loadMatches(live, listing, place)
+                    }
                 }
             }
             Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Requests") }

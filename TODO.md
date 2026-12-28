@@ -189,7 +189,10 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 - [ ] Configure private accounts, close friends, blocked and restricted people, story visibility, replies, archiving and local copies.
 - [ ] Set message routing by sender group, presence, read receipts, sensitive image blur, tags, manual approval, mentions, GIFs and comment permissions.
-- [ ] Control reposts, embeds, story and message sharing, reel reuse and downloading. Filter comments and requests with built-in and personal word lists.
+- [ ] Control reposts, embeds, story and message sharing, reel reuse and downloading.
+- [ ] Verify Instagram’s built-in filters and account-wide personal list in Hidden words. Compare Instagram’s hidden requests folder with Reading filters on this phone.
+- [ ] Check direct links opened before Instagram identifies a request. The applet currently filters known requests, so a linked thread with no mailbox information can show unfiltered text.
+- [ ] With two controlled accounts, add and remove personal words on this phone. Check comments, replies, translations, Activity previews, request previews, linked threads, pinned messages, search and TalkBack. Reveal a match, follow its link, go Back and verify the same row. Check unread state, pagination and restart.
 - [ ] Manage muted accounts, hidden topics, sensitivity, political suggestions, recommendation reset and the Instagram count setting. Reopen Like and share counts after a change on another device.
 - [ ] Opt into in-app alerts on Home. Test unread chat counts, fresh comments, mentions, likes and follows, the overnight quiet window and one-hour pause. Confirm account isolation.
 - [ ] Evaluate phone notification delivery, preview controls and polling frequency. In-app banners use only events the open website sends.
@@ -220,6 +223,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [x] ✅ Test Direct command coverage, partial shares and uncertain replies on the host. Compare the Dev APK Reader script with the platform source.
 - [x] ✅ Test missing and mismatched account scopes and viewer IDs. Verify that replacing either proof invalidates a previously matched pair on the host.
 - [x] ✅ Test alert opt-in, event selection, quiet hours, pause expiry and the 30-day suggestion boundary on the host.
+- [x] ✅ Test personal word matching, settings search, hidden request previews, stale callbacks and switching accounts with synthetic data on the host.
 - [x] ✅ Test count visibility for own, other and restricted posts, comment likes and spoken labels with synthetic data.
 - [x] ✅ Test whole hashtag matches and hidden likes in the Friends filter on the host.
 - [x] ✅ Test drawing coordinates, per-stroke color, Undo and draft drawing limits on the host.
