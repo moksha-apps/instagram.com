@@ -178,7 +178,9 @@ private fun UnsentSheet(app: App) {
     val draft = app.outbox.current?.draft ?: return
     SheetTitle("This ${draft.name} isn’t shared")
     SheetRow("Open the draft", Icons.Edit) { app.hide(); app.outbox.reopen() }
-    SheetRow("Discard it", Icons.Trash, colors.danger) { app.hide(); app.outbox.clear() }
+    SheetRow("Discard it", Icons.Trash, colors.danger) {
+        app.ask("Discard this upload?", "Its recovery copy will be deleted. Previously saved drafts are kept.", "Discard") { app.outbox.discard() }
+    }
 }
 
 /** The first moment, before the session answers. It already looks like Home. */

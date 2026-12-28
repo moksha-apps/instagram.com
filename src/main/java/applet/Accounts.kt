@@ -71,7 +71,7 @@ class Accounts(private val store: SharedPreferences) {
             if (!handlePattern.matches(id) || id == current) continue
             val removed = try { Session.removeProfile(context, Bindings.CONFIG, Bindings.MODULE, id) }
                 catch (_: ClientFailure) { false }
-            if (removed) store.edit().putStringSet("removing", removing - id).apply()
+            if (removed && context.removeDrafts(id)) store.edit().putStringSet("removing", removing - id).apply()
         }
         cleanupPending = removing.isNotEmpty()
     }

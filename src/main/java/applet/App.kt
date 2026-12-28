@@ -54,6 +54,7 @@ class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: (
 @Stable
 class Live(app: App, val session: Session, scope: CoroutineScope, floor: android.widget.FrameLayout) {
     val account: Account = Account(session, scope, app.net, { app.closeWebsite() }, app::belongs) { app.forget() }
+    internal val drafts = DraftStore(app.context, app.accounts.current, account)
     val desk = Desk(session, account, scope, app.net, floor)
     val feeds = Feeds(session, account, desk.proof, scope)
     val web = WebPage(session, account, scope, app.net, feeds::known)

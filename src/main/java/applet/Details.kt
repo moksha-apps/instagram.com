@@ -69,6 +69,7 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
                     }
                     Typing(draft.words, "Write a caption", Modifier.weight(1f).padding(start = 12.dp, top = 4.dp).heightIn(min = 84.dp), lines = 9, top = true)
                 }
+                Label("A recovery copy stays on this phone until Instagram confirms your upload.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), 13, colors.quiet)
                 // In the line of the count, so the rows below stay where they are when it goes.
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (sending?.stage == Stage.PREPARING) {

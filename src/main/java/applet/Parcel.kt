@@ -75,9 +75,28 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         }
     }
 
-    fun share() { asked = true; word.complete(Unit) }
+    private var backup: File? = null
+
+    fun share() {
+        if (asked) return
+        asked = true
+        word.complete(Unit)
+    }
+
+    private suspend fun preserve() {
+        word.await()
+        if (backup == null) backup = live.drafts.save(draft, submitting = true)
+        if (backup == null) throw Stop("Couldn’t keep a recovery copy. Check storage and file access.")
+    }
 
     fun cancel() { job?.cancel(); tidy() }
+
+    fun discardCopy() {
+        val folder = backup ?: return
+        live.actions.scope.launch {
+            if (!live.drafts.remove(folder)) app.tell("Couldn’t remove the recovery copy. Check Drafts.")
+        }
+    }
 
     private fun tidy() { room?.deleteRecursively(); room = null; made = null }
 
@@ -107,9 +126,9 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         val making = async { files(room) }
         live.desk.use {
             val made = making.await()
-            if (!(open(made, room) || live.desk.fresh() && open(made, room))) throw Stop("Instagram didn’t take the files")
+            if (!open(made, room)) throw Stop("Instagram didn’t take the files")
             stage = Stage.READY
-            word.await()
+            preserve()
             turn.withLock { details(); send() }
         } ?: throw Stop("Couldn’t open Instagram’s composer")
     }
@@ -169,7 +188,7 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
     private suspend fun story(room: File) {
         val file = files(room).single()
         stage = Stage.READY
-        word.await()
+        preserve()
         stage = Stage.SHARING
         val sent = live.web.compose {
             live.feeds.drop(SENT)
@@ -200,7 +219,9 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
     /** How the press ended is known, so nothing has to be said about it after a restart. */
     private suspend fun redeem() { if (pressed.isNotEmpty()) live.actions.redeem(listOf(pressed)); pressed = "" }
 
-    private fun finish(code: String) {
+    private suspend fun finish(code: String) {
+        // Only a confirmed result can retire the exact revisions used here.
+        for (folder in listOfNotNull(backup, draft.saved).distinct()) live.drafts.remove(folder)
         progress = 1f
         stage = Stage.DONE
         if (draft.at == null) live.account.self?.let {
@@ -236,7 +257,12 @@ class Outbox(private val app: App) {
     fun drop() { current?.takeIf { !it.busy }?.let { it.cancel(); current = null } }
 
     /** Opens the editor again with everything that was chosen and written. */
-    fun reopen() { val draft = current?.draft ?: return; clear(); app.open(EditScreen(app, draft)) }
+    fun reopen() { val draft = current?.draft ?: return; discard(); app.open(EditScreen(app, draft)) }
+
+    fun discard() {
+        current?.discardCopy()
+        clear()
+    }
 
     fun clear() { current?.cancel(); current = null }
 

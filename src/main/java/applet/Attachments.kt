@@ -155,6 +155,7 @@ fun paint(canvas: Canvas, picture: Bitmap, item: Item, ratio: Float, wide: Float
 /** Everything the reader puts into one post. It lives in memory only. */
 @Stable
 class Draft(val make: Make, items: List<Item>) {
+    internal var saved: java.io.File? = null
     val items = mutableStateListOf<Item>().apply { addAll(items) }
     var current by mutableIntStateOf(0)
     var shape by mutableStateOf(Format.ORIGINAL)
@@ -200,9 +201,9 @@ class Draft(val make: Make, items: List<Item>) {
 class Venue(val id: String, val name: String, val note: String, val words: String)
 
 /** Reads what the reader picked. Null for a file that the phone cannot open. */
-suspend fun readItem(context: Context, uri: Uri): Item? = withContext(Dispatchers.IO) {
+suspend fun readItem(context: Context, uri: Uri, video: Boolean? = null): Item? = withContext(Dispatchers.IO) {
     try {
-        if (context.contentResolver.getType(uri).orEmpty().startsWith("video/")) reader(context, uri) { film ->
+        if (video ?: context.contentResolver.getType(uri).orEmpty().startsWith("video/")) reader(context, uri) { film ->
             val turned = (film.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0) % 180 != 0
             val w = film.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)!!.toInt()
             val h = film.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)!!.toInt()

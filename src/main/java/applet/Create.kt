@@ -67,6 +67,10 @@ class Picker(activity: ComponentActivity) {
 @Composable
 fun CreateSheet(app: App) {
     SheetTitle("Create")
+    val live = app.live
+    if (live != null && app.outbox.current == null) {
+        Choice("Drafts", "Resume a saved or interrupted edit", Icons.Edit) { app.show { DraftList(app, live) } }
+    }
     for (make in Make.entries) Choice(make.label, make.note, make.glyph) { app.make(make) }
     Choice("Live on Instagram", "Check broadcast availability on Instagram", Icons.Globe) { app.reveal(Site.home, "Create on Instagram") }
     Choice("Note", "A few words over your picture in messages", Icons.Smile) { app.hide(); app.note() }
@@ -106,7 +110,7 @@ fun App.make(make: Make) {
     hide()
     outbox.current?.let { last ->
         if (last.busy) return tell("Your last ${last.draft.name} is still being shared")
-        if (last.asked) return ask("Discard the ${last.draft.name} that isn’t shared?", "Its pictures and what you wrote will be lost.", "Discard") { outbox.clear(); make(make) }
+        if (last.asked) return ask("Discard the ${last.draft.name} that isn’t shared?", "Its pictures and what you wrote will be lost.", "Discard") { outbox.discard(); make(make) }
     }
     val actions = live?.actions ?: return
     actions.scope.launch {
@@ -129,8 +133,35 @@ class EditScreen(private val app: App, val draft: Draft) : Screen {
     private var tool by mutableStateOf(Tool.FRAME)
     private var level by mutableStateOf(Level.LIGHT)
 
+    private var saving by mutableStateOf(false)
+
     override fun back(): Boolean {
-        app.ask("Discard this ${if (draft.make == Make.STORY) "story" else "post"}?", "Your changes and what you wrote will be lost.", "Discard") { app.visits.pop() }
+        val live = app.live ?: return true
+        if (saving) return true
+        app.show {
+            SheetTitle("Keep this ${draft.name}?")
+            Label("A copy of the media and edits stays on this phone for this account until you share it, delete the draft or remove the account.",
+                Modifier.padding(horizontal = 16.dp), 15, colors.quiet)
+            SheetRow("Save draft", Icons.Bookmark) {
+                app.hide()
+                saving = true
+                live.actions.scope.launch {
+                    try {
+                        val result = live.drafts.save(draft, submitting = false)
+                        if (app.visits.top !== this@EditScreen) return@launch
+                        if (result == null) app.tell("Couldn’t save the draft. Check storage and file access.")
+                        else {
+                            app.visits.pop()
+                            app.tell("Draft saved")
+                        }
+                    } finally { saving = false }
+                }
+            }
+            SheetRow("Discard changes", Icons.Trash, colors.danger) {
+                app.ask("Discard changes?", "Unsaved edits will be lost.", "Discard") { app.visits.pop() }
+            }
+            SheetRow("Keep editing", Icons.Edit) { app.hide() }
+        }
         return true
     }
 
@@ -151,6 +182,13 @@ class EditScreen(private val app: App, val draft: Draft) : Screen {
     @Composable
     override fun Draw(app: App, live: Live) {
         val item = draft.item
+        if (saving) {
+            Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+                Ring()
+                Label("Saving draft…", Modifier.padding(16.dp), 16, colors.strong)
+            }
+            return
+        }
         if (tool !in tools) tool = Tool.FRAME
         LaunchedEffect(item) {
             if (item.film) return@LaunchedEffect
@@ -360,7 +398,7 @@ class EditScreen(private val app: App, val draft: Draft) : Screen {
 private fun StorySheet(app: App, draft: Draft) {
     val live = app.live ?: return
     SheetTitle("Share to your story")
-    Label("People can see it for a day.", Modifier.padding(horizontal = 16.dp), 15, colors.quiet)
+    Label("People can see it for a day. A recovery copy stays on this phone until Instagram confirms your upload.", Modifier.padding(horizontal = 16.dp), 15, colors.quiet)
     Toggle("Label as made with AI", "", draft.ai) { draft.ai = it }
     Pill("Share", Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(), height = 48.dp, wide = true) {
         app.hide()

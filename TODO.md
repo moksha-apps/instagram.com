@@ -137,7 +137,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Invite collaborators.
 - [ ] Describe the picture and choose who sees it.
 - [ ] Schedule a post and look after it.
-- [ ] Keep or drop an unfinished post.
+- [ ] Save on Back, restart and restore a draft from Create. Check crop, trim, cover, caption, alt text, tags, place, collaborators, disclosure and scheduling. Verify discarding changes leaves the prior saved revision intact.
 - [ ] Make a story.
 - [ ] Check whether Live is available through Create on the Instagram website for an eligible account.
 
@@ -198,16 +198,18 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 - [ ] Keep loading, empty, missing, offline, expired, rate-limited and changed-site states distinct.
 - [ ] Allow failed feeds, links and media to recover independently.
-- [ ] Preserve edited media and upload drafts across process loss. Verify the last upload on Instagram before trying again.
+- [ ] Interrupt a post and a story after pressing Share. Check the recovery copy, confirm Instagram’s result before trying again, and verify that only the confirmed revision is retired. Test full storage and a lost picker grant.
 - [ ] Interrupt a write on each browser, reconnect, acknowledge its warning, then reopen. Confirm that acknowledgement survives a lost review reply and dispatches no new action.
 - [ ] Resolve hidden counts and native group details. Confirm unknown events return to Instagram Activity.
 - [ ] Decide how multi-selection reaches carousel editing, how Back revisits crop, where deleted posts go and which accounts can schedule.
 - [ ] Show real initial engagement after publishing.
-- [ ] Clarify draft retention after sign-out versus removal.
+- [ ] Confirm saved drafts are hidden at sign-out, return only after matching account checks, and disappear after successful profile removal. Check original-profile limitations separately.
 - [ ] Define quality selection, General, viewer options, polls, location and scheduled-message outcomes.
 - [ ] Validate private actions and failure paths with controlled data.
 
 ## Remaining verification
+
+- [x] ✅ Test draft owner separation, cancelled copies and byte limits on host.
 
 - [x] ✅ Compare the APK browser trust file byte for byte with the generated Dev asset.
 - [x] ✅ Check theme restoration, recovery decisions, profile handles, pending profile removal and supported incoming link routing in host tests.

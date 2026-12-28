@@ -236,34 +236,33 @@ class Actions(val session: Session, private val account: Account, private val ne
     /**
      * Sends one write once. Its identity is stored first, so a restart can still learn how it ended. [Outcome.UNSURE] also
      * comes back, with nothing sent, when an older write for the same target ended unknown and the reader has not heard of it.
-     * After [Outcome.FAILED] nothing was sent either, unless [refused] was told that Instagram itself said no.
+     * After [Outcome.FAILED] nothing was sent either, and [refused] also stops retries for cancelled or rejected commands.
      */
     suspend fun submit(command: String, target: String, args: JSONObject, context: String = PRIMARY, patience: Long = 0, refused: () -> Unit = {}): Outcome {
         val end = SystemClock.elapsedRealtime() + patience
         while (true) {
             val outcome = attempt(command, target, args, context, refused)
-            // A page that was just moved draws its rows a moment later. Nothing was pressed, so it can be tried again.
+            // Only missing evidence before dispatch can be checked again.
             if (outcome != null || (if (context == PRIMARY) !web.filling else SystemClock.elapsedRealtime() > end)) return outcome ?: Outcome.FAILED
             delay(400)
         }
     }
 
-    /** Null when the page had nothing to press, so nothing happened. */
+    /** Null only before creating a submission, while the page is loading. */
     private suspend fun attempt(command: String, target: String, args: JSONObject, context: String, refused: () -> Unit): Outcome? {
         // Without a connection a press would only leave everyone guessing.
         if (!net.on) return Outcome.FAILED
         val owner = owner() ?: return Outcome.FAILED
-        val before = baseline(command, target, context).ifEmpty { return Outcome.FAILED }
+        val before = baseline(command, target, context).ifEmpty { return null }
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
         running += identity.submissionId
         try {
             if (!journal.open(owner, identity)) return Outcome.FAILED
-            if (owner() != owner) { withContext(NonCancellable) { journal.close(owner, identity) }; return Outcome.FAILED }
+            if (owner() != owner || !proven(owner, context)) { withContext(NonCancellable) { journal.close(owner, identity) }; return Outcome.FAILED }
             args.put("owner", owner)
             val outcome = when (cleanly(owner, identity) { answer(identity, args) }) {
                 "confirmed" -> Outcome.DONE
-                "cancelled" -> null
-                "rejected" -> { refused(); Outcome.FAILED }
+                "cancelled", "rejected" -> { refused(); Outcome.FAILED }
                 BLOCKED, FULL -> Outcome.FAILED
                 else -> Outcome.UNSURE
             }
@@ -351,7 +350,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         args.put("owner", owner)
         var status = "cancelled"
         try {
-            if (owner() != owner) return false
+            if (owner() != owner || !proven(owner, context)) return false
             status = cleanly(owner, identity) { read(identity, args) }
         }
         finally {
