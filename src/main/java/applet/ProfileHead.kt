@@ -52,8 +52,7 @@ internal fun ProfileHead(app: App, live: Live, handle: String, who: Author?, bon
     var alike by remember { mutableStateOf(false) }
     val blocked = bond?.blocking == true
     Column(Modifier.fillMaxWidth().background(colors.page).then(modifier)) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Face(app, live, who, !blocked)
+        val facts: @Composable RowScope.() -> Unit = {
             val id = profile?.who?.id.orEmpty()
             val listed = id.isNotEmpty() && !blocked && (own || profile?.who?.locked != true || bond?.following == true)
             val waiting = profile == null && !blocked
@@ -61,8 +60,14 @@ internal fun ProfileHead(app: App, live: Live, handle: String, who: Author?, bon
             Fact(profile?.followers?.takeIf { !blocked }, "followers", waiting, if (listed) ({ app.follows(handle, id, "followers") }) else null)
             Fact(profile?.following?.takeIf { !blocked }, "following", waiting, if (listed) ({ app.follows(handle, id, "following") }) else null)
         }
+        val roomy = roomy
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Face(app, live, who, !blocked)
+            if (!roomy) facts()
+        }
+        if (roomy) Tight(1.6f) { Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 10.dp), content = facts) }
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { About(app, who, profile, own, blocked) }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(4.dp), maxItemsInEachRow = if (roomy) 1 else Int.MAX_VALUE) {
             when {
                 own -> {
                     Button("Edit profile", Modifier.weight(1f), Kind.LINE, small = true, wide = true, tall = true) { app.editProfile() }
@@ -75,7 +80,7 @@ internal fun ProfileHead(app: App, live: Live, handle: String, who: Author?, bon
                     FollowButton(app, live, who, Modifier.weight(1f), true, tall = true)
                     Button("Message", Modifier.weight(1f), Kind.LINE, small = true, wide = true, tall = true) { app.message(who) }
                     if (profile.reachable) Button("Contact", Modifier.weight(1f), Kind.LINE, small = true, wide = true, tall = true) { app.show { ContactSheet(app, profile) } }
-                    else if (similar.rows.isNotEmpty() && (bond.following || alike)) Button("Similar", Modifier.semantics { stateDescription = if (alike) "Shown" else "Hidden" }, Kind.LINE, Icons.PersonAdd, small = true, tall = true) { alike = !alike }
+                    else if (similar.rows.isNotEmpty() && (bond.following || alike)) Button("Similar", (if (roomy) Modifier.weight(1f) else Modifier).semantics { stateDescription = if (alike) "Shown" else "Hidden" }, Kind.LINE, Icons.PersonAdd, small = true, wide = roomy, tall = true) { alike = !alike }
                 }
             }
         }
@@ -158,7 +163,7 @@ private fun Highlight(title: String, modifier: Modifier, open: () -> Unit, face:
     val source = remember { MutableInteractionSource() }
     Column(modifier.width(66.dp).clickable(source, null, onClickLabel = "Open highlight", onClick = open).give(source), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
         face()
-        Label(title, Modifier.fillMaxWidth(), 12.5f, colors.text, lines = 1, align = TextAlign.Center)
+        Tight(1.2f) { Label(title, Modifier.fillMaxWidth(), 12.5f, colors.text, lines = 1, align = TextAlign.Center) }
     }
 }
 

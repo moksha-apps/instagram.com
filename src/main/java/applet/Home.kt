@@ -153,7 +153,7 @@ class HomeScreen : Screen {
                 if (add) Mark(Icons.Plus, colors.action, colors.onAction)
                 else if (close) Mark(Icons.StarFill, colors.mark, colors.onMark, "Close friends")
             }
-            Label(name, Modifier.padding(top = 4.dp).width(70.dp), 12.5f, if (fresh || add) colors.strong else colors.quiet, lines = 1, align = TextAlign.Center, height = 17f)
+            Tight(1.2f) { Label(name, Modifier.padding(top = 4.dp).width(70.dp), 12.5f, if (fresh || add) colors.strong else colors.quiet, lines = 1, align = TextAlign.Center, height = 17f) }
         }
     }
 

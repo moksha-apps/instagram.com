@@ -295,7 +295,7 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
 
 /** A note over the face of who shared it. */
 @Composable
-private fun NoteTile(face: String, name: String, text: String, empty: Boolean, close: Boolean, open: () -> Unit) =
+private fun NoteTile(face: String, name: String, text: String, empty: Boolean, close: Boolean, open: () -> Unit) = Tight(1.2f) {
     Column(Modifier.width(81.dp).clip(Control).clickable(role = Role.Button, onClick = open).padding(horizontal = 5.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(6.dp)).background(colors.card).border(1.dp, if (close) colors.mark else colors.edge, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 5.dp), Alignment.Center) {
             Label(text, size = 11.5f, color = if (empty) colors.quiet else colors.text, lines = 3, align = TextAlign.Center, height = 13f)
@@ -303,3 +303,4 @@ private fun NoteTile(face: String, name: String, text: String, empty: Boolean, c
         Avatar(face, 46.dp, Modifier.padding(top = 5.dp).size(46.dp))
         Label(name, Modifier.padding(top = 5.dp), 12, colors.quiet, lines = 1, align = TextAlign.Center)
     }
+}

@@ -159,8 +159,11 @@ private fun Event(app: App, live: Live, row: Entry, modifier: Modifier) {
         Faces(listOf(data.optString("pic"), data.optString("second")).filter(String::isNotEmpty))
         val time = ago(data.optLong("at") * 1000)
         if (covered) key(row, rules) { Filtered("activity preview", Modifier.weight(1f)) { Linked(said, 14.5f, 20.5f, lines = 4) { app.person(it.to) } } }
-        else Linked(remember(said, time) { Words("${said.text} $time", said.spans + Span(said.text.length + 1, said.text.length + 1 + time.length, "time", "")) }, 14.5f, 20.5f, Modifier.weight(1f), 5) { app.person(it.to) }
-        if (follow != null) FollowButton(app, live, follow)
+        else Column(Modifier.weight(1f)) {
+            Linked(remember(said, time) { Words("${said.text} $time", said.spans + Span(said.text.length + 1, said.text.length + 1 + time.length, "time", "")) }, 14.5f, 20.5f, lines = 5) { app.person(it.to) }
+            if (follow != null && roomy) FollowButton(app, live, follow)
+        }
+        if (follow != null) { if (!roomy || covered) FollowButton(app, live, follow) }
         else data.optString("thumb").takeIf(String::isNotEmpty)?.let { Picture(it, 160, Modifier.size(46.dp), Control) }
     }
 }

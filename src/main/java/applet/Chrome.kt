@@ -63,9 +63,8 @@ fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier) {
     val edge by animateColorAsState(colors.divider, Motion.tab(), label = "edge")
     val mark by animateColorAsState(colors.action, Motion.tab(), label = "mark")
     val at by animateFloatAsState(app.visits.tab.ordinal.toFloat(), Motion.glide(), label = "tab")
-    val phone = LocalDensity.current
-    // The words keep their size up to a point, since five of them share the width of the phone.
-    CompositionLocalProvider(LocalDensity provides Density(phone.density, phone.fontScale.coerceAtMost(1.3f))) {
+    // Five words share the width of the phone.
+    Tight {
         Row(modifier.fillMaxWidth().drawBehind {
             drawRect(back)
             drawRect(edge, size = Size(size.width, 1.dp.toPx()))
@@ -103,7 +102,7 @@ fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier) {
 @Composable
 fun Badge(count: Int, modifier: Modifier = Modifier) {
     if (count > 0) Box(modifier.defaultMinSize(16.dp, 16.dp).background(colors.mark, Control).padding(horizontal = 4.dp), Alignment.Center) {
-        Label(if (count > 99) "99+" else count.toString(), size = 10.5f, color = colors.onMark, weight = FontWeight.Bold, lines = 1, height = 14f)
+        Tight { Label(if (count > 99) "99+" else count.toString(), size = 10.5f, color = colors.onMark, weight = FontWeight.Bold, lines = 1, height = 14f) }
     }
 }
 
@@ -115,7 +114,7 @@ fun TopBar(app: App, title: String, sub: String = "", close: Boolean = false, li
         Row(Modifier.weight(1f).then(if (press == null) Modifier else Modifier.clip(Control).clickable(role = Role.Button, onClick = press)).padding(start = 4.dp, end = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             lead?.invoke()
             Column(Modifier.weight(1f)) {
-                Label(title, Modifier.semantics { heading() }, 18, colors.strong, FontWeight.Bold, 1, height = 23f)
+                Label(title, Modifier.semantics { heading() }, 18, colors.strong, FontWeight.Bold, if (roomy) 2 else 1, height = 23f)
                 if (sub.isNotEmpty()) Label(sub, size = 12.5f, color = colors.quiet, lines = 1, height = 16f)
             }
         }

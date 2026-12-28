@@ -118,7 +118,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                         live.actions.more(listing, from)
                     }
                 }
-                Night { Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Shade.copy(.7f), Shade.copy(.45f), Color.Transparent))).statusBarsPadding().padding(bottom = 24.dp).height(BarHeight).padding(start = if (root) 8.dp else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Night { Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Shade.copy(.7f), Shade.copy(.45f), Color.Transparent))).statusBarsPadding().padding(bottom = 24.dp).heightIn(min = BarHeight).padding(start = if (root) 8.dp else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (root) {
                         for ((name, filter) in listOf("Reels" to false, "Friends" to true)) {
                             val ink by animateColorAsState(if (friends == filter) OnPlate else OnPlate.copy(.7f), Motion.quick(), label = name)
@@ -271,7 +271,7 @@ private fun Side(glyph: Glyph, name: String, count: String, on: Boolean = false,
     Column(Modifier.width(60.dp).heightIn(min = if (count.isEmpty()) 42.dp else 58.dp).combinedClickable(source, null, role = Role.Button, onLongClickLabel = held?.let { COLLECT }, onLongClick = held, onClick = action)
         .semantics(mergeDescendants = true) { contentDescription = if (count.isEmpty() || !count[0].isDigit()) name else "$name, $count" }, Arrangement.Center, Alignment.CenterHorizontally) {
         Icon(glyph, ink, Modifier.give(source, .14f).graphicsLayer { scaleX = size.value; scaleY = size.value }, 26.dp)
-        if (count.isNotEmpty()) AnimatedContent(count, Modifier.padding(top = 4.dp).clearAndSetSemantics { }, transitionSpec = { Motion.roll(on) }, label = "count") { Label(it, size = 12.5f, color = ink, weight = FontWeight.Bold, lines = 1) }
+        if (count.isNotEmpty()) Tight { AnimatedContent(count, Modifier.padding(top = 4.dp).clearAndSetSemantics { }, transitionSpec = { Motion.roll(on) }, label = "count") { Label(it, size = 12.5f, color = ink, weight = FontWeight.Bold, lines = 1) } }
     }
 }
 

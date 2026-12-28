@@ -69,7 +69,7 @@ private fun CommentsScreen.CommentBody(app: App, live: Live, comment: Said, repl
                 if (comment.text.isNotEmpty()) Linked(version.words() ?: comment.words, 15, 22f, Modifier.padding(top = 2.dp)) { app.postLink(it, post, place) }
                 if (comment.gif.isNotEmpty()) Picture(comment.gif, 320, Modifier.padding(vertical = 6.dp).size(128.dp), Control, "GIF", fit = true)
                 if (version.shown) Label("Translated by Instagram", Modifier.padding(top = 3.dp), 13, colors.quiet)
-                Row {
+                FlowRow {
                     if (notice(live) == null) Act("Reply") { reply(comment) }
                     if (comment.foreign && version.text != "") Act(if (version.busy) "Translating…" else if (version.shown) "See original" else "See translation", colors.action) { live.actions.translate(post, comment, place) }
                     Act("More", action = options)

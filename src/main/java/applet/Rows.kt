@@ -48,7 +48,7 @@ fun SheetRow(label: String, glyph: Glyph? = null, tint: Color = colors.strong, n
 @Composable
 fun Go(label: String, value: String = "", note: String = "", glyph: Glyph? = null, tint: Color = colors.strong, action: () -> Unit) =
     Line(label, Modifier.clickable(role = Role.Button, onClick = action), note, glyph, tint) {
-        if (value.isNotEmpty()) Label(value, Modifier.widthIn(max = 150.dp), 13.5f, colors.quiet, lines = 1)
+        if (value.isNotEmpty()) Label(value, Modifier.widthIn(max = 150.dp), 13.5f, colors.quiet, lines = 3)
         Icon(Icons.Right, colors.quiet, Modifier.offset(x = 4.dp), 18.dp)
     }
 

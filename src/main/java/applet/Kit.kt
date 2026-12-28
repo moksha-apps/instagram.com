@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.node.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -109,9 +110,19 @@ fun style(size: Float, color: Color, weight: FontWeight = FontWeight.Normal, ali
     remember(size, color, weight, align, height, family, tracking) { TextStyle(color, size.sp, weight, fontFamily = family, lineHeight = height.sp, textAlign = align, letterSpacing = tracking) }
 
 /** A small uppercase label in the fixed-width family, the eyebrow over a title or beside a mark. */
+/** The reader's text is so large that things side by side go below each other. */
+val roomy: Boolean @Composable get() = LocalDensity.current.fontScale > 1.35f
+
+/** Words that share a narrow, fixed place follow the reader's text size only up to [most]. */
+@Composable
+fun Tight(most: Float = 1.3f, content: @Composable () -> Unit) {
+    val phone = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(phone.density, phone.fontScale.coerceAtMost(most)), content = content)
+}
+
 @Composable
 fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = colors.note, size: Int = 11) =
-    Label(text.uppercase(), modifier, size, color, FontWeight.Medium, lines = 1, mono = true, tracking = 0.08.em)
+    Label(text.uppercase(), modifier, size, color, FontWeight.Medium, lines = 2, mono = true, tracking = 0.08.em)
 
 /** Text whose links react. A touch anywhere else belongs to whatever holds the text. */
 @Composable
