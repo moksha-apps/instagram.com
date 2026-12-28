@@ -33,20 +33,17 @@ private fun blocks(rows: List<Entry>): List<Block> = rows.filter { it.post?.cove
 
 /** Posts as pictures, three to a line. [films] opens a video among the other videos of the list instead of among its posts. */
 @Composable
-fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, title: String, ratio: Float = 1f, films: Boolean = false, pins: Boolean = false, reelsOnly: Boolean = false, badge: Glyph? = null, head: LazyListScope.() -> Unit = {}) {
+fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, title: String, ratio: Float = 1f, films: Boolean = false, pins: Boolean = false, reelsOnly: Boolean = false, find: Boolean = false, badge: Glyph? = null, head: LazyListScope.() -> Unit = {}) {
     // A post that is no longer saved, or that the reader did not want, leaves the grid. It comes back when that is undone.
     val saved = listing.key == "saved" || listing.key.startsWith("shelf:")
     val query = remember(listing) { TextFieldState() }
-    val term = query.text.trim().toString()
+    val term = if (find) query.text.trim().toString() else ""
     val source = if (!saved && place != Site.explore) listing.rows else remember(live, listing.rows) { derivedStateOf { listing.rows.filter { row -> row.post?.let { val mark = live.feeds.mark(it); if (saved) mark.saved else mark.out == null } != false } } }.value
     val rows = remember(source, term, reelsOnly) {
-        when {
-            reelsOnly -> source.filter { it.post?.film == true }
-            term.isEmpty() -> source
-            else -> source.filter { row -> row.post?.let { post ->
-                matchesPost(term, post.author.handle, post.caption, post.place, post.sound?.title.orEmpty())
-            } == true }
-        }
+        if (!reelsOnly && term.isEmpty()) source
+        else source.filter { row -> row.post?.let { post ->
+            (!reelsOnly || post.film) && (term.isEmpty() || matchesPost(term, post.author.handle, post.caption, post.place, post.sound?.title.orEmpty()))
+        } == true }
     }
     val lines = remember(rows) { blocks(rows) }
     val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() } / 3
@@ -62,11 +59,11 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
     val open = { post: Post -> if ((films || post.kind == "reel") && post.film) app.open(ReelsScreen(listing.key, place, title, post.id)) else app.open(PostsScreen(title, listing.key, place, post.id)) }
     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
-        if (saved) item("saved-search") {
+        if (find) item("find") {
             SearchField(query, "Search loaded posts", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         }
         if (filtered && lines.isEmpty()) item("empty-filter") {
-            Label(if (reelsOnly) "No reels in these results." else "No matching posts loaded.", Modifier.padding(16.dp), 15, colors.quiet)
+            Label(if (term.isEmpty()) "No reels loaded yet." else "No matches in what has loaded.", Modifier.padding(16.dp), 15, colors.quiet)
         }
         items(lines, { it.key }, { "line" }) { line -> Line(app, live, line, place, width, ratio, pins, badge, open) }
         if (filtered) loadMatches(live, listing, place) else foot(live, listing, place)

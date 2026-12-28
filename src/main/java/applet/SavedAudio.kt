@@ -1,5 +1,7 @@
 package applet
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,32 +35,21 @@ internal class SavedAudioScreen : Screen {
     override fun Draw(app: App, live: Live) = Page(app, "Saved audio") {
         val owner = live.account.verifiedScope ?: return@Page
         val sounds = app.library.sounds
+        if (sounds.isEmpty()) return@Page Blank("No saved audio", "Open a reel’s audio and tap Save audio. It is kept here for this account.")
         LazyColumn(Modifier.fillMaxSize()) {
-            item {
-                Label("Shortcuts to the last 100 sounds you saved here for this account. Open a sound to check its current status on Instagram.",
-                    Modifier.padding(16.dp), 15, colors.quiet)
-            }
-            if (sounds.isEmpty()) item {
-                Blank("No audio saved here", "Tap the audio title on a reel, then choose Save audio.")
-            }
             items(sounds, key = { it.id }) { sound ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        SheetRow(listOf(sound.title, sound.artist).filter(String::isNotEmpty).joinToString(" · "), Icons.Music) {
-                            if (app.fronted && live.account.verifiedScope == owner)
-                                app.sound(Sound(sound.id, sound.title, sound.artist, ""))
-                        }
-                    }
-                    Tap(Icons.Close, "Remove ${sound.title} shortcut from this phone") {
-                        if (app.fronted && live.account.verifiedScope == owner) {
+                fun mine() = app.fronted && live.account.verifiedScope == owner
+                ItemRow(sound.title, moving(Modifier).clickable { if (mine()) app.sound(Sound(sound.id, sound.title, sound.artist, "")) }, sound.artist,
+                    lead = { Box(Modifier.size(48.dp).background(colors.cream, Control), Alignment.Center) { Icon(Icons.Music, colors.quiet) } }) {
+                    Tap(Icons.Close, "Remove ${sound.title}") {
+                        if (mine()) {
                             app.library.keepSound(owner, sound, false)
-                            app.tell("Shortcut removed from this phone", "Undo") {
-                                if (app.fronted && live.account.verifiedScope == owner) app.library.keepSound(owner, sound, true)
-                            }
+                            app.tell("Removed from saved audio here", "Undo") { if (mine()) app.library.keepSound(owner, sound, true) }
                         }
                     }
                 }
             }
+            item { Note("The last 100 sounds you saved in this app. The list stays on this phone.") }
         }
     }
 }

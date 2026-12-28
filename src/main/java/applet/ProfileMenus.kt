@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 @Composable
 internal fun MineSheet(app: App, self: Author?) {
     SheetRow("Saved", Icons.Bookmark) { app.shelves() }
-    SheetRow("Your activity", Icons.Clock, note = OPENS) { app.reveal(Place("/your_activity/"), "Your activity") }
+    SheetRow("Your activity", Icons.Clock) { app.open(HistoryScreen()) }
     SheetRow("Archive", Icons.Archive, note = OPENS) { app.reveal(Place("/archive/stories/"), "Archive") }
     SheetRow("Scheduled posts", Icons.Calendar) { app.planned() }
     app.live?.account?.self?.let { me ->

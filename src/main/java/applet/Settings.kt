@@ -94,7 +94,7 @@ private val GROUPS = listOf(
         Way("Places and tags", Icons.Location, "saved locations bookmarks hidden hashtags following", "Saved on this phone") { app -> app.show { LibrarySheet(app) } },
         Way("Saved", Icons.Bookmark, "collections saved audio sounds music tracks") { it.shelves() },
         Way("Planned posts", Icons.Clock, "schedule scheduled later calendar reels") { it.planned() },
-        site("Your activity", Icons.Clock, "/your_activity/", "likes comments history time interactions download"),
+        Way("Your activity", Icons.Clock, "likes comments history time interactions download") { it.open(HistoryScreen()) },
         site("Archive", Icons.Reload, "/archive/stories/", "stories"),
         site("Insights", Icons.Eye, "/accounts/insights/?timeframe=30", "views followers statistics analytics professional"),
         site("Your QR code", Icons.Grid, "/qr/", "share profile scan"),
