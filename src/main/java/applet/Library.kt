@@ -49,6 +49,18 @@ internal class Library(private val prefs: SharedPreferences) {
         }
     }
 
+    var sounds by mutableStateOf<List<SavedSound>>(emptyList())
+        private set
+
+    fun keepSound(owner: String, sound: SavedSound, saved: Boolean) {
+        if (scope != ownerKey(owner)) return
+        val rest = sounds.filterNot { it.id == sound.id }
+        sounds = if (saved) (listOf(sound) + rest).take(100) else rest
+        prefs.edit {
+            putStringSet("$scope.sounds", sounds.mapIndexed { index, item -> "$index:${item.encode()}" }.toSet())
+        }
+    }
+
     var places by mutableStateOf<Map<String, String>>(emptyMap())
         private set
     var followed by mutableStateOf<Set<String>>(emptySet())
@@ -78,6 +90,8 @@ internal class Library(private val prefs: SharedPreferences) {
             instagram = prefs.getBoolean("$scope.instagramCounts", false)
         )
         pausedUntil = if (scope.isEmpty()) 0L else prefs.getLong("$scope.suggestions", 0L)
+        sounds = read("sounds").sortedBy { it.substringBefore(':').toIntOrNull() ?: Int.MAX_VALUE }
+            .mapNotNull { SavedSound.decode(it.substringAfter(':', "")) }.distinctBy { it.id }.take(100)
         followed = read("followed")
         hidden = read("hidden")
         places = read("places").mapNotNull { saved ->

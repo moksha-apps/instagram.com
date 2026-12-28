@@ -59,11 +59,11 @@ Comments group replies under their parent and keep pinned comments first. The co
 
 ## 7. Reels and audio
 
-The vertical viewer offers Reels and Friends. Friends uses followed authors and visible activity from people you follow in loaded reels. The audio page offers a preview, Save audio and related reels.
+The vertical viewer offers Reels and Friends. Friends uses followed authors and visible activity from people you follow in loaded reels. The audio page offers a preview, Save audio and related reels. Its bookmark and the Saved entry in Settings lead to Saved audio. The list keeps up to 100 shortcuts to sounds this account saved here after Instagram confirmed the change. It stores no audio files or playback addresses.
 
 - [ ] Open a reel from Home, a grid and a link. Check the same viewer, swipe, tap to pause, friend attribution and Back. Check reactions, sharing, recommendation feedback and reporting on Instagram.
 - [ ] Try all six speeds. Check that Home returns to normal speed and a quality change keeps the current position using only available sizes.
-- [ ] Verify audio preview, save and related reels. Add a saved audio library separate from post collections and a way to start creating with a selected track.
+- [ ] Verify audio preview, save and related reels. Check that a refused save adds no shortcut and a confirmed removal clears it. Verify shortcut removal on this phone leaves Instagram unchanged. Check availability of a complete Instagram library and creation with a selected track.
 - [ ] Check the Create shortcut to the picker. Add playback captions, permitted downloads and direct camera capture where supported.
 
 ## 8. Discovery
@@ -84,10 +84,10 @@ Profiles show a bio, links, highlights and grids. Following options include Favo
 
 ## 10. Activity and alerts
 
-Activity groups events by local day. Optional banners use updates from the open account. Alerts for likes start off. The applet hides message text and offers a one-hour pause and quiet hours from 10 PM to 8 AM.
+Activity groups events by local day. Optional banners use updates from the open account. Alerts for likes start off. The applet hides message text and offers a one-hour pause and adjustable quiet hours that default to 10 PM to 8 AM local time.
 
 - [ ] Check All activity, Likes, Comments and replies, Mentions and tags, Followers and Other activity. Answer follow requests under All activity and Followers. Check event links, post and profile fallbacks, unknown events on Instagram and Back to the same filter.
-- [ ] Opt in on Home. Test unread chats, comments, mentions, likes, follows, pause expiry and the overnight window. Verify isolation after switching accounts.
+- [ ] Opt in on Home. Test unread chats, comments, mentions, likes, follows, pause expiry and custom daytime and overnight windows. Cancel the time picker and restart after switching owners. Verify isolation after switching accounts.
 - [ ] Establish delivery before adding phone notifications, previews, polling choices or replies. Label other accounts only with verified counts and confirm the recipient account before replying.
 
 ## 11. Conversations
@@ -118,9 +118,9 @@ Create opens the media picker for posts, a video reel or a photo story. Posts ac
 
 ## 13. Personal library
 
-In Saved, search matches the handle, caption, place or audio of loaded posts in the grid or the open collection. The collection menu offers Add from saved, Rename and Delete. Archive and Your activity open Instagram.
+In Saved, search matches the handle, caption, place or audio of loaded posts in the grid or the open collection. The Collections screen searches the names of loaded collections separately. The collection menu offers Add from saved, Rename and Delete. Archive and Your activity open Instagram.
 
-- [ ] Try each search field, load more and clear the query. Create and rename a collection, add a selection, unsave one post and delete the collection while keeping the remaining posts saved.
+- [ ] Try each search field, load more and clear the query. Check that returning from a collection keeps its title filter and clearing it restores the unfiltered grid position. Create and rename a collection, add a selection, unsave one post and delete the collection while keeping the remaining posts saved.
 - [ ] Support sharing collections and moving or removing selections. Check the effect on the original saved posts.
 - [ ] Check whether Archive supports creating and editing highlights. Verify activity filters, undoing likes in bulk and account history on Instagram. Add routes for any missing steps.
 
@@ -131,7 +131,7 @@ Search includes applet settings and Instagram destinations. A globe marks entrie
 - [ ] Find Media and text, Appearance, account settings and version through search. Confirm a fresh install starts with the Moksha theme. Restart after each choice. Check Zen Maru Gothic and IBM Plex Mono in Moksha, Android sans in Classic and fallback for other scripts.
 - [ ] Open Moksha Settings at startup, during recovery and through search. Switch between WebView and GeckoView, confirm the active browser and check the separate sign-in.
 - [ ] Verify the paths to passwords, supervision, account type changes, data export, account status, problem reports, support replies and sign-out on Instagram.
-- [ ] Check that people can find license notices for the applet and its bundled fonts in the installed build.
+- [ ] Open Licenses in Moksha Settings on a phone while offline. Read both complete font notices, check scrolling and TalkBack and return to Settings.
 
 ## Interaction details
 
@@ -173,10 +173,12 @@ The applet keeps a journal of uncertain submissions. Acknowledging a warning mus
 
 ### Host and package checks
 
-The run through `943c103` passed 44 Kotlin checks and 10 adapter checks. The checks below include earlier package comparisons. Host checks do not measure the first frame or confirm live website actions.
+The current host run passed 50 Kotlin checks and 10 adapter checks. The checks below include earlier package comparisons. Host checks do not measure the first frame or confirm live website actions.
 
 - [x] ✅ The welcome illustration uses the height of its band to size and clip its petals. The [sample screens](README.md) show Welcome and Settings in Android Layoutlib.
-- [x] ✅ A byte comparison confirmed all three Zen Maru Gothic weights and IBM Plex Mono in the Dev APK.
+- [x] ✅ The Moksha theme uses Zen Maru Gothic for body text and maps semibold to the bold file. Classic uses Android body text. Both use IBM Plex Mono for fixed-width labels. All four font files matched the Dev APK byte for byte.
+- [x] ✅ The Dev APK contains the shared offline license reader `LicenseNoticesKt`. Both bundled OFL notices and `res/raw/moksha_reader.js` matched their source files byte for byte.
+- [x] ✅ Host checks covered title matching, local audio shortcut limits and ordering, quiet hours across midnight and within a day, restart, owner separation and stale callbacks.
 - [x] ✅ Test story publication with synthetic replies on the host. Confirm that a press alone, processing, mismatched account or upload IDs and late replies to an earlier request leave the result unknown. Check explicit refusal and success separately.
 - [x] ✅ Test Direct command coverage, partial shares and uncertain replies on the host. Compare the Dev APK Reader script with the platform source.
 - [x] ✅ Test missing and mismatched account scopes and viewer IDs. Verify that replacing either proof invalidates a previously matched pair on the host.

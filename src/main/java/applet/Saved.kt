@@ -5,12 +5,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,12 +175,15 @@ private fun Covers(folder: Folder, side: Dp, modifier: Modifier = Modifier) = Bo
 
 private fun size(count: Int) = if (count == 1) "1 post" else "$count posts"
 
+internal fun matchesCollection(name: String, query: String) = name.contains(query.trim(), ignoreCase = true)
+
 /** All the reader's collections. */
 @Stable
 class ShelvesScreen(private val handle: String) : Screen {
     override val key = SHELVES
     override val place = Site.shelves(handle)
     private val scroll = LazyGridState()
+    private val query = TextFieldState()
 
     override suspend fun top(app: App) = scroll.animateScrollToItem(0)
 
@@ -186,17 +191,33 @@ class ShelvesScreen(private val handle: String) : Screen {
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(SHELVES)
         Fetch(live, listing, place)
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
         val side = (LocalConfiguration.current.screenWidthDp.dp - 48.dp) / 2
         val make = { app.open(ChooseScreen(app, handle, null)) }
-        Box(Modifier.fillMaxSize()) {
-            Pulled(pull, top) {
-                Stated(live, listing, place, Modifier.padding(top = top), "No collections yet" to "Put saved posts together under a name. Only you can see them.", { Bones(side) }, "New collection", make) {
-                    Ahead(live, listing, place) { listing.rows.size - scroll.firstVisibleItemIndex < 12 }
-                    LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), scroll, PaddingValues(16.dp, top + 8.dp, 16.dp, bottom + 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        items(listing.rows, { it.key }) { row ->
+        val term = query.text.toString().trim()
+        val rows = remember(listing.rows, term) {
+            if (term.isEmpty()) listing.rows else listing.rows.filter { matchesCollection(it.data.optString("name"), term) }
+        }
+        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+            TopBar(app, "Collections") { Tap(Icons.Plus, "New collection", action = make) }
+            Step("Saved audio", "", Icons.Music) { app.open(SavedAudioScreen()) }
+            if (listing.rows.isNotEmpty() || query.text.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Search, colors.quiet)
+                    Typing(query, "Search collection names", Modifier.weight(1f).heightIn(min = 48.dp).padding(start = 8.dp))
+                    if (query.text.isNotEmpty()) Tap(Icons.Close, "Clear search") { query.clearText() }
+                }
+            }
+            Pulled(pull, 0.dp) {
+                Stated(live, listing, place, Modifier, "No collections yet" to "Put saved posts together under a name. Only you can see them.", { Bones(side) }, "New collection", make) {
+                    Ahead(live, listing, place) { term.isEmpty() && listing.rows.size - scroll.firstVisibleItemIndex < 12 }
+                    val grid = if (term.isEmpty()) scroll else remember(term) { LazyGridState() }
+                    LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), grid, PaddingValues(16.dp, 8.dp, 16.dp, bottom + 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (rows.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                            Blank(if (listing.more) "No matches loaded" else "No matching collections", action = "Clear search") { query.clearText() }
+                        }
+                        items(rows, { it.key }) { row ->
                             val folder = remember(row) { row.folder }
                             Column(Modifier.animateItem().clickable(role = Role.Button) { app.shelf(folder) }.semantics(mergeDescendants = true) { }) {
                                 Covers(folder, side)
@@ -204,10 +225,16 @@ class ShelvesScreen(private val handle: String) : Screen {
                                 Label(size(folder.count), size = 13, color = colors.quiet)
                             }
                         }
+                        if (listing.more || listing.problem.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                            when {
+                                listing.loading -> Box(Modifier.fillMaxWidth(), Alignment.Center) { Ring() }
+                                listing.problem.isNotEmpty() -> Blank("Couldn’t load more collections", problem(listing), action = "Try again") { live.actions.more(listing, place) }
+                                term.isNotEmpty() -> SheetRow("Load more collections", Icons.Down) { live.actions.more(listing, place) }
+                            }
+                        }
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Collections") { Tap(Icons.Plus, "New collection", action = make) } }
         }
     }
 

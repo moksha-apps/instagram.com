@@ -4,6 +4,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReadingTest {
+    @Test fun quietWindowsIncludeTheStartAndExcludeTheEnd() {
+        fun active(start: Int, end: Int, hour: Int, minute: Int) =
+            AlertRules(setOf(Alert.MESSAGES), quiet = true, start = start, end = end)
+                .allows(Alert.MESSAGES, hour, 0L, minute)
+        assertTrue(active(510, 780, 8, 29))
+        assertFalse(active(510, 780, 8, 30))
+        assertFalse(active(510, 780, 12, 59))
+        assertTrue(active(510, 780, 13, 0))
+        assertFalse(active(1380, 75, 23, 0))
+        assertFalse(active(1380, 75, 1, 14))
+        assertTrue(active(1380, 75, 1, 15))
+        assertFalse(AlertRules(start = -1).validWindow())
+        assertFalse(AlertRules(end = 1440).validWindow())
+    }
+
+    @Test fun collectionNamesMatchLiterallyIgnoringCaseAndOuterWhitespace() {
+        assertTrue(matchesCollection("Cafés & walks", "  CAFÉ "))
+        assertTrue(matchesCollection("Cafés & walks", "  "))
+        assertFalse(matchesCollection("Cafés & walks", ".*"))
+        assertFalse(matchesCollection("Cafés & walks", "recipes"))
+    }
+
+    @Test fun savedAudioKeepsOnlyAValidShortcut() {
+        assertNull(SavedSound.decode("bad"))
+        assertNull(SavedSound.from("../123", "One", "Two"))
+        val sound = SavedSound.from("456", "A\nB", "x".repeat(101))!!
+        assertEquals("AB", sound.title)
+        assertEquals(100, sound.artist.length)
+        assertEquals(sound, SavedSound.decode(sound.encode()))
+    }
+
     @Test fun savedSearchSeparatesHandlesFromCaptions() {
         fun match(term: String) = matchesPost(term, "Cafe", "Post by @Other", "Milan", "Dance")
         for (term in listOf("cafe", "@CAFE", "post", "milan", "dAnce")) assertTrue(match(term))

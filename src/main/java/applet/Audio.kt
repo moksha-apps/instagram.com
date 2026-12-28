@@ -44,7 +44,9 @@ class SoundScreen(private val seed: Sound) : Screen {
                     Stated(live, listing, place, Modifier, "No reels yet" to "Reels made with this audio show here.", { Tiles(ratio = .5625f) }) {}
                 } else Mosaic(app, live, listing, scroll, place, PaddingValues(top = top, bottom = bottom), "Audio", .5625f, films = true) { item("about") { Head(app, live, about) } }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Audio") }
+            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Audio") {
+                Tap(Icons.Bookmark, "Saved audio") { app.open(SavedAudioScreen()) }
+            } }
         }
     }
 
@@ -69,14 +71,23 @@ class SoundScreen(private val seed: Sound) : Screen {
             if (about != null) Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
                 val on = app.speaker.id == key && app.speaker.playing
                 if (file.isNotEmpty()) Pill(if (app.speaker.failed && app.speaker.id == key) "Try again" else if (on) "Pause" else "Listen", Modifier.weight(1f), quiet = true, height = 40.dp, wide = true) { app.speaker.press(key, file) }
-                Pill(if (saved) "Saved" else "Save audio", Modifier.weight(1f), quiet = saved, height = 40.dp, wide = true) { save(live, !saved) }
+                Pill(if (saved) "Saved" else "Save audio", Modifier.weight(1f), quiet = saved, height = 40.dp, wide = true) { save(app, live, !saved, title, by) }
             }
         }
     }
 
-    private fun save(live: Live, on: Boolean) = live.actions.wish(key, on, {}, { kept = it },
-        { live.actions.write("setAudioSaved", key, JSONObject().put("id", seed.id).put("on", it), place) }) { result, held ->
-        kept = held
-        live.actions.tell(if (result == Outcome.UNSURE) "Not confirmed by Instagram" else if (on) "Couldn’t save the audio" else "Couldn’t remove the audio from saved", null) {}
+    private fun save(app: App, live: Live, on: Boolean, title: String, by: String) {
+        val owner = live.account.verifiedScope ?: return
+        val sound = SavedSound.from(seed.id, title, by) ?: return
+        if (!app.fronted) return
+        live.actions.wish(key, on, {}, { kept = it }, { desired ->
+            val result = live.actions.write("setAudioSaved", key, JSONObject().put("id", seed.id).put("on", desired), place)
+            if (result == Outcome.DONE && live.account.verifiedScope == owner)
+                app.library.keepSound(owner, sound, desired)
+            result
+        }) { result, held ->
+            kept = held
+            live.actions.tell(if (result == Outcome.UNSURE) "Not confirmed by Instagram" else if (on) "Couldn’t save the audio" else "Couldn’t remove the audio from saved", null) {}
+        }
     }
 }

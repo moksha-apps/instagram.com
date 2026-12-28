@@ -1,6 +1,9 @@
 package applet
 
+import android.app.TimePickerDialog
 import android.content.Context
+import android.content.SharedPreferences
+import android.text.format.DateFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,15 +27,24 @@ internal fun activityAlert(name: String): Alert? = when (eventType(name)) {
 internal data class AlertRules(
     val enabled: Set<Alert> = emptySet(),
     val quiet: Boolean = false,
-    val until: Long = 0
+    val until: Long = 0,
+    val start: Int = 22 * 60,
+    val end: Int = 8 * 60
 ) {
-    fun allows(kind: Alert, hour: Int, now: Long) = kind in enabled && now >= until &&
-        (!quiet || hour in 8..21)
+    // Local minutes since midnight. The end is the first minute with alerts.
+    fun allows(kind: Alert, hour: Int, now: Long, minute: Int = 0): Boolean {
+        if (kind !in enabled || now < until) return false
+        val time = hour * 60 + minute
+        return !quiet || if (start < end) time !in start until end else time in end until start
+    }
+
+    fun validWindow() = start in 0..1439 && end in 0..1439 && start != end
 }
 
 /** Only banners inside the running applet. No background browser or notification content. */
-internal class Alerts(context: Context, profile: String) {
-    private val store = context.getSharedPreferences(mediaFile(profile), Context.MODE_PRIVATE)
+internal class Alerts(private val store: SharedPreferences) {
+    constructor(context: Context, profile: String) :
+        this(context.getSharedPreferences(mediaFile(profile), Context.MODE_PRIVATE))
     private var key = ""
     var rules by mutableStateOf(AlertRules())
         private set
@@ -45,39 +57,45 @@ internal class Alerts(context: Context, profile: String) {
         val choices = store.getStringSet("$key.alerts", emptySet()).orEmpty()
         rules = if (key.isEmpty()) AlertRules() else AlertRules(
             Alert.entries.filterTo(mutableSetOf()) { it.name in choices },
-            store.getBoolean("$key.quiet", false), store.getLong("$key.paused", 0))
+            store.getBoolean("$key.quiet", false), store.getLong("$key.paused", 0),
+            store.getInt("$key.quietStart", 22 * 60), store.getInt("$key.quietEnd", 8 * 60)
+        ).let { if (it.validWindow()) it else it.copy(start = 22 * 60, end = 8 * 60) }
     }
 
-    fun save(next: AlertRules = rules) {
-        if (key.isEmpty()) return
+    fun save(owner: String, next: AlertRules = rules) {
+        if (key != ownerKey(owner) || !next.validWindow()) return
         rules = next
         offered = true
         store.edit().putBoolean("$key.offered", true)
             .putStringSet("$key.alerts", next.enabled.map { it.name }.toSet())
+            .putInt("$key.quietStart", next.start).putInt("$key.quietEnd", next.end)
             .putBoolean("$key.quiet", next.quiet).putLong("$key.paused", next.until).apply()
     }
 }
 
 @Composable
 internal fun OfferAlerts(app: App) {
+    val owner = app.live?.account?.verifiedScope ?: return
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Label("Get alerts while using Instagram?", Modifier.weight(1f).padding(end = 8.dp), 15, colors.strong)
-        Pill("Choose") { app.alerts.save(); app.show { AlertSheet(app) } }
-        Tap(Icons.Close, "Skip in-app alerts") { app.alerts.save() }
+        Pill("Choose") { app.alerts.save(owner); app.show { AlertSheet(app) } }
+        Tap(Icons.Close, "Skip in-app alerts") { app.alerts.save(owner) }
     }
 }
 
 @Composable
 internal fun AlertSheet(app: App) {
+    val owner = app.live?.account?.verifiedScope ?: return
     val settings = app.alerts
     val rules = settings.rules
     SheetTitle("In-app alerts")
     Label("While this account is open, show a banner when Instagram sends an update. Some events only arrive when you visit Activity or Messages. Banners hide message text.", Modifier.padding(16.dp), 15, colors.quiet)
     for (kind in Alert.entries) Toggle(kind.label, "", kind in rules.enabled) { on ->
-        settings.save(rules.copy(enabled = if (on) rules.enabled + kind else rules.enabled - kind))
+        settings.save(owner, rules.copy(enabled = if (on) rules.enabled + kind else rules.enabled - kind))
     }
-    Toggle("Quiet at night", "10 PM to 8 AM, local time", rules.quiet) { settings.save(rules.copy(quiet = it)) }
+    Toggle("Quiet hours", "Pause banners every day at local time.", rules.quiet) { settings.save(owner, rules.copy(quiet = it)) }
+    if (rules.quiet) QuietTimes(app, owner, rules)
     var paused by remember(rules.until) { mutableStateOf(rules.until > System.currentTimeMillis()) }
     LaunchedEffect(rules.until) {
         if (paused) {
@@ -86,7 +104,32 @@ internal fun AlertSheet(app: App) {
         }
     }
     SheetRow(if (paused) "Resume alerts now" else "Pause for one hour", Icons.Clock) {
-        settings.save(rules.copy(until = if (paused) 0L else System.currentTimeMillis() + 3_600_000L))
+        settings.save(owner, rules.copy(until = if (paused) 0L else System.currentTimeMillis() + 3_600_000L))
+    }
+}
+
+@Composable
+private fun QuietTimes(app: App, owner: String, rules: AlertRules) {
+    var changingStart by remember(owner) { mutableStateOf<Boolean?>(null) }
+    var invalid by remember(owner) { mutableStateOf(false) }
+    val use24 = DateFormat.is24HourFormat(app.context)
+    val format = remember(use24) { java.time.format.DateTimeFormatter.ofPattern(if (use24) "HH:mm" else "h:mm a") }
+    fun label(minutes: Int) = LocalTime.ofSecondOfDay(minutes * 60L).format(format)
+    Step("Start", label(rules.start), Icons.Clock) { changingStart = true }
+    Step(if (rules.end < rules.start) "End next day" else "End", label(rules.end), Icons.Clock) { changingStart = false }
+    if (invalid) Label("Choose different start and end times.", Modifier.padding(horizontal = 16.dp), 15, colors.danger)
+    val start = changingStart ?: return
+    val selected = if (start) rules.start else rules.end
+    DisposableEffect(owner, start, rules) {
+        val picker = TimePickerDialog(app.context, { _, hour, minute ->
+            val time = hour * 60 + minute
+            val next = if (start) rules.copy(start = time) else rules.copy(end = time)
+            invalid = !next.validWindow()
+            if (!invalid && app.fronted && app.live?.account?.verifiedScope == owner) app.alerts.save(owner, next)
+        }, selected / 60, selected % 60, use24)
+        picker.setOnDismissListener { changingStart = null }
+        picker.show()
+        onDispose { picker.setOnDismissListener(null); picker.dismiss() }
     }
 }
 
@@ -96,7 +139,8 @@ internal fun WatchAlerts(app: App, live: Live) {
     if (!app.fronted || rules.enabled.isEmpty()) return
     val owner = live.account.verifiedScope ?: return
     fun banner(kind: Alert) {
-        if (!rules.allows(kind, LocalTime.now().hour, System.currentTimeMillis()) ||
+        val now = LocalTime.now()
+        if (!rules.allows(kind, now.hour, System.currentTimeMillis(), now.minute) ||
             !app.fronted || app.live !== live || live.account.verifiedScope != owner || app.toast != null ||
             app.sheet != null || app.question != null || app.visits.top.bare || live.actions.pending != null) return
         val messages = kind == Alert.MESSAGES

@@ -92,7 +92,7 @@ private val GROUPS = listOf(
         Way("Accounts", Icons.Person, "switch add remove account log out sign out") { it.accountsMenu() }),
     "How you use Instagram" to listOf(
         Way("Places and tags", Icons.Location, "saved locations bookmarks hidden hashtags following", "Saved on this phone") { app -> app.show { LibrarySheet(app) } },
-        Way("Saved", Icons.Bookmark, "collections") { it.shelves() },
+        Way("Saved", Icons.Bookmark, "collections saved audio sounds music tracks") { it.shelves() },
         Way("Planned posts", Icons.Clock, "schedule scheduled later calendar reels") { it.planned() },
         site("Your activity", Icons.Clock, "/your_activity/", "likes comments history time interactions download"),
         site("Archive", Icons.Reload, "/archive/stories/", "stories"),

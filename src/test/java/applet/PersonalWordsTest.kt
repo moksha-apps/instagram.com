@@ -100,19 +100,67 @@ class PersonalWordsTest {
         assertNotEquals(mediaFile("profile1"), mediaFile("profile2"))
     }
 
+    @Test fun quietTimesStayWithTheOwnerAndRejectInvalidSelections() {
+        val prefs = preferences()
+        val settings = Alerts(prefs)
+        val initial = AlertRules(setOf(Alert.MESSAGES), quiet = true, start = 525, end = 900)
+        settings.bind("one")
+        settings.save("one", initial)
+        settings.save("one", initial.copy(start = initial.end))
+        assertEquals(initial, settings.rules)
+        settings.bind("two")
+        settings.save("one", initial)
+        assertEquals(AlertRules(), settings.rules)
+        settings.bind(null)
+        settings.save("one", initial)
+        assertEquals(AlertRules(), settings.rules)
+        val restart = Alerts(prefs)
+        restart.bind("one")
+        assertEquals(initial, restart.rules)
+    }
+
+    @Test fun onlyTheCurrentOwnerCanUpdateSavedAudioShortcuts() {
+        val prefs = preferences()
+        val library = Library(prefs)
+        val sound = SavedSound.from("123", "First: track", "Artist")!!
+        library.bind("one")
+        library.keepSound("one", sound, true)
+        library.keepSound("one", sound, true)
+        library.bind("two")
+        library.keepSound("one", sound, true)
+        assertTrue(library.sounds.isEmpty())
+        library.bind(null)
+        library.keepSound("one", sound, false)
+        assertTrue(library.sounds.isEmpty())
+        val restart = Library(prefs)
+        restart.bind("one")
+        assertEquals(listOf(sound), restart.sounds)
+        restart.keepSound("one", sound, false)
+        restart.bind("one")
+        assertTrue(restart.sounds.isEmpty())
+    }
+
+    @Test fun savedSoundListIsBoundedAndNewestFirst() {
+        val library = Library(preferences())
+        library.bind("one")
+        for (n in 1..105) library.keepSound("one", SavedSound.from("$n", "Sound $n", "")!!, true)
+        library.bind("one")
+        assertEquals((105 downTo 6).map { it.toString() }, library.sounds.map { it.id })
+    }
+
     private fun preferences(): SharedPreferences {
         val data = mutableMapOf<String, Any>()
         val loader = javaClass.classLoader
         val editor = Proxy.newProxyInstance(loader, arrayOf(SharedPreferences.Editor::class.java)) { proxy, method, args ->
             when (method.name) {
-                "putBoolean", "putStringSet" -> { data[args[0] as String] = args[1]; proxy }
+                "putBoolean", "putStringSet", "putInt", "putLong" -> { data[args[0] as String] = args[1]; proxy }
                 "apply" -> null
                 else -> error(method.name)
             }
         }
         return Proxy.newProxyInstance(loader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
             when (method.name) {
-                "getBoolean", "getLong", "getStringSet" -> data[args[0] as String] ?: args[1]
+                "getBoolean", "getLong", "getStringSet", "getInt" -> data[args[0] as String] ?: args[1]
                 "edit" -> editor
                 else -> error(method.name)
             }
