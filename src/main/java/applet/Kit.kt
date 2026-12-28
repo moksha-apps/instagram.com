@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -43,6 +44,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // Pieces every screen shares. Colours come from Theme.kt.
+
+/** 3 dp corners on controls, cards and pictures; 8 dp only at the top of a sheet. */
+val Control = RoundedCornerShape(3.dp)
 
 object Motion {
     val ease = CubicBezierEasing(.2f, 0f, 0f, 1f)
@@ -85,12 +89,18 @@ private class PressNode(private val source: InteractionSource) : Modifier.Node()
 
 @Composable
 fun Label(text: String, modifier: Modifier = Modifier, size: Int = 16, color: Color = colors.text, weight: FontWeight = FontWeight.Normal,
-          lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.36f) =
-    BasicText(text, modifier, maxLines = lines, overflow = TextOverflow.Ellipsis, style = style(size, color, weight, align, height))
+          lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.36f, mono: Boolean = false, tracking: TextUnit = TextUnit.Unspecified) =
+    BasicText(text, modifier, maxLines = lines, overflow = TextOverflow.Ellipsis, style = style(size, color, weight, align, height, if (mono) fonts.mono else fonts.body, tracking))
 
 @Composable
-fun style(size: Int, color: Color, weight: FontWeight = FontWeight.Normal, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.36f) =
-    remember(size, color, weight, align, height) { TextStyle(color, size.sp, weight, lineHeight = height.sp, textAlign = align) }
+fun style(size: Int, color: Color, weight: FontWeight = FontWeight.Normal, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.36f,
+          family: FontFamily = fonts.body, tracking: TextUnit = TextUnit.Unspecified) =
+    remember(size, color, weight, align, height, family, tracking) { TextStyle(color, size.sp, weight, fontFamily = family, lineHeight = height.sp, textAlign = align, letterSpacing = tracking) }
+
+/** A small uppercase label in the fixed-width family, the eyebrow over a title or beside a mark. */
+@Composable
+fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = colors.quiet, size: Int = 11) =
+    Label(text, modifier, size, color, FontWeight.Medium, lines = 1, mono = true, tracking = 0.08.em)
 
 /** Text whose links react. A touch anywhere else belongs to whatever holds the text. */
 @Composable
@@ -127,7 +137,7 @@ fun Tap(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint: Color 
 fun Pill(text: String, modifier: Modifier = Modifier, quiet: Boolean = false, fill: Color = colors.action, ink: Color = colors.onAction,
          enabled: Boolean = true, height: Dp = 34.dp, wide: Boolean = false, action: () -> Unit) =
     Box(modifier.heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, enabled, role = Role.Button, onClick = action), Alignment.Center) {
-        val shape = RoundedCornerShape(12.dp)
+        val shape = Control
         Box(Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).alpha(if (enabled) 1f else .5f).heightIn(min = height).clip(shape)
             .then(if (quiet) Modifier.border(1.dp, colors.divider, shape) else Modifier.background(fill)).padding(horizontal = 18.dp, vertical = 6.dp), Alignment.Center) {
             Label(text, size = 15, color = if (quiet) colors.strong else ink, weight = FontWeight.Bold, lines = 1)

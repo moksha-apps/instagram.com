@@ -64,6 +64,9 @@ private val current = staticCompositionLocalOf { Light }
 
 val colors: Palette @Composable get() = current.current
 
+/** The warm themes draw with Zen Maru; the classic ones keep the phone's own sans. */
+private val Palette.fonts: Fonts get() = if (this === MokshaLight || this === MokshaNight) MokshaFonts else ClassicFonts
+
 @Composable
 fun Themed(palette: Palette, content: @Composable () -> Unit) =
-    CompositionLocalProvider(current provides palette, LocalIndication provides Press, content = content)
+    CompositionLocalProvider(current provides palette, LocalFonts provides palette.fonts, LocalIndication provides Press, content = content)

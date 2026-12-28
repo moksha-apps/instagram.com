@@ -197,7 +197,7 @@ private fun Opening() = Column(Modifier.statusBarsPadding()) {
 private fun SignIn(app: App) = Column(Modifier.fillMaxSize().systemBarsPadding().padding(top = 48.dp)) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 28.dp)) {
         Icon(Icons.Photo, colors.action, size = 52.dp)
-        Label("MOKSHA  ·  INSTAGRAM.COM", Modifier.padding(top = 28.dp), 12, colors.danger, FontWeight.Medium)
+        Eyebrow("MOKSHA  ·  INSTAGRAM.COM", Modifier.padding(top = 28.dp), colors.danger)
         Label("Pictures from people,", Modifier.padding(top = 14.dp).semantics { heading() }, 32, colors.strong, FontWeight.Bold, height = 36f)
         Label("at your own pace.", size = 32, color = colors.action, weight = FontWeight.Bold, height = 36f)
         Label("You sign in on instagram.com itself. Your password goes only to Instagram and the session stays on this phone.", Modifier.padding(top = 16.dp), 16, colors.text, height = 23f)

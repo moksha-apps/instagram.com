@@ -103,7 +103,7 @@ fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composab
         Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .5f * cover() * (1f - ((panel.shift - panel.rest) / (height - panel.rest)).coerceIn(0f, 1f))) }
             .pointerInput(Unit) { detectTapGestures { app.back() } }.semantics { onClick("Close") { app.back(); true } })
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 8.dp).graphicsLayer { translationY = panel.shift + (1f - cover()) * (size.height - panel.shift) }
-            .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).background(colors.page).pointerInput(Unit) { detectTapGestures { } }.nestedScroll(panel).semantics { paneTitle = title }) {
+            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(colors.page).pointerInput(Unit) { detectTapGestures { } }.nestedScroll(panel).semantics { paneTitle = title }) {
             Box(Modifier.fillMaxWidth().draggable(rememberDraggableState { panel.move(it) }, Orientation.Vertical, onDragStopped = { panel.settle(it) }).padding(bottom = 4.dp)) {
                 Spacer(Modifier.align(Alignment.TopCenter).padding(top = 8.dp).size(36.dp, 4.dp).background(colors.divider, CircleShape))
                 SheetTitle(title, Modifier.padding(top = 16.dp))

@@ -37,7 +37,7 @@ fun SheetHost(app: App) {
         Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .4f * open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } })
         Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 48.dp).widthIn(max = 560.dp).fillMaxWidth()
             .onSizeChanged { height = it.height.coerceAtLeast(1) }.graphicsLayer { translationY = (1f - open.value) * size.height }
-            .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).background(colors.card).pointerInput(Unit) { detectTapGestures { } }
+            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(colors.card).pointerInput(Unit) { detectTapGestures { } }
             .draggable(rememberDraggableState { delta -> scope.launch { open.snapTo((open.value - delta / height).coerceIn(0f, 1f)) } }, Orientation.Vertical,
                 onDragStopped = { speed -> if (speed > 900f || open.value < .7f) app.hide() else open.animateTo(1f, Motion.quick()) })
             .semantics { paneTitle = "Options" }.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 12.dp)) {
