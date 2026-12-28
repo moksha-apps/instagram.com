@@ -212,3 +212,12 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ### Distribution
 
 - [ ] When verifying Lite for distribution, repeat the menu and recording checks with the shared renderer.
+
+### Account and media checks
+
+- [ ] With two controlled accounts, check incoming messages, reactions, media, story replies, notes, follow requests and account switching. Verify the old owner's cache, accessibility actions and pending writes stay inaccessible on proof loss.
+- [ ] Verify forwarding to an accepted chat and the site fallback for message requests and group creation. Track native group management separately from opening the site.
+- [ ] Interrupt a multi-recipient share, change a staged file and restart with unresolved desktop receipts. Confirm no completed delivery repeats and each remaining target is clear.
+- [ ] Delay a story image or advance while replying. Check the seen marker, reply, deletion and comment parent against the intended item.
+- [ ] Check voice recording on backgrounding, headphone removal, large story controls, bright reels in light and dark themes, interrupted media downloads and stale searches.
+- [ ] Measure frame times on an approved phone and compare memory with the desktop page closed and open. Check the cold offline error bar in each theme.
