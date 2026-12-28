@@ -1,5 +1,7 @@
 package applet
 
+import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.ComponentActivity
@@ -31,6 +33,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.core.content.FileProvider
+import java.io.File
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlinx.coroutines.*
@@ -61,6 +65,25 @@ class Picker(activity: ComponentActivity) {
     }
 
     suspend fun photo(): Uri? = pick(Make.STORY, 1).firstOrNull()
+
+    private val room = File(activity.cacheDir, "camera")
+    private val authority = activity.packageName + ".camera"
+    private val context = activity.applicationContext
+    private var shot: CompletableDeferred<Boolean>? = null
+    private val snap = activity.registerForActivityResult(TakePicture()) { shot?.complete(it) }
+
+    /** Whether the phone has a camera app that can take a picture for this one. */
+    val camera = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+
+    /** A picture from the phone's own camera app, which this app never sees through itself. The one before it is forgotten. */
+    suspend fun take(): Uri? {
+        shot?.cancel()
+        val file = withContext(Dispatchers.IO) { room.deleteRecursively(); room.mkdirs(); File(room, "${System.currentTimeMillis()}.jpg") }
+        val uri = FileProvider.getUriForFile(context, authority, file)
+        val next = CompletableDeferred<Boolean>().also { shot = it }
+        try { snap.launch(uri) } catch (_: ActivityNotFoundException) { return null }
+        return uri.takeIf { next.await() }
+    }
 }
 
 /** What to make, then at once the phone's photos. */

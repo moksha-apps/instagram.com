@@ -1,6 +1,7 @@
 package applet
 
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
@@ -69,6 +70,9 @@ fun Actions.tie(who: Author, tie: Tie, on: Boolean) {
             if (result == Outcome.DONE && tie == Tie.BLOCK && now) { bond.following = false; bond.requested = false; bond.follower = false; bond.favorite = false; bond.close = false }
             result
         } ?: Outcome.FAILED
+    }, done = { result ->
+        val said = when (tie) { Tie.RESTRICT -> if (on) "Restricted" else "No longer restricted"; Tie.BLOCK -> if (on) "Blocked ${who.handle}" else "Unblocked ${who.handle}"; else -> "" }
+        if (result == Outcome.DONE && said.isNotEmpty()) tell(said, null) {}
     }) { result, held ->
         bond.recent.drop(tie.names)
         bond[tie] = held
@@ -76,48 +80,55 @@ fun Actions.tie(who: Author, tie: Tie, on: Boolean) {
     }
 }
 
-fun App.unblock(live: Live, who: Author) = ask("Unblock ${who.handle}?", "They can see your posts and follow you again. Instagram doesn’t tell them.", "Unblock") { live.actions.tie(who, Tie.BLOCK, false) }
+fun App.unblock(live: Live, who: Author) = ask("Unblock ${who.handle}?", "They’ll be able to see your posts and write to you again.", "Unblock", danger = false) { live.actions.tie(who, Tie.BLOCK, false) }
 
 /** Asks what of [who] to leave out. Nothing changes before Done. */
 fun App.mute(live: Live, who: Author, stories: Boolean = false) {
     val bond = live.feeds.bond(who)
     show {
-        var posts by remember { mutableStateOf(bond.muted || !stories && !bond.mutedStories) }
+        var posts by remember { mutableStateOf(bond.muted) }
         var slides by remember { mutableStateOf(bond.mutedStories || stories) }
-        SheetTitle("Mute ${who.handle}?")
-        Note("They aren’t told. Unmute from their profile.")
-        Toggle("Mute stories", "", slides) { slides = it }
-        Toggle("Mute posts", "", posts) { posts = it }
+        SheetTitle("Mute ${who.handle}")
+        Toggle("Posts", "", posts) { posts = it }
+        Toggle("Stories", "", slides) { slides = it }
         Button("Done", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), wide = true) {
             hide()
             val before = bond.muted to bond.mutedStories
             val set = { to: Pair<Boolean, Boolean> -> if (to.first != bond.muted) live.actions.tie(who, Tie.POSTS, to.first); if (to.second != bond.mutedStories) live.actions.tie(who, Tie.STORIES, to.second) }
             if (before == posts to slides) return@Button
             set(posts to slides)
-            tell(if (posts || slides) "${who.handle} is muted" else "${who.handle} is no longer muted", "Undo") { set(before) }
+            tell(if (posts || slides) "Muted ${who.handle}" else "Unmuted ${who.handle}", "Undo") { set(before) }
         }
     }
 }
 
-/** Everything that is on or off for someone the reader follows. */
-@Composable
-fun Ties(live: Live, who: Author, bond: Bond) {
-    val set = { tie: Tie -> { on: Boolean -> live.actions.tie(who, tie, on) } }
-    Toggle("Close friend", "Sees what you share with close friends only", bond.close, change = set(Tie.CLOSE))
-    Toggle("Favorite", "Their posts come first in your feed", bond.favorite, change = set(Tie.FAVORITE))
-    Toggle("Mute posts", "", bond.muted, change = set(Tie.POSTS))
-    Toggle("Mute stories", "", bond.mutedStories, change = set(Tie.STORIES))
+/** What a restriction does, before it is set. */
+fun App.restrict(live: Live, who: Author) = show {
+    SheetTitle("Restrict ${who.handle}?")
+    for ((glyph, words) in listOf(Icons.Comment to "Their comments wait for your OK", Icons.Chat to "Their messages go to Requests", Icons.EyeOff to "They can’t see when you’re active or have read a message"))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Icon(glyph, colors.strong, size = 21.dp); Label(words, Modifier.weight(1f), 15) }
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), Arrangement.spacedBy(8.dp)) {
+        Button("Restrict", wide = true) { hide(); live.actions.tie(who, Tie.RESTRICT, true) }
+        Button("Cancel", kind = Kind.LINE, wide = true) { hide() }
+    }
+}
+
+/** What a block does, before it is set. */
+fun App.block(live: Live, who: Author) = show {
+    SheetTitle("Block ${who.handle}?")
+    Note("They won’t be able to find your profile, posts or story. Their likes and comments on your posts are removed.")
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), Arrangement.spacedBy(8.dp)) {
+        Button("Block", kind = Kind.DANGER, wide = true) { hide(); live.actions.tie(who, Tie.BLOCK, true) }
+        Button("Cancel", kind = Kind.LINE, wide = true) { hide() }
+    }
 }
 
 @Composable
 fun TieRows(app: App, live: Live, who: Author) {
     val bond = remember(who.id, live) { live.feeds.bond(who) }
-    if (!bond.blocking) SheetRow(if (bond.restricted) "Unrestrict" else "Restrict", Icons.Shield) {
-        if (bond.restricted) { app.hide(); live.actions.tie(who, Tie.RESTRICT, false) }
-        else app.ask("Restrict ${who.handle}?", "Only you and they will see their new comments on your posts. Their messages go to your requests, and they don’t see when you read them. Instagram doesn’t tell them.", "Restrict") { live.actions.tie(who, Tie.RESTRICT, true) }
+    if (!bond.blocking) SheetRow(if (bond.restricted) "Unrestrict" else "Restrict", Icons.Mute) {
+        if (bond.restricted) { app.hide(); live.actions.tie(who, Tie.RESTRICT, false) } else app.restrict(live, who)
     }
     if (bond.blocking) SheetRow("Unblock", Icons.Block) { app.unblock(live, who) }
-    else SheetRow("Block", Icons.Block, colors.danger) {
-        app.ask("Block ${who.handle}?", "They won’t be able to find your profile, posts or stories on Instagram. Instagram doesn’t tell them.", "Block") { live.actions.tie(who, Tie.BLOCK, true) }
-    }
+    else SheetRow("Block", Icons.Block, colors.danger) { app.block(live, who) }
 }

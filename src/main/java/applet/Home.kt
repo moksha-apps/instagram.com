@@ -178,7 +178,7 @@ class FavoritePostsScreen : Screen {
         val listing = live.feeds.follow(place.list)
         val late = late(listing)
         val pull = rememberPull(live) { live.actions.refresh(listing, place) }
-        val choose = { live.account.self?.let { app.open(FavoritesScreen(it, place)) }; Unit }
+        val choose = { live.account.self?.let { app.open(ChosenScreen(it, Tie.FAVORITE, place)) }; Unit }
         val padding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
         Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding()) {
             TopBar(app, "Favorites") { Tap(Icons.Edit, "Choose favorites", action = choose) }

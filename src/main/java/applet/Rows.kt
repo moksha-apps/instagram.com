@@ -200,7 +200,10 @@ fun Tagged(text: String, modifier: Modifier = Modifier) = Label(text, modifier.c
 
 /** Words on a dark plate over a picture. */
 @Composable
-fun Plated(text: String, modifier: Modifier = Modifier) = Label(text, modifier.clip(RoundedCornerShape(2.dp)).background(Plate).padding(horizontal = 7.dp, vertical = 5.dp), 12f, OnPlate, FontWeight.Bold, 1, height = 12f)
+fun Plated(text: String, modifier: Modifier = Modifier, glyph: Glyph? = null) = Row(modifier.clip(RoundedCornerShape(2.dp)).background(Plate).padding(horizontal = 7.dp, vertical = 5.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+    if (glyph != null) Icon(glyph, OnPlate, size = 11.dp)
+    Label(text, size = 12f, color = OnPlate, weight = FontWeight.Bold, lines = 1, height = 12f)
+}
 
 /** A row for a person, a chat, a tag or a place: something in front, up to two lines of words, and an end. */
 @Composable

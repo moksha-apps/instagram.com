@@ -6,7 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +47,7 @@ fun Actions.follow(who: Author, on: Boolean, undoable: Boolean = true) {
     }, done = { result ->
         if (undoable && result == Outcome.DONE && !who.locked) {
             val owner = this
-            tell(if (on) "Following @${who.handle}" else "Unfollowed @${who.handle}", "Undo") {
+            tell(if (on) "Following ${who.handle}" else "Unfollowed ${who.handle}", "Undo") {
                 if (bond.following == on && !bond.blocking) owner.follow(who, !on, undoable = false)
             }
         }
@@ -61,29 +61,31 @@ fun Actions.follow(who: Author, on: Boolean, undoable: Boolean = true) {
 
 /** Follow, Following or Requested. Nothing for the reader's own name. */
 @Composable
-fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifier, wide: Boolean = false, plain: Boolean = false) {
+fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifier, wide: Boolean = false, plain: Boolean = false, tall: Boolean = false) {
     if (who.id == live.account.self?.id) return
     val bond = remember(who.id, live) { live.feeds.bond(who) }
     // Instagram says who is followed a moment after the list itself.
     val late by produceState(false, who.id) { delay(4_000); value = true }
     if (!bond.known && !late) return Box(modifier.height(44.dp), Alignment.Center) { Spacer(Modifier.size(88.dp, 36.dp).background(colors.fog, Control)) }
     val held = bond.following || bond.requested
-    Button(if (bond.blocking) "Unblock" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, if (held || bond.blocking || plain) Kind.LINE else Kind.WINE, small = true, wide = wide) {
+    Button(if (bond.blocking) "Unblock" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, if (held || bond.blocking || plain) Kind.LINE else Kind.WINE, small = true, wide = wide, tall = tall) {
         if (bond.blocking) app.unblock(live, who) else if (held) app.show { FollowSheet(app, live, who, bond) } else live.actions.follow(who, true)
     }
 }
 
 @Composable
 internal fun FollowSheet(app: App, live: Live, who: Author, bond: Bond) {
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(who.avatar, 44.dp)
-        Column(Modifier.padding(start = 12.dp)) {
-            Named(who)
-            Label(if (bond.requested) "You asked to follow this account" else "You follow this account", size = 13, color = colors.quiet)
-        }
+    SheetTitle(who.handle)
+    if (bond.requested) {
+        SheetRow("Cancel request", Icons.PersonOff, colors.danger) { app.unfollow(live, who, bond) }
+        return
     }
-    if (bond.following) Ties(live, who, bond)
-    SheetRow(if (bond.requested) "Cancel request" else "Unfollow", Icons.PersonOff, colors.danger) { app.unfollow(live, who, bond) }
+    val tie = { tie: Tie -> { on: Boolean -> live.actions.tie(who, tie, on) } }
+    Toggle("Close friend", "Sees your close-friends stories", bond.close, change = tie(Tie.CLOSE))
+    Toggle("Favorite", "Posts show higher in your feed", bond.favorite, change = tie(Tie.FAVORITE))
+    SheetRow("Mute", Icons.Mute, value = if (bond.muted && bond.mutedStories) "Posts and stories" else if (bond.muted) "Posts" else if (bond.mutedStories) "Stories" else "Off") { app.mute(live, who) }
+    if (!bond.restricted) SheetRow("Restrict", Icons.Block) { app.restrict(live, who) }
+    SheetRow("Unfollow", Icons.PersonOff, colors.danger) { app.unfollow(live, who, bond) }
 }
 
 /** Someone in a list, with why they are there. */
@@ -102,10 +104,10 @@ fun PersonRow(app: App, live: Live, who: Author, note: String = who.note, end: @
 /** Someone in a row of cards. */
 @Composable
 fun PersonCard(app: App, live: Live, who: Author) =
-    Column(Modifier.width(150.dp).clip(Control).border(1.dp, colors.edge, Control).clickable(onClickLabel = "Open profile") { app.person(who.handle) }.padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Avatar(who.avatar, 64.dp)
+    Column(Modifier.width(150.dp).clip(Control).background(colors.card).border(1.dp, colors.edge, Control).clickable(onClickLabel = "Open profile") { app.person(who.handle) }.padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Avatar(who.avatar, 50.dp)
         Named(who, Modifier.padding(top = 9.dp), 14.5f)
-        Label(who.note.ifEmpty { who.name }, Modifier.padding(top = 1.dp, bottom = 4.dp).height(36.dp), 12.5f, colors.quiet, lines = 2, align = TextAlign.Center, height = 17f)
+        Label(who.note.ifEmpty { who.name }, Modifier.padding(top = 1.dp, bottom = 6.dp), 12.5f, colors.quiet, lines = 1, align = TextAlign.Center, height = 18f)
         FollowButton(app, live, who, Modifier.fillMaxWidth(), true)
     }
 
@@ -114,8 +116,9 @@ fun LazyListScope.people(app: App, live: Live, rows: List<Entry>, end: @Composab
 
 /** Any list of people: followers, who liked a post, or suggestions. */
 @Stable
-open class PeopleScreen(private val title: String, override val place: Place, private val empty: String, private val detail: String = "") : Screen {
+open class PeopleScreen(private val title: String, override val place: Place, private val empty: String, private val detail: String = "", private val total: String = "", private val search: Boolean = false) : Screen {
     override val key = "people:${place.list}"
+    private val words = TextFieldState()
     private val scroll = LazyListState()
 
     override suspend fun top(app: App) = glide(scroll)
@@ -135,8 +138,16 @@ open class PeopleScreen(private val title: String, override val place: Place, pr
         Box(Modifier.fillMaxSize()) {
             Pulled(pull, top) {
                 Stated(live, listing, place, Modifier.padding(padding), empty to detail, { Lines(face = 48.dp) }) {
-                    Ahead(live, listing, place) { listing.rows.size - scroll.firstVisibleItemIndex < 24 }
-                    LazyColumn(Modifier.fillMaxSize(), scroll, padding) { people(app, live, listing.rows) { End(app, live, it) }; foot(live, listing, place) }
+                    val asked = words.text.toString()
+                    val rows = remember(listing.rows, asked) { matching(listing.rows, asked) }
+                    Ahead(live, listing, place) { asked.isBlank() && listing.rows.size - scroll.firstVisibleItemIndex < 24 }
+                    LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
+                        if (search) item("search") { SearchField(words, "Search people", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) }
+                        if (total.isNotEmpty()) item("total") { Label(total, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp), 13, colors.quiet) }
+                        if (rows.isEmpty()) item("none") { Note("Nobody by that name in the ${"%,d".format(listing.rows.size)} loaded so far.") }
+                        people(app, live, rows) { End(app, live, it) }
+                        if (asked.isBlank()) foot(live, listing, place) else loadMatches(live, listing, place)
+                    }
                 }
             }
             Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, title) }
@@ -144,27 +155,29 @@ open class PeopleScreen(private val title: String, override val place: Place, pr
     }
 }
 
-/** Everyone the reader follows, with a star for those whose posts come first. [feed] shows those posts. */
+/** Everyone the reader follows, with a mark for those chosen as [tie]. [feed] shows the posts that depend on the choice. */
 @Stable
-class FavoritesScreen(self: Self, private val feed: Place) : PeopleScreen("Choose favorites", Site.follows(self.handle, self.id, "following"), "You don’t follow anyone yet", "People you follow show up here, so you can pick your favorites.") {
-    override val key = "favorites"
+class ChosenScreen(self: Self, private val tie: Tie, private val feed: Place? = null) : PeopleScreen(if (tie == Tie.CLOSE) "Close friends" else "Favorites", Site.follows(self.handle, self.id, "following"), "You don’t follow anyone yet",
+    if (tie == Tie.CLOSE) "People you follow show up here, so you can pick who sees your close-friends stories." else "People you follow show up here, so you can pick your favorites.",
+    if (tie == Tie.CLOSE) "They aren’t told when you add or remove them." else "Their posts show higher in your feed. They aren’t told.", true) {
+    override val key = "chosen:${tie.word}"
     private var changed = false
 
     override fun close(live: Live) {
         super.close(live)
-        if (!changed) return
+        if (!changed || feed == null) return
         changed = false
-        // A star taken back while the first tap was on its way is a second change, and the posts are only right after the last one.
-        live.actions.scope.launch { live.actions.settled(Tie.FAVORITE.word); live.actions.renew(live.feeds.follow(feed.list), feed) }
+        // A mark taken back while the first tap was on its way is a second change, and the posts are only right after the last one.
+        live.actions.scope.launch { live.actions.settled(tie.word); live.actions.renew(live.feeds.follow(feed.list), feed) }
     }
 
     @Composable
     override fun RowScope.End(app: App, live: Live, who: Author) {
         val bond = remember(who.id, live) { live.feeds.bond(who) }
-        val on = bond.favorite
-        Tap(if (on) Icons.StarFill else Icons.Star, if (on) "Remove ${who.handle} from favorites" else "Add ${who.handle} to favorites", tint = if (on) colors.action else colors.quiet) {
+        val on = if (tie == Tie.CLOSE) bond.close else bond.favorite
+        Button(if (on) "Remove" else "Add", kind = if (on) Kind.LINE else Kind.WINE, small = true) {
             changed = true
-            live.actions.tie(who, Tie.FAVORITE, !on)
+            live.actions.tie(who, tie, !on)
         }
     }
 }

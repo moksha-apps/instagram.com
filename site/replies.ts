@@ -99,6 +99,8 @@ function profile(user: Json) {
     links: list(user.bio_links).slice(0, 5).map(link => slim({ title: text(link.title, 80), url: https(link.url) || outside(link.lynx_url) })).filter(link => link.url),
     mutual: number(user.mutual_followers_count), known: list(user.profile_context_links_with_user_ids).slice(0, 2).map(known => text(known.username, 40)),
     faces: list(user.profile_context_facepile_users).slice(0, 3).map(face => media(face.profile_pic_url)), clips: number(user.total_clips_count),
+    street: text(user.address_street, 120), city: text(user.city_name, 80), zip: text(user.zip, 20),
+    email: text(user.public_email, 120), phone: text(user.contact_phone_number, 40) || text(user.public_phone_number, 40),
   }));
 }
 

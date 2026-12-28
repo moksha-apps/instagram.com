@@ -164,21 +164,6 @@ fun Fetch(live: Live, listing: Listing, place: Place) = LaunchedEffect(live, lis
     if (open == null) listing.problem = "failed"
 }
 
-/** The way from everything saved to the collections. */
-@Composable
-fun ShelvesRow(app: App) = Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button) { app.shelves() }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-    Icon(Icons.Album, colors.strong)
-    Label("Collections", Modifier.weight(1f).padding(horizontal = 16.dp), 16, colors.strong, FontWeight.Medium)
-    app.live?.account?.let { account ->
-        val owner = account.verifiedScope
-        val handle = account.self?.handle
-        if (owner != null && handle != null) Button("Select", Modifier.padding(end = 8.dp), kind = Kind.LINE, small = true) {
-            app.open(ManageSaved(app, handle, owner, null))
-        }
-    }
-    Icon(Icons.Right, colors.quiet, size = 18.dp)
-}
-
 /** Up to four pictures of what is in a collection. */
 @Composable
 private fun Covers(folder: Folder, side: Dp, modifier: Modifier = Modifier) = Box(modifier.size(side).clip(RoundedCornerShape(12.dp)).background(colors.field), Alignment.Center) {
@@ -221,6 +206,7 @@ class ShelvesScreen(private val handle: String) : Screen {
         }
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             TopBar(app, "Collections") { Tap(Icons.Plus, "New collection", action = make) }
+            Step("All posts", "", Icons.Bookmark) { app.open(SavedScreen(handle)) }
             Step("Saved audio", "", Icons.Music) { app.open(SavedAudioScreen()) }
             if (listing.rows.isNotEmpty() || query.text.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -263,6 +249,37 @@ class ShelvesScreen(private val handle: String) : Screen {
         repeat(3) {
             Row(Modifier.padding(bottom = 16.dp), Arrangement.spacedBy(16.dp)) {
                 repeat(2) { Column { Spacer(Modifier.size(side).background(fill, RoundedCornerShape(12.dp))); Spacer(Modifier.padding(top = 10.dp).size(96.dp, 14.dp).background(fill, CircleShape)) } }
+            }
+        }
+    }
+}
+
+/** Everything the reader saved, in and out of collections. */
+@Stable
+class SavedScreen(private val handle: String) : Screen {
+    override val place = Site.profile(handle, "saved")
+    override val key = "all saved"
+    private val scroll = LazyListState()
+
+    override suspend fun top(app: App) = glide(scroll)
+    override fun close(live: Live) = live.feeds.forget(place.list)
+
+    @Composable
+    override fun Draw(app: App, live: Live) {
+        val listing = live.feeds.follow(place.list)
+        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
+        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
+        val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
+        Box(Modifier.fillMaxSize()) {
+            Pulled(pull, top) {
+                Stated(live, listing, place, Modifier.padding(top = top), "Nothing saved yet" to "Tap the bookmark on a post to keep it here. Only you can see it.", { Tiles() }) {
+                    Mosaic(app, live, listing, scroll, place, PaddingValues(top = top, bottom = bottom), "Saved")
+                }
+            }
+            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) {
+                TopBar(app, "All posts") {
+                    live.account.verifiedScope?.let { owner -> if (listing.rows.isNotEmpty()) Button("Select", Modifier.padding(end = 8.dp), Kind.LINE, small = true) { app.open(ManageSaved(app, handle, owner, null)) } }
+                }
             }
         }
     }

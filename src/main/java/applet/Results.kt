@@ -54,7 +54,7 @@ class ResultsScreen(private val words: String) : Screen {
             Tabs(Result.entries.map { it.label }, pager.targetPage, at = { pager.currentPage + pager.currentPageOffsetFraction }) { to ->
                 if (to == pager.currentPage) scope.launch { top(app) } else scope.launch { pager.animateScrollToPage(to, animationSpec = Motion.settle()) }
             }
-            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), key = { Result.entries[it].name }) { page ->
+            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top, key = { Result.entries[it].name }) { page ->
                 val kind = Result.entries[page]
                 val scroll = lists.getValue(kind)
                 val padding = PaddingValues(bottom = bottom)

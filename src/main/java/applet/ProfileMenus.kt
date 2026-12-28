@@ -1,0 +1,32 @@
+package applet
+
+import androidx.compose.runtime.Composable
+
+/** Everything of the reader's own that has a page. */
+@Composable
+internal fun MineSheet(app: App, self: Author?) {
+    SheetRow("Saved", Icons.Bookmark) { app.shelves() }
+    SheetRow("Your activity", Icons.Clock, note = OPENS) { app.reveal(Place("/your_activity/"), "Your activity") }
+    SheetRow("Archive", Icons.Archive, note = OPENS) { app.reveal(Place("/archive/stories/"), "Archive") }
+    SheetRow("Scheduled posts", Icons.Calendar) { app.planned() }
+    app.live?.account?.self?.let { me ->
+        SheetRow("Close friends", Icons.People) { app.open(ChosenScreen(me, Tie.CLOSE)) }
+        SheetRow("Favorites", Icons.Star) { app.open(ChosenScreen(me, Tie.FAVORITE)) }
+    }
+    if (self != null) SheetRow("QR code", Icons.Qr) { app.open(CodeScreen(self, true)) }
+    SheetRow("Settings", Icons.Settings) { app.settings() }
+}
+
+/** What can be done with someone else's profile. */
+@Composable
+internal fun ProfileSheet(app: App, live: Live, handle: String, who: Author?) {
+    val place = Site.profile(handle)
+    SheetRow("Share profile", Icons.Share) { app.send(place) }
+    SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
+    if (who == null) return
+    SheetRow("QR code", Icons.Qr) { app.open(CodeScreen(who, false)) }
+    SheetRow("About this account", Icons.Info, note = OPENS) { app.reveal(place, who.handle) }
+    SheetRow("Hide your story from them", Icons.EyeOff, note = OPENS) { app.reveal(Place("/accounts/hide_story_and_live/"), "Hide story") }
+    TieRows(app, live, who)
+    SheetRow("Report", Icons.Flag, colors.danger, OPENS) { app.reveal(place, who.handle) }
+}

@@ -160,9 +160,9 @@ fun Tap(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint: Color 
 
 enum class Kind { WINE, LINE, GOLD, TEXT, DANGER, DARK }
 
-/** A button with words: 46 dp high, or 36 inside a row. Its touch target is never smaller than 44. */
+/** A button with words: 46 dp high, 36 inside a row, or 44 across a profile when [tall]. Its touch target is never smaller than 44. */
 @Composable
-fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, glyph: Glyph? = null, enabled: Boolean = true, small: Boolean = false, wide: Boolean = false, action: () -> Unit) {
+fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, glyph: Glyph? = null, enabled: Boolean = true, small: Boolean = false, wide: Boolean = false, tall: Boolean = false, action: () -> Unit) {
     val ink = when (kind) {
         Kind.WINE -> colors.onAction
         Kind.LINE -> colors.strong
@@ -173,7 +173,7 @@ fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, 
     }.let { if (enabled) it else colors.quiet }
     val source = remember { MutableInteractionSource() }
     Box(modifier.heightIn(min = 44.dp).clickable(source, null, enabled, role = Role.Button, onClick = action), Alignment.Center) {
-        Row(Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).give(source, .03f).heightIn(min = if (small) 36.dp else 46.dp).clip(Control).then(when {
+        Row(Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).give(source, .03f).heightIn(min = if (tall) 44.dp else if (small) 36.dp else 46.dp).clip(Control).then(when {
             !enabled && kind != Kind.TEXT -> Modifier.background(colors.fog)
             kind == Kind.WINE -> Modifier.background(colors.action)
             kind == Kind.GOLD -> Modifier.background(Gold).border(1.dp, GoldEdge, Control)

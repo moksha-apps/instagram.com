@@ -182,8 +182,8 @@ private fun SearchField(words: TextFieldState, hint: String, focus: FocusRequest
     }
 
 @Composable
-fun Page(app: App, title: String, end: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) { TopBar(app, title, end = end); content() }
+fun Page(app: App, title: String, end: @Composable RowScope.() -> Unit = {}, close: Boolean = false, content: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) { TopBar(app, title, close = close, end = end); content() }
 
 /** Others who are asked to put the post on their own page too. [held] are already on it. */
 @Stable

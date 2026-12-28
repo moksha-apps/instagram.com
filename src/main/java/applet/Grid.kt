@@ -33,7 +33,7 @@ private fun blocks(rows: List<Entry>): List<Block> = rows.filter { it.post?.cove
 
 /** Posts as pictures, three to a line. [films] opens a video among the other videos of the list instead of among its posts. */
 @Composable
-fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, title: String, ratio: Float = 1f, films: Boolean = false, pins: Boolean = false, reelsOnly: Boolean = false, head: LazyListScope.() -> Unit = {}) {
+fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, title: String, ratio: Float = 1f, films: Boolean = false, pins: Boolean = false, reelsOnly: Boolean = false, badge: Glyph? = null, head: LazyListScope.() -> Unit = {}) {
     // A post that is no longer saved, or that the reader did not want, leaves the grid. It comes back when that is undone.
     val saved = listing.key == "saved" || listing.key.startsWith("shelf:")
     val query = remember(listing) { TextFieldState() }
@@ -68,7 +68,7 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
         if (filtered && lines.isEmpty()) item("empty-filter") {
             Label(if (reelsOnly) "No reels in these results." else "No matching posts loaded.", Modifier.padding(16.dp), 15, colors.quiet)
         }
-        items(lines, { it.key }, { "line" }) { line -> Line(app, live, line, place, width, ratio, pins, open) }
+        items(lines, { it.key }, { "line" }) { line -> Line(app, live, line, place, width, ratio, pins, badge, open) }
         if (filtered) loadMatches(live, listing, place) else foot(live, listing, place)
     }
 }
@@ -82,13 +82,13 @@ fun LazyListScope.loadMatches(live: Live, listing: Listing, place: Place) {
 private val Gap = 2.dp
 
 @Composable
-private fun Line(app: App, live: Live, line: Block, place: Place, width: Int, ratio: Float, pins: Boolean, open: (Post) -> Unit) = Row(Modifier.fillMaxWidth().padding(bottom = Gap), Arrangement.spacedBy(Gap)) {
-    for (tile in line.tiles) tile.post?.let { Tile(app, live, it, place, width, Modifier.weight(1f).aspectRatio(ratio), pins, open) }
+private fun Line(app: App, live: Live, line: Block, place: Place, width: Int, ratio: Float, pins: Boolean, badge: Glyph?, open: (Post) -> Unit) = Row(Modifier.fillMaxWidth().padding(bottom = Gap), Arrangement.spacedBy(Gap)) {
+    for (tile in line.tiles) tile.post?.let { Tile(app, live, it, place, width, Modifier.weight(1f).aspectRatio(ratio), pins, badge, open) }
     repeat(3 - line.tiles.size) { Spacer(Modifier.weight(1f)) }
 }
 
 @Composable
-private fun Tile(app: App, live: Live, post: Post, place: Place, width: Int, modifier: Modifier, pins: Boolean, open: (Post) -> Unit) {
+private fun Tile(app: App, live: Live, post: Post, place: Place, width: Int, modifier: Modifier, pins: Boolean, badge: Glyph?, open: (Post) -> Unit) {
     val cover = post.cover ?: return
     val hidden = app.hideCounts(post)
     val alt = remember(cover.alt, hidden) { mediaDescription(cover.alt, hidden) }
@@ -98,9 +98,9 @@ private fun Tile(app: App, live: Live, post: Post, place: Place, width: Int, mod
     Box(modifier.origin(app, "shot:${cover.id}").combinedClickable(source, LocalIndication.current, role = Role.Button, onLongClickLabel = "Preview post", onLongClick = preview) { open(post) }
         .clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { open(post); true }; onLongClick("Preview post") { preview(); true } }) {
         Picture(cover.url(width), width, Modifier.fillMaxSize())
-        val mark = when { pins && post.pinned -> Icons.Pin; post.moving -> Icons.Reels; post.shots.size > 1 -> Icons.Album; else -> null }
+        val mark = when { badge != null -> badge; pins && post.pinned -> Icons.Pin; post.moving -> Icons.Reels; post.shots.size > 1 -> Icons.Album; else -> null }
         if (mark != null) Icon(mark, OnPlate, Modifier.align(Alignment.TopEnd).padding(6.dp).background(Plate, RoundedCornerShape(2.dp)).padding(4.dp), 14.dp)
-        if (post.film && post.plays > 0 && !hidden) Plated(short(post.plays), Modifier.align(Alignment.BottomStart).padding(6.dp))
+        if (post.film && post.plays > 0 && !hidden) Plated(short(post.plays), Modifier.align(Alignment.BottomStart).padding(6.dp), Icons.Play)
     }
 }
 
