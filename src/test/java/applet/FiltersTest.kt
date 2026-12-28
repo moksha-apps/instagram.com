@@ -17,6 +17,14 @@ class FiltersTest {
         }
     }
 
+    @Test fun engagementSummariesLeaveDescriptiveWordsIntact() {
+        val scene = "5 views of the canyon"
+        assertEquals(scene, mediaDescription(scene, true))
+        assertEquals(scene, mediaDescription("24 likes, 3.2K views · $scene", true))
+        assertEquals("Two actors in 3 plays by local writers", mediaDescription("Two actors in 3 plays by local writers", true))
+        assertEquals("", mediaDescription("25 shares, 3 likes", true))
+    }
+
     @Test fun labelsHideTotalsButKeepActionsAndImageDetails() {
         assertEquals("Unlike comment", countLabel("Unlike comment", visibleCount(45, true)))
         assertEquals("Share, 45", countLabel("Share", visibleCount(45, false)))

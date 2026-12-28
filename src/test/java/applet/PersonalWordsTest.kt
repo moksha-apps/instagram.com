@@ -35,6 +35,26 @@ class PersonalWordsTest {
         assertFalse(rules.copy(entries = emptySet()).comment(false, "violet"))
     }
 
+    @Test fun linkedChatsFilterUntilTheirMailboxIsKnown() {
+        val rules = PersonalWords(setOf("lilac"))
+        val text = "A lilac tree"
+        for (folder in listOf(null, "", "other", "asks", "hidden")) {
+            val current = mailbox(folder)
+            assertNull(current.preview(rules, false, text))
+            assertTrue(current.rules(rules)!!.request(false, text))
+            assertEquals(text, current.preview(rules, true, text))
+            assertEquals(text, current.preview(rules.copy(requests = false), false, text))
+            assertNull(current.rules(PersonalWords()))
+            assertEquals(text, current.preview(PersonalWords(), false, text))
+        }
+        assertEquals(Mailbox.UNKNOWN, mailbox(null))
+        assertEquals(Mailbox.REQUEST, mailbox("asks"))
+        assertEquals(Mailbox.REQUEST, mailbox("hidden"))
+        assertEquals(Mailbox.REQUEST, mailbox("inbox", request = true))
+        assertNull(mailbox("inbox").rules(rules))
+        assertEquals(text, mailbox("inbox").preview(rules, false, text))
+    }
+
     @Test fun searchesUseVisiblePreviewsAndKeepTheOriginalSender() {
         val rules = PersonalWords(setOf("red fox"))
         val names = listOf("Test sender", "example_handle")

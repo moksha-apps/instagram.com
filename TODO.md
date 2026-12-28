@@ -192,7 +192,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Set message routing by sender group, presence, read receipts, sensitive image blur, tags, manual approval, mentions, GIFs and comment permissions.
 - [ ] Control reposts, embeds, story and message sharing, reel reuse and downloading.
 - [ ] Verify Instagram’s built-in filters and account-wide personal list in Hidden words. Compare Instagram’s hidden requests folder with Reading filters on this phone.
-- [ ] Check direct links opened before Instagram identifies a request. The applet currently filters known requests, so a linked thread with no mailbox information can show unfiltered text.
+- [ ] Open a direct link before the mailbox loads. With request filtering on, confirm matching previews, messages and search results stay hidden. Verify the reveal action appears for a confirmed request and an accepted conversation displays normally.
 - [ ] With two controlled accounts, add and remove personal words on this phone. Check comments, replies, translations, Activity previews, request previews, linked threads, pinned messages, search and TalkBack. Reveal a match, follow its link, go Back and verify the same row. Check unread state, pagination and restart.
 - [ ] Manage muted accounts, hidden topics, sensitivity, political suggestions, recommendation reset and the Instagram count setting. Reopen Like and share counts after a change on another device.
 - [ ] Opt into in-app alerts on Home. Test unread chat counts, fresh comments, mentions, likes and follows, the overnight quiet window and one-hour pause. Confirm account isolation.
@@ -218,6 +218,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## Remaining verification
 
 - [x] ✅ On a Samsung phone, reach the signed-out welcome screen and Instagram login form. Confirm the Appearance radio selection changes to Classic Dark, Classic Light and back to Moksha.
+- [x] ✅ Draw the welcome flower over the gradient, size its petals from the illustration height and clip the artwork to its band. Keep startup controls above it.
+- [x] ✅ Bundle the Moksha theme’s three Zen Maru Gothic weights and IBM Plex Mono. Verify all four font files byte for byte in the Dev APK.
 - [ ] Check the gradient flower on the welcome screen after the artwork fix. Confirm petals stay inside the illustration at narrow widths and large font sizes.
 - [ ] Check welcome, Accounts, Appearance and Moksha Settings after restart on the latest build. Investigate the earlier emulator WebView graphics exit separately before comparing launch times.
 
@@ -226,6 +228,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [x] ✅ Test missing and mismatched account scopes and viewer IDs. Verify that replacing either proof invalidates a previously matched pair on the host.
 - [x] ✅ Test alert opt-in, event selection, quiet hours, pause expiry and the 30-day suggestion boundary on the host.
 - [x] ✅ Test when the static Home screen hands off to Compose and check stored owner and image keys against the previous format on the host.
+- [x] ✅ Test linked thread aliases, late mailbox classification, missing sender IDs and personal word filtering in synthetic chats. Check that spoken descriptions keep phrases such as "5 views of the canyon" when totals are hidden.
 - [x] ✅ Test personal word matching, settings search, hidden request previews, stale callbacks and switching accounts with synthetic data on the host.
 - [x] ✅ Test count visibility for own, other and restricted posts, comment likes and spoken labels with synthetic data.
 - [x] ✅ Test whole hashtag matches and hidden likes in the Friends filter on the host.

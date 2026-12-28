@@ -29,7 +29,7 @@ internal fun countLabel(action: String, value: Long) = if (value > 0) "$action, 
 
 // Some generated descriptions start with a compact engagement summary.
 // Keep the actual image description and carousel position available to TalkBack.
-private val metric = Regex("""(?i)(?<![\p{L}\p{N}])\p{N}[\p{N}.,\p{Zs}]*[kmb]?\s*(?:likes?|plays?|views?|shares?|reposts?)\b[,. ·]*""")
+private val metric = Regex("""(?i)(?<![\p{L}\p{N}])\p{N}[\p{N}.,\p{Zs}]*[kmb]?\s*(?:likes?|plays?|views?|shares?|reposts?)\b(?=\s*(?:$|[,.;·|:\n–—-]))[,. ·]*""")
 
 internal fun mediaDescription(alt: String, hidden: Boolean): String =
     if (hidden) metric.replace(alt, "").trim() else alt

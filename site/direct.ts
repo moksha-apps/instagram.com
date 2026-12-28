@@ -3,7 +3,7 @@ import { viewer } from "./identity.ts";
 import { denies, holdsAny } from "./evidence.ts";
 import { person } from "./media.ts";
 import { setBadge } from "./self.ts";
-import { accept, hasMore, info, type Row } from "./store.ts";
+import { accept, hasMore, info, knows, type Row } from "./store.ts";
 import { id, list, media, number, outside, slim, text, type Json } from "./values.ts";
 
 /*
@@ -195,7 +195,7 @@ function message(chat: Chat, source: Json): Message | null {
     body = known ? { text: said, ...known.body } : { text: said || text(source.igd_snippet, 300), type: text(source.content_type, 60), files: slim(files(content)) };
   }
   const to = source.replied_to_message;
-  const mine = by === chat.me;
+  const mine = !!chat.me && by === chat.me;
   return { id: key, at, mine, face, system, row: slim({
     id: key, at, by, mine, kind, ...body, reactions: reactions(source), forwarded: source.igd_is_forwarded === true, pinned: source.is_pinned === true,
     edited: list(source.slide_edit_history).length > 0, code: text(source.offline_threading_id, 40),
@@ -238,7 +238,13 @@ function meet(source: Json | null | undefined, folder?: Chat["folder"]): Chat | 
     if (!Array.isArray(source.users)) return null;
     chats.set(key, chat = { key, me: "", folder: folder ?? "inbox", head: {}, read: 0, marked: false, last: { at: 0, mine: true, text: "" }, seen: new Map(), messages: new Map(), live: new Set() });
   }
-  if (folder) chat.folder = folder;
+  // A standalone link has no mailbox evidence. Keep its existing placement
+  // for navigation, but only a mailbox answer may classify it for reading.
+  const changed = folder && folder !== chat.head.folder;
+  if (folder) {
+    chat.folder = folder;
+    chat.head.folder = folder;
+  }
   for (const name of [key, source.thread_fbid, source.thread_id, source.id]) if (id(name) || /^\d+$/.test(text(name, 60))) names.set(text(name, 60), key);
   chat.me = text(source.viewer?.interop_messaging_user_fbid, 40) || chat.me;
   // The menu of a chat asks for its people without their names, which says nothing new.
@@ -261,6 +267,7 @@ function meet(source: Json | null | undefined, folder?: Chat["folder"]): Chat | 
   if (typeof source.reachability_status === "string") chat.head.reach = text(source.reachability_status, 80);
   if (typeof source.marked_as_unread === "boolean") chat.marked = source.marked_as_unread;
   for (const receipt of list(source.slide_read_receipts)) receiptOf(chat, receipt);
+  if (changed && knows(`chat:${chat.key}`)) publishHead(chat);
   return chat;
 }
 
@@ -276,7 +283,7 @@ function latest(chat: Chat, source: Json | undefined) {
   if (!source) return;
   const at = number(source.timestamp_ms);
   if (at < chat.last.at) return;
-  const mine = text(source.sender_fbid, 40) === chat.me;
+  const mine = !!chat.me && text(source.sender_fbid, 40) === chat.me;
   // Only some answers say "You:" themselves, so a text of one's own is always named here.
   const said = text(source.text_body, 200);
   chat.last = { at, mine, text: mine && said ? `You: ${said}` : text(source.igd_snippet, 200) || said || chat.last.text };
@@ -446,7 +453,7 @@ function update(source: Json) {
     const known = chat.messages.get(source.message.message_id);
     if (!known || !list(source.message.reactions).length && !list(known.row.reactions).length) fresh(chat, source.message);
     // Words sent from another device mean the chat was read there.
-    if (text(source.message.sender_fbid, 40) === chat.me) { chat.read = Math.max(chat.read, number(source.message.timestamp_ms)); chat.marked = false; publishChats(); }
+    if (chat.me && text(source.message.sender_fbid, 40) === chat.me) { chat.read = Math.max(chat.read, number(source.message.timestamp_ms)); chat.marked = false; publishChats(); }
   } else if (type === "CreateReaction") react(chat, source.message_id, by, text(source.reaction?.reaction, 20));
   else if (type === "DeleteReaction") react(chat, source.message_id, by, "");
   else if (type === "EditMessage") reword(chat, source.message_id, text(source.text_body, 4000));

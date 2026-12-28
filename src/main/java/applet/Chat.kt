@@ -63,6 +63,7 @@ class Talk(val key: String, json: JSONObject) {
     val muted = json.optBoolean("muted")
     val pinned = json.optBoolean("pin")
     val unread = json.optBoolean("unread")
+    val folder = json.optString("folder")
     val mine = json.optBoolean("mine")
     val at = json.optLong("at")
     val text: String = json.optString("text")
@@ -184,12 +185,15 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
 
     private fun held(live: Live) = live.feeds.lines.getOrPut(real) { HashMap() }
 
-    // A link can name a thread by a different ID. Use the resolved mailbox key.
-    private fun isRequest(live: Live) = ask || seed == null &&
-        (live.feeds.live("asks").rows.any { it.key == real } || live.feeds.live("hidden").rows.any { it.key == real })
+    // Read the resolved thread's existing header. Opening a link must not
+    // subscribe to other people's request previews to identify this thread.
+    private fun mailbox(live: Live): Mailbox {
+        val folder = live.feeds.info("chat:$real").value?.optString("folder")
+        return mailbox(folder?.ifEmpty { null } ?: seed?.folder, ask)
+    }
 
     private fun Line.filtered(live: Live, rules: PersonalWords?): Boolean {
-        if (rules == null || !rules.requests || rules.entries.isEmpty()) return false
+        if (rules == null) return false
         val translated = version(live, this).let { if (it.shown) it.text else null }
         val quote = replyText.ifEmpty { held(live)[replyTo]?.brief.orEmpty() }
         return rules.request(false, quote) || rules.request(mine, text, translated, card?.title, card?.label, card?.about,
@@ -355,7 +359,13 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         DisposableEffect(this) { onDispose { voice?.end() } }
         remember { live.feeds.drafts.getOrPut(address) { draft }.also { draft = it } }
         val named = live.feeds.info("chat:$address").value
-        LaunchedEffect(named) { named?.optString("key")?.takeIf { it.isNotEmpty() && it != real }?.let { live.feeds.forget("chat:$real"); real = it } }
+        LaunchedEffect(named) {
+            named?.optString("key")?.takeIf { it.isNotEmpty() && it != real }?.let {
+                live.feeds.forget("chat:$real")
+                live.feeds.mute("chat:$real")
+                real = it
+            }
+        }
         val head = if (real == address) named else live.feeds.info("chat:$real").value
         val talk = remember(head, seed) { head?.takeIf { it.has("users") }?.let { Talk(real, it) } ?: seed }
         val me = head?.optString("me").orEmpty()
@@ -367,7 +377,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             for (row in live0.rows) held[row.key] = Line(row)
             held.values.filter { !it.gone }.sortedByDescending { it.at }
         }
-        val request = isRequest(live)
+        val mailbox = mailbox(live)
+        val request = mailbox == Mailbox.REQUEST
         val left = gone.keys.toSet()
         val spots = remember(lines, left) { place(lines.filter { it.id !in left }) }
         val waiting = unsent.filter { it.state == Outcome.FAILED || !arrived(live, it) }.asReversed()
@@ -389,11 +400,14 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                         val read = spots.firstOrNull { it.line.mine && it.line.kind != "system" }?.line?.takeIf { it === newest && talk != null && !talk.group && saw(talk, it) }
                         if (read != null && waiting.isEmpty()) item("seen") { Label("Seen", Modifier.fillMaxWidth().padding(end = 18.dp, top = 2.dp), 12, colors.quiet, align = TextAlign.End) }
                         items(spots, { it.line.id }, { if (it.line.kind == "system") "system" else "line" }) { spot ->
-                            val rules = app.library.words.takeIf { request }
+                            val rules = mailbox.rules(app.library.words)
                             val line = spot.line
                             val hidden = line.filtered(live, rules)
                             val open = { id: String -> scope.launch { jump(app, spots, id) }; Unit }
-                            if (hidden) key(line, rules) {
+                            if (hidden && mailbox == Mailbox.UNKNOWN) {
+                                Label("Message hidden by your word list until Instagram identifies this chat.",
+                                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp), 14, colors.quiet)
+                            } else if (hidden) key(line, rules) {
                                 Filtered("message") { One(app, live, talk, spot, me, request, answer, open) }
                             } else One(app, live, talk, spot, me, request, answer, open)
                         }
@@ -629,7 +643,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val query = remember { TextFieldState() }
         var media by remember { mutableStateOf(false) }
         val term = query.text.trim().toString()
-        val rules = app.library.words.takeIf { isRequest(live) }
+        val rules = mailbox(live).rules(app.library.words)
         val lines = held(live).values.asSequence().filter { !it.gone && it.id !in gone && it.kind != "system" }
             .filter { !media || it.card != null || it.kind !in setOf("text", "other") }
             .filter { !it.filtered(live, rules) && it.brief.contains(term, ignoreCase = true) }
@@ -651,7 +665,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         }
         SheetRow("Search messages and media", Icons.Search) { app.show { FindMessages(app, live, jump) } }
         SheetRow(if (talk.group) "Group settings and calls on Instagram" else "Call on Instagram", Icons.Globe) { app.reveal(place, talk.title) }
-        val rules = app.library.words.takeIf { isRequest(live) }
+        val rules = mailbox(live).rules(app.library.words)
         for (line in lines.filter { it.pinned && !it.filtered(live, rules) }) SheetRow("Pinned: " + line.brief.take(60), Icons.Pin) { jump(app, line.id) }
         if (talk.muted) SheetRow("Unmute", Icons.Bell) { app.hide(); mute(live, 0) }
         else SheetRow("Mute", Icons.Mute) { app.show { MuteFor(app) { mute(live, it) } } }

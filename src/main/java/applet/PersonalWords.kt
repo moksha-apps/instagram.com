@@ -69,6 +69,21 @@ internal data class PersonalWords(
     fun preview(mine: Boolean, text: String): String? = text.takeUnless { request(mine, it) }
 }
 
+internal enum class Mailbox {
+    INBOX, REQUEST, UNKNOWN;
+
+    fun rules(words: PersonalWords) = words.takeIf { this != INBOX && it.requests && it.entries.isNotEmpty() }
+
+    fun preview(words: PersonalWords, mine: Boolean, text: String): String? =
+        if (this == INBOX) text else words.preview(mine, text)
+}
+
+internal fun mailbox(folder: String?, request: Boolean = false): Mailbox = when {
+    request || folder == "asks" || folder == "hidden" -> Mailbox.REQUEST
+    folder == "inbox" -> Mailbox.INBOX
+    else -> Mailbox.UNKNOWN
+}
+
 internal fun matchesRequest(term: String, names: List<String>, preview: String?) =
     term.isBlank() || names.any { it.contains(term, true) } || preview?.contains(term, true) == true
 
@@ -113,7 +128,7 @@ internal fun WordSettings(app: App, owner: String) {
     Toggle("Filter comments", "Includes replies and comment previews in Activity.", rules.comments) {
         save(rules.copy(comments = it))
     }
-    Toggle("Filter message requests", "Hide matching previews and messages in requests. Accepted chats stay unchanged.", rules.requests) {
+    Toggle("Filter message requests", "Hide matches in requests and until Instagram identifies a linked chat. Accepted chats stay unchanged.", rules.requests) {
         save(rules.copy(requests = it))
     }
     for (word in rules.entries.sortedBy(::wordKey)) {

@@ -49,10 +49,12 @@ class InboxScreen : Screen {
         val notes = live.feeds.live("notes")
         val all = remember(chats.rows) { chats.rows.map(::Talk) }
         val term = query.text.trim().toString()
-        val talks = remember(all, term, unreadOnly) {
+        val rules = app.library.words
+        val talks = remember(all, term, unreadOnly, rules) {
             all.filter { talk ->
                 (!unreadOnly || talk.unread) && (term.isBlank() || talk.title.contains(term, true) ||
-                    talk.text.contains(term, true) || talk.mates.any { it.who.handle.contains(term, true) || it.name.contains(term, true) })
+                    mailbox(talk.folder).preview(rules, talk.mine, talk.text)?.contains(term, true) == true ||
+                    talk.mates.any { it.who.handle.contains(term, true) || it.name.contains(term, true) })
             }
         }
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
@@ -124,7 +126,7 @@ private fun TalkRow(app: App, talk: Talk, modifier: Modifier = Modifier, ask: Bo
     val fresh = talk.unread
     val rules = app.library.words
     val preview = remember(ask, talk, rules) {
-        if (ask) rules.preview(talk.mine, talk.text) ?: "Message hidden by your word list" else talk.text
+        mailbox(talk.folder, ask).preview(rules, talk.mine, talk.text) ?: "Message hidden by your word list"
     }
     Row(modifier.fillMaxWidth().combinedClickable(onLongClickLabel = "Chat options", onLongClick = options, role = Role.Button) { app.chat(talk, ask) }
         .semantics(mergeDescendants = true) { stateDescription = if (fresh) "Unread" else "Read" }.heightIn(min = 76.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
