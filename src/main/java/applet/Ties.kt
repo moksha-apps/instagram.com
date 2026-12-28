@@ -1,7 +1,9 @@
 package applet
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
@@ -75,6 +77,27 @@ fun Actions.tie(who: Author, tie: Tie, on: Boolean) {
 }
 
 fun App.unblock(live: Live, who: Author) = ask("Unblock ${who.handle}?", "They can see your posts and follow you again. Instagram doesn’t tell them.", "Unblock") { live.actions.tie(who, Tie.BLOCK, false) }
+
+/** Asks what of [who] to leave out. Nothing changes before Done. */
+fun App.mute(live: Live, who: Author, stories: Boolean = false) {
+    val bond = live.feeds.bond(who)
+    show {
+        var posts by remember { mutableStateOf(bond.muted || !stories && !bond.mutedStories) }
+        var slides by remember { mutableStateOf(bond.mutedStories || stories) }
+        SheetTitle("Mute ${who.handle}?")
+        Note("They aren’t told. Unmute from their profile.")
+        Toggle("Mute stories", "", slides) { slides = it }
+        Toggle("Mute posts", "", posts) { posts = it }
+        Button("Done", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), wide = true) {
+            hide()
+            val before = bond.muted to bond.mutedStories
+            val set = { to: Pair<Boolean, Boolean> -> if (to.first != bond.muted) live.actions.tie(who, Tie.POSTS, to.first); if (to.second != bond.mutedStories) live.actions.tie(who, Tie.STORIES, to.second) }
+            if (before == posts to slides) return@Button
+            set(posts to slides)
+            tell(if (posts || slides) "${who.handle} is muted" else "${who.handle} is no longer muted", "Undo") { set(before) }
+        }
+    }
+}
 
 /** Everything that is on or off for someone the reader follows. */
 @Composable

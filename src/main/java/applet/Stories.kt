@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -46,69 +47,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
-/** Something on a slide that leads somewhere. Its place is a part of the picture, from its middle, or nothing. */
-@Immutable
-private class Sticker(val kind: String, val to: String, val x: Float, val y: Float, val width: Float, val height: Float) {
-    val placed get() = width > 0f
-    val label get() = when (kind) {
-        "person" -> "@$to"
-        "place" -> "See location"
-        "post" -> "See post"
-        "reel" -> "Watch full reel"
-        else -> "Visit " + plain(to).substringBefore('/')
-    }
-    val glyph get() = when (kind) { "person" -> Icons.Person; "place" -> Icons.Location; "post" -> Icons.Grid; "reel" -> Icons.Reels; else -> Icons.Link }
-}
-
-@Immutable
-private class Slide(json: JSONObject) {
-    val id: String = json.getString("id")
-    val at = json.optLong("at")
-    val until = json.optLong("until")
-    val shot = Read.shot(json.getJSONObject("shot"))
-    val film get() = shot.video.isNotEmpty()
-    val stickers = json.optJSONArray("marks").items { Sticker(it.getString("kind"), it.getString("to"), it.optDouble("x", .0).toFloat(), it.optDouble("y", .0).toFloat(), it.optDouble("w", .0).toFloat(), it.optDouble("h", .0).toFloat()) }
-    val liked = json.optBoolean("liked")
-    val reply = json.optBoolean("reply")
-    val noShare = json.optBoolean("noShare")
-    val paid = json.optBoolean("paid")
-    val ai: String = json.optString("ai")
-    val credit: String = json.optString("credit")
-    val music = json.optJSONObject("music")?.let { listOf(it.optString("by"), it.optString("title")).filter(String::isNotEmpty).joinToString(" · ") }.orEmpty()
-}
-
-/** The stories of one person, or one highlight. */
-@Stable
-class Reel(val name: String, val face: String, val handle: String, val place: Place, val seen: Long, val highlight: Boolean) {
-    /** Which slide is shown. Below zero until the slides are known. */
-    var spot by mutableIntStateOf(-1)
-}
-
-/** What the reader did with stories, shown everywhere at once and kept when a story is opened again. */
-@Stable
-class Looked {
-    /** The time of the newest slide seen, for each person. */
-    val seen = mutableStateMapOf<String, Long>()
-    val hearts = mutableStateMapOf<String, Boolean>()
-    fun see(person: String, at: Long) { if (at > (seen[person] ?: 0)) seen[person] = at }
-    fun clear() { seen.clear(); hearts.clear() }
-}
-
-private fun Actions.heart(slide: String, on: Boolean, place: Place) =
-    wish("story $slide", on, {}, { feeds.looked.hearts[slide] = it }, { now ->
-        web.at(place) {
-            when (find("story", slide)) {
-                0 -> Outcome.FAILED
-                if (now) 2 else 1 -> Outcome.DONE
-                else -> submit("setStoryLiked", "story $slide", JSONObject().put("id", slide).put("on", now))
-            }
-        } ?: Outcome.FAILED
-    }) { result, held ->
-        feeds.looked.hearts[slide] = held
-        tell(if (result == Outcome.FAILED) "Couldn’t like this story" else "Not confirmed by Instagram", null) {}
-    }
-
-private val QUICK = listOf("😂", "😮", "😍", "😢", "👏", "🔥", "🎉", "💯")
 private const val PHOTO_MS = 5_000f
 
 /**
@@ -121,6 +59,8 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     override val bare = true
     override val tall = true
     override val dark = true
+    override val grows get() = reels[pager.currentPage].takeIf { !it.highlight }?.let { "story:${it.place.list.substringAfter(':')}" } ?: "highlight:${reels[pager.currentPage].place.list.substringAfter(':')}"
+    override val inner get() = typing || bubble != null
     override val place get() = where
     override val clear get() = pull.value != 0f
     private var where by mutableStateOf(reels[first].place)
@@ -136,10 +76,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     private var bubble by mutableStateOf<Pair<Sticker, Offset>?>(null)
     /** What was begun for each slide. It belongs to that slide's owner and must never reach another. */
     private val drafts = HashMap<String, TextFieldState>()
-    private var unfocus: () -> Unit = {}
 
     override fun back(): Boolean = when {
-        typing -> { unfocus(); true }
+        typing -> { typing = false; true }
         bubble != null -> { bubble = null; true }
         else -> false
     }
@@ -182,17 +121,25 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
 
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
-    override fun Draw(app: App, live: Live) = Night {
+    override fun Draw(app: App, live: Live) {
+        val paper = colors
+        Night { Player(app, live, paper) }
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun Player(app: App, live: Live, paper: Palette) {
+        val back = colors.page
         LaunchedEffect(this) { if (!app.playback.muted) app.playback.sound() }
-        val focus = LocalFocusManager.current
+        // Putting the keyboard away puts the reply away as well.
         val keys = WindowInsets.isImeVisible
-        SideEffect { unfocus = { focus.clearFocus() } }
-        LaunchedEffect(keys) { if (!keys) focus.clearFocus() }
-        LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { bubble = null; paused = false; focus.clearFocus(); typing = false } }
+        var had by remember { mutableStateOf(false) }
+        LaunchedEffect(keys) { if (keys) had = true else if (had) { had = false; typing = false } }
+        LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { bubble = null; paused = false; typing = false } }
         val front = LocalFront.current && app.fronted
         LaunchedEffect(front) { if (!front) { delay(200); if (app.playback.owner === this@StoriesScreen) app.playback.stop() } }
         DisposableEffect(this) { onDispose { if (app.playback.owner === this@StoriesScreen) app.playback.stop() } }
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 1f - (abs(pull.value) / size.height * 1.6f).coerceIn(0f, 1f)) }) {
+        Box(Modifier.fillMaxSize().drawBehind { drawRect(back, alpha = 1f - (abs(pull.value) / size.height * 1.6f).coerceIn(0f, 1f)) }) {
             CompositionLocalProvider(LocalOverscrollFactory provides null) {
                 HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer {
                     translationY = pull.value
@@ -205,14 +152,14 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                         alpha = 1f - .5f * away
                         scaleX = 1f - .08f * away
                         scaleY = scaleX
-                    }) { Pages(app, live, reels[page], front, pager.settledPage == page) }
+                    }) { One(app, live, paper, reels[page], front, pager.settledPage == page) }
                 }
             }
         }
     }
 
     @Composable
-    private fun Pages(app: App, live: Live, reel: Reel, front: Boolean, active: Boolean) {
+    private fun One(app: App, live: Live, paper: Palette, reel: Reel, front: Boolean, active: Boolean) {
         val listing = live.feeds.follow(reel.place.list)
         val slides = remember(listing.rows) {
             val now = System.currentTimeMillis() / 1000
@@ -233,45 +180,60 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             if (!late) { delay(25_000); late = true }
         }
         // Gone since the ring was drawn. The next person's story follows.
-        LaunchedEffect(active, front, listing.known, slide == null) {
-            if (!active || !front || !listing.known || slide != null || listing.problem.isNotEmpty()) return@LaunchedEffect
+        val ended = listing.known && slide == null && listing.problem.isEmpty()
+        LaunchedEffect(active, front, ended) {
+            if (!active || !front || !ended || reels.size == 1) return@LaunchedEffect
             if (reel.handle != live.account.self?.handle) app.tell("${reel.name}’s story is no longer available")
             delay(400)
             next(app, reel, 0)
         }
-        // The bar below keeps its place when the keyboard comes, and only then moves up by itself.
-        Box(Modifier.fillMaxSize()) {
-            BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = 64.dp), Alignment.TopCenter) {
-                val width = minOf(maxWidth, maxHeight * 9 / 16)
-                val shape = RoundedCornerShape(12.dp)
-                Box(Modifier.size(width, minOf(maxHeight, width * 16 / 9)).clip(shape).background(NIGHT)) {
-                    if (slide != null) Stage(app, live, reel, slides, slide, front && active)
-                    else {
-                        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                            if (listing.problem.isNotEmpty() || late) {
-                                Blank("This story didn’t load", problem(listing), action = "Try again") { listing.problem = ""; late = false; live.actions.scope.launch { live.web.again(reel.place) } }
-                                Button("Open on Instagram", Modifier.align(Alignment.Start).padding(start = 24.dp), kind = Kind.LINE) { app.reveal(reel.place, reel.name) }
-                            } else {
-                                Ringed(reel.face, 92.dp, !reel.highlight)
-                                Label(reel.name, Modifier.padding(top = 12.dp), 17, Color.White, FontWeight.Bold, 1)
-                                if (!app.net.on) Label("There’s no connection", Modifier.padding(top = 4.dp), 15, Color.White.copy(alpha = .7f))
-                            }
-                        }
-                        Head(app, live, reel, null, Modifier.align(Alignment.TopCenter))
+        val own = reel.handle == live.account.self?.handle
+        val place = if (slide == null || reel.highlight) reel.place else Site.slide(reel.handle, reel.place.list.substringAfter(':'), slide.id)
+        // The bar below keeps its place when the keyboard comes. The reply then rises over it.
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (slide != null) Stage(app, live, reel, slides, slide, front && active, place)
+                else if (ended && reels.size == 1) Ended(app, reel)
+                else {
+                    if (listing.problem.isNotEmpty() || late) Blank("This story didn’t load", problem(listing), Modifier.align(Alignment.Center), action = AGAIN, broken = true, site = { app.reveal(reel.place, reel.name) }) { listing.problem = ""; late = false; live.actions.scope.launch { live.web.again(reel.place) } }
+                    else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Late { Ring(size = 34.dp, color = OnPlate) }
+                        if (!app.net.on) Label("You’re offline", Modifier.padding(top = 12.dp), 14, colors.quiet)
                     }
+                    Head(app, live, reel, null, Modifier.align(Alignment.TopCenter))
                 }
             }
-            if (slide != null) Answer(app, live, reel, slide, active, Modifier.align(Alignment.BottomCenter))
+            if (slide != null) {
+                if (own) OwnBar(app, reel, slide, place) { app.show { Options(app, live, reel, slide, place) } }
+                else AnswerBar(app, live, reel, slide, place) { typing = true }
+            } else Spacer(Modifier.navigationBarsPadding().height(64.dp))
+        }
+        if (slide != null && active && !own) {
+            val field = remember(reel.place.list, slide.id) { drafts.getOrPut("${reel.place.list}/${slide.id}") { TextFieldState() } }
+            Reply(paper, typing, reel.name, field, { typing = false }) { text, quick -> typing = false; answer(app, live, reel, slide, place, text, if (quick) null else field.also { it.clearText() }) }
+        }
+    }
+
+    /** Shown for a story that was opened by itself and is gone by now. */
+    @Composable
+    private fun Ended(app: App, reel: Reel) = Box(Modifier.fillMaxSize()) {
+        Tap(Icons.Close, "Close", Modifier.statusBarsPadding().padding(4.dp)) { app.back() }
+        Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Clock, colors.text, size = 34.dp)
+            Label("This story has ended", Modifier.padding(top = 18.dp).semantics { heading() }, 21, colors.strong, FontWeight.Bold, align = androidx.compose.ui.text.style.TextAlign.Center)
+            Label("Stories disappear after 24 hours.", Modifier.padding(top = 10.dp, bottom = 26.dp), 15, colors.soft)
+            if (reel.handle.isNotEmpty()) Button("See their profile", kind = Kind.GOLD) { app.person(reel.handle) }
         }
     }
 
     @Composable
-    private fun Stage(app: App, live: Live, reel: Reel, slides: List<Slide>, slide: Slide, active: Boolean) {
+    private fun Stage(app: App, live: Live, reel: Reel, slides: List<Slide>, slide: Slide, active: Boolean, place: Place) {
         val playback = app.playback
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
         val aloud = remember { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
         val shot = slide.shot
+        val own = reel.handle == live.account.self?.handle
         var again by remember(slide.id) { mutableIntStateOf(0) }
         val clock = remember(slide.id) { mutableFloatStateOf(0f) }
         var picture by remember(slide.id) { mutableStateOf<Boolean?>(null) }
@@ -281,7 +243,6 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val ready = if (slide.film) film?.drawn == true && !film.waiting else picture == true
         val failed = if (slide.film) film?.failed == true else picture == false
         val still = held || paused || erasing || typing || bubble != null || app.sheet != null || app.question != null || pull.value != 0f || pager.isScrollInProgress
-        val place = if (reel.highlight) reel.place else Site.slide(reel.handle, reel.place.list.substringAfter(':'), slide.id)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val width = constraints.maxWidth
@@ -326,10 +287,14 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             val forward = { scope.launch { next(app, reel, slides.size) }; Unit }
             val back = { scope.launch { if (!previous(reel)) { clock.floatValue = 0f; again++ } }; Unit }
             val frame = remember(slide.id, constraints) {
-                val scale = minOf(constraints.maxWidth / shot.width.coerceAtLeast(1).toFloat(), constraints.maxHeight / shot.height.coerceAtLeast(1).toFloat())
+                val wide = constraints.maxWidth / shot.width.coerceAtLeast(1).toFloat()
+                val high = constraints.maxHeight / shot.height.coerceAtLeast(1).toFloat()
+                // A picture that nearly has the shape of the screen fills it. Any other is shown whole.
+                val scale = if (maxOf(wide, high) / minOf(wide, high) < 1.16f) maxOf(wide, high) else minOf(wide, high)
                 Size(shot.width * scale, shot.height * scale)
             }
-            Box(Modifier.fillMaxSize().pointerInput(slide.id) {
+            val whole = frame.width <= constraints.maxWidth + 1f && frame.height <= constraints.maxHeight + 1f
+            Box(Modifier.fillMaxSize().clipToBounds().pointerInput(slide.id) {
                 var pressed = 0L
                 detectTapGestures(
                     onPress = {
@@ -342,7 +307,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                     onLongPress = { },
                     onTap = { spot ->
                         when {
-                            typing -> unfocus()
+                            typing -> typing = false
                             bubble != null -> bubble = null
                             System.nanoTime() - pressed > 220_000_000 -> Unit
                             else -> {
@@ -357,14 +322,14 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 val speed = VelocityTracker()
                 detectVerticalDragGestures(
                     onDragStart = { speed.resetTracking(); bubble = null },
-                    onDragCancel = { scope.launch { pull.animateTo(0f, Motion.quick()) } },
+                    onDragCancel = { scope.launch { pull.animateTo(0f, Motion.settle()) } },
                     onDragEnd = {
                         val quick = speed.calculateVelocity().y
                         when {
-                            pull.value > 110.dp.toPx() || quick > 1_000.dp.toPx() && pull.value > 0f -> app.back()
+                            pull.value > 110.dp.toPx() || quick > 1_000.dp.toPx() && pull.value > 0f -> { app.back(); scope.launch { pull.animateTo(0f, Motion.back()) } }
                             else -> {
-                                if (pull.value <= 0f && quick < -200.dp.toPx() && slide.reply) asks?.invoke()
-                                scope.launch { pull.animateTo(0f, Motion.quick()) }
+                                if (pull.value <= 0f && quick < -200.dp.toPx() && slide.reply && !own) typing = true
+                                scope.launch { pull.animateTo(0f, Motion.settle(), quick) }
                             }
                         }
                     }) { change, by ->
@@ -376,17 +341,17 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 onClick("Next") { forward(); true }
                 customActions = listOf(CustomAccessibilityAction("Previous") { back(); true })
             }) {
-                Picture(url, width, Modifier.fillMaxSize(), fit = true, back = NIGHT, again = again) { picture = it }
-                if (film != null) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (film.drawn) 1f else 0f }, false)
-                if (typing) Spacer(Modifier.fillMaxSize().background(Color.Black.copy(.45f)))
+                Picture(url, width, Modifier.fillMaxSize(), fit = whole, back = colors.page, again = again) { picture = it }
+                if (film != null) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (film.drawn) 1f else 0f }, !whole)
+                Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.4f).background(Brush.verticalGradient(listOf(Color.Transparent, colors.page.copy(.55f)))))
             }
             val shown = remember { Animatable(1f) }
             LaunchedEffect(held) { shown.animateTo(if (held) 0f else 1f, Motion.quick()) }
             if (failed) Button("Try again", Modifier.align(Alignment.Center), small = true) { picture = null; again++ }
-            else if (!ready && active) Late { Ring(Modifier.align(Alignment.Center), 36.dp) }
+            else if (!ready && active) Late { Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) }
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
                 Head(app, live, reel, slide, Modifier.align(Alignment.TopCenter), slides, clock, place)
-                bubble?.let { (mark, spot) -> Go(mark, Modifier.layout { measurable, room ->
+                bubble?.let { (mark, spot) -> Pointer(mark, Modifier.layout { measurable, room ->
                     val pill = measurable.measure(room.copy(minWidth = 0, minHeight = 0))
                     val edge = 8.dp.roundToPx()
                     layout(room.maxWidth, room.maxHeight) {
@@ -397,8 +362,6 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         }
     }
 
-    private var asks: (() -> Unit)? = null
-
     /** Progress, who it is and the buttons, over the top of the picture. */
     @Composable
     private fun Head(app: App, live: Live, reel: Reel, slide: Slide?, modifier: Modifier, slides: List<Slide> = emptyList(), clock: FloatState? = null, place: Place = reel.place) {
@@ -406,158 +369,89 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         BoxWithConstraints(modifier.fillMaxWidth()) {
         // On a small phone, or one held sideways, what does not fit is among the options.
         val room = maxWidth
-        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.6f), Color.Black.copy(.45f), Color.Transparent))).padding(top = 8.dp, bottom = 20.dp)) {
+        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(colors.page.copy(.72f), colors.page.copy(.5f), Color.Transparent))).statusBarsPadding().padding(top = 8.dp, bottom = 32.dp)) {
             if (clock != null) Spacer(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(3.dp).drawBehind {
                 val gap = (if (slides.size > 30) 1 else 3).dp.toPx()
                 val part = (size.width - gap * (slides.size - 1)) / slides.size
                 val round = CornerRadius(size.height / 2)
                 for (index in slides.indices) {
                     val start = Offset(index * (part + gap), 0f)
-                    drawRoundRect(Color.White.copy(.35f), start, Size(part, size.height), round)
+                    drawRoundRect(OnPlate.copy(.35f), start, Size(part, size.height), round)
                     val done = if (index < spot) 1f else if (index == spot) clock.floatValue else 0f
-                    if (done > 0f) drawRoundRect(Color.White, start, Size(part * done, size.height), round)
+                    if (done > 0f) drawRoundRect(OnPlate, start, Size(part * done, size.height), round)
                 }
             })
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, reel.handle.isNotEmpty(), "Open profile", Role.Button) { app.person(reel.handle) }, verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(reel.face, 34.dp)
+                    Avatar(reel.face, 36.dp)
                     Column(Modifier.padding(start = 10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Label(reel.name, Modifier.weight(1f, false), 15, Color.White, FontWeight.Bold, 1)
-                            if (slide != null && slide.at > 0) Label(ago(slide.at * 1000), Modifier.padding(start = 8.dp), 13, Color.White.copy(.8f), lines = 1)
+                            Label(reel.handle.ifEmpty { reel.name }, Modifier.weight(1f, false), 14.5f, colors.strong, FontWeight.Bold, 1)
+                            if (slide != null && slide.at > 0) Label(ago(slide.at * 1000), Modifier.padding(start = 5.dp), 13.5f, colors.soft, lines = 1)
                         }
-                        val note = slide?.run { listOf(if (paid) "Paid partnership" else "", if (credit.isEmpty()) "" else "From @$credit", ai).filter(String::isNotEmpty).joinToString(" · ") }.orEmpty()
-                        if (note.isNotEmpty()) Label(note, size = 12, color = Color.White.copy(.85f), lines = 1)
-                        if (slide != null && slide.music.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Music, Color.White, size = 11.dp)
-                            Label(slide.music, Modifier.padding(start = 4.dp), 12, Color.White.copy(.85f), lines = 1)
-                        }
+                        val note = slide?.run { listOf(if (reel.highlight) "Highlight: ${reel.name}" else "", if (paid) "Paid partnership" else "", music, if (credit.isEmpty()) "" else "From $credit", ai, if (film && shot.seconds > 0) length(shot.seconds) else "").filter(String::isNotEmpty).joinToString(" · ") }.orEmpty()
+                        if (note.isNotEmpty()) Label(note, size = 12, color = colors.soft, lines = 1)
                     }
                 }
                 if (slide != null) {
-                    if (room >= 360.dp && slide.film && !slide.shot.silent) Tap(if (app.playback.muted) Icons.SoundOff else Icons.SoundOn, if (app.playback.muted) "Turn sound on" else "Turn sound off", tint = Color.White, size = 22.dp) { app.playback.sound() }
-                    if (room >= 300.dp) Tap(if (paused) Icons.Play else Icons.Pause, if (paused) "Play" else "Pause", tint = Color.White, size = 22.dp) { paused = !paused }
-                    Tap(Icons.Dots, "Story options", tint = Color.White, size = 22.dp) { app.show { Options(app, live, reel, slide, place) } }
+                    if (room >= 300.dp) Tap(if (paused) Icons.Play else Icons.Pause, if (paused) "Play" else "Pause") { paused = !paused }
+                    Tap(Icons.More, "Story options") { app.show { Options(app, live, reel, slide, place) } }
                 }
-                Tap(Icons.Close, "Close", tint = Color.White) { app.back() }
+                Tap(Icons.Close, "Close") { app.back() }
             }
+            if (slide != null && slide.film && !slide.shot.silent) Tap(if (app.playback.muted) Icons.SoundOff else Icons.SoundOn, if (app.playback.muted) "Turn sound on" else "Turn sound off", Modifier.align(Alignment.End).padding(end = 2.dp)) { app.playback.sound() }
         }
         }
     }
 
     @Composable
     private fun Options(app: App, live: Live, reel: Reel, slide: Slide, place: Place) {
-        for (mark in slide.stickers.distinctBy { it.kind to it.to }) {
-            SheetRow(mark.label, mark.glyph) { app.hide(); app.go(mark) }
-        }
-        if (slide.film && !slide.shot.silent) SheetRow(if (app.playback.muted) "Turn sound on" else "Turn sound off", if (app.playback.muted) Icons.SoundOff else Icons.SoundOn) { app.hide(); app.playback.sound() }
-        SheetRow(if (paused) "Play" else "Pause", if (paused) Icons.Play else Icons.Pause) { app.hide(); paused = !paused }
-        if (reel.handle.isNotEmpty()) SheetRow("Go to profile", Icons.PersonFill) { app.hide(); app.person(reel.handle) }
-        if (!slide.noShare) SheetRow("Share", Icons.Share) { app.share(slide.id, reel, place) }
-        SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
-        if (reel.handle == live.account.self?.handle) {
-            if (!reel.highlight) SheetRow("Insights on Instagram", Icons.Eye) { app.reveal(Site.insights(slide.id), "Insights") }
-            SheetRow("Viewers and highlights on Instagram", Icons.Globe) { app.reveal(place, "Your story") }
-            if (!reel.highlight) SheetRow("Delete story", Icons.Trash, colors.danger) {
-                app.ask("Delete this ${if (slide.film) "video" else "photo"} from your story?", "It is removed for everyone who could see it.", "Delete") { live.actions.scope.launch {
+        val own = reel.handle == live.account.self?.handle
+        for (mark in slide.stickers.distinctBy { it.kind to it.to }) SheetRow(mark.label, mark.glyph) { app.hide(); app.go(mark) }
+        if (own) {
+            if (!reel.highlight) SheetRow("Add to highlight", Icons.Star, note = OPENS) { app.reveal(place, "Your story") }
+            if (!slide.noShare) SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
+            if (!reel.highlight) SheetRow("Insights", Icons.Stats, note = OPENS) { app.reveal(Site.insights(slide.id), "Insights") }
+            SheetRow("Story settings", Icons.Settings, note = OPENS) { app.reveal(place, "Your story") }
+            if (!reel.highlight) SheetRow("Delete", Icons.Trash, colors.danger) {
+                app.ask("Delete this ${if (slide.film) "video" else "picture"}?", "It disappears for everyone now.", "Delete") { live.actions.scope.launch {
                     erasing = true
                     try { if (app.remove(live, "deleteStory", slide.id, JSONObject().put("id", slide.id), place) { app.reveal(place, "Your story") }) live.web.outdate(reel.place) }
                     finally { erasing = false }
                 } }
             }
+            return
         }
-        else {
-            SheetRow(if (reel.highlight) "Open on Instagram" else "Interactive stickers on Instagram", Icons.Globe) {
-                app.reveal(place, reel.name)
+        // The story says whose it is by number. The handle may be somebody else's by now.
+        val who = remember(reel) { val id = reel.place.list.substringAfter(':'); live.feeds.person(reel.handle)?.takeIf { it.id == id } ?: Author(id, reel.handle, reel.name, reel.face, false, false, 0, "", null) }
+        if (!reel.highlight) {
+            val bond = remember(who.id, live) { live.feeds.bond(who) }
+            // The row over Home only has people the reader follows, and only those can be muted.
+            if (bond.following || !bond.known) {
+                if (bond.mutedStories) SheetRow("Unmute ${who.handle}", Icons.SoundOn) { app.hide(); live.actions.tie(who, Tie.STORIES, false) }
+                else SheetRow("Mute ${who.handle}", Icons.SoundOff) { app.mute(live, who, stories = true) }
             }
-            if (!reel.highlight) {
-                // The story says whose it is by number. The handle may be somebody else's by now.
-                val who = remember(reel) { val id = reel.place.list.substringAfter(':'); live.feeds.person(reel.handle)?.takeIf { it.id == id } ?: Author(id, reel.handle, reel.name, reel.face, false, false, 0, "", null) }
-                val bond = remember(who.id, live) { live.feeds.bond(who) }
-                // The row over Home only has people the reader follows, and only those can be muted.
-                if (bond.following || !bond.known) SheetRow(if (bond.mutedStories) "Unmute their stories" else "Mute their stories", if (bond.mutedStories) Icons.SoundOn else Icons.Mute) {
-                    app.hide()
-                    val on = !bond.mutedStories
-                    live.actions.tie(who, Tie.STORIES, on)
-                    if (on) app.tell("${who.handle}’s stories are muted", "Undo") { live.actions.tie(who, Tie.STORIES, false) }
-                }
-                TieRows(app, live, who)
-            }
-            SheetRow("Report on Instagram", Icons.Flag, colors.danger) { app.reveal(place, reel.name) }
         }
+        if (reel.handle.isNotEmpty()) SheetRow("Go to profile", Icons.PersonTab) { app.hide(); app.person(reel.handle) }
+        SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
+        SheetRow("Answer polls and questions", Icons.Poll, note = OPENS) { app.reveal(place, reel.name) }
+        SheetRow("Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(place, reel.name) }
     }
 
-    /** The row under the picture. Its field moves up with the keyboard while the picture stays. */
-    @Composable
-    private fun Answer(app: App, live: Live, reel: Reel, slide: Slide, active: Boolean, modifier: Modifier) {
-        val focus = remember { FocusRequester() }
-        if (active) SideEffect { asks = { focus.requestFocus() } }
-        val self = live.account.self
-        val own = reel.handle == self?.handle
-        val place = if (reel.highlight) reel.place else Site.slide(reel.handle, reel.place.list.substringAfter(':'), slide.id)
-        val field = remember(reel.place.list, slide.id) { drafts.getOrPut("${reel.place.list}/${slide.id}") { TextFieldState() } }
-        Column(modifier.fillMaxWidth().imePadding().navigationBarsPadding()) {
-            val written by remember(field) { derivedStateOf { field.text.isNotBlank() } }
-            if (typing && active && !written) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp), Arrangement.spacedBy(4.dp)) {
-                for (face in QUICK) Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Send", role = Role.Button) { unfocus(); answer(app, live, slide, place, face, null) }, Alignment.Center) { Label(face, size = 28) }
-            }
-            // What the slide leads to without saying where on the picture. It stays off the picture where there is room.
-            val lead = slide.stickers.firstOrNull { !it.placed && it.kind != "person" && it.kind != "place" }
-            val answers = slide.reply && !own
-            if (lead != null && answers && !typing) Go(lead, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp)) { app.go(lead) }
-            Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (answers) Row(Modifier.weight(1f).height(48.dp).border(1.dp, Color.White.copy(.45f), CircleShape).padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    key(field) { Typing(field, "Reply to ${reel.handle}…", Modifier.weight(1f).onFocusChanged { if (active) typing = it.isFocused }, action = ImeAction.Send, focus = focus) {
-                        if (written) { val text = field.text.trim().toString(); field.clearText(); unfocus(); answer(app, live, slide, place, text, field) }
-                    } }
-                    if (written) Box(Modifier.heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { val text = field.text.trim().toString(); field.clearText(); unfocus(); answer(app, live, slide, place, text, field) }
-                        .padding(horizontal = 12.dp), Alignment.Center) { Label("Send", size = 15, color = colors.action, weight = FontWeight.Bold) }
-                } else {
-                    if (own && !reel.highlight) Button("Insights", Modifier.padding(start = 8.dp), kind = Kind.LINE, small = true) { app.reveal(Site.insights(slide.id), "Insights") }
-                    if (lead != null) Go(lead, Modifier.padding(start = 8.dp)) { app.go(lead) }
-                    Spacer(Modifier.weight(1f))
-                }
-                if (!typing) {
-                    // A later slide of a highlight has no address, so its heart cannot be named.
-                    if (!own && !reel.highlight) {
-                        val liked = live.feeds.looked.hearts[slide.id] ?: slide.liked
-                        Tap(if (liked) Icons.HeartFill else Icons.Heart, if (liked) "Unlike story" else "Like story", tint = if (liked) colors.like else Color.White, size = 26.dp) { live.actions.heart(slide.id, !liked, place) }
-                    }
-                    if (!slide.noShare) Tap(Icons.Plane, "Share story", tint = Color.White, size = 26.dp) { app.share(slide.id, reel, place) }
-                }
-            }
-        }
-    }
-
-    private fun answer(app: App, live: Live, slide: Slide, place: Place, text: String, draft: TextFieldState?) {
+    private fun answer(app: App, live: Live, reel: Reel, slide: Slide, place: Place, text: String, draft: TextFieldState?) {
         val quick = draft == null
         live.actions.scope.launch {
             val args = JSONObject().put("id", slide.id).put("text", text)
             if (quick) args.put("quick", true)
             when (live.actions.write("replyStory", "reply ${slide.id}", args, place)) {
-                Outcome.DONE -> app.tell(if (quick) "Reaction sent" else "Reply sent", glyph = Icons.Check)
+                Outcome.DONE -> {
+                    val id = reel.place.list.substringAfter(':')
+                    val who = live.feeds.person(reel.handle)?.takeIf { reel.highlight || it.id == id } ?: Author(id, reel.handle, reel.name, reel.face, false, false, 0, "", null).takeIf { !reel.highlight }
+                    app.tell("Sent to ${reel.handle}", if (who == null) null else "Open chat") { who?.let(app::message) }
+                }
                 Outcome.FAILED -> { if (draft?.text?.isEmpty() == true) draft.setTextAndPlaceCursorAtEnd(text); app.tell("Couldn’t send your reply") }
                 else -> app.tell("Not confirmed by Instagram", "Check on Instagram") { app.reveal(Site.inbox, "Messages") }
             }
         }
     }
 }
-
-private val NIGHT = Color(0xFF161616)
-
-private fun Sticker.middle(width: Int, height: Int, frame: Size) = Offset((width - frame.width) / 2 + x * frame.width, (height - frame.height) / 2 + y * frame.height)
-
-private fun App.go(mark: Sticker) = when (mark.kind) {
-    "person" -> person(mark.to)
-    "place" -> location(mark.to, "")
-    "post", "reel" -> if (Site.isCode(mark.to)) open(PostScreen(mark.to, null)) else tell("This post isn’t available.")
-    else -> link(mark.to)
-}
-
-@Composable
-private fun Go(mark: Sticker, modifier: Modifier, action: () -> Unit) =
-    Row(modifier.heightIn(min = 48.dp).clip(CircleShape).background(Color.White).clickable(role = Role.Button, onClick = action).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(mark.glyph, Color.Black, size = 18.dp)
-        Label(mark.label, Modifier.padding(start = 8.dp).weight(1f, false), 15, Color.Black, FontWeight.Bold, 1)
-        Icon(Icons.Right, Color.Black.copy(.6f), Modifier.padding(start = 6.dp), 16.dp)
-    }

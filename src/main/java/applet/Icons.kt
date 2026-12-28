@@ -45,6 +45,7 @@ object Icons {
     val Plane = Glyph("M4 12 20 4.500 15 20l-3.500-6.500zM11.500 13.500 20 4.500")
     val Heart = Glyph("M12 19.500C6 15.500 4 12.500 4 9.300A4.200 4.200 0 0 1 12 7.500a4.200 4.200 0 0 1 8 1.800c0 3.200-2 6.200-8 10.200z")
     val HeartFill = Glyph(Heart.data, true)
+    val Like = Glyph("M8 11l3.500-7c1.600 0 2.500 1 2.200 2.600L13 10h5.500a1.500 1.500 0 0 1 1.500 1.800l-1.300 6.500a1.500 1.500 0 0 1-1.500 1.200H8M4 11h4v8.500H4z")
     val Bookmark = Glyph("M6.500 4.500h11V20L12 16l-5.500 4z")
     val BookmarkFill = Glyph(Bookmark.data, true)
     val Comment = Glyph("M4 5h16v11.500h-8L7.500 20v-3.500H4z")

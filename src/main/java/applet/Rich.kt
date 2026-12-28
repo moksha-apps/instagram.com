@@ -190,4 +190,4 @@ fun Flicker(url: String, width: Int, modifier: Modifier, label: String) {
 }
 
 @Composable
-fun FilmMark(modifier: Modifier = Modifier) = Icon(Icons.Play, Color.White, modifier.background(Color(0x66000000), CircleShape).padding(12.dp), 24.dp, "Video")
+fun FilmMark(modifier: Modifier = Modifier) = Icon(Icons.Play, Color.White, modifier.background(Plate.copy(.72f), RoundedCornerShape(4.dp)).padding(10.dp), 22.dp, "Video")
