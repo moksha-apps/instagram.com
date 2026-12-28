@@ -214,6 +214,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Diagnose the native WebView graphics process exit after reaching the signed-out welcome screen. Compare stable launch frame times before judging performance.
 - [ ] Verify default welcome, Accounts, Appearance and Moksha Settings after a fresh launch. The controls were present before the renderer exited.
 
+- [x] ✅ Test missing and mismatched account scopes and viewer IDs. Verify that replacing either proof invalidates a previously matched pair on the host.
 - [x] ✅ Test alert opt-in, event selection, quiet hours, pause expiry and the 30-day suggestion boundary on the host.
 - [x] ✅ Test whole hashtag matches and hidden likes in the Friends filter on the host.
 - [x] ✅ Test drawing coordinates, per-stroke color, Undo and draft drawing limits on the host.
@@ -234,6 +235,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ### Account and media checks
 
+- [ ] Lose either page’s proof while reading Direct or restoring a draft. Check that private rows disappear and Retry and Back work. Verify that desktop actions do not interrupt a recording or replace a composer.
 - [ ] With two controlled accounts, check incoming messages, reactions, media, story replies, notes, follow requests and account switching. Verify the old owner's cache, accessibility actions and pending writes stay inaccessible on proof loss.
 - [ ] Verify forwarding to an accepted chat and the site fallback for message requests and group creation. Track native group management separately from opening the site.
 - [ ] Interrupt a multi-recipient share, change a staged file and restart with unresolved desktop receipts. Confirm no completed delivery repeats and each remaining target is clear.

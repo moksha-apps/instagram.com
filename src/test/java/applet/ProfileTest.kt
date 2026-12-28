@@ -5,6 +5,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProfileTest {
+    @Test fun requireBothTheWebsiteViewerAndTheScopedOwner() {
+        assertTrue(matchingViewer("viewer", "owner", "viewer", "owner"))
+        assertEquals(false, matchingViewer("viewer", "owner", "viewer", "different"))
+        assertEquals(false, matchingViewer("viewer", "owner", "different", "owner"))
+        assertEquals(false, matchingViewer("viewer", null, "viewer", null))
+        assertEquals(false, matchingViewer("", "owner", "", "owner"))
+    }
+
+    @Test fun replacingEitherPageInvalidatesThePair() {
+        val proof = OwnerProof(4, 8)
+        assertTrue(proof.current(4, 8))
+        assertEquals(false, proof.current(4, 9))
+        assertEquals(false, proof.current(5, 8))
+        assertEquals(false, OwnerProof(0, 8).current(0, 8))
+        assertEquals(false, OwnerProof(4, 0).current(4, 0))
+    }
+
     @Test fun separateOpaqueHandles() {
         val handles = List(24) { newProfile() }
         assertTrue(handles.all { it.matches(Regex("[0-9a-f]{32}")) })

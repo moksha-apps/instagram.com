@@ -24,6 +24,7 @@ private const val LONGEST = 80
 /** A few words over the reader's face in the Inbox of others, for a day. */
 @Stable
 class NoteScreen : Screen {
+    override val direct = true
     override val key = "note"
     override val place = Site.inbox
     override val bare = true

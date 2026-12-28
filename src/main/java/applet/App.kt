@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.first
 @Stable
 interface Screen {
     val key: String
+    val direct: Boolean get() = false
     /** Where the hidden website should be while this screen is shown, or null to leave it alone. */
     val place: Place? get() = null
     @Composable fun Draw(app: App, live: Live)

@@ -215,18 +215,11 @@ internal class DraftStore(private val context: Context, private val profile: Str
 @Composable
 internal fun DraftList(app: App, live: Live) {
     SheetTitle("Drafts on this phone")
+    if (!CheckOwners(app, live)) return
     var files by remember { mutableStateOf<List<File>?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        files = live.desk.use { live.drafts.list() }
-        failed = files == null
-    }
-    if (failed) {
-        Label("Couldn’t verify this account on Instagram. Check your connection and reopen Drafts.", Modifier.padding(16.dp), 15, colors.quiet)
-        return
-    }
+    LaunchedEffect(Unit) { files = live.drafts.list() }
     if (files == null || busy) { Ring(Modifier.padding(16.dp)); return }
     if (files.isNullOrEmpty()) Label("Save an edit when leaving Create. Drafts stay on this phone for this account.", Modifier.padding(16.dp), 15, colors.quiet)
     for (folder in files.orEmpty()) {
@@ -237,7 +230,10 @@ internal fun DraftList(app: App, live: Live) {
                     busy = true
                     scope.launch {
                         try {
-                            val loaded = live.desk.use { live.drafts.load(folder) }
+                            val checked = OwnerProof(live.account.proof.value, live.desk.proof.value)
+                            val loaded = live.drafts.load(folder)?.takeIf {
+                                checked.current(live.account.proof.value, live.desk.proof.value)
+                            }
                             if (loaded == null || !app.fronted) {
                                 app.tell("Couldn’t open the draft. Check your connection and sign-in.")
                                 return@launch

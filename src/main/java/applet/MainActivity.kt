@@ -108,7 +108,13 @@ class MainActivity : ComponentActivity() {
     private fun react(live: Live, signal: SessionSignal) {
         if (app.live !== live) return
         when (signal) {
-            is SessionSignal.Account -> if (signal.context == PRIMARY && !signal.verified) {
+            is SessionSignal.Account -> if (signal.context == DESK && !signal.verified) {
+                live.desk.lost()
+                if (app.visits.top.direct) {
+                    app.recording?.end()
+                    app.speaker.pause()
+                }
+            } else if (signal.context == PRIMARY && !signal.verified) {
                 app.recording?.end()
                 app.speaker.pause()
                 app.playback.stop()

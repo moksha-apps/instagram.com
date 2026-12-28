@@ -26,6 +26,42 @@ const val DESK = "desk"
 class Desk(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val net: Net, private val floor: FrameLayout) {
     private val lane = Mutex()
     private var leaving: Job? = null
+    private var readers = 0
+
+    internal fun hold() {
+        readers++
+        leaving?.cancel()
+    }
+
+    internal fun release() {
+        readers--
+        if (readers == 0) idle(30_000)
+    }
+
+    private fun idle(wait: Long) {
+        leaving?.cancel()
+        if (readers == 0) leaving = scope.launch {
+            delay(wait)
+            lane.withLock { if (readers == 0) leave() }
+        }
+    }
+
+    /** Only verify. Do not replace the document supporting an active operation. */
+    internal suspend fun matchReader(): Boolean {
+        if (open && watch?.isActive == true) return prove()
+        return lane.withLock {
+            if (!net.on || !enter()) return@withLock false
+            opened()
+            true
+        }
+    }
+
+    private var generation = 0L
+    internal fun lost() {
+        generation++
+        proven.value = 0
+        state.value = JSONObject()
+    }
     private var open = false
     private var used = false
     /** Where the page was left as it was found, so that it can be used there again without loading it. */
@@ -59,7 +95,7 @@ class Desk(private val session: Session, private val account: Account, private v
             opened()
             work().also { if (stays) at = place }
         }
-        finally { leaving = scope.launch { delay(if (keep) 90_000 else 30_000); lane.withLock { leave() } } }
+        finally { idle(if (keep) 90_000 else 30_000) }
     }
 
     /** Says inside [use] that the page is about to go somewhere else. */
@@ -83,8 +119,7 @@ class Desk(private val session: Session, private val account: Account, private v
                     }
                 }
             } catch (_: ClientFailure) { }
-            proven.value = 0
-            state.value = JSONObject()
+            lost()
             delay(400)
             while (!prove()) delay(1_000)
         }
@@ -93,11 +128,10 @@ class Desk(private val session: Session, private val account: Account, private v
     /** Another person, or nobody, is signed in. The page and all it said is given up at once. */
     fun retire() {
         watch?.cancel()
-        proven.value = 0
+        lost()
         at = null
         stays = false
         used = true
-        state.value = JSONObject()
         leaving?.cancel()
         leaving = scope.launch { lane.withLock { leave() } }
     }
@@ -109,13 +143,17 @@ class Desk(private val session: Session, private val account: Account, private v
         return withTimeoutOrNull(patience) {
             while (true) {
                 if (account.self?.id != self || account.verifiedScope != token) return@withTimeoutOrNull false
-                val matched = try {
-                    session.verifyAccount(DESK) && token == session.accountScope(DESK)
-                } catch (_: ClientFailure) { false }
-                if (matched && viewer() == self) break
+                val before = generation
+                val desktop = try {
+                    if (session.verifyAccount(DESK)) session.accountScope(DESK) else null
+                } catch (_: ClientFailure) { null }
+                if (desktop == token && matchingViewer(self, token, viewer(), desktop) && before == generation) break
                 delay(150)
             }
-            account.self?.id == self && account.verifiedScope == token && account.proof.value != 0L
+            val valid = account.self?.id == self && account.verifiedScope == token &&
+                account.proof.value != 0L && !account.covered
+            if (valid && proven.value == 0L && watch?.isActive == true) proven.value = ++proofs
+            valid
         } == true
     }
 
@@ -144,9 +182,8 @@ class Desk(private val session: Session, private val account: Account, private v
     private suspend fun leave() {
         if (!open) return
         watch?.cancel()
-        proven.value = 0
+        lost()
         at = null
-        state.value = JSONObject()
         try { if (session.unmount(DESK)) { open = false; used = false; floor.removeAllViews() } } catch (_: ClientFailure) { }
     }
 }

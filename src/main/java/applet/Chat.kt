@@ -143,6 +143,7 @@ private const val HOUR = 3_600_000L
 /** One chat. [address] is any number Instagram opens it by. */
 @Stable
 class ChatScreen(private val address: String, private val seed: Talk?, private val ask: Boolean = false) : Screen {
+    override val direct = true
     override val key = "chat:$address"
     private var real by mutableStateOf(address)
     override val place get() = Site.chat(address).copy(list = "chat:$real")

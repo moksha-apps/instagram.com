@@ -258,7 +258,10 @@ class Actions(val session: Session, private val account: Account, private val ne
         running += identity.submissionId
         try {
             if (!journal.open(owner, identity)) return Outcome.FAILED
-            if (owner() != owner || !proven(owner, context)) { withContext(NonCancellable) { journal.close(owner, identity) }; return Outcome.FAILED }
+            if (owner() != owner || !proven(owner, context) || command in DIRECT && desk.proof.value == 0L) {
+                withContext(NonCancellable) { journal.close(owner, identity) }
+                return Outcome.FAILED
+            }
             args.put("owner", owner)
             val outcome = when (cleanly(owner, identity) { answer(identity, args) }) {
                 "confirmed" -> Outcome.DONE
@@ -427,6 +430,10 @@ class Actions(val session: Session, private val account: Account, private val ne
     }
 
     private companion object {
+        // Mobile Direct writes may wait behind a page turn or a file export.
+        val DIRECT = setOf("attachMedia", "sendMedia", "sendMessage", "editMessage", "unsendMessage",
+            "setReaction", "muteChat", "setNickname", "setNicknameEditors", "saveNote", "deleteNote")
+
         /** An older command for the same target is in the way, and nothing was sent. */
         const val BLOCKED = "blocked"
         /** Moksha keeps no more results until some are cleared, and nothing was sent. */

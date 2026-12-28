@@ -27,6 +27,7 @@ import org.json.JSONObject
 /** The chats, with the notes of the day above them. */
 @Stable
 class InboxScreen : Screen {
+    override val direct = true
     override val key = "inbox"
     override val place = Site.inbox
     private val scroll = LazyListState()
@@ -151,6 +152,7 @@ private fun TalkRow(app: App, talk: Talk, modifier: Modifier = Modifier, ask: Bo
 /** Chats from people the reader does not know. Reading one here tells them nothing. */
 @Stable
 class AsksScreen : Screen {
+    override val direct = true
     override val key = "asks"
     override val place = Site.asks
     private val scroll = LazyListState()
@@ -191,6 +193,7 @@ class AsksScreen : Screen {
 /** Finds someone to write to. With [to] it looks for that person by itself and goes on to their chat. */
 @Stable
 class NewChatScreen(private val to: Author?) : Screen {
+    override val direct = true
     override val key = "new chat ${to?.id.orEmpty()}"
     override val place = Site.writing
     private val words = TextFieldState(to?.handle.orEmpty())

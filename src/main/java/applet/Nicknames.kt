@@ -23,6 +23,7 @@ private const val LONGEST = 32
 /** What people are called in one chat, and who else may change that for the reader. */
 @Stable
 class NicknamesScreen(private val chat: String) : Screen {
+    override val direct = true
     override val key = "nicknames:$chat"
     override val bare = true
     private var failed by mutableStateOf(false)
@@ -85,6 +86,7 @@ class NicknamesScreen(private val chat: String) : Screen {
 
 @Stable
 private class NicknameScreen(app: App, private val chat: String, private val who: Author, private val old: String) : Shelving(app) {
+    override val direct = true
     override val key = "nickname:$chat:${who.id}"
     private val name = TextFieldState(old)
 
