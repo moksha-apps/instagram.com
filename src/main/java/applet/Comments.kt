@@ -282,7 +282,7 @@ class CommentsScreen(private val post: Post) : Screen {
         Row(Modifier.fillMaxWidth().drawBehind { drawRect(edge, androidx.compose.ui.geometry.Offset(0f, size.height - 1f), size.copy(height = 1f)) }.padding(16.dp)) {
             Avatar(post.author.avatar, 36.dp, Modifier.clickable { app.person(post.author.handle) })
             Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, enabled = !open && more, onClickLabel = "Read more") { open = true }.padding(start = 12.dp)) {
-                Linked(version.words(post.author.handle) ?: post.words, 15, 21f, lines = if (open) Int.MAX_VALUE else 3, cut = { if (!open) more = it }) { app.link(it) }
+                Linked(version.words(post.author.handle) ?: post.words, 15, 21f, lines = if (open) Int.MAX_VALUE else 3, cut = { if (!open) more = it }) { app.postLink(it, post, place) }
                 Label(ago(post.at) + if (!open && more) " · more" else "", Modifier.padding(top = 4.dp), 13, colors.quiet)
                 if (foreign.isNotEmpty()) Translate(version) { live.actions.translate(post, place, foreign) }
             }
@@ -320,7 +320,7 @@ class CommentsScreen(private val post: Post) : Screen {
                 }
                 if (!shown) Label("This comment may offend. Tap to read it.", size = 15, color = colors.quiet)
                 else {
-                    if (comment.text.isNotEmpty()) Linked(version.words() ?: comment.words, 15, 21f) { app.link(it) }
+                    if (comment.text.isNotEmpty()) Linked(version.words() ?: comment.words, 15, 21f) { app.postLink(it, post, place) }
                     if (comment.gif.isNotEmpty()) Picture(comment.gif, 320, Modifier.padding(vertical = 4.dp).size(128.dp), RoundedCornerShape(12.dp), "GIF", fit = true)
                 }
                 Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {

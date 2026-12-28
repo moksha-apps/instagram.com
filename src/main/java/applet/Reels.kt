@@ -213,7 +213,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
                         if (asked) FollowButton(app, live, post.author)
                     }
                     if (post.caption.isNotEmpty()) Linked(version.words() ?: remember(post.caption, open) { Words.of(if (open) post.caption else post.caption.replace(gaps, " ")) }, 15, 21f, Modifier.padding(top = 6.dp).then(if (open) Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()) else Modifier)
-                        .clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (open) "Show less" else "Read more") { open = !open }, if (open) Int.MAX_VALUE else 2) { app.link(it) }
+                        .clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (open) "Show less" else "Read more") { open = !open }, if (open) Int.MAX_VALUE else 2) { app.postLink(it, post, from) }
                     if (post.foreign && !low) Translate(version) { live.actions.translate(post, from) }
                     if (context != null && !low) Label(context, Modifier.padding(top = 4.dp), 13, colors.text, lines = 1)
                     val under = listOfNotNull("Paid partnership".takeIf { post.paid }, post.place.ifEmpty { null }, post.ai.ifEmpty { null })

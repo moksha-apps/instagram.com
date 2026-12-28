@@ -148,6 +148,23 @@ class PersonalWordsTest {
         assertEquals((105 downTo 6).map { it.toString() }, library.sounds.map { it.id })
     }
 
+    @Test fun sourcePanelPreferenceSurvivesRestartButDoesNotFollowAnotherAccount() {
+        val prefs = preferences()
+        val library = Library(prefs)
+        library.bind("first")
+        library.showSource("first", false)
+        library.bind("second")
+        library.showSource("first", false)
+        assertTrue(library.showSource)
+        library.bind(null)
+        assertTrue(library.showSource)
+        val restart = Library(prefs)
+        restart.bind("first")
+        assertFalse(restart.showSource)
+        restart.bind("second")
+        assertTrue(restart.showSource)
+    }
+
     private fun preferences(): SharedPreferences {
         val data = mutableMapOf<String, Any>()
         val loader = javaClass.classLoader

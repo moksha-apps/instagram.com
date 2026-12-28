@@ -117,7 +117,7 @@ private fun Signed(app: App, live: Live) {
                         if (page.rises && page.clear) return@graphicsLayer
                         if (page.rises) translationY = (1f - visits.cover.value) * size.height else alpha = visits.cover.value
                         if (!page.rises && !page.clear) translationX = (1f - visits.cover.value) * 24.dp.toPx()
-                    }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.then(if (covered) Modifier.clearAndSetSemantics { } else Modifier).drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f)) drawRect(paper) }) {
+                    }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.then(if (covered || under && visits.top is SourcePostScreen) Modifier.clearAndSetSemantics { } else Modifier).drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f)) drawRect(paper) }) {
                         CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === visits.stack.getOrNull(visits.stack.lastIndex - 1))) { page.Draw(app, live) }
                     }
                 }

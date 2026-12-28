@@ -34,10 +34,11 @@ The post menu changes for authors, followed accounts and suggestions. Holding Sa
 
 ## 4. Reading outside links
 
-The applet opens supported external links in the browser and offers to copy the address if opening fails.
+Links in posts, reel captions and comments use the isolated browser for outside HTTPS pages. Tapping the Source post handle closes the page and returns to a panel with the destination host, Copy link and Reopen link. The panel saves only the expanded or collapsed choice for this account. Full posts offer Like and, when enabled, Comments. A failed open leaves the panel available.
 
 - [ ] In WebView, check the address, reload, page options, close, Reader text size and PDF cancellation. Use Back to return to the article, then the original feed position.
-- [ ] Add a collapsible source post with reactions and comments. Remember the panel choice and keep the post usable if the page fails.
+- [ ] Check the Source post handle, Back, retry, copy, the expanded state after switching accounts and the return from Comments. Verify failure on an unsupported browser leaves the post usable.
+- [ ] Keep the article open while reacting or commenting if the browser gains support. The current isolated viewer closes on return. Reopening loads the link again.
 
 ## 5. Stories and highlights
 
@@ -173,11 +174,12 @@ The applet keeps a journal of uncertain submissions. Acknowledging a warning mus
 
 ### Host and package checks
 
-The current host run passed 50 Kotlin checks and 10 adapter checks. The checks below include earlier package comparisons. Host checks do not measure the first frame or confirm live website actions.
+The current host run passed 55 Kotlin checks and 10 adapter checks. The checks below include earlier package comparisons. Host checks do not measure the first frame or confirm live website actions.
 
 - [x] ✅ The welcome illustration uses the height of its band to size and clip its petals. The [sample screens](README.md) show Welcome and Settings in Android Layoutlib.
 - [x] ✅ The Moksha theme uses Zen Maru Gothic for body text and maps semibold to the bold file. Classic uses Android body text. Both use IBM Plex Mono for fixed-width labels. All four font files matched the Dev APK byte for byte.
 - [x] ✅ The Dev APK contains the shared offline license reader `LicenseNoticesKt`. Both bundled OFL notices and `res/raw/moksha_reader.js` matched their source files byte for byte.
+- [x] ✅ Synthetic link checks covered host display, account changes, repeated opens, explicit retries, cancellation, late failure and the per-account source panel preference. The Dev APK includes the panel.
 - [x] ✅ Host checks covered title matching, local audio shortcut limits and ordering, quiet hours across midnight and within a day, restart, owner separation and stale callbacks.
 - [x] ✅ Test story publication with synthetic replies on the host. Confirm that a press alone, processing, mismatched account or upload IDs and late replies to an earlier request leave the result unknown. Check explicit refusal and success separately.
 - [x] ✅ Test Direct command coverage, partial shares and uncertain replies on the host. Compare the Dev APK Reader script with the platform source.

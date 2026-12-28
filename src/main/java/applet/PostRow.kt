@@ -37,7 +37,7 @@ fun PostRow(app: App, live: Live, read: Post, from: Place, whole: Boolean = fals
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         Head(app, post, from)
         Gallery(app, live, post, mark, from, if (whole) (post.cover?.ratio ?: 1f).coerceIn(.5f, 1.91f) else post.frame, whole)
-        post.offer?.let { offer -> if (offer.link.isNotEmpty()) Row(Modifier.fillMaxWidth().background(colors.field).clickable(role = Role.Button) { app.link(offer.link) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        post.offer?.let { offer -> if (offer.link.isNotEmpty()) Row(Modifier.fillMaxWidth().background(colors.field).clickable(role = Role.Button) { app.postLink(offer.link, post, from) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(offer.action.ifEmpty { "Learn more" }, Modifier.weight(1f), 15, colors.strong, FontWeight.SemiBold, 1)
             Icon(Icons.Right, colors.strong, size = 18.dp)
         } }
@@ -238,7 +238,7 @@ private fun Caption(app: App, live: Live, post: Post, from: Place, whole: Boolea
     // A guess until the words are laid out, so that most rows keep their height.
     var more by remember(post.id) { mutableStateOf(post.caption.length > 90) }
     Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, enabled = !open && more, onClickLabel = "Read more") { open = true }.padding(horizontal = 16.dp)) {
-        Linked(version.words(post.author.handle) ?: if (open) post.words else post.brief, 16, 23f, lines = if (open) Int.MAX_VALUE else 2, cut = { if (!open) more = it || post.caption.length > 300 }) { app.link(it) }
+        Linked(version.words(post.author.handle) ?: if (open) post.words else post.brief, 16, 23f, lines = if (open) Int.MAX_VALUE else 2, cut = { if (!open) more = it || post.caption.length > 300 }) { app.postLink(it, post, from) }
         if (!open && more) Label("more", size = 14, color = colors.quiet)
         if (post.foreign) Translate(version) { live.actions.translate(post, from) }
     }

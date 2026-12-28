@@ -49,6 +49,15 @@ internal class Library(private val prefs: SharedPreferences) {
         }
     }
 
+    var showSource by mutableStateOf(true)
+        private set
+
+    fun showSource(owner: String, expanded: Boolean) {
+        if (scope != ownerKey(owner)) return
+        showSource = expanded
+        prefs.edit { putBoolean("$scope.showSource", expanded) }
+    }
+
     var sounds by mutableStateOf<List<SavedSound>>(emptyList())
         private set
 
@@ -90,6 +99,7 @@ internal class Library(private val prefs: SharedPreferences) {
             instagram = prefs.getBoolean("$scope.instagramCounts", false)
         )
         pausedUntil = if (scope.isEmpty()) 0L else prefs.getLong("$scope.suggestions", 0L)
+        showSource = scope.isEmpty() || prefs.getBoolean("$scope.showSource", true)
         sounds = read("sounds").sortedBy { it.substringBefore(':').toIntOrNull() ?: Int.MAX_VALUE }
             .mapNotNull { SavedSound.decode(it.substringAfter(':', "")) }.distinctBy { it.id }.take(100)
         followed = read("followed")
