@@ -102,7 +102,10 @@ fun Pages(app: App, live: Live) {
             }.drawWithContent { if (!covered || moving.clear || app.peeked(Layer.PAGE) > 0f) drawContent() }
                 .then(if (covered || old || under && visits.top is SourcePostScreen) Modifier.clearAndSetSemantics { } else Modifier)
                 .drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f || app.peeked(Layer.PAGE) > 0f)) drawRect(paper) }) {
-                CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === behind)) { page.Draw(app, live) }
+                CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === behind)) {
+                    val owners = LocalOwners.current
+                    if (!page.direct || page.clear || owners.matched) page.Draw(app, live) else CheckingPage(app, page, owners)
+                }
             }
         }
     }

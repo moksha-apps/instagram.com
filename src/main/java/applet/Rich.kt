@@ -11,7 +11,6 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,7 +26,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -145,7 +143,7 @@ fun SongRow(speaker: Speaker, id: String, song: Song, modifier: Modifier = Modif
     val on = speaker.id == id && speaker.playing
     val far = progress(speaker, id)
     val ring = colors.action
-    Picture(song.cover, 144, Modifier.size(48.dp), RoundedCornerShape(8.dp))
+    Picture(song.cover, 144, Modifier.size(48.dp), Control)
     Column(Modifier.weight(1f).padding(start = 12.dp)) {
         Label(song.title, size = 15, color = colors.strong, weight = FontWeight.Bold, lines = 1)
         Label(if (speaker.failed && speaker.id == id) "Couldn’t play it" else song.by, size = 13, color = colors.quiet, lines = 1)

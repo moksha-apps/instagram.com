@@ -2,9 +2,9 @@ package applet
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 /** Both proof numbers must still identify the pages that passed the same-owner check. */
 internal data class OwnerProof(val mobile: Long, val desktop: Long) {
@@ -23,37 +23,53 @@ private val pairedMobileWrites = setOf(
     "saveNote", "deleteNote", "storyAttach", "storyShare"
 )
 
+/** Whether both pages belong to the same reader, and what to do when that could not be found out. */
+@Stable
+internal class Owners {
+    var matched by mutableStateOf(false)
+    var failed by mutableStateOf(false)
+    var tries by mutableIntStateOf(0)
+}
+
 /** Keep both pages verified for Direct and restored drafts. Never navigate the desktop composer here. */
 @Composable
-internal fun checkOwners(app: App, live: Live): Boolean {
+internal fun rememberOwners(app: App, live: Live): Owners {
     val phone by live.account.proof.collectAsState()
     val desktop by live.desk.proof.collectAsState()
     val shown = app.fronted
+    val owners = remember(live) { Owners() }
     var checked by remember(live, phone, shown) { mutableStateOf<OwnerProof?>(null) }
-    var failed by remember(live, phone, shown) { mutableStateOf(false) }
-    var retry by remember { mutableIntStateOf(0) }
     if (shown) DisposableEffect(live) {
         live.desk.hold()
         onDispose { live.desk.release() }
     }
-    LaunchedEffect(live, phone, if (checked == null) 0L else desktop, shown, retry) {
+    LaunchedEffect(live, phone, if (checked == null) 0L else desktop, shown, owners.tries) {
         if (!shown || phone == 0L || checked?.current(phone, desktop) == true) return@LaunchedEffect
-        failed = false
+        owners.failed = false
         val match = live.desk.matchReader()
         if (phone == live.account.proof.value && app.fronted) {
             checked = if (match) OwnerProof(phone, live.desk.proof.value) else null
-            failed = checked?.current(phone, live.desk.proof.value) != true
+            owners.failed = checked?.current(phone, live.desk.proof.value) != true
         }
     }
-    if (shown && checked?.current(phone, desktop) == true) return true
-    Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (failed) Blank("Couldn’t verify both Instagram pages",
-            "Check your connection and make sure both pages are signed in to the same account.", action = "Try again") { retry++ }
-        else {
-            Ring()
-            Label("Checking your account…", Modifier.padding(16.dp), 15, colors.quiet)
-        }
-        Button("Back", kind = Kind.LINE, small = true) { app.back() }
-    }
-    return false
+    owners.matched = shown && checked?.current(phone, desktop) == true
+    return owners
+}
+
+/** In place of what may not be shown before both pages are known to be the reader's. */
+@Composable
+internal fun Checking(owners: Owners, modifier: Modifier = Modifier) {
+    if (owners.failed) Blank("Couldn’t check whose messages these are",
+        "Check the connection, and that Instagram is signed in to this account.", modifier, AGAIN) { owners.tries++ }
+    else Lines(modifier.semantics { contentDescription = "Checking your account" })
+}
+
+/** Whose messages a panel over another page may show. Any other page is not drawn at all before that is known. */
+internal val LocalOwners = staticCompositionLocalOf { Owners() }
+
+/** The same for a whole page, which keeps its bar and its way back. */
+@Composable
+internal fun CheckingPage(app: App, page: Screen, owners: Owners) = Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    if (page.bare || app.visits.stack.size > 1) TopBar(app, "", close = page.rises) else BigBar(app.visits.tab.label)
+    Checking(owners)
 }

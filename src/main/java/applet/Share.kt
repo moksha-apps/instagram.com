@@ -1,27 +1,22 @@
 package applet
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -33,6 +28,7 @@ import kotlinx.coroutines.flow.first
 
 /** The people Instagram offers first. They stay for the next post. */
 private const val FIRST = "recipients"
+private const val SHOWN = 8
 
 /** What is sent: a post, or one slide of a story. The website shares it where [page] is, and knows it by [code]. */
 @Immutable
@@ -52,7 +48,7 @@ class ShareScreen(private val item: Shared, private val from: Place) : Screen {
     override val bare = true
     override val rises = true
     override val clear = true
-    private val scroll = LazyGridState()
+    private val scroll = LazyListState()
     private val panel = Panel()
     private val words = TextFieldState()
     private val message = TextFieldState()
@@ -61,8 +57,11 @@ class ShareScreen(private val item: Shared, private val from: Place) : Screen {
     private var failed by mutableStateOf(false)
     private var tries by mutableIntStateOf(0)
     private var used by mutableStateOf(false)
+    /** Whether everyone is listed instead of the first few faces. */
+    private var more by mutableStateOf(false)
+    override val inner get() = more || words.text.isNotEmpty()
 
-    override fun back(): Boolean = words.text.isNotEmpty().also { if (it) words.clearText() }
+    override fun back(): Boolean = inner.also { words.clearText(); more = false }
 
     override fun close(live: Live) {
         if (asked.isNotEmpty()) live.feeds.forget("$FIRST:$asked")
@@ -74,6 +73,12 @@ class ShareScreen(private val item: Shared, private val from: Place) : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) {
+        val owners = LocalOwners.current
+        if (owners.matched) People(app, live) else Panel(app, this, panel, "Share") { Checking(owners) }
+    }
+
+    @Composable
+    private fun People(app: App, live: Live) {
         val first = live.feeds.follow(FIRST)
         LaunchedEffect(live, tries) {
             failed = false
@@ -104,55 +109,56 @@ class ShareScreen(private val item: Shared, private val from: Place) : Screen {
         // Someone found by a search stays in sight once the search is gone.
         val shown = if (asked.isNotEmpty()) rows else chosen.filter { one -> rows.none { it.key == one.key } } + rows
         val rest = with(LocalDensity.current) { panel.rest.toDp() }
-        Panel(app, this, panel, "Share", { Foot(app, live) }) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Search, colors.quiet, Modifier.padding(end = 10.dp), 20.dp)
-                Typing(words, "Search people", Modifier.weight(1f))
-                if (words.text.isNotEmpty()) Tap(Icons.Close, "Clear", size = 18.dp, tint = colors.quiet) { words.clearText() }
-            }
-            LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.fillMaxSize(), scroll,
-                PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 128.dp + (if (panel.shift > 0f) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
-                items(shown, { it.key }) { row -> row.person?.let { Face(it, chosen.any { one -> one.key == row.key }) { choose(row) } } }
-                val line: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
-                if (failed && !listing.known) item(span = line) { Blank("The people didn’t load", "You can still send the link with another app.", action = "Try again") { tries++ } }
-                else if (listing.known && shown.isEmpty()) item(span = line) { Blank("Nobody found", "Try another name.") }
-                else if (!listing.known && shown.isEmpty()) item(span = line) { Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { Ring() } }
+        val picking = more || chosen.isNotEmpty() || words.text.isNotEmpty()
+        Panel(app, this, panel, if (picking) "Send to" else "Share", { if (chosen.isNotEmpty()) Send(app, live) }) {
+            SearchField(words, "Find people or groups", Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = (if (chosen.isEmpty()) 24.dp else 150.dp) + (if (panel.shift > 0f) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
+                val missing = failed && !listing.known && shown.isEmpty()
+                if (picking) items(shown, { it.key }) { row -> row.person?.let { who ->
+                    val on = chosen.any { it.key == row.key }
+                    ItemRow(who.name.ifEmpty { who.handle }, moving(Modifier.toggleable(on, role = Role.Checkbox) { choose(row) }), who.handle, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, false) }
+                } } else if (!missing) item("faces") { Faces(shown.take(SHOWN)) }
+                if (missing) item("blank") { Blank("The people didn’t load", "You can still copy the link or use another app.", action = AGAIN, small = true) { tries++ } }
+                else if (picking && shown.isEmpty()) item("blank") { if (listing.known) Blank("Nobody found", "Try another name.", small = true) else Lines(count = 4) }
+                if (!picking) {
+                    if (shown.size > SHOWN) item("more") { SheetRow("More people", Icons.People) { more = true } }
+                    item("link") { SheetRow("Copy link", Icons.Link) { app.copy(Site.address(item.page), "Link copied"); app.back() } }
+                    item("apps") { SheetRow("More apps", Icons.Forward) { app.send(item.page) } }
+                }
             }
         }
     }
 
+    /** The first people, four to a row. */
     @Composable
-    private fun Face(who: Author, on: Boolean, choose: () -> Unit) =
-        Column(Modifier.clip(RoundedCornerShape(12.dp)).toggleable(on, role = Role.Checkbox) { choose() }.padding(horizontal = 6.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box {
-                Avatar(who.avatar, 64.dp)
-                if (on) Box(Modifier.align(Alignment.BottomEnd).size(24.dp).background(colors.action, CircleShape).border(2.dp, colors.page, CircleShape), Alignment.Center) { Icon(Icons.Check, colors.onAction, size = 14.dp) }
+    private fun Faces(rows: List<Entry>) = Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 10.dp)) {
+        if (rows.isEmpty()) Placeholders(Modifier) { fill -> repeat(2) { Row(Modifier.fillMaxWidth()) { repeat(4) { Column(Modifier.weight(1f).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.size(54.dp).background(fill, CircleShape)); Spacer(Modifier.padding(top = 8.dp).size(52.dp, 10.dp).background(fill, Control))
+        } } } } }
+        for (four in rows.chunked(4)) Row(Modifier.fillMaxWidth()) {
+            for (row in four) row.person?.let { who ->
+                Column(Modifier.weight(1f).clip(Control).clickable(role = Role.Button, onClickLabel = "Send to ${who.handle}") { choose(row) }.padding(horizontal = 4.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Avatar(who.avatar, 54.dp)
+                    Label(who.name.ifEmpty { who.handle }, Modifier.padding(top = 6.dp), 12.5f, colors.strong, lines = 1, align = TextAlign.Center)
+                }
             }
-            Label(who.name.ifEmpty { who.handle }, Modifier.padding(top = 8.dp), 13, colors.strong, if (on) FontWeight.Bold else FontWeight.Normal, 1, TextAlign.Center)
-            Label(who.handle, size = 12, color = colors.quiet, lines = 1, align = TextAlign.Center)
+            repeat(4 - four.size) { Spacer(Modifier.weight(1f)) }
         }
+    }
 
     @Composable
-    private fun Foot(app: App, live: Live) {
-        val edge = colors.divider
+    private fun Send(app: App, live: Live) {
         val keys = LocalFocusManager.current
-        AnimatedContent(chosen.isNotEmpty(), Modifier.fillMaxWidth().drawBehind { drawRect(edge, size = size.copy(height = 1f)) }, transitionSpec = { fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quick()) }, label = "foot") { ready ->
-            if (!ready) Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
-                Button("Copy link", Modifier.weight(1f), kind = Kind.LINE, wide = true) { app.copy(Site.address(item.page), "Link copied"); app.back() }
-                Button("Another app", Modifier.weight(1f), kind = Kind.LINE, wide = true) { app.send(item.page) }
-            } else Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.padding(end = 8.dp, bottom = 2.dp).weight(1f).clip(RoundedCornerShape(12.dp)).background(colors.field).heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 10.dp), Alignment.CenterStart) {
-                    Typing(message, "Add a message", Modifier.fillMaxWidth())
-                }
-                Button(if (chosen.size > 1) "Send to ${chosen.size}" else "Send") {
-                    if (sending || chosen.isEmpty() || !app.fronted || app.visits.top !== this@ShareScreen) return@Button
-                    sending = true
-                    keys.clearFocus()
-                    used = false
-                    live.actions.share(item, from, chosen.toList(), message.text.trim().toString())
-                    words.clearText()
-                    app.back()
-                }
+        Foot {
+            WriteField(message, "Add a message", Modifier.fillMaxWidth())
+            Button(if (chosen.size > 1) "Send separately" else "Send", Modifier.fillMaxWidth().padding(top = 10.dp), wide = true) {
+                if (sending || chosen.isEmpty() || !app.fronted || app.visits.top !== this@ShareScreen) return@Button
+                sending = true
+                keys.clearFocus()
+                used = false
+                live.actions.share(item, from, chosen.toList(), message.text.trim().toString())
+                words.clearText()
+                app.back()
             }
         }
     }

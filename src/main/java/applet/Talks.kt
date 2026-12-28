@@ -50,17 +50,18 @@ fun Actions.alter(talk: Talk, how: Alter, seconds: Int = 0) {
 
 @Composable
 fun PinRow(app: App, live: Live, talk: Talk) =
-    SheetRow(if (talk.pinned) "Unpin chat" else "Pin chat", Icons.Pin) { app.hide(); live.actions.alter(talk, if (talk.pinned) Alter.UNPIN else Alter.PIN) }
+    SheetRow(if (talk.pinned) "Unpin chat" else "Pin chat", Icons.Pin, note = if (talk.pinned) "" else "Up to 3 chats") { app.hide(); live.actions.alter(talk, if (talk.pinned) Alter.UNPIN else Alter.PIN) }
 
 /** [leave] runs when the reader agreed. */
 @Composable
 fun DeleteRow(app: App, live: Live, talk: Talk, leave: () -> Unit) = SheetRow("Delete chat", Icons.Trash, colors.danger) {
+    val alone = talk.mates.singleOrNull()?.who?.id == live.account.self?.id
     val others = when {
-        talk.group -> "The others keep theirs, and a new message brings the chat back."
-        talk.mates.singleOrNull()?.who?.id == live.account.self?.id -> ""
-        else -> "The other person keeps theirs, and a new message brings the chat back."
+        talk.group -> " The others still have it."
+        alone -> ""
+        else -> " ${talk.title} still has it."
     }
-    app.ask("Delete this chat?", "It leaves your inbox and its history is erased for you. $others".trim(), "Delete") {
+    app.ask("Delete this chat?", "It’s removed from your inbox.$others", "Delete") {
         leave()
         live.actions.alter(talk, Alter.DELETE)
     }

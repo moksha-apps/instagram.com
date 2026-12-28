@@ -2,24 +2,20 @@ package applet
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 private const val LONGEST = 80
+private const val HOUR = 3_600_000L
+private const val DAY = 24 * HOUR
 
 /** A few words over the reader's face in the Inbox of others, for a day. */
 @Stable
@@ -39,7 +35,7 @@ class NoteScreen : Screen {
             val result = live.actions.write("saveNote", "note ${live.account.self?.id}", JSONObject().put("text", words.text.trim().toString()).put("close", close), place)
             busy = false
             if (result != Outcome.FAILED && app.visits.top === this@NoteScreen) app.back()
-            app.tell(when (result) { Outcome.DONE -> "Note shared"; Outcome.FAILED -> "Couldn’t share the note"; else -> "Not confirmed by Instagram" })
+            app.tell(when (result) { Outcome.DONE -> "Note shared for 24 hours"; Outcome.FAILED -> "Couldn’t share the note"; else -> "Not confirmed by Instagram" })
         }
     }
 
@@ -50,16 +46,17 @@ class NoteScreen : Screen {
         val old = live.feeds.live("notes").rows.any { it.data.optBoolean("mine") }
         LaunchedEffect(Unit) { delay(250); runCatching { focus.requestFocus() } }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            TopBar(app, "New note") { if (busy) Ring(Modifier.padding(end = 16.dp)) else Button("Share", Modifier.padding(end = 8.dp), enabled = size in 1..LONGEST, small = true) { share(app, live) } }
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.widthIn(min = 160.dp, max = 280.dp).clip(RoundedCornerShape(20.dp)).background(colors.field).padding(horizontal = 18.dp, vertical = 14.dp), Alignment.Center) {
-                    Typing(words, "Share a thought", lines = 4, focus = focus, enabled = !busy, size = 18)
+            TopBar(app, "New note", close = true) { if (busy) Ring(Modifier.padding(end = 14.dp), 20.dp) else Button("Share", Modifier.padding(end = 10.dp), enabled = size in 1..LONGEST, small = true) { share(app, live) } }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 24.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    WriteField(words, "Share a thought", Modifier.widthIn(max = 300.dp).fillMaxWidth(), focus, 4, !busy)
+                    Label("$size/$LONGEST", Modifier.padding(top = 8.dp), 13, if (size > LONGEST) colors.danger else colors.quiet)
+                    Avatar(live.account.self?.avatar.orEmpty(), 80.dp, Modifier.padding(vertical = 14.dp))
                 }
-                Avatar(live.account.self?.avatar.orEmpty(), 112.dp, Modifier.padding(top = 0.dp).offset(y = (-6).dp))
-                Label("${LONGEST - size}", size = 13, color = if (size > LONGEST) colors.danger else colors.quiet)
-                Label(if (old) "It stays for a day and takes the place of the note you have." else "It stays for a day.", Modifier.padding(top = 8.dp), 14, colors.quiet, align = TextAlign.Center)
+                Section("Who can see it")
+                for ((label, on) in listOf("Followers you follow back" to false, "Close friends" to true)) ChoiceRow(label, close == on, !busy) { close = on }
+                Label("Notes disappear after 24 hours." + if (old) " This one takes the place of the note you have." else "", Modifier.padding(16.dp), 13.5f, colors.quiet)
             }
-            for ((label, on) in listOf("Followers you follow back" to false, "Close friends" to true)) ChoiceRow(label, close == on, !busy, if (on) Icons.Star else Icons.People) { close = on }
         }
     }
 }
@@ -69,23 +66,24 @@ class NoteScreen : Screen {
 fun NoteSheet(app: App, live: Live, row: Entry) {
     val who = row.person ?: return
     val mine = row.data.optBoolean("mine")
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(who.avatar, 56.dp)
-        Column(Modifier.padding(start = 12.dp)) {
-            Label(row.data.optString("text").ifEmpty { "A song" }, size = 17, color = colors.strong, weight = FontWeight.Medium)
-            Label((if (mine) "Your note" else who.handle) + " · " + ago(row.data.optLong("at") * 1000) + if (row.data.optBoolean("close")) " · Close friends" else "", size = 13, color = colors.quiet)
-        }
+    val text = row.data.optString("text").ifEmpty { "A song" }
+    val left = DAY - (System.currentTimeMillis() - row.data.optLong("at") * 1_000)
+    val about = listOfNotNull(when { left >= HOUR -> "${left / HOUR}h left"; left > 0 -> "Less than an hour left"; else -> null }, "Close friends".takeIf { row.data.optBoolean("close") }).joinToString(" · ")
+    SheetTitle(if (mine) text else who.handle)
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+        if (!mine) Label(text, size = 17, color = colors.strong, weight = FontWeight.Bold)
+        if (about.isNotEmpty()) Label(about, Modifier.padding(top = if (mine) 0.dp else 3.dp), 12.5f, colors.quiet)
     }
     if (mine) {
         SheetRow("Leave a new note", Icons.Edit) { app.note() }
-        SheetRow("Delete note", Icons.Trash, colors.danger) { app.ask("Delete your note?", "People will no longer see it.", "Delete") {
+        SheetRow("Delete note", Icons.Trash, colors.danger) { app.ask("Delete this note?", "People will no longer see it.", "Delete") {
             live.actions.scope.launch {
                 val result = live.actions.write("deleteNote", "note ${live.account.self?.id}", JSONObject(), Site.inbox)
                 app.tell(when (result) { Outcome.DONE -> "Note deleted"; Outcome.FAILED -> "Couldn’t delete the note"; else -> "Not confirmed by Instagram" })
             }
         } }
     } else {
-        SheetRow("Send a message", Icons.Reply) { app.hide(); app.write(who) }
+        SheetRow("Send a message", Icons.Comment) { app.hide(); app.write(who) }
         SheetRow("View profile", Icons.Person) { app.hide(); app.person(who.handle) }
     }
 }

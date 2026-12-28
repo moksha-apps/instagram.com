@@ -9,7 +9,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlin.math.sqrt
@@ -115,25 +115,26 @@ class Recorder(private val context: Context) {
 
 /** Takes the place of the message box while something is recorded, and until it is sent or thrown away. */
 @Composable
-fun VoiceBar(speaker: Speaker, recorder: Recorder, send: () -> Unit) = Row(Modifier.padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+fun VoiceBar(speaker: Speaker, recorder: Recorder, send: () -> Unit) = Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     Tap(Icons.Trash, "Throw the recording away", tint = colors.danger) { speaker.stop(); recorder.drop() }
-    Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(colors.field).height(44.dp), Alignment.CenterStart) {
+    Box(Modifier.weight(1f).clip(Control).background(colors.action).height(44.dp), Alignment.CenterStart) {
         val spoken = recorder.spoken
-        if (spoken != null) SpokenRow(speaker, spoken.url, spoken, colors.strong)
-        else Row(Modifier.padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.size(8.dp).background(colors.danger, CircleShape))
-            Label(length(recorder.ms / 1_000.0), Modifier.padding(start = 8.dp, end = 12.dp).widthIn(min = 32.dp), 14, colors.strong)
-            val ink = colors.action
-            Canvas(Modifier.weight(1f).height(28.dp)) {
+        if (spoken != null) SpokenRow(speaker, spoken.url, spoken, colors.onAction)
+        else Row(Modifier.padding(start = 14.dp, end = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Spacer(Modifier.size(9.dp).background(colors.toastAction, CircleShape))
+            Label(length(recorder.ms / 1_000.0), size = 14, color = colors.onAction, weight = FontWeight.Bold)
+            Label("Recording", size = 14, color = colors.onAction, lines = 1)
+            val ink = colors.onAction
+            Canvas(Modifier.weight(1f).height(26.dp)) {
                 val step = 5.dp.toPx()
                 val seen = recorder.levels.takeLast((size.width / step).toInt())
                 seen.forEachIndexed { at, level ->
                     val high = (size.height * level / 100f).coerceAtLeast(3.dp.toPx())
-                    drawRoundRect(ink, Offset(at * step, (size.height - high) / 2), Size(step * .6f, high), CornerRadius(step))
+                    drawRoundRect(ink.copy(.7f), Offset(at * step, (size.height - high) / 2), Size(step * .5f, high), CornerRadius(step))
                 }
             }
         }
     }
-    if (recorder.on) Tap(Icons.Pause, "Stop recording", tint = colors.strong) { recorder.end() }
-    Tap(Icons.ArrowUp, "Send voice message", tint = colors.action) { recorder.end(); if (recorder.spoken != null) send() }
+    if (recorder.on) Tap(Icons.Pause, "Stop recording", tint = colors.action) { recorder.end() }
+    Tap(Icons.Plane, "Send voice message", tint = colors.action) { recorder.end(); if (recorder.spoken != null) send() }
 }

@@ -90,7 +90,10 @@ private fun Signed(app: App, live: Live) {
     val visits = app.visits
     // Every page that is drawn, also one that is still leaving.
     val pages = visits.stack.takeLast(2) + listOfNotNull(visits.leaving, visits.past)
-    if (pages.any { it.direct } && !checkOwners(app, live)) return
+    // Direct needs both pages to be the reader's. Until then its pages show their bar only, and nothing opens over them.
+    val direct = pages.any { it.direct }
+    val owners = if (direct) rememberOwners(app, live) else remember { Owners() }
+    val known = !direct || owners.matched
     key(live.account.self?.id) {
         WatchAlerts(app, live)
         val keys = androidx.compose.ui.platform.LocalFocusManager.current
@@ -99,7 +102,7 @@ private fun Signed(app: App, live: Live) {
         LaunchedEffect(covered) { if (covered) keys.clearFocus() }
         // Covered, none of it can be seen or reached, and a screen reader does not find it either.
         Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)) {
-        Box(Modifier.fillMaxSize().nestedScroll(app.bars)) { Pages(app, live) }
+        Box(Modifier.fillMaxSize().nestedScroll(app.bars)) { CompositionLocalProvider(LocalOwners provides owners) { Pages(app, live) } }
         val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         if (!visits.top.bare && !visits.top.tall) Spacer(Modifier.fillMaxWidth().height(status).background(colors.page))
         val hidden by remember(visits) { derivedStateOf { visits.sunk() == 1f } }
@@ -122,9 +125,7 @@ private fun Signed(app: App, live: Live) {
                 Word("Reviewed") { live.actions.acknowledge(pending) }
             }
         }
-        MenuHost(app)
-        SheetHost(app)
-        AskHost(app)
+        if (known) { MenuHost(app); SheetHost(app); AskHost(app) }
         }
         if (covered) Box(Modifier.fillMaxSize().background(colors.page).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
     }
