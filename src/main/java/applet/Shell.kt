@@ -8,7 +8,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -194,16 +199,49 @@ private fun Opening() = Column(Modifier.statusBarsPadding()) {
 }
 
 @Composable
-private fun SignIn(app: App) = Column(Modifier.fillMaxSize().systemBarsPadding().padding(top = 48.dp)) {
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 28.dp)) {
-        Icon(Icons.Photo, colors.action, size = 52.dp)
-        Eyebrow("MOKSHA  ·  INSTAGRAM.COM", Modifier.padding(top = 28.dp), colors.danger)
-        Label("Pictures from people,", Modifier.padding(top = 14.dp).semantics { heading() }, 32, colors.strong, FontWeight.Bold, height = 36f)
-        Label("at your own pace.", size = 32, color = colors.action, weight = FontWeight.Bold, height = 36f)
-        Label("You sign in on instagram.com itself. Your password goes only to Instagram and the session stays on this phone.", Modifier.padding(top = 16.dp), 16, colors.text, height = 23f)
+private fun SignIn(app: App) = Column(Modifier.fillMaxSize()) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Welcome()
+        Column(Modifier.padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 28.dp)) {
+            Eyebrow("MOKSHA  ·  INSTAGRAM.COM", color = colors.danger)
+            Label("Pictures from people,", Modifier.padding(top = 14.dp).semantics { heading() }, 32, colors.strong, FontWeight.Bold, height = 36f)
+            Label("at your own pace.", size = 32, color = colors.action, weight = FontWeight.Bold, height = 36f)
+            Label("You sign in on instagram.com itself. Your password goes only to Instagram and the session stays on this phone.", Modifier.padding(top = 16.dp), 16, colors.text, height = 23f)
+        }
     }
     Divider()
-    Box(Modifier.background(colors.card).padding(16.dp)) {
+    Box(Modifier.background(colors.card).navigationBarsPadding().padding(16.dp)) {
         Pill("Sign in on instagram.com", Modifier.fillMaxWidth(), height = 52.dp, wide = true) { app.signIn() }
+    }
+}
+
+// The welcome illustration. A layered, translucent flower on a warm gradient, drawn in Compose so
+// it scales to any width and loads with the screen. It is brand artwork, the same under every theme.
+private val Bloom = listOf(
+    Color(0xFFE2793A), Color(0xFFAF3E2C), Color(0xFF6E2348), Color(0xFF7A1F2B),
+    Color(0xFFE2793A), Color(0xFFAF3E2C), Color(0xFF7A1F2B), Color(0xFF6E2348), Color(0xFFAF3E2C),
+)
+private val Dawn = Color(0xFFF1CEB9)
+private val Dusk = Color(0xFFEA8F61)
+private val Seed = Color(0xFF1C0B1E)
+
+/** The full-bleed flower at the top of the welcome. It reaches under the status bar and the petals
+ * overlap at a low opacity, so where they cross they deepen toward the dark middle. */
+@Composable
+private fun Welcome() {
+    val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Box(Modifier.fillMaxWidth().height(status + 300.dp).background(Brush.verticalGradient(listOf(Dawn, Dusk)))
+        .semantics { contentDescription = "Instagram" }) {
+        Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(300.dp)) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val len = size.width * 0.46f
+            val wide = size.width * 0.17f
+            Bloom.forEachIndexed { i, petal ->
+                rotate(i * 40f, center) {
+                    drawOval(petal.copy(alpha = .72f), Offset(center.x - wide / 2f, center.y - len), Size(wide, len))
+                }
+            }
+            drawCircle(Seed, size.width * 0.085f, center)
+        }
     }
 }
