@@ -100,7 +100,7 @@ private fun Head(app: App, live: Live, post: Post, from: Place) = Row(Modifier.f
         val under = when {
             post.offer != null -> post.offer.label.takeIf { it != "Ad" }.orEmpty()
             post.paid -> "Paid partnership"
-            else -> post.place.ifEmpty { heard?.let { listOf(it.by, it.title).filter(String::isNotEmpty).joinToString(" · ") }.orEmpty() }
+            else -> post.place.ifEmpty { heard?.let { it.line }.orEmpty() }
         }
         val spot = post.placeId.takeIf { it.isNotEmpty() && under == post.place }
         val made = post.ai.isNotEmpty()

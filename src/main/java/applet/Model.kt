@@ -125,7 +125,10 @@ data class Shot(val id: String, val width: Int, val height: Int, val alt: String
 class Offer(val id: String, val title: String, val label: String, val link: String, val action: String)
 
 @Immutable
-class Sound(val id: String, val title: String, val by: String, val cover: String)
+class Sound(val id: String, val title: String, val by: String, val cover: String) {
+    /** The title, then who made it. */
+    val line get() = listOf(title, by).filter(String::isNotEmpty).joinToString(" · ")
+}
 
 private val spaces = Regex("\\s+")
 

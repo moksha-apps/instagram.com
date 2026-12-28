@@ -12,14 +12,14 @@ import org.json.JSONObject
 
 /** Everything else that can be done with a post. */
 @Composable
-fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place) {
+fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place, reel: Boolean = false) {
     val mark = live.feeds.mark(post)
     val who = post.author
     val own = who.id == live.account.self?.id
     val bond = live.feeds.bond(who)
     val copy = { app.hide(); app.copy(Site.address(Site.post(post.code))) }
     val away = post.offer != null || post.suggested
-    if (!own && !away) Row(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
+    if (!own && !away && !reel) Row(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
         Button(if (mark.saved) "Saved" else "Save", Modifier.weight(1f), Kind.LINE, if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, wide = true) { app.hide(); app.save(post, from) }
         Button("Copy link", Modifier.weight(1f), Kind.LINE, Icons.Link, wide = true, action = copy)
     }
@@ -42,11 +42,12 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place) {
         }
         if (bond.following || bond.requested) SheetRow(if (bond.requested) "Cancel request" else "Unfollow ${who.handle}", Icons.PersonOff) { app.unfollow(live, who, bond) }
     }
+    if (reel && !own && !away) SheetRow("Copy link", Icons.Link, action = copy)
     SheetRow("Add to collection", Icons.Folder) { app.collect(post, from) }
     if (post.offer == null && post.likers.isEmpty() && !app.hideCounts(post) && mark.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.likers(post) }
     if (app.visits.top.key != "post:${post.code}" && post.offer == null) SheetRow("Go to post", Icons.Photo) { app.hide(); app.post(post) }
     if (!own && post.offer == null && !who.locked) SheetRow("Embed", Icons.Code) { app.show { EmbedSheet(app, post) } }
-    if (!own) SheetRow(if (post.offer != null) "Report ad" else "Report", Icons.Flag, colors.danger, note = "Opens the original page") { app.reveal(Site.post(post.code), "Report") }
+    if (!own) SheetRow(if (post.offer != null) "Report ad" else "Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(Site.post(post.code), "Report") }
     if (own) SheetRow("Delete", Icons.Trash, colors.danger) {
         app.ask("Delete this ${if (post.film) "reel" else "post"}?", "You can restore it from Recently deleted on Instagram for 30 days.", "Delete") { live.actions.scope.launch { app.delete(live, post) } }
     }

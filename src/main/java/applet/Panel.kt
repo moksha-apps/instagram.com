@@ -85,7 +85,7 @@ class Panel : NestedScrollConnection {
 
 /** [foot] stays at the bottom of the screen, above the keyboard, wherever the panel is. */
 @Composable
-fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composable () -> Unit = {}, end: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     val scope = rememberCoroutineScope()
     panel.scope = scope
     panel.leave = { app.back() }
@@ -103,7 +103,7 @@ fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composab
             .clip(SheetShape).background(colors.card).pointerInput(Unit) { detectTapGestures { } }.nestedScroll(panel).semantics { paneTitle = title }) {
             Column(Modifier.fillMaxWidth().draggable(rememberDraggableState { panel.move(it) }, Orientation.Vertical, onDragStopped = { panel.settle(it) })) {
                 Grip()
-                SheetTitle(title)
+                Box { SheetTitle(title); Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) { end() } }
             }
             content()
         }

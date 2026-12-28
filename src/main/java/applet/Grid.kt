@@ -7,19 +7,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -27,25 +25,12 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** One line of a grid: up to three tiles, or a tall tile beside four small ones. [tall] is its side, or -1 without one. */
+/** One line of a grid. */
 @Immutable
-class Block(val key: String, val tiles: List<Entry>, val tall: Int)
+private class Block(val key: String, val tiles: List<Entry>)
 
 /** Lines are cut from the start, so the ones already on screen stay the same while more arrive. */
-fun blocks(rows: List<Entry>): List<Block> {
-    val posts = rows.filter { it.post?.cover != null }
-    val lines = ArrayList<Block>()
-    var at = 0
-    var side = 1
-    while (at < posts.size) {
-        val tall = posts[at].post!!.tall && at + 5 <= posts.size
-        val tiles = posts.subList(at, minOf(at + if (tall) 5 else 3, posts.size)).toList()
-        lines += Block(tiles[0].key, tiles, if (tall) side else -1)
-        if (tall) side = 1 - side
-        at += tiles.size
-    }
-    return lines
-}
+private fun blocks(rows: List<Entry>): List<Block> = rows.filter { it.post?.cover != null }.chunked(3).map { Block(it[0].key, it) }
 
 /** Posts as pictures, three to a line. [films] opens a video among the other videos of the list instead of among its posts. */
 @Composable
@@ -89,7 +74,7 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
         if (filtered && lines.isEmpty()) item("empty-filter") {
             Label(if (reelsOnly) "No reels in these results." else "No matching posts loaded.", Modifier.padding(16.dp), 15, colors.quiet)
         }
-        items(lines, { it.key }, { if (it.tall < 0) "line" else "block" }) { line -> Line(app, live, line, width, ratio, pins, open) }
+        items(lines, { it.key }, { "line" }) { line -> Line(app, live, line, width, ratio, pins, open) }
         if (filtered) loadMatches(live, listing, place) else foot(live, listing, place)
     }
 }
@@ -104,20 +89,8 @@ private val Gap = 2.dp
 
 @Composable
 private fun Line(app: App, live: Live, line: Block, width: Int, ratio: Float, pins: Boolean, open: (Post) -> Unit) = Row(Modifier.fillMaxWidth().padding(bottom = Gap), Arrangement.spacedBy(Gap)) {
-    if (line.tall < 0) {
-        for (tile in line.tiles) tile.post?.let { Tile(app, live, it, width, Modifier.weight(1f).aspectRatio(ratio), pins, open) }
-        repeat(3 - line.tiles.size) { Spacer(Modifier.weight(1f)) }
-        return@Row
-    }
-    // The tall tile covers two small ones and the gap between them.
-    val small = @Composable {
-        for (column in 0..1) Column(Modifier.weight(1f), Arrangement.spacedBy(Gap)) {
-            for (row in 0..1) line.tiles[1 + column + row * 2].post?.let { Tile(app, live, it, width, Modifier.fillMaxWidth().aspectRatio(ratio), pins, open) }
-        }
-    }
-    val side: Dp = (LocalConfiguration.current.screenWidthDp.dp - Gap * 2) / 3
-    val tall = @Composable { line.tiles[0].post?.let { Tile(app, live, it, width * 2, Modifier.weight(1f).height(side / ratio * 2 + Gap), pins, open) } }
-    if (line.tall == 0) { tall(); small() } else { small(); tall() }
+    for (tile in line.tiles) tile.post?.let { Tile(app, live, it, width, Modifier.weight(1f).aspectRatio(ratio), pins, open) }
+    repeat(3 - line.tiles.size) { Spacer(Modifier.weight(1f)) }
 }
 
 @Composable
@@ -126,6 +99,7 @@ private fun Tile(app: App, live: Live, post: Post, width: Int, modifier: Modifie
     val hidden = app.hideCounts(post)
     val alt = remember(cover.alt, hidden) { mediaDescription(cover.alt, hidden) }
     val label = remember(post, alt) { (if (post.moving) "Video" else if (post.shots.size > 1) "Album" else "Photo") + " by " + post.author.handle + if (alt.isNotEmpty()) ". " + alt else "" }
+    val source = remember { MutableInteractionSource() }
     val preview = {
         app.show {
             SheetTitle(post.author.handle)
@@ -136,15 +110,12 @@ private fun Tile(app: App, live: Live, post: Post, width: Int, modifier: Modifie
             SheetRow("Post options", Icons.Dots) { app.options(post, Site.post(post.code)) }
         }
     }
-    Box(modifier.combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = "Preview post", onLongClick = preview) { open(post) }
+    Box(modifier.origin(app, "shot:${cover.id}").combinedClickable(source, LocalIndication.current, role = Role.Button, onLongClickLabel = "Preview post", onLongClick = preview) { open(post) }
         .clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { open(post); true }; onLongClick("Preview post") { preview(); true } }) {
         Picture(cover.url(width), width, Modifier.fillMaxSize())
         val mark = when { pins && post.pinned -> Icons.Pin; post.moving -> Icons.Reels; post.shots.size > 1 -> Icons.Album; else -> null }
-        if (mark != null) Icon(mark, Color.White, Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color.Black.copy(.45f), CircleShape).padding(4.dp), 15.dp)
-        if (post.film && post.plays > 0 && !hidden) Row(Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color.Black.copy(.55f), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Play, Color.White, size = 11.dp)
-            Label(short(post.plays), Modifier.padding(start = 4.dp), 12, Color.White, FontWeight.Medium, 1)
-        }
+        if (mark != null) Icon(mark, OnPlate, Modifier.align(Alignment.TopEnd).padding(6.dp).background(Plate, RoundedCornerShape(2.dp)).padding(4.dp), 14.dp)
+        if (post.film && post.plays > 0 && !hidden) Plated(short(post.plays), Modifier.align(Alignment.BottomStart).padding(6.dp))
     }
 }
 

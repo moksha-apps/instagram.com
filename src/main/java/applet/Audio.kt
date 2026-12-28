@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +44,11 @@ class SoundScreen(private val seed: Sound) : Screen {
                 } else Mosaic(app, live, listing, scroll, place, PaddingValues(top = top, bottom = bottom), "Audio", .5625f, films = true) { item("about") { Head(app, live, about) } }
             }
             Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Audio") {
-                Tap(Icons.Bookmark, "Saved audio") { app.open(SavedAudioScreen()) }
+                val saved = kept ?: (about?.optBoolean("saved") == true)
+                if (about != null) Tap(if (saved) Icons.BookmarkFill else Icons.Bookmark, if (saved) "Remove from saved audio" else "Save audio", tint = if (saved) colors.action else colors.text) {
+                    save(app, live, !saved, about.optString("title").ifEmpty { seed.title }, about.optString("by").ifEmpty { seed.by })
+                }
+                Tap(Icons.Share, "Share audio") { app.send(place) }
             } }
         }
     }
@@ -57,21 +60,20 @@ class SoundScreen(private val seed: Sound) : Screen {
         val by = said("by", seed.by)
         val handle = said("handle", "")
         val file = said("u", "")
-        val saved = kept ?: (about?.optBoolean("saved") == true)
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Picture(said("cover", seed.cover), 264, Modifier.size(88.dp), RoundedCornerShape(12.dp))
-                Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                    Label(title, Modifier.semantics { heading() }, 20, colors.strong, FontWeight.Bold, 2, height = 26f)
-                    if (by.isNotEmpty()) Label(by, if (Site.isName(handle)) Modifier.clickable(onClickLabel = "Open profile", role = Role.Button) { app.person(handle) }.padding(vertical = 2.dp) else Modifier.padding(vertical = 2.dp), 15, colors.text, lines = 1)
+                Picture(said("cover", seed.cover), 300, Modifier.size(100.dp), Control)
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Label(title, Modifier.semantics { heading() }, 18, colors.strong, FontWeight.Bold, 2)
+                    if (by.isNotEmpty()) Label(by, if (Site.isName(handle)) Modifier.clickable(onClickLabel = "Open profile", role = Role.Button) { app.person(handle) }.padding(vertical = 2.dp) else Modifier.padding(vertical = 2.dp), 14, colors.quiet, lines = 1)
                     val count = said("count", "")
                     if (count.isNotEmpty()) Label(count, size = 13, color = colors.quiet, lines = 1)
+                    if (file.isNotEmpty()) {
+                        val on = app.speaker.id == key && app.speaker.playing
+                        val failed = app.speaker.failed && app.speaker.id == key
+                        Button(if (failed) AGAIN else if (on) "Pause" else "Play", Modifier.padding(top = 8.dp), Kind.LINE, if (failed) Icons.Reload else if (on) Icons.Pause else Icons.Play, small = true) { app.speaker.press(key, file) }
+                    }
                 }
-            }
-            if (about != null) Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
-                val on = app.speaker.id == key && app.speaker.playing
-                if (file.isNotEmpty()) Button(if (app.speaker.failed && app.speaker.id == key) "Try again" else if (on) "Pause" else "Listen", Modifier.weight(1f), kind = Kind.LINE, wide = true) { app.speaker.press(key, file) }
-                Button(if (saved) "Saved" else "Save audio", Modifier.weight(1f), kind = if (saved) Kind.LINE else Kind.WINE, wide = true) { save(app, live, !saved, title, by) }
             }
         }
     }

@@ -235,6 +235,15 @@ fun Field(text: TextFieldState, name: String, modifier: Modifier = Modifier, hin
     }
 }
 
+/** Where a comment or a message is written. It grows with the words, up to [lines]. */
+@Composable
+fun WriteField(text: TextFieldState, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, lines: Int = 5, enabled: Boolean = true, action: ImeAction = ImeAction.Default, send: () -> Unit = {}) {
+    var focused by remember { mutableStateOf(false) }
+    Box(modifier.outlined(focused, false, if (colors.dark) colors.field else colors.page).heightIn(min = 44.dp).padding(horizontal = 13.dp, vertical = 10.dp), Alignment.CenterStart) {
+        Typing(text, hint, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }, lines, action, focus, enabled, send = send)
+    }
+}
+
 /** Where words are searched for, with a way to empty it. */
 @Composable
 fun SearchField(text: TextFieldState, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, action: ImeAction = ImeAction.Search, send: () -> Unit = {}) {

@@ -18,7 +18,7 @@ internal fun eventType(name: String): EventType {
 }
 
 internal enum class CommentOrder(val label: String) {
-    PERSONAL("For you"), RECENT("Most recent"), VERIFIED("Verified first"), FOLLOWING("Following first")
+    PERSONAL("For you"), RECENT("Most recent"), VERIFIED("Meta Verified"), FOLLOWING("People you follow")
 }
 
 internal fun withinEditWindow(sent: Long, now: Long) =

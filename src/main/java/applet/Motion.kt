@@ -56,6 +56,9 @@ object Motion {
     }
 
     fun swap(): ContentTransform = ContentTransform(fadeIn(quick()), fadeOut(quick()), sizeTransform = SizeTransform(false))
+    /** Something small that appears in its place, and goes from it. */
+    val show: EnterTransition = fadeIn(quick()) + scaleIn(quick(), .9f)
+    val hide: ExitTransition = fadeOut(tween(PRESS)) + scaleOut(tween(PRESS), .94f)
     val open: EnterTransition = expandVertically(quick()) + fadeIn(quick())
     val shut: ExitTransition = shrinkVertically(quick()) + fadeOut(tween(PRESS))
 }

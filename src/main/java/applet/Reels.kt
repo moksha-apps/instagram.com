@@ -1,5 +1,9 @@
 package applet
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -7,12 +11,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -99,7 +100,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         filler.Fill(live, pager) { films.getOrNull(pager.currentPage) }
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         CompositionLocalProvider(LocalOverscrollFactory provides null) {
-            Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = bottom)) {
+            Box(Modifier.fillMaxSize().background(colors.night.page).padding(bottom = bottom)) {
                 if (films.isEmpty()) {
                     val late = late(listing)
                     if (friends && listing.known && !listing.loading) Night {
@@ -111,55 +112,67 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                     else if (listing.problem.isNotEmpty() || late.value || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(from) } } }
                     else Night { Ring(Modifier.align(Alignment.Center), 32.dp) }
                 } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films[it].id },
-                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], from, width, speed, linked[films[page].id]) { pager.settledPage == page } }
+                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], from, width, speed, linked[films[page].id], { app.show { Options(app, live, films[page]) } }) { pager.settledPage == page } }
                 if (friends && films.isNotEmpty() && pager.settledPage == films.lastIndex && listing.more) {
                     Button(if (listing.loading) "Loading…" else "Load more", Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = BarHeight + 10.dp), enabled = !listing.loading, small = true) {
                         live.actions.more(listing, from)
                     }
                 }
-                Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.66f), Color.Black.copy(.5f), Color.Transparent))).statusBarsPadding().padding(bottom = 16.dp).height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!root) Tap(Icons.Back, "Back", tint = Color.White) { app.back() }
-                    if (root) Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                Night { Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Shade.copy(.7f), Shade.copy(.45f), Color.Transparent))).statusBarsPadding().padding(bottom = 24.dp).height(BarHeight).padding(start = if (root) 8.dp else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (root) {
                         for ((name, filter) in listOf("Reels" to false, "Friends" to true)) {
-                            Label(name, Modifier.clickable(role = Role.Tab) { friends = filter }
-                                .semantics { selected = friends == filter }.padding(horizontal = 9.dp, vertical = 12.dp),
-                                18, Color.White.copy(alpha = if (friends == filter) 1f else .72f), FontWeight.Bold, 1)
+                            val ink by animateColorAsState(if (friends == filter) OnPlate else OnPlate.copy(.7f), Motion.quick(), label = name)
+                            Label(name, Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { friends = filter }
+                                .semantics { selected = friends == filter }.padding(horizontal = 8.dp, vertical = 12.dp), 18, ink, FontWeight.Bold, 1)
                         }
-                    } else Label(title, Modifier.padding(start = 8.dp).weight(1f).semantics { heading() }, 20, Color.White, FontWeight.Bold, 1)
-                    Tap(Icons.Clock, "Playback speed and quality, ${speed}×", tint = Color.White) {
-                        app.show {
-                            SheetTitle("Playback speed")
-                            for (rate in listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f)) ChoiceRow("${rate}×", speed == rate) {
-                                speed = rate
-                                if (app.playback.owner === pager)
-                                    app.playback.slot(app.playback.current)?.player?.setPlaybackSpeed(rate)
-                                app.hide()
-                            }
-                            SheetTitle("Reel quality")
-                            Label("For this account on this phone, when Instagram offers multiple sizes.", Modifier.padding(horizontal = 16.dp), 14, colors.quiet)
-                            for (rate in Quality.entries) ChoiceRow(rate.label, quality == rate) {
-                                if (quality != rate) {
-                                    if (app.playback.owner === pager) app.playback.stop()
-                                    app.mediaSettings.choose(rate = rate)
-                                }
-                                app.hide()
-                            }
-                        }
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        Tap(Icons.Back, "Back") { app.back() }
+                        Label(title, Modifier.padding(start = 4.dp).weight(1f).semantics { heading() }, 18, OnPlate, FontWeight.Bold, 1)
                     }
-                    Tap(Icons.Create, "Create a reel", tint = Color.White) { app.make(Make.REEL) }
-                    Tap(if (app.playback.muted) Icons.SoundOff else Icons.SoundOn, if (app.playback.muted) "Turn sound on" else "Turn sound off", tint = Color.White) { app.playback.sound() }
-                }
+                    Tap(if (app.playback.muted) Icons.SoundOff else Icons.SoundOn, if (app.playback.muted) "Turn sound on" else "Turn sound off") { app.playback.sound() }
+                    Tap(Icons.Camera, "New reel") { app.make(Make.REEL) }
+                } }
             }
         }
     }
+
+    /** What changes how the reel plays, then what every post offers. */
+    @Composable
+    private fun ColumnScope.Options(app: App, live: Live, post: Post) {
+        SheetRow("Speed", Icons.Speed, value = pace(speed)) { app.show {
+            SheetTitle("Speed")
+            for (rate in listOf(.5f, 1f, 1.5f, 2f)) ChoiceRow(pace(rate), speed == rate) {
+                speed = rate
+                if (app.playback.owner === pager) app.playback.slot(app.playback.current)?.player?.setPlaybackSpeed(rate)
+                app.hide()
+            }
+        } }
+        SheetRow("Quality", Icons.Stats, value = app.mediaSettings.quality.label) { app.show {
+            SheetTitle("Quality")
+            for (rate in Quality.entries) ChoiceRow(rate.label, app.mediaSettings.quality == rate) {
+                if (app.mediaSettings.quality != rate) {
+                    if (app.playback.owner === pager) app.playback.stop()
+                    app.mediaSettings.choose(rate = rate)
+                }
+                app.hide()
+            }
+        } }
+        PostSheet(app, live, live.feeds.now(post), from, reel = true)
+    }
 }
+
+private fun pace(rate: Float) = "${if (rate % 1f == 0f) rate.toInt().toString() else rate.toString()}x"
+
+/** What darkens a film under words and buttons. */
+private val Shade = Color(0xff22100c)
 
 /** Draws [content] with the dark colours, for what lies on a film. */
 @Composable
 fun Night(content: @Composable () -> Unit) = Themed(colors.night, content)
 
 @Composable
-private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, speed: Float, context: String?, settled: () -> Boolean) {
+private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, speed: Float, context: String?, options: () -> Unit, settled: () -> Boolean) {
     val post = live.feeds.now(read)
     val playback = app.playback
     val shot = post.shots[0]
@@ -196,13 +209,20 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
             Burst(burst)
         }
         if (active && slot?.waiting == true && !playback.paused) Night { Late { Ring(Modifier.align(Alignment.Center), 36.dp) } }
-        if (active && playback.paused || !active && !app.autoplay) Icon(Icons.Play, Color.White, Modifier.align(Alignment.Center).background(Color.Black.copy(.5f), CircleShape).padding(20.dp), 36.dp)
-        if (active && slot?.failed == true) Button("Try again", Modifier.align(Alignment.Center), small = true) { toggle() }
-        Night {
+        val failed = active && slot?.failed == true
+        AnimatedVisibility(!failed && (active && playback.paused || !active && !app.autoplay), Modifier.align(Alignment.Center), Motion.show, Motion.hide) { PlayTile(size = 76.dp) }
+        if (failed) Night { Column(Modifier.fillMaxSize().background(colors.page).padding(horizontal = 32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+            Icon(Icons.Warn, colors.strong, size = 40.dp)
+            Label("This reel won’t play", Modifier.padding(top = 14.dp), 21, colors.strong, FontWeight.Bold, align = TextAlign.Center)
+            Label("Check your connection, or go to the next one.", Modifier.padding(top = 10.dp, bottom = 20.dp), 15, colors.soft, align = TextAlign.Center)
+            Button(AGAIN, kind = Kind.GOLD) { toggle() }
+        } }
+        else Night {
             // The shade is as high as what stands on it, so words and buttons stay readable on any picture.
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(if (low) Brush.verticalGradient(.45f to Color.Transparent, 1f to Color.Black.copy(.72f))
-                else Brush.verticalGradient(0f to Color.Transparent, .16f to Color.Black.copy(.42f), .5f to Color.Black.copy(.55f), 1f to Color.Black.copy(.72f))).padding(top = if (low) 4.dp else 48.dp, bottom = if (low) 12.dp else 20.dp), verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(if (low) Brush.verticalGradient(.45f to Color.Transparent, 1f to Shade.copy(.84f))
+                else Brush.verticalGradient(0f to Color.Transparent, .16f to Shade.copy(.34f), .5f to Shade.copy(.6f), 1f to Shade.copy(.84f))).padding(top = if (low) 4.dp else 48.dp, bottom = if (low) 12.dp else 18.dp), verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f).padding(start = 16.dp, bottom = 4.dp)) {
+                    if (context != null && !low) Label(context, Modifier.padding(bottom = 6.dp), 14, colors.text, lines = 1)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Avatar(post.author.avatar, 36.dp, Modifier.clickable(onClickLabel = "Open profile") { app.person(post.author.handle) })
                         Named(post.author, Modifier.padding(horizontal = 10.dp).weight(1f, false).clickable { app.person(post.author.handle) }, 15.5f)
@@ -210,27 +230,29 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
                         // Following says nothing new here, so the button is there only while it can be used.
                         var asked by remember(post.id) { mutableStateOf(false) }
                         if (bond.known && !bond.following && !bond.requested) asked = true
-                        if (asked) FollowButton(app, live, post.author)
+                        if (asked) FollowButton(app, live, post.author, plain = true)
                     }
                     if (post.caption.isNotEmpty()) Linked(version.words() ?: remember(post.caption, open) { Words.of(if (open) post.caption else post.caption.replace(gaps, " ")) }, 15, 21f, Modifier.padding(top = 6.dp).then(if (open) Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()) else Modifier)
                         .clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (open) "Show less" else "Read more") { open = !open }, if (open) Int.MAX_VALUE else 2) { app.postLink(it, post, from) }
                     if (post.foreign && !low) Translate(version) { live.actions.translate(post, from) }
-                    if (context != null && !low) Label(context, Modifier.padding(top = 4.dp), 13, colors.text, lines = 1)
                     val under = listOfNotNull("Paid partnership".takeIf { post.paid }, post.place.ifEmpty { null }, post.ai.ifEmpty { null })
                     if (under.isNotEmpty()) Label(under.joinToString(" · "), Modifier.padding(top = 4.dp), 13, colors.text, lines = 1)
                     post.sound?.let { Row(Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "See reels with this audio", role = Role.Button) { app.sound(it) }.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Music, Color.White, size = 13.dp)
-                        Label(listOf(it.by, it.title).filter(String::isNotEmpty).joinToString(" · ").ifEmpty { "Original audio" }, Modifier.padding(start = 6.dp), 13, colors.text, lines = 1)
+                        Icon(Icons.Music, colors.text, size = 14.dp)
+                        Label(it.line.ifEmpty { "Original audio" }, Modifier.padding(start = 8.dp), 14, colors.text, lines = 1)
                     } }
                 }
-                Column(Modifier.width(60.dp), Arrangement.spacedBy(if (low) 0.dp else 2.dp), Alignment.CenterHorizontally) {
-                    val count = { value: Long -> if (value > 0 && !low) short(value) else "" }
-                    Side(if (mark.liked) Icons.HeartFill else Icons.Heart, if (mark.liked) "Unlike" else "Like", count(visibleCount(mark.likes, hidden)), if (mark.liked) colors.like else Color.White) { live.actions.like(post, from) }
-                    if (!post.noComments) Side(Icons.Comment, "Comments", count(mark.comments)) { app.comments(post) }
-                    Side(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", count(visibleCount(mark.reposts, hidden)), if (mark.reposted) colors.action else Color.White) { live.actions.repost(post, from) }
-                    if (!post.noShare) Side(Icons.Plane, "Share", count(visibleCount(post.shares, hidden))) { app.share(post) }
-                    Side(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", "", if (mark.saved) colors.action else Color.White, { app.collect(post, from) }) { app.save(post, from) }
-                    Side(Icons.Dots, "Reel options", "") { app.options(post, from) }
+                Column(Modifier.width(64.dp).padding(end = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val count = { value: Long, name: String -> if (low) "" else if (value > 0) short(value) else name }
+                    Side(if (mark.liked) Icons.HeartFill else Icons.Heart, if (mark.liked) "Unlike" else "Like", count(visibleCount(mark.likes, hidden), "Like"), mark.liked) { live.actions.like(post, from) }
+                    if (!post.noComments) Side(Icons.Comment, "Comments", count(mark.comments, "Comment")) { app.comments(post, over = true) }
+                    Side(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", count(visibleCount(mark.reposts, hidden), "Repost"), mark.reposted) { app.repost(live, post, from) }
+                    if (!post.noShare) Side(Icons.Plane, "Share", count(0, "Share")) { app.share(post) }
+                    Side(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", count(0, if (mark.saved) "Saved" else "Save"), mark.saved, { app.collect(post, from) }) { app.save(post, from) }
+                    Side(Icons.Dots, "Reel options", count(0, "More"), action = options)
+                    post.sound?.takeIf { it.cover.isNotEmpty() && !low }?.let { sound ->
+                        Picture(sound.cover, 126, Modifier.padding(top = 6.dp).size(42.dp).clickable(onClickLabel = "See reels with this audio") { app.sound(sound) }, Control)
+                    }
                 }
             }
             if (active) Line(playback, shot.id, Modifier.align(Alignment.BottomCenter))
@@ -249,12 +271,20 @@ fun Late(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Side(glyph: Glyph, name: String, count: String, tint: Color = Color.White, held: (() -> Unit)? = null, action: () -> Unit) =
-    Column(Modifier.width(56.dp).heightIn(min = if (LocalConfiguration.current.screenHeightDp < 480) 42.dp else 52.dp).combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = held?.let { COLLECT }, onLongClick = held, onClick = action)
-        .semantics(mergeDescendants = true) { contentDescription = if (count.isEmpty()) name else "$name, $count" }, Arrangement.Center, Alignment.CenterHorizontally) {
-        Icon(glyph, tint, size = 28.dp)
-        if (count.isNotEmpty()) Label(count, Modifier.padding(top = 3.dp).clearAndSetSemantics { }, 12, Color.White, FontWeight.Bold, 1, TextAlign.Center)
+private fun Side(glyph: Glyph, name: String, count: String, on: Boolean = false, held: (() -> Unit)? = null, action: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val ink by animateColorAsState(if (on) colors.action else OnPlate, Motion.quick(), label = name)
+    val size = remember { Animatable(1f) }
+    var was by remember { mutableStateOf(on) }
+    LaunchedEffect(on) { if (on != was) { was = on; if (on) { size.snapTo(.7f); size.animateTo(1f, Motion.pop()) } } }
+    Column(Modifier.width(60.dp).heightIn(min = if (count.isEmpty()) 42.dp else 58.dp).combinedClickable(source, null, role = Role.Button, onLongClickLabel = held?.let { COLLECT }, onLongClick = held, onClick = action)
+        .semantics(mergeDescendants = true) { contentDescription = if (count.isEmpty() || !count[0].isDigit()) name else "$name, $count" }, Arrangement.Center, Alignment.CenterHorizontally) {
+        Icon(glyph, ink, Modifier.give(source, .14f).graphicsLayer { scaleX = size.value; scaleY = size.value }, 26.dp)
+        if (count.isNotEmpty()) AnimatedContent(count, Modifier.padding(top = 4.dp).clearAndSetSemantics { }, transitionSpec = { Motion.roll(on) }, label = "count") { Label(it, size = 12.5f, color = ink, weight = FontWeight.Bold, lines = 1) }
     }
+}
+
+private val Peach = Color(0xffecc6a0)
 
 /** How far the film is. A drag along it looks for another moment. */
 @Composable
@@ -266,8 +296,8 @@ fun Line(playback: Playback, id: String, modifier: Modifier) {
         detectHorizontalDragGestures(onDragStart = { drag = true; playback.hold(true); at = (it.x / size.width).coerceIn(0f, 1f) },
             onDragEnd = { playback.seek(id, at); playback.hold(false); drag = false }, onDragCancel = { playback.hold(false); drag = false }) { change, _ -> at = (change.position.x / size.width).coerceIn(0f, 1f) }
     }.semantics { progressBarRangeInfo = ProgressBarRangeInfo(playback.progress(id), 0f..1f); setProgress { playback.seek(id, it); true } }.drawBehind {
-        val thick = (if (drag) 5 else 2).dp.toPx()
-        drawRect(Color.White.copy(.3f), Offset(0f, size.height - thick), size.copy(height = thick))
-        drawRect(Color.White, Offset(0f, size.height - thick), size.copy(width = size.width * at, height = thick))
+        val thick = (if (drag) 6 else 3).dp.toPx()
+        drawRect(OnPlate.copy(.3f), Offset(0f, size.height - thick), size.copy(height = thick))
+        drawRect(Peach, Offset(0f, size.height - thick), size.copy(width = size.width * at, height = thick))
     })
 }
