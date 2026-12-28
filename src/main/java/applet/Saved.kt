@@ -212,7 +212,7 @@ class ShelvesScreen(private val handle: String) : Screen {
     }
 
     @Composable
-    private fun Bones(side: Dp) = Pulse(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { fill ->
+    private fun Bones(side: Dp) = Placeholders(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { fill ->
         repeat(3) {
             Row(Modifier.padding(bottom = 16.dp), Arrangement.spacedBy(16.dp)) {
                 repeat(2) { Column { Spacer(Modifier.size(side).background(fill, RoundedCornerShape(12.dp))); Spacer(Modifier.padding(top = 10.dp).size(96.dp, 14.dp).background(fill, CircleShape)) } }

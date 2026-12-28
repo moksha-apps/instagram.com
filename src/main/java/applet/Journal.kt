@@ -9,7 +9,7 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 /** A name for what is stored for one account, which does not say whose it is. */
-fun ownerKey(owner: String) = MessageDigest.getInstance("SHA-256").digest(owner.toByteArray()).joinToString("") { "%02x".format(it) }
+fun ownerKey(owner: String) = MessageDigest.getInstance("SHA-256").digest(owner.toByteArray()).toHexString()
 
 /** What the website was asked to do and has not been cleared yet, by account. It holds identifiers only: no text and no names. */
 class Journal(private val session: Session, private val profile: String?) {

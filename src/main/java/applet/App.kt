@@ -8,6 +8,7 @@ import android.content.Intent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.Session
@@ -66,16 +67,16 @@ class Live(app: App, val session: Session, scope: CoroutineScope, floor: android
 @Stable
 class App(val context: Activity, val appearance: Appearance, val scope: CoroutineScope) {
     val accounts = Accounts(context.getSharedPreferences("accounts", Context.MODE_PRIVATE))
-    val net = Net(context)
-    internal val alerts = Alerts(context, accounts.current)
-    internal val library = Library(context, accounts.current)
-    internal val mediaSettings = MediaSettings(context, accounts.current)
+    val net by lazy(LazyThreadSafetyMode.NONE) { Net(context) }
+    internal val alerts by lazy(LazyThreadSafetyMode.NONE) { Alerts(context, accounts.current) }
+    internal val library by lazy(LazyThreadSafetyMode.NONE) { Library(context, accounts.current) }
+    internal val mediaSettings by lazy(LazyThreadSafetyMode.NONE) { MediaSettings(context, accounts.current) }
     val autoplay get() = mediaSettings.autoplay.allows(net.wifi)
-    val images = Images(context.applicationContext, scope, net)
-    val visits = Visits(scope)
-    val bars = Bars()
-    val playback = Playback(context.applicationContext, scope)
-    val speaker = Speaker(playback)
+    val images by lazy(LazyThreadSafetyMode.NONE) { Images(context.applicationContext, scope, net) }
+    val visits by lazy(LazyThreadSafetyMode.NONE) { Visits(scope) }
+    val bars by lazy(LazyThreadSafetyMode.NONE) { Bars() }
+    val playback by lazy(LazyThreadSafetyMode.NONE) { Playback(context.applicationContext, scope) }
+    val speaker by lazy(LazyThreadSafetyMode.NONE) { Speaker(playback) }
     val outbox = Outbox(this)
     lateinit var picker: Picker
     var incoming by mutableStateOf<String?>(null)
@@ -115,9 +116,14 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun begin(session: Session, floor: android.widget.FrameLayout): Live {
         val live = Live(this, session, scope, floor)
         this.live = live
+        // These observations wait for proof in Feeds. Both can receive their first
+        // batch before Home composes, even if the other list has not arrived.
+        live.feeds.follow(Site.home.list)
+        live.feeds.follow("tray")
         live.account.start()
         live.web.start()
-        scope.launch { snapshotFlow { visits.top.place }.filterNotNull().filter { !it.desk }.collect { live.web.want(it) } }
+        val navigation = visits
+        scope.launch { snapshotFlow { navigation.top.place }.filterNotNull().filter { !it.desk }.collect { live.web.want(it) } }
         scope.launch { snapshotFlow { sheet != null || question != null || visits.top.run { clear && rises } }.collect(playback::veil) }
         // Once for each person proven here, as that person. Another account can be proven without a sign-in between, and ends the work for the last.
         scope.launch {
@@ -277,7 +283,9 @@ enum class Tab(val label: String, val line: Glyph, val fill: Glyph, val place: P
 class Visits(private val scope: CoroutineScope) {
     var tab by mutableStateOf(Tab.HOME)
         private set
-    private val stacks = Tab.entries.associateWith { tab -> mutableStateListOf<Screen>().apply { tab.make?.let { add(it()) } } }
+    // A tab owns its scrolling, text and pager state only after the reader visits it.
+    private fun start(tab: Tab) = mutableStateListOf<Screen>().apply { tab.make?.let { add(it()) } }
+    private val stacks = mutableStateMapOf<Tab, SnapshotStateList<Screen>>(Tab.HOME to start(Tab.HOME))
     val stack get() = stacks.getValue(tab)
     val top get() = stack.last()
     /** The page sliding away after Back. */
@@ -333,6 +341,7 @@ class Visits(private val scope: CoroutineScope) {
         motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             cover.snapTo(1f)
             fade.snapTo(0f)
+            stacks.getOrPut(next) { start(next) }
             tab = next
             fade.animateTo(1f, androidx.compose.animation.core.tween(100))
         }
@@ -342,7 +351,8 @@ class Visits(private val scope: CoroutineScope) {
         motion?.cancel()
         leaving = null
         tab = Tab.HOME
-        for ((tab, stack) in stacks) { stack.clear(); tab.make?.let { stack.add(it()) } }
+        stacks.clear()
+        stacks[Tab.HOME] = start(Tab.HOME)
         scope.launch { cover.snapTo(1f); fade.snapTo(1f) }
     }
 }

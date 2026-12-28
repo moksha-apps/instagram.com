@@ -21,6 +21,8 @@ import computer.nirvana.moksha.client.SessionSignal
 import computer.nirvana.moksha.runtime.DebugControls
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
+import androidx.core.view.doOnPreDraw
+import androidx.core.view.isVisible
 
 /** Draws the applet, opens its session and passes on what happens to the website and the account. */
 class MainActivity : ComponentActivity() {
@@ -47,23 +49,15 @@ class MainActivity : ComponentActivity() {
         // The desktop page lies under everything, where it is laid out and never seen.
         val floor = FrameLayout(this)
         setContentView(FrameLayout(this).apply { addView(floor); addView(root) })
-        val screen = ComposeView(this).apply {
-            // Opening the session moves this view. Its pages must survive that.
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent {
-                val palette = appearance.palette()
-                val dark = app.visits.run { top.dark || top.clear && stack.getOrNull(stack.lastIndex - 1)?.dark == true } && app.live?.account?.phase == Phase.READY && !app.away
-                // Its own opaque background is the only one the graphics chip has to paint.
-                SideEffect { setBackgroundColor(palette.page.argb()) }
-                LaunchedEffect(palette, dark) { paint(palette, dark) }
-                val phone = LocalDensity.current
-                val scaled = Density(phone.density, phone.fontScale * app.mediaSettings.textScale / 100f)
-                Themed(palette) {
-                    CompositionLocalProvider(LocalImages provides app.images, LocalDensity provides scaled) {
-                        Shell(app, ::recreate)
-                    }
-                }
-            }
+        // The foreground stays mounted through the handoff. No account data is
+        // needed for the first draw or for any of its three actions.
+        val screen = FrameLayout(this)
+        screen.setBackgroundColor(app.palette.page.argb())
+        screen.addView(firstHome(app))
+        // Let Android submit the native frame before loading Compose. Its
+        // snapshot observer must be active even while the browser is starting.
+        root.doOnPreDraw {
+            root.post { if (!isDestroyed && !isFinishing) compose(screen, appearance) }
         }
         root.addView(screen)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -75,7 +69,7 @@ class MainActivity : ComponentActivity() {
             app.end()
             if (screen.parent == null) root.addView(screen)
         }
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 app.accounts.clean(applicationContext)
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE, profile = app.accounts.handle)
@@ -89,6 +83,41 @@ class MainActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { ended() }
         }
+    }
+
+    private fun compose(screen: FrameLayout, appearance: Appearance) {
+        var opening = screen.getChildAt(0)
+        val content = ComposeView(this).apply {
+            // Opening the session moves this view. Its pages must survive that.
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                // Once ownership, recovery or an action needs the shell, Compose
+                // owns all later transitions, including a return to STARTING.
+                opening?.let { first ->
+                    if (!needsShell(app.live?.account?.phase, app.ended,
+                            app.sheet != null || app.question != null || app.toast != null)) return@setContent
+                    SideEffect {
+                        first.isVisible = false
+                        opening = null
+                        screen.post { screen.removeView(first) }
+                    }
+                }
+                val palette = appearance.palette()
+                val dark = app.visits.run { top.dark || top.clear && stack.getOrNull(stack.lastIndex - 1)?.dark == true } && app.live?.account?.phase == Phase.READY && !app.away
+                // Its own opaque background is the only one the graphics chip has to paint.
+                SideEffect { screen.setBackgroundColor(palette.page.argb()) }
+                LaunchedEffect(palette, dark) { paint(palette, dark) }
+                val phone = LocalDensity.current
+                val scaled = Density(phone.density, phone.fontScale * app.mediaSettings.textScale / 100f)
+                Themed(palette) {
+                    CompositionLocalProvider(LocalImages provides app.images, LocalDensity provides scaled) {
+                        Shell(app, ::recreate)
+                    }
+                }
+            }
+        }
+        // Keep the native controls in front until the first real composition.
+        screen.addView(content, 0)
     }
 
     override fun onNewIntent(intent: Intent) {

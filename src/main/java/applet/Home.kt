@@ -14,6 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -23,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /** One of the three lists behind the title. */
-private class Shelf(val label: String, val note: String, val glyph: Glyph, val place: Place) { val scroll = LazyListState() }
+private class Shelf(val label: String, val note: String, val glyph: Glyph, val place: Place) { val scroll by lazy(LazyThreadSafetyMode.NONE) { LazyListState() } }
 
 /** A long way up is jumped, so it always takes the same short time. */
 suspend fun glide(scroll: LazyListState) {
@@ -73,7 +75,7 @@ class HomeScreen : Screen {
                             }
                         }
                         listing.problem.isNotEmpty() || late.value -> Blank("Couldn’t load your posts", problem(listing), Modifier.padding(padding), "Try again") { late.value = false; pull.run() }
-                        !listing.known -> Column(Modifier.padding(padding)) { if (shelf === shelves[0]) TrayBones(); Bones() }
+                        !listing.known -> Column(Modifier.padding(padding)) { if (shelf === shelves[0]) Tray(app, live); Bones() }
                         shelf === shelves[2] -> Blank("No favorites yet", "Add people to your favorites to see their newest posts here.", Modifier.padding(padding), "Choose favorites") { favorites(app, live) }
                         else -> Blank("Nothing here yet", "Follow a few people to fill this page.", Modifier.padding(padding), "Find people") { app.suggestions() }
                     }
@@ -167,7 +169,7 @@ class HomeScreen : Screen {
         val listing = live.feeds.follow(shelf.place.list)
         val shown = remember { Animatable(0f) }
         val visible = listing.waiting.isNotEmpty()
-        LaunchedEffect(visible) { shown.animateTo(if (visible) 1f else 0f, Motion.rise()) }
+        LaunchedEffect(visible) { if (visible || shown.value > 0f) shown.animateTo(if (visible) 1f else 0f, Motion.rise()) }
         if (shown.value == 0f && !visible) return
         val scope = rememberCoroutineScope()
         val faces = remember(listing.waiting) { listing.waiting.mapNotNull { it.post?.author?.avatar }.distinct().take(3) }
@@ -194,6 +196,9 @@ fun problem(listing: Listing) = when (listing.problem) {
 }
 
 @Composable
-fun TrayBones() = Row(Modifier.fillMaxWidth().height(116.dp).horizontalScroll(rememberScrollState(), false).padding(start = 16.dp, top = 8.dp).clearAndSetSemantics { }, Arrangement.spacedBy(12.dp)) {
-    repeat(6) { Spacer(Modifier.size(72.dp).background(colors.field, CircleShape)) }
+fun TrayBones() {
+    val fill = colors.field
+    Spacer(Modifier.fillMaxWidth().height(116.dp).drawBehind {
+        drawIntoCanvas { drawStoryPlaces(it.nativeCanvas, size.width, density, fill.argb()) }
+    })
 }

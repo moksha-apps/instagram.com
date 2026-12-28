@@ -4,7 +4,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## 1. Identity and sign-in
 
-- [ ] Sign in for the first time.
+- [x] ✅ On a phone, complete first sign-in after the human step and reach Home. Confirm an in-place Dev update retains the session.
 - [ ] Switch from Home, the profile name or a long press on Profile. Verify Undo and restart with distinct controlled owners.
 - [ ] Add an isolated sign-in. Verify a refused profile remains locked and the original session is still available.
 - [ ] Reorder the numbered accounts, restart and check their order.
@@ -159,7 +159,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## 14. Settings and support
 
 - [ ] Find Media and text, Appearance, account settings and applet version by searching. Confirm local preferences follow the active owner.
-- [ ] Confirm the Moksha theme on first launch. Switch to Classic Light and Classic Dark before sign-in and in Appearance, then restart after each choice.
+- [x] ✅ In signed-in Me, open Settings and Appearance on a phone. Select Classic Dark, Classic Light and Moksha in turn.
+- [ ] Confirm the Moksha default on a fresh install and restart after each theme choice. Check Zen Maru Gothic and IBM Plex Mono in Moksha, Android sans in Classic and fallback for other scripts.
 - [ ] Open Moksha Settings at startup, during recovery and from searchable Settings. Check which browser is active after switching and verify the separate sign-in.
 - [ ] Make your account private.
 - [ ] Choose who is in close friends.
@@ -217,12 +218,14 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## Remaining verification
 
 - [x] ✅ On a Samsung phone, reach the signed-out welcome screen and Instagram login form. Confirm the Appearance radio selection changes to Classic Dark, Classic Light and back to Moksha.
+- [ ] Check the gradient flower on the welcome screen after the artwork fix. Confirm petals stay inside the illustration at narrow widths and large font sizes.
 - [ ] Check welcome, Accounts, Appearance and Moksha Settings after restart on the latest build. Investigate the earlier emulator WebView graphics exit separately before comparing launch times.
 
 - [x] ✅ Test story publication with synthetic replies on the host. Confirm that a press alone, processing, mismatched account or upload IDs and late replies to an earlier request leave the result unknown. Check explicit refusal and success separately.
 - [x] ✅ Test Direct command coverage, partial shares and uncertain replies on the host. Compare the Dev APK Reader script with the platform source.
 - [x] ✅ Test missing and mismatched account scopes and viewer IDs. Verify that replacing either proof invalidates a previously matched pair on the host.
 - [x] ✅ Test alert opt-in, event selection, quiet hours, pause expiry and the 30-day suggestion boundary on the host.
+- [x] ✅ Test when the static Home screen hands off to Compose and check stored owner and image keys against the previous format on the host.
 - [x] ✅ Test personal word matching, settings search, hidden request previews, stale callbacks and switching accounts with synthetic data on the host.
 - [x] ✅ Test count visibility for own, other and restricted posts, comment likes and spoken labels with synthetic data.
 - [x] ✅ Test whole hashtag matches and hidden likes in the Friends filter on the host.
@@ -250,4 +253,5 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Interrupt a multi-recipient share, change a staged file and restart with unresolved desktop receipts. Confirm no completed delivery repeats and each remaining target is clear.
 - [ ] Delay a story image or advance while replying. Check the seen marker, reply, deletion and comment parent against the intended item.
 - [ ] Check voice recording on backgrounding, headphone removal, large story controls, bright reels in light and dark themes, interrupted media downloads and stale searches.
+- [ ] Repeat the signed-in cold Dev launch with WebView and diagnostics off on the same phone. Compare the first frame and the first ten seconds of frames. Record first live stories and posts separately. Check startup controls, recovery, returning from the background and TalkBack.
 - [ ] Measure frame times on an approved phone and compare memory with the desktop page closed and open. Check the cold offline error bar in each theme.

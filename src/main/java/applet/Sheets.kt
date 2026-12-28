@@ -28,7 +28,7 @@ fun SheetHost(app: App) {
     val current = app.sheet
     LaunchedEffect(current) {
         if (current != null) { last = current; open.animateTo(1f, Motion.rise()) }
-        else { open.animateTo(0f, Motion.fall()); last = null }
+        else if (last != null) { open.animateTo(0f, Motion.fall()); last = null }
     }
     val content = last ?: return
     val scope = rememberCoroutineScope()
@@ -55,7 +55,7 @@ fun AskHost(app: App) {
     val current = app.question
     LaunchedEffect(current) {
         if (current != null) { last = current; open.animateTo(1f, Motion.quick()) }
-        else { open.animateTo(0f, Motion.quick()); last = null }
+        else if (last != null) { open.animateTo(0f, Motion.quick()); last = null }
     }
     val question = last ?: return
     // Only the question that is being asked takes an answer, and only one.

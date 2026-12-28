@@ -178,9 +178,9 @@ fun Ring(modifier: Modifier = Modifier, size: Dp = 26.dp) {
     })
 }
 
-/** The shapes of two posts. They appear after a moment, so a fast answer never flashes them. */
+/** Post placeholders reserve the media area without requesting animation frames. */
 @Composable
-fun Bones(modifier: Modifier = Modifier, count: Int = 2) = Pulse(modifier) { fill ->
+fun Bones(modifier: Modifier = Modifier, count: Int = 2) = Placeholders(modifier) { fill ->
     repeat(count) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.size(40.dp).background(fill, CircleShape))
@@ -193,13 +193,13 @@ fun Bones(modifier: Modifier = Modifier, count: Int = 2) = Pulse(modifier) { fil
 
 /** The shape of a grid with [ratio] tiles. */
 @Composable
-fun Tiles(modifier: Modifier = Modifier, ratio: Float = 1f, rows: Int = 5) = Pulse(modifier) { fill ->
+fun Tiles(modifier: Modifier = Modifier, ratio: Float = 1f, rows: Int = 5) = Placeholders(modifier) { fill ->
     repeat(rows) { Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), Arrangement.spacedBy(2.dp)) { repeat(3) { Spacer(Modifier.weight(1f).aspectRatio(ratio).background(fill)) } } }
 }
 
 /** Rows with a face and two lines, for people, comments and chats. */
 @Composable
-fun Lines(modifier: Modifier = Modifier, count: Int = 8, face: Dp = 44.dp) = Pulse(modifier) { fill ->
+fun Lines(modifier: Modifier = Modifier, count: Int = 8, face: Dp = 44.dp) = Placeholders(modifier) { fill ->
     repeat(count) { index ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.size(face).background(fill, CircleShape))
@@ -212,14 +212,12 @@ fun Lines(modifier: Modifier = Modifier, count: Int = 8, face: Dp = 44.dp) = Pul
 }
 
 @Composable
-fun Pulse(modifier: Modifier, content: @Composable ColumnScope.(Color) -> Unit) {
-    val shown = remember { Animatable(0f) }
+fun Placeholders(modifier: Modifier, content: @Composable ColumnScope.(Color) -> Unit) {
     var late by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(120); shown.animateTo(1f, tween(200)); delay(1_700); late = true }
-    val pulse = rememberInfiniteTransition(label = "bones").animateFloat(1f, .6f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "bones")
+    LaunchedEffect(Unit) { delay(2_000); late = true }
     val fill = colors.field
     Box(modifier.fillMaxWidth()) {
-        Column(Modifier.clearAndSetSemantics { contentDescription = "Loading" }.graphicsLayer { alpha = shown.value * pulse.value }) { content(fill) }
+        Column(Modifier.clearAndSetSemantics { contentDescription = "Loading" }) { content(fill) }
         if (late) Label("Waiting for Instagram", Modifier.align(Alignment.TopCenter).padding(top = 96.dp).background(colors.card, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.quiet)
     }
