@@ -16,35 +16,32 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-enum class Make(val label: String, val note: String, val glyph: Glyph) {
-    POST("Post", "Up to 20 photos and videos", Icons.Photo),
-    REEL("Reel", "One video of up to 20 minutes", Icons.Reels),
-    STORY("Story", "One photo, shown for a day", Icons.Clock),
-}
+enum class Make(val label: String, val glyph: Glyph) { POST("Post", Icons.Photo), STORY("Story", Icons.Spark), REEL("Reel", Icons.Reels) }
 
 /** The shape every photo and video of a post is cut to. 0 follows the first one. */
 enum class Format(val label: String, val ratio: Float) {
-    ORIGINAL("Original", 0f), SQUARE("Square", 1f), PORTRAIT("4:5", .8f), WIDE("16:9", 16f / 9), TALL("9:16", 9f / 16),
+    ORIGINAL("Original", 0f), SQUARE("1:1", 1f), PORTRAIT("4:5", .8f), TALL("9:16", 9f / 16), WIDE("16:9", 16f / 9),
 }
 
 /** Something the reader can turn up or down, from -1 to 1, or from 0 to 1. */
 enum class Level(val label: String, val both: Boolean = true) {
-    LIGHT("Brightness"), CONTRAST("Contrast"), COLOUR("Saturation"), WARMTH("Warmth"), FADE("Fade", false), EDGES("Vignette", false),
+    LIGHT("Brightness"), CONTRAST("Contrast"), FADE("Fade", false), COLOUR("Saturation"), WARMTH("Temperature"), EDGES("Vignette", false),
 }
 
 /** A look for a photo, as the matrix it is drawn through. */
 enum class Filter(val label: String, private val build: () -> ColorMatrix) {
-    NONE("None", { ColorMatrix() }),
-    WARM("Warm", { scaled(1.1f, 1.02f, .88f, 4f) }),
-    COOL("Cool", { scaled(.9f, 1f, 1.12f, 2f) }),
-    SOFT("Soft", { colour(.85f).apply { postConcat(contrast(.88f, 14f)) } }),
-    VIVID("Vivid", { colour(1.4f).apply { postConcat(contrast(1.08f)) } }),
-    FADED("Faded", { colour(.7f).apply { postConcat(contrast(.8f, 26f)) } }),
-    ROSE("Rose", { scaled(1.08f, .95f, 1.02f, 6f) }),
-    DUSK("Dusk", { colour(.8f).apply { postConcat(scaled(1.05f, .92f, 1.12f, -4f)) } }),
-    SEPIA("Sepia", { ColorMatrix(floatArrayOf(.393f, .769f, .189f, 0f, 0f, .349f, .686f, .168f, 0f, 0f, .272f, .534f, .131f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)) }),
-    MONO("Mono", { colour(0f) }),
-    NOIR("Noir", { colour(0f).apply { postConcat(contrast(1.35f, -8f)) } });
+    NONE("Original", { ColorMatrix() }),
+    SOFT("Aden", { colour(.85f).apply { postConcat(contrast(.88f, 14f)) } }),
+    VIVID("Clarendon", { colour(1.4f).apply { postConcat(contrast(1.08f)) } }),
+    FADED("Crema", { colour(.7f).apply { postConcat(contrast(.8f, 26f)) } }),
+    COOL("Gingham", { scaled(.9f, 1f, 1.12f, 2f) }),
+    WARM("Juno", { scaled(1.1f, 1.02f, .88f, 4f) }),
+    LARK("Lark", { colour(1.12f).apply { postConcat(scaled(1.02f, 1.08f, 1.06f, 10f)) } }),
+    LUDWIG("Ludwig", { colour(.92f).apply { postConcat(scaled(1.1f, 1.03f, .98f, -2f)) } }),
+    MONO("Moon", { colour(0f).apply { postConcat(contrast(1.08f, 6f)) } }),
+    DUSK("Perpetua", { colour(.8f).apply { postConcat(scaled(1.05f, .92f, 1.12f, -4f)) } }),
+    SEPIA("Reyes", { ColorMatrix(floatArrayOf(.393f, .769f, .189f, 0f, 0f, .349f, .686f, .168f, 0f, 0f, .272f, .534f, .131f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)) }),
+    ROSE("Slumber", { scaled(1.08f, .95f, 1.02f, 6f) });
 
     val matrix: FloatArray by lazy(LazyThreadSafetyMode.NONE) { build().array }
 }
@@ -62,6 +59,8 @@ class Item(val uri: Uri, val film: Boolean, val width: Int, val height: Int, val
     val key: String = UUID.randomUUID().toString()
     /** A larger picture of it. Only the one on screen has it. */
     var still by mutableStateOf<Bitmap?>(null)
+    /** How many pages show the larger picture now. */
+    internal var viewers = 0
     var zoom by mutableFloatStateOf(1f)
     /** The middle of what is kept, as a part of the turned picture. */
     var x by mutableFloatStateOf(.5f)
@@ -78,10 +77,12 @@ class Item(val uri: Uri, val film: Boolean, val width: Int, val height: Int, val
     var cover by mutableLongStateOf(-1L)
     /** The moment to show while an edge is being moved, or -1. */
     var scrub by mutableLongStateOf(-1L)
-    /** Small pictures along the video, by their place from 0 to 7. */
+    /** A picture of the reader's own that stands for the video instead of one of its moments. */
+    var poster by mutableStateOf<Poster?>(null)
+    /** Small pictures along the video, by their place from 0 to [MOMENTS] - 1. */
     val moments = mutableStateMapOf<Int, Bitmap>()
     /** The small picture that stands for it, close to the chosen cover of a video. */
-    val face: Bitmap get() = if (cover < 0) thumb else moments[(cover * 8 / length.coerceAtLeast(1)).toInt().coerceIn(0, 7)] ?: thumb
+    private val face: Bitmap get() = if (cover < 0) thumb else moments[(cover * MOMENTS / length.coerceAtLeast(1)).toInt().coerceIn(0, MOMENTS - 1)] ?: thumb
     internal val art by lazy { StoryArt() }
     val alt = TextFieldState()
     val people = mutableStateListOf<Face>()
@@ -105,6 +106,12 @@ class Item(val uri: Uri, val film: Boolean, val width: Int, val height: Int, val
         val frame = frame(ratio)
         x = part(frame.centerX() - dx * frame.width(), frame.width(), across)
         y = part(frame.centerY() - dy * frame.height(), frame.height(), down)
+    }
+
+    /** Draws the small picture of it as others will first see it. */
+    fun small(canvas: Canvas, ratio: Float, wide: Float, back: Int = 0) {
+        val own = poster
+        if (own != null) fill(canvas, own.thumb, ratio, wide) else paint(canvas, face, this, ratio, wide, back)
     }
 
     private fun part(centre: Float, size: Float, whole: Int) = if (size >= whole) .5f else centre.coerceIn(size / 2, whole - size / 2) / whole
@@ -135,6 +142,23 @@ class Item(val uri: Uri, val film: Boolean, val width: Int, val height: Int, val
             if (light != 0f) postConcat(scaled(1f, 1f, 1f, light * 70f))
         }
     }
+}
+
+/** How many moments of a video are shown side by side. */
+const val MOMENTS = 7
+
+/** A picture chosen as the cover of a video. */
+class Poster(val uri: Uri, val thumb: Bitmap)
+
+/** Draws the middle of [picture] over the whole of a frame. */
+fun fill(canvas: Canvas, picture: Bitmap, ratio: Float, wide: Float) {
+    val high = wide / ratio
+    val scale = max(wide / picture.width, high / picture.height)
+    val left = (wide - picture.width * scale) / 2; val top = (high - picture.height * scale) / 2
+    canvas.save()
+    canvas.clipRect(0f, 0f, wide, high)
+    canvas.drawBitmap(picture, null, RectF(left, top, left + picture.width * scale, top + picture.height * scale), Paint(Paint.FILTER_BITMAP_FLAG))
+    canvas.restore()
 }
 
 /** Draws [item] as it will be sent. The screen and the file use the same lines, so both look the same. */
@@ -197,7 +221,6 @@ class Draft(val make: Make, items: List<Item>) {
     }
 }
 
-/** A place as Instagram knows it. */
 /** A place, and the words that found it. */
 class Venue(val id: String, val name: String, val note: String, val words: String)
 

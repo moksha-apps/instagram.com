@@ -139,17 +139,21 @@ fun Departing(app: App) {
     val draft = now.draft
     val part = animateFloatAsState(now.progress, Motion.flow(), label = "sent")
     Row(Modifier.fillMaxWidth().background(colors.cream).line().semantics(true) { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Spacer(Modifier.size(44.dp).clip(Control).drawBehind { drawIntoCanvas { paint(it.nativeCanvas, draft.items[0].face, draft.items[0], 1f, size.width, draft.back) } })
+        Spacer(Modifier.size(44.dp).clip(Control).drawBehind { drawIntoCanvas { draft.items[0].small(it.nativeCanvas, 1f, size.width, draft.back) } })
         Column(Modifier.weight(1f)) {
             if (failed) {
-                Label("Not shared", size = 15, color = colors.strong, weight = FontWeight.Bold, lines = 1)
+                Label("Not shared", size = 14.5f, color = colors.danger, weight = FontWeight.Bold, lines = 1)
                 Label(now.problem, size = 13, color = colors.quiet, lines = 2)
             } else {
-                Label(if (now.stage != Stage.SHARING) "Getting your ${draft.name} ready" else if (draft.at == null) "Sharing your ${draft.name}" else "Planning your ${draft.name}", size = 14.5f, color = colors.strong, weight = FontWeight.Medium, lines = 1)
+                Label(if (now.stage != Stage.SHARING) "Getting your ${draft.name} ready" else if (draft.at == null) "Sharing your ${draft.name}" else "Scheduling your ${draft.name}", size = 14.5f, color = colors.strong, weight = FontWeight.Bold, lines = 1)
                 Progress(Modifier.padding(top = 8.dp, end = 12.dp)) { part.value }
             }
         }
-        if (failed) { Word(AGAIN) { now.start() }; Tap(Icons.More, "More about this ${draft.name}") { app.show { UnsentSheet(app) } } }
+        if (!failed && now.loose) Tap(Icons.Close, "Stop sharing") {
+            app.ask("Keep this as a draft?", "Drafts stay on this phone only.", "Save draft", no = "", danger = false, other = "Discard", loss = true,
+                also = { if (now.loose) app.outbox.discard() else app.tell("It is with Instagram already") }) { app.outbox.keep() }
+        }
+        if (failed) { Button(AGAIN, small = true) { now.start() }; Tap(Icons.More, "More about this ${draft.name}") { app.show { UnsentSheet(app) } } }
     }
 }
 

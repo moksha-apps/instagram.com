@@ -1,39 +1,17 @@
 package applet
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.time.*
-import java.time.format.TextStyle
-import java.time.temporal.WeekFields
-import java.util.Date
-import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-
-/** Instagram plans a post for the next 30 days, today included, and not for the next few minutes. */
-private const val DAYS = 30L
-fun soonest() = System.currentTimeMillis() / 1000 + 20 * 60
-
-/** A moment in seconds as this phone writes it, such as "Wed 20 Jan, 20:15". */
-fun App.moment(at: Long) = "${date("EEEdMMM", at * 1000)}, ${DateFormat.getTimeFormat(context).format(Date(at * 1000))}"
 
 fun App.planned() { if (live != null) open(PlannedScreen()) }
 
@@ -75,10 +53,10 @@ private class Planner(live: Live) : Changer(live, "your planned posts") {
 class PlannedScreen : Screen {
     override val key = "planned"
     override val place = Site.planned
-    private val scroll = LazyListState()
     private var fresh = false
-
-    override suspend fun top(app: App) = glide(scroll)
+    /** Those with a change on its way, by their id. */
+    private val working = HashSet<String>()
+    private var chosen by mutableStateOf<LocalDate?>(null)
 
     @Composable
     override fun Draw(app: App, live: Live) {
@@ -91,42 +69,50 @@ class PlannedScreen : Screen {
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
         Box(Modifier.fillMaxSize()) {
             Pulled(pull, top) {
-                Stated(live, listing, place, Modifier.padding(top = top), "Nothing planned" to "Choose “Share later” when you make a post or a reel, and it waits here.", { Lines(count = 6, face = 56.dp) }) {
-                    LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(top = top, bottom = bottom)) {
-                        items(listing.rows, { it.key }) { row ->
-                            val plan = remember(row) { row.plan }
-                            Row(Modifier.animateItem().fillMaxWidth().clickable(role = Role.Button) { app.show { PlanSheet(app, live, plan) } }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Picture(plan.cover, 200, Modifier.size(56.dp, 70.dp), RoundedCornerShape(6.dp))
-                                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                                    Label(if (plan.at * 1000 > System.currentTimeMillis()) app.moment(plan.at) else "On its way now", size = 16, color = colors.strong, weight = FontWeight.Bold, lines = 1)
-                                    Label(plan.caption.ifEmpty { "No caption" }, Modifier.padding(top = 2.dp), 14, colors.quiet, lines = 2)
-                                }
-                                if (plan.film || plan.count > 1) Icon(if (plan.film) Icons.Reels else Icons.Album, colors.quiet, size = 20.dp, label = if (plan.film) "Reel" else "${plan.count} pictures")
-                            }
+                Stated(live, listing, place, Modifier.padding(top = top), "Nothing scheduled" to "Choose “Schedule” when you make a post or a reel, and it waits here.", { Lines(count = 6, face = 44.dp) }) {
+                    val plans = remember(listing.rows) { listing.rows.map { it.plan }.sortedBy { it.at } }
+                    val days = remember(plans) { plans.mapTo(HashSet()) { dayOf(it.at) } }
+                    val today = LocalDate.now()
+                    val shown = chosen ?: days.minOrNull() ?: today
+                    val last = maxOf(today.plusDays(30), days.maxOrNull() ?: today)
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top, bottom = bottom)) {
+                        item("month") { Month(shown, minOf(today, days.minOrNull() ?: today)..last, marked = days) { chosen = it } }
+                        item("day") { Eyebrow(date("EEEEdMMMM", shown.atTime(12, 0).atZone(ZoneId.systemDefault()).toEpochSecond() * 1000), Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp)) }
+                        val here = plans.filter { dayOf(it.at) == shown }
+                        if (here.isEmpty()) item("none") { Label("Nothing is scheduled on this day.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 14, colors.quiet) }
+                        items(here, { it.id }) { plan ->
+                            val open = { app.show { PlanSheet(app, live, plan) } }
+                            val kind = if (plan.film) "Reel" else "Post"
+                            ItemRow(plan.caption.ifEmpty { "No caption" }, moving(Modifier).clickable(role = Role.Button, onClick = open), "$kind · ${if (plan.at * 1000 > System.currentTimeMillis()) app.clock(plan.at) else "On its way now"}" + if (plan.count > 1) " · ${plan.count} pictures" else "",
+                                lead = { Picture(plan.cover, 160, Modifier.size(44.dp), Control) }) { Tap(Icons.Dots, "More about this $kind", action = open) }
                         }
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Planned posts") }
+            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Scheduled") }
         }
     }
 
     @Composable
-    private fun PlanSheet(app: App, live: Live, plan: Plan) {
-        SheetTitle(app.moment(plan.at))
-        SheetRow("Change time or caption", Icons.Edit) { app.hide(); app.open(PlanScreen(app, plan)) }
-        SheetRow("Share now", Icons.Share) { app.ask("Share it now?", "Your ${plan.name} becomes visible at once.", "Share now") { run(app, live, plan, "Sharing…", "Your ${plan.name} is shared", "Not shared") {
+    private fun ColumnScope.PlanSheet(app: App, live: Live, plan: Plan) {
+        SheetTitle(plan.caption.lineSequence().first().take(80).ifEmpty { "Scheduled ${plan.name}" })
+        SheetRow("Share now", Icons.Plane) { app.ask("Share it now?", "Your ${plan.name} becomes visible at once.", "Share now", danger = false) { run(app, live, plan, "Sharing…", "Your ${plan.name} is shared", "Not shared") {
             Planner(live).share(plan)
             live.account.self?.let { live.web.outdate(Site.profile(it.handle)) }
         } } }
+        SheetRow("Change time", Icons.Clock) { app.show { LaterSheet(app, plan.at) { at -> if (at != null && at != plan.at) run(app, live, plan, "Changing the time…", "Now on ${app.moment(at)}", "The time isn’t changed") { Planner(live).change(plan, at, plan.caption) } } } }
+        SheetRow("Edit", Icons.Edit) { app.hide(); app.open(PlanScreen(app, plan)) }
         SheetRow("Delete", Icons.Trash, colors.danger) { app.ask("Delete this ${plan.name}?", "It will not be shared, and it can’t be brought back.", "Delete") { run(app, live, plan, "Deleting…", "Deleted", "Not deleted") { Planner(live).remove(plan) } } }
     }
 
     private fun run(app: App, live: Live, plan: Plan, busy: String, done: String, not: String, work: suspend () -> Unit) {
+        app.hide()
+        if (!working.add(plan.id)) return app.tell("Instagram is still busy with this ${plan.name}")
         app.tell(busy)
         live.actions.scope.launch {
             // It may have gone through all the same, so the list is read again before anything is tried twice.
             try { work(); app.tell(done, glyph = Icons.Check) } catch (stop: Stop) { app.tell("$not. ${stop.message}"); live.actions.again(place) }
+            finally { working.remove(plan.id) }
         }
     }
 }
@@ -140,130 +126,28 @@ private class PlanScreen(app: App, private val plan: Plan) : Shelving(app) {
     private var at by mutableLongStateOf(plan.at)
     private val changed get() = at != plan.at || words.text.trim().toString() != plan.caption.trim()
 
+    override val inner get() = changed && !busy
+
     override fun back(): Boolean {
         if (!changed || busy) return false
-        app.ask("Discard your changes?", "The ${plan.name} stays planned as it was.", "Discard") { app.visits.pop() }
+        app.ask("Discard your changes?", "The ${plan.name} stays scheduled as it was.", "Discard", no = "Keep editing") { app.visits.pop() }
         return true
     }
 
     @Composable
     override fun Draw(app: App, live: Live) {
         val caption = words.text.trim().toString()
-        Page(app, "Planned ${plan.name}", {
+        Page(app, "Edit scheduled ${plan.name}", {
             Send("Save", caption.length <= WORDS && changed) {
                 if (at != plan.at && at < soonest()) app.tell("That time is too close now. Choose a later one.")
                 else send(live, "Saved for ${app.moment(at)}") { Planner(live).change(plan, at, if (caption == plan.caption.trim()) plan.caption else caption) }
             }
         }) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Picture(plan.cover, 260, Modifier.size(72.dp, 90.dp), RoundedCornerShape(6.dp))
-                Typing(words, "Write a caption", Modifier.weight(1f).padding(start = 12.dp, top = 4.dp).heightIn(min = 90.dp), lines = 9, top = true, enabled = !busy)
-            }
-            Label("${WORDS - caption.length}", Modifier.align(Alignment.End).padding(horizontal = 16.dp).padding(bottom = 8.dp), 13, if (caption.length > WORDS) colors.danger else colors.quiet)
-            Problem()
-            Divider()
-            Step("Time", app.moment(at), Icons.Clock) { if (!busy) app.open(WhenScreen(app, at) { chosen -> chosen?.let { at = it } }) }
-        }
-    }
-}
-
-/** Chooses a day and a time. [none] is the way back to no time at all. */
-@Stable
-class WhenScreen(private val app: App, start: Long?, private val none: String? = null, private val choose: (Long?) -> Unit) : Screen {
-    override val key = "when"
-    override val place = null
-    override val bare = true
-    private val zone = ZoneId.systemDefault()
-    private val first = start?.let { Instant.ofEpochSecond(it).atZone(zone).toLocalDateTime() } ?: LocalDateTime.now(zone).plusHours(2).withMinute(0)
-    private var day by mutableStateOf(first.toLocalDate())
-    private var hour by mutableIntStateOf(first.hour)
-    private var minute by mutableIntStateOf(first.minute)
-    private val at get() = day.atTime(hour, minute).atZone(zone).toEpochSecond()
-
-    @Composable
-    override fun Draw(app: App, live: Live) {
-        val good = at >= soonest()
-        Page(app, "Share later", { Button("Done", Modifier.padding(end = 8.dp), enabled = good, small = true) { choose(at); app.back() } }) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                Label(app.moment(at), Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, 22, colors.strong, FontWeight.Bold)
-                Label(if (good) "Instagram shares it by itself then." else "Choose a time at least 20 minutes from now.", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), 14, if (good) colors.quiet else colors.danger)
-                Days()
-                Clock()
-                if (none != null) Button(none, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp), kind = Kind.LINE, small = true) { choose(null); app.back() }
+                val finding = CaptionBox(live, words, !busy) { Picture(plan.cover, 260, Modifier.size(72.dp), Control) }
+                Problem()
+                if (!finding) Step("Time", app.moment(at), Icons.Clock) { if (!busy) app.show { LaterSheet(app, at) { chosen -> chosen?.let { at = it } } } }
             }
         }
     }
-
-    /** The days Instagram takes, as whole weeks. The first of a month carries its name. */
-    @Composable
-    private fun Days() {
-        val locale = Locale.getDefault()
-        val today = remember { LocalDate.now(zone) }
-        val start = remember { today.with(WeekFields.of(locale).dayOfWeek(), 1) }
-        val last = today.plusDays(DAYS - 1)
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp)) {
-            Row { for (one in 0L..6L) Label(start.plusDays(one).dayOfWeek.getDisplayName(TextStyle.SHORT, locale), Modifier.weight(1f).clearAndSetSemantics { }, 12, colors.quiet, align = androidx.compose.ui.text.style.TextAlign.Center, lines = 1) }
-            var week = start
-            while (week <= last) {
-                Row(Modifier.padding(top = 4.dp)) {
-                    for (one in 0L..6L) {
-                        val date = week.plusDays(one)
-                        val open = date in today..last
-                        val on = date == day
-                        Column(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp)).background(if (on) colors.action else androidx.compose.ui.graphics.Color.Transparent)
-                            .clickable(enabled = open, role = Role.RadioButton) { day = date }
-                            .clearAndSetSemantics { contentDescription = date("EEEEdMMMM", date.atStartOfDay(zone).toEpochSecond() * 1000); selected = on; role = Role.RadioButton; if (open) onClick { day = date; true } else disabled() },
-                            Arrangement.Center, Alignment.CenterHorizontally) {
-                            val ink = if (on) colors.onAction else if (!open) colors.divider else if (date == today) colors.action else colors.strong
-                            if (date.dayOfMonth == 1 || date == today) Label(if (date == today) "Today" else date.month.getDisplayName(TextStyle.SHORT, locale), size = 10, color = ink, weight = FontWeight.Bold, lines = 1)
-                            Label("${date.dayOfMonth}", size = 16, color = ink, weight = if (on || date == today) FontWeight.Bold else FontWeight.Normal)
-                        }
-                    }
-                }
-                week = week.plusDays(7)
-            }
-        }
-    }
-
-    @Composable
-    private fun Clock() {
-        val whole = DateFormat.is24HourFormat(app.context)
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Alignment.Center) {
-            Spacer(Modifier.fillMaxWidth().height(ROW).clip(RoundedCornerShape(12.dp)).background(colors.field))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (whole) Wheel("Hour", 24, hour, { "%02d".format(it) }) { hour = it }
-                else Wheel("Hour", 12, hour % 12, { "${if (it == 0) 12 else it}" }) { hour = hour / 12 * 12 + it }
-                Label(":", size = 22, color = colors.strong, weight = FontWeight.Bold)
-                Wheel("Minute", 60, minute, { "%02d".format(it) }) { minute = it }
-                if (!whole) { val halves = remember { java.text.DateFormatSymbols.getInstance().amPmStrings }; Wheel("Half of the day", 2, hour / 12, { halves[it] }) { hour = it * 12 + hour % 12 } }
-            }
-        }
-    }
-
-    /** One part of the time. It turns under the finger and rests on a value. */
-    @Composable
-    private fun Wheel(name: String, count: Int, value: Int, text: (Int) -> String, change: (Int) -> Unit) {
-        val scroll = rememberLazyListState(value)
-        val scope = rememberCoroutineScope()
-        val now by rememberUpdatedState(change)
-        val middle by remember { derivedStateOf { val high = scroll.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 1; (scroll.firstVisibleItemIndex + (scroll.firstVisibleItemScrollOffset.toFloat() / high).roundToInt()).coerceIn(0, count - 1) } }
-        LaunchedEffect(scroll) { snapshotFlow { middle }.collect { now(it) } }
-        LazyColumn(Modifier.width(76.dp).height(ROW * 5).clearAndSetSemantics {
-            contentDescription = name
-            stateDescription = text(value)
-            progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), 0f..(count - 1).toFloat(), count - 2)
-            setProgress { wanted -> scope.launch { scroll.scrollToItem(wanted.roundToInt().coerceIn(0, count - 1)) }; true }
-        }, scroll, PaddingValues(vertical = ROW * 2), flingBehavior = rememberSnapFlingBehavior(scroll)) {
-            items(count) { index ->
-                Box(Modifier.fillMaxWidth().height(ROW).clickable(null, null) { scope.launch { scroll.animateScrollToItem(index) } }.graphicsLayer {
-                    val away = abs(index - scroll.firstVisibleItemIndex - scroll.firstVisibleItemScrollOffset / size.height)
-                    alpha = (1f - away * .32f).coerceAtLeast(.15f)
-                    val scale = (1f - away * .08f).coerceAtLeast(.8f)
-                    scaleX = scale; scaleY = scale
-                }, Alignment.Center) { Label(text(index), size = 22, color = colors.strong, weight = FontWeight.Bold, lines = 1) }
-            }
-        }
-    }
-
-    private companion object { val ROW = 44.dp }
 }

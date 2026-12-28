@@ -130,7 +130,7 @@ fun AskHost(app: App) {
             }
             FlowRow(Modifier.align(Alignment.End).padding(start = 12.dp, end = 20.dp, top = 16.dp, bottom = 16.dp), Arrangement.spacedBy(8.dp, Alignment.End), Arrangement.Center) {
                 if (question.no.isNotEmpty()) Button(question.no, kind = Kind.TEXT) { answer(question.refuse) }
-                if (question.other.isNotEmpty()) Button(question.other, kind = Kind.LINE) { answer(question.also) }
+                if (question.other.isNotEmpty()) Button(question.other, kind = if (question.loss) Kind.DANGER else Kind.LINE) { answer(question.also) }
                 Button(question.yes, kind = if (question.danger) Kind.DANGER else Kind.WINE, enabled = question.ready()) { answer(question.run) }
             }
         }

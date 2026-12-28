@@ -1,6 +1,5 @@
 package applet
 
-import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -23,9 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * The dots of a QR code for a short address, at error level M. It covers sizes 1 to 4, which hold up to 62 characters.
@@ -212,22 +209,8 @@ class CodeScreen(private val who: Author, private val own: Boolean) : Screen {
     }
 
     private fun save(app: App, dots: QrDots) {
-        if (Build.VERSION.SDK_INT < 29) return
         app.scope.launch {
-            val done = withContext(Dispatchers.IO) {
-                val files = app.context.contentResolver
-                val about = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, "${who.handle}-code.png")
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-                val file = try { files.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), about) } catch (_: Exception) { null } ?: return@withContext false
-                try {
-                    val written = files.openOutputStream(file)?.use { picture(dots).compress(Bitmap.CompressFormat.PNG, 100, it) } == true
-                    if (written) files.update(file, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) else files.delete(file, null, null)
-                    written
-                } catch (_: Exception) { files.delete(file, null, null); false }
-            }
+            val done = app.context.keep("${who.handle}-code.png", "image/png") { picture(dots).compress(Bitmap.CompressFormat.PNG, 100, it) }
             app.tell(if (done) "Saved to your photos" else "Couldn’t save the picture", glyph = Icons.Check.takeIf { done })
         }
     }

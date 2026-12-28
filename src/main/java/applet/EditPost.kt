@@ -1,17 +1,12 @@
 package applet
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -52,11 +47,13 @@ class EditPostScreen(private val app: App, private val post: Post) : Screen, Pla
     private val told get() = alts.mapIndexed { index, text -> text.text.trim().toString().take(1_000).takeIf { it != post.shots[index].alt } }
     private val changed by derivedStateOf { caption != post.caption.trim() || spot?.id != before?.id || fresh.isNotEmpty() || gone.isNotEmpty() || told.any { it != null } || labelled != null && ai != labelled }
 
+    override val inner get() = changed && !asked
+
     override fun close(live: Live) { if (!asked) job?.cancel() }
 
     override fun back(): Boolean {
         if (!changed || asked) return false
-        app.ask("Discard your changes?", "The post stays as it was.", "Discard") { app.visits.pop() }
+        app.ask("Discard your changes?", "The post stays as it was.", "Discard", no = "Keep editing") { if (app.visits.top === this) app.visits.pop() }
         return true
     }
 
@@ -69,7 +66,7 @@ class EditPostScreen(private val app: App, private val post: Post) : Screen, Pla
         job = live.actions.scope.launch {
             try {
                 live.desk.use(Site.post(post.code)) {
-                    if (!composer.step("postEdit", place = "last")) throw Stop("Couldn’t open this post for changes")
+                    if (!composer.step("postEdit", place = "last")) throw Stop("Instagram didn’t open this post for changes")
                     val now = live.desk.upload.value.optBoolean("ai")
                     if (labelled == null) { labelled = now; ai = now }
                     stage = Stage.READY
@@ -134,30 +131,22 @@ class EditPostScreen(private val app: App, private val post: Post) : Screen, Pla
                 else Button("Save", Modifier.padding(end = 8.dp), enabled = changed && size <= WORDS, small = true) { asked = true; if (stage == Stage.FAILED) start(live) else wanted.complete(Unit) }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Box(Modifier.width(72.dp)) {
-                        Face(post.shots.firstOrNull())
-                        if (post.shots.size > 1) Label("${post.shots.size}", Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color.Black.copy(alpha = .6f), CircleShape).padding(horizontal = 7.dp, vertical = 1.dp), 12, Color.White, FontWeight.Bold)
+                val finding = CaptionBox(live, words, !asked) {
+                    Box {
+                        Picture(post.shots.firstOrNull()?.url(220).orEmpty(), 220, Modifier.size(72.dp), Control)
+                        if (post.shots.size > 1) Plated("${post.shots.size}", Modifier.align(Alignment.TopEnd).padding(4.dp))
                     }
-                    Typing(words, "Write a caption", Modifier.weight(1f).padding(start = 12.dp, top = 4.dp).heightIn(min = 84.dp), lines = 12, enabled = !asked, top = true)
                 }
-                Label("${WORDS - size}", Modifier.align(Alignment.End).padding(end = 16.dp, bottom = 8.dp), 13, if (size > WORDS) colors.danger else colors.quiet)
-                if (stage == Stage.FAILED) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Label(problem, Modifier.weight(1f), 15, colors.danger)
-                    Button("Try again", kind = Kind.LINE, small = true) { start(live) }
+                if (stage == Stage.FAILED) Failed(problem) { start(live) }
+                if (!finding) {
+                    Step("Add a place", spot?.name.orEmpty(), Icons.Location) { if (!asked) app.open(SpotScreen(app, this@EditPostScreen)) }
+                    Step("Invite collaborators", (post.with.map { it.handle } + mates.map { it.handle }).joinToString(), Icons.PersonAdd) { if (!asked) app.open(MatesScreen(app, mates, post.with)) }
+                    val photos = post.shots.indices.filter { post.shots[it].video.isEmpty() }
+                    if (photos.isNotEmpty()) Step("Alt text", "", Icons.Access) { if (!asked) app.open(AltScreen(app, photos.map { index -> val shot = post.shots[index]; Described(alts[index], shot.ratio.coerceIn(.6f, 1.91f)) { Picture(shot.url(720), 720, it, Control) } })) }
+                    Toggle("AI label", if (labelled == null) "Reading how it is set now" else "Say if AI made or changed this", ai, labelled != null && !asked) { ai = it }
+                    Note("People tagged in the photos can be changed on Instagram.")
                 }
-                Divider()
-                Step(if (spot == null) "Add a location" else "Location", spot?.name.orEmpty(), Icons.Location) { if (!asked) app.open(SpotScreen(app, this@EditPostScreen)) }
-                Step("Invite others to share it", (post.with.map { it.handle } + mates.map { it.handle }).joinToString(), Icons.PersonAdd) { if (!asked) app.open(MatesScreen(app, mates, post.with)) }
-                val photos = post.shots.indices.filter { post.shots[it].video.isEmpty() }
-                if (photos.isNotEmpty()) Step("Describe the photos", "", Icons.Eye) { if (!asked) app.open(AltScreen(app, photos.map { index -> Described(alts[index]) { Face(post.shots[index]) } })) }
-                Divider(Modifier.padding(vertical = 8.dp))
-                Toggle("Label as made with AI", if (labelled == null) "Reading the current choice" else "Instagram asks for this on realistic pictures or sound made with AI", ai, labelled != null && !asked) { ai = it }
-                Label("People tagged in the photos can be changed on Instagram.", Modifier.padding(16.dp), 13, colors.quiet)
             }
         }
     }
-
-    @Composable
-    private fun Face(shot: Shot?) = Picture(shot?.url(220).orEmpty(), 220, Modifier.size(72.dp, 72.dp / (shot?.ratio ?: 1f).coerceIn(.6f, 1.91f)), RoundedCornerShape(6.dp))
 }

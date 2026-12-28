@@ -2,10 +2,18 @@ package applet
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import java.io.File
 import java.io.InputStream
@@ -38,6 +46,8 @@ internal fun InputStream.copyMedia(output: OutputStream, limit: Long = MAX_UPLOA
     require(written > 0)
 }
 
+/** The file of a reel's own cover. */
+private const val POSTER = "poster"
 private val draftLock = Mutex()
 private val revision = Regex("[a-f0-9-]{36}")
 private fun Context.drafts() = noBackupFilesDir.resolve("drafts")
@@ -79,9 +89,12 @@ private fun Draft.record(submitting: Boolean) = JSONObject().apply {
         val art = item.art
         put("text", art.words)
         put("ink", art.textColor)
+        put("hand", art.hand.name)
+        put("across", art.across.toDouble())
         put("position", art.position.toDouble())
+        put("size", art.size.toDouble())
         put("drawing", JSONArray(art.strokes.map { line ->
-            JSONObject().put("color", line.color).put("points", JSONArray(line.points))
+            JSONObject().put("color", line.color).put("wide", line.wide).put("points", JSONArray(line.points))
         }))
     }
     at?.let { put("at", it) }
@@ -95,7 +108,7 @@ private fun Item.restore(data: JSONObject) {
     zoom = data.getDouble("zoom").toFloat()
     x = data.getDouble("x").toFloat()
     y = data.getDouble("y").toFloat()
-    filter = Filter.valueOf(data.getString("filter"))
+    filter = Filter.entries.find { it.name == data.getString("filter") } ?: Filter.NONE
     strength = data.getDouble("strength").toFloat()
     val values = data.getJSONObject("levels")
     for (level in Level.entries) if (values.has(level.name)) levels[level] = values.getDouble(level.name).toFloat()
@@ -117,6 +130,7 @@ internal class DraftStore(private val context: Context, private val profile: Str
         val parent = root() ?: return null
         val previous = draft.saved
         val inputs = draft.items.map { it.uri }
+        val poster = draft.items[0].poster?.uri
         val record = draft.record(submitting).toString()
         if (inputs.size !in 1..20 || record.toByteArray().size > 32_768) return null
         return try {
@@ -128,10 +142,10 @@ internal class DraftStore(private val context: Context, private val profile: Str
                     val committed = parent.resolve(name)
                     check(pending.mkdirs())
                     try {
-                        for ((index, uri) in inputs.withIndex()) {
-                            val job = currentCoroutineContext()
+                        val job = currentCoroutineContext()
+                        for ((file, uri) in inputs.mapIndexed { index, uri -> "$index" to uri } + listOfNotNull(poster?.let { POSTER to it })) {
                             requireNotNull(context.contentResolver.openInputStream(uri)).use { source ->
-                                pending.resolve(index.toString()).outputStream().use { target ->
+                                pending.resolve(file).outputStream().use { target ->
                                     source.copyMedia(target) { job.ensureActive() }
                                 }
                             }
@@ -166,6 +180,22 @@ internal class DraftStore(private val context: Context, private val profile: Str
         return withContext(Dispatchers.IO) { draftLock.withLock { folder.deleteRecursively() } }
     }
 
+    /** What the list of drafts shows of one, without opening all of its files. */
+    suspend fun glance(folder: File): Glance? {
+        if (folder.parentFile != root() || !revision.matches(folder.name)) return null
+        return withContext(Dispatchers.IO) {
+            try {
+                val data = JSONObject(folder.resolve("edit").readText())
+                val info = data.getJSONArray("items").getJSONObject(0)
+                val film = info.getBoolean("video")
+                val name = when { data.getString("make") == Make.STORY.name -> "Story"; film && data.getJSONArray("items").length() == 1 -> "Reel"; else -> "Post" }
+                val own = folder.resolve(POSTER)
+                val picture = if (own.isFile) readItem(context, Uri.fromFile(own), false) else readItem(context, Uri.fromFile(folder.resolve("0")), film)?.apply { restore(info) }
+                Glance(folder, name, data.getString("words").trim().ifEmpty { data.optString("text") }, folder.lastModified(), data.optInt("back"), picture)
+            } catch (gone: CancellationException) { throw gone } catch (_: Exception) { null }
+        }?.takeIf { folder.parentFile == root() }
+    }
+
     suspend fun load(folder: File): Pair<Draft, Boolean>? {
         if (folder.parentFile != root() || !revision.matches(folder.name)) return null
         return try {
@@ -177,6 +207,8 @@ internal class DraftStore(private val context: Context, private val profile: Str
                 val uri = Uri.fromFile(folder.resolve(index.toString()))
                 requireNotNull(readItem(context, uri, info.getBoolean("video"))).apply { restore(info) }
             }
+            val poster = folder.resolve(POSTER)
+            if (withContext(Dispatchers.IO) { poster.isFile }) items[0].poster = readItem(context, Uri.fromFile(poster), false)?.let { Poster(it.uri, it.thumb) }
             val draft = Draft(Make.valueOf(data.getString("make")), items).apply {
                 saved = folder
                 shape = Format.valueOf(data.getString("shape"))
@@ -191,14 +223,18 @@ internal class DraftStore(private val context: Context, private val profile: Str
                     require(items.size == 1 && !item.film)
                     val art = item.art
                     art.words = data.optString("text")
-                    art.textColor = data.optInt("ink", -1)
-                    art.position = data.optDouble("position", .5).toFloat().coerceIn(.08f, .92f)
+                    art.textColor = data.optInt("ink", inks[0].second)
+                    art.hand = Hand.entries.find { it.name == data.optString("hand") } ?: Hand.CLEAN
+                    art.across = data.optDouble("across", .5).toFloat().coerceIn(0f, 1f)
+                    art.size = data.optDouble("size", 1.0).toFloat().coerceIn(.5f, 3f)
+                    art.position = data.optDouble("position", .5).toFloat().coerceIn(.04f, .96f)
                     data.optJSONArray("drawing")?.let { lines ->
                         for (index in 0 until lines.length()) {
                             val line = lines.getJSONObject(index)
                             val points = line.getJSONArray("points")
                             val color = line.getInt("color")
-                            for (i in 0 until points.length()) require(art.add(points.getInt(i), i == 0, color))
+                            val wide = line.optBoolean("wide")
+                            for (i in 0 until points.length()) require(art.add(points.getInt(i), i == 0, color, wide))
                         }
                     }
                 }
@@ -212,48 +248,61 @@ internal class DraftStore(private val context: Context, private val profile: Str
     }
 }
 
-@Composable
-internal fun DraftList(app: App, live: Live) {
-    SheetTitle("Drafts on this phone")
-    val owners = rememberOwners(app, live)
-    if (!owners.matched) return Checking(owners)
-    var files by remember { mutableStateOf<List<File>?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { files = live.drafts.list() }
-    if (files == null || busy) { Ring(Modifier.padding(16.dp)); return }
-    if (files.isNullOrEmpty()) Label("Save an edit when leaving Create. Drafts stay on this phone for this account.", Modifier.padding(16.dp), 15, colors.quiet)
-    for (folder in files.orEmpty()) {
-        Row(Modifier.fillMaxWidth()) {
-            Box(Modifier.weight(1f)) {
-                SheetRow(date("yMMMdjm", folder.lastModified()), Icons.Edit) {
-                    if (busy) return@SheetRow
-                    busy = true
-                    scope.launch {
-                        try {
-                            val checked = OwnerProof(live.account.proof.value, live.desk.proof.value)
-                            val loaded = live.drafts.load(folder)?.takeIf {
-                                checked.current(live.account.proof.value, live.desk.proof.value)
-                            }
-                            if (loaded == null || !app.fronted) {
-                                app.tell("Couldn’t open the draft. Check your connection and sign-in.")
-                                return@launch
-                            }
-                            val (draft, interrupted) = loaded
-                            if (interrupted) app.ask("Already shared?", "Check Instagram first. This upload may already be public. Opening the editor won’t send it again.", "Open editor") {
-                                if (app.fronted) app.open(EditScreen(app, draft))
-                            } else app.open(EditScreen(app, draft))
-                        } finally { busy = false }
-                    }
+/** One draft as its list shows it. */
+@Immutable
+internal class Glance(val folder: File, val name: String, val words: String, val at: Long, val back: Int, val picture: Item?)
+
+/** What was begun and is kept on this phone. */
+@Stable
+class DraftsScreen(private val app: App) : Screen {
+    override val key = "drafts"
+    override val direct = true
+    private var rows by mutableStateOf<List<Glance>?>(null)
+    private var busy by mutableStateOf(false)
+
+    override fun close(live: Live) { rows = null }
+
+    private fun open(live: Live, row: Glance) {
+        if (busy) return
+        busy = true
+        live.actions.scope.launch {
+            try {
+                val checked = OwnerProof(live.account.proof.value, live.desk.proof.value)
+                val loaded = live.drafts.load(row.folder)?.takeIf { checked.current(live.account.proof.value, live.desk.proof.value) }
+                if (app.visits.top !== this@DraftsScreen || !app.fronted) return@launch
+                if (loaded == null) return@launch app.tell("Couldn’t open the draft. Check your connection and sign-in.")
+                val (draft, interrupted) = loaded
+                if (interrupted) app.ask("Already shared?", "Look on Instagram first. This upload may be public already. Opening it here won’t send it again.", "Open the draft", danger = false) { app.edit(draft) }
+                else app.edit(draft)
+            } finally { busy = false }
+        }
+    }
+
+    private fun delete(live: Live, row: Glance) = app.ask("Delete this draft?", "Its copy on this phone and your edits will be lost.", "Delete", no = "Keep it") {
+        live.actions.scope.launch {
+            if (live.drafts.remove(row.folder)) { rows = rows?.filter { it !== row }; app.tell("Draft deleted") } else app.tell("Couldn’t delete the draft")
+        }
+    }
+
+    @Composable
+    override fun Draw(app: App, live: Live) = Page(app, "Drafts") {
+        val top = app.visits.top === this@DraftsScreen
+        LaunchedEffect(live, top) { if (top) rows = live.drafts.list().mapNotNull { live.drafts.glance(it) } }
+        val shown = rows
+        when {
+            shown == null -> Lines(count = 5, face = 48.dp)
+            shown.isEmpty() -> Blank("No drafts", "Leave a post, a reel or a story before you share it, and you can keep it here.")
+            else -> LazyColumn(Modifier.weight(1f)) {
+                items(shown, { it.folder.name }) { row ->
+                    ItemRow(row.words.ifEmpty { "No caption yet" }, moving(Modifier).clickable(enabled = !busy, role = Role.Button) { open(live, row) }, "${row.name} · ${whenKept(app, row.at)}", subLines = 1, lead = {
+                        val ground = colors.fog
+                        Spacer(Modifier.size(48.dp).clip(Control).drawBehind { drawRect(ground); row.picture?.let { picture -> drawIntoCanvas { picture.small(it.nativeCanvas, 1f, size.width, row.back) } } })
+                    }) { Tap(Icons.Trash, "Delete this draft") { delete(live, row) } }
                 }
-            }
-            Tap(Icons.Trash, "Delete this draft") {
-                app.ask("Delete this draft?", "Its local copy and edits will be lost.", "Delete") {
-                    live.actions.scope.launch {
-                        app.tell(if (live.drafts.remove(folder)) "Draft deleted" else "Couldn’t delete the draft")
-                    }
-                }
+                item { Note("Drafts are kept on this phone. Removing the account deletes them.") }
             }
         }
     }
 }
+
+private fun whenKept(app: App, at: Long) = if (dayOf(at / 1000) == java.time.LocalDate.now()) "today ${app.clock(at / 1000)}" else date("dMMMM", at)

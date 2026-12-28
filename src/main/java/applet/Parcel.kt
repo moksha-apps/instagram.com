@@ -51,6 +51,9 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
     private var pressed = ""
     /** Instagram offers to write down what is said in this reel. */
     val speech get() = live.desk.upload.value.optBoolean("speech")
+    /** Nothing has been pressed on Instagram yet, so it can still be stopped without a doubt. */
+    var loose by mutableStateOf(true)
+        private set
     val busy get() = asked && (stage == Stage.PREPARING || stage == Stage.READY || stage == Stage.SHARING)
 
     /** Finished files, kept so that another try does not make them again. */
@@ -62,6 +65,7 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
         if (job?.isActive == true || stage == Stage.DONE || stage == Stage.UNSURE) return
         problem = ""
         progress = 0f
+        loose = true
         stage = Stage.PREPARING
         val lent = Lent(live.session).also { this.lent = it }
         job = live.actions.scope.launch {
@@ -138,7 +142,7 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
     private suspend fun open(files: List<File>, room: File): Boolean {
         if (!composer.step("deskOpen", place = "open")) return false
         if (!composer.step("deskAttach", JSONObject().put("files", JSONArray(lent.give(DESK, files))), "crop") || !composer.step("deskCrop", place = "edit")) return false
-        val film = draft.items.singleOrNull()?.takeIf { it.film && it.cover >= 0 }
+        val film = draft.items.singleOrNull()?.takeIf { it.film && (it.cover >= 0 || it.poster != null) }
         if (film != null && !composer.step("deskCover", JSONObject().put("file", lent.give(DESK, listOf(export.cover(film, draft.ratio, room))).single()))) return false
         return composer.step("deskNext", place = "last")
     }
@@ -174,6 +178,7 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
 
     private suspend fun send() {
         if (!live.desk.prove()) throw Stop("Couldn’t reach your account")
+        loose = false
         pressed = live.actions.pledge(if (draft.at == null) draft.name else "$PLANNED ${draft.name}") ?: throw Stop("Couldn’t share the post")
         if (live.actions.submit("deskShare", "desk", JSONObject().put("later", draft.at != null), DESK) == Outcome.FAILED) { redeem(); throw Stop("Couldn’t share the post") }
         val total = draft.items.sumOf { if (it.film) 2 else 1 }.toFloat()
@@ -198,6 +203,7 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
             val handle = lent.give(PRIMARY, listOf(file)).single()
             // Instagram moves to an address of its own here, so this step never hears how it ended. The next one finds out.
             if (live.actions.submit("storyAttach", "story $self", JSONObject().put("files", JSONArray(listOf(handle)))) == Outcome.FAILED || !live.account.prove()) return@compose false
+            loose = false
             pressed = live.actions.pledge(draft.name) ?: return@compose false
             val ask = pressed
             val args = JSONObject().put("ai", draft.ai).put("ask", ask)
@@ -268,11 +274,24 @@ class Outbox(private val app: App) {
     fun drop() { current?.takeIf { !it.busy }?.let { it.cancel(); current = null } }
 
     /** Opens the editor again with everything that was chosen and written. */
-    fun reopen() { val draft = current?.draft ?: return; discard(); app.open(EditScreen(app, draft)) }
+    fun reopen() { val draft = current?.draft ?: return; discard(); app.edit(draft) }
 
     fun discard() {
         current?.discardCopy()
         clear()
+    }
+
+    /** Stops one that nothing was pressed for yet, and keeps it as a draft. */
+    fun keep() {
+        val now = current?.takeIf { it.loose } ?: return app.tell("It is with Instagram already")
+        val live = app.live ?: return
+        now.cancel()
+        current = null
+        live.actions.scope.launch {
+            if (live.drafts.save(now.draft, submitting = false) == null) return@launch app.tell("Couldn’t save the draft. The recovery copy is in Drafts.")
+            now.discardCopy()
+            app.tell("Draft saved", glyph = Icons.Check)
+        }
     }
 
     fun clear() { current?.cancel(); current = null }
@@ -285,7 +304,10 @@ class Outbox(private val app: App) {
         val draft = which.draft
         val name = draft.name
         when (which.stage) {
-            Stage.DONE -> if (draft.at != null) app.tell("Your $name is planned for ${app.moment(draft.at!!)}", "View", Icons.Clock) { app.planned() } else if (code.isEmpty()) app.tell("Your $name is shared", glyph = Icons.Check) else app.tell("Your $name is shared", "View", Icons.Check) { app.open(PostScreen(code, null)) }
+            Stage.DONE -> if (draft.at != null) app.tell("Scheduled for ${app.moment(draft.at!!)}", "View", Icons.Clock) { app.planned() }
+                else if (draft.make == Make.STORY) app.tell("Shared to your story", "View", Icons.Check) { app.live?.account?.self?.let { app.stories(Author(it.id, it.handle, it.name, it.avatar, false, false, 0, "", null)) } }
+                else if (code.isEmpty()) app.tell("${name.replaceFirstChar(Char::uppercase)} shared", glyph = Icons.Check)
+                else app.tell("${name.replaceFirstChar(Char::uppercase)} shared", "View", Icons.Check) { app.open(PostScreen(code, null)) }
             else -> app.doubt(if (draft.at == null) name else "$PLANNED $name", "")
         }
     }

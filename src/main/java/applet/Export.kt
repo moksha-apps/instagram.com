@@ -40,18 +40,25 @@ class Export(private val context: Context) {
     }
 
     suspend fun cover(item: Item, ratio: Float, room: File): File = withContext(Dispatchers.IO) {
-        write(reader(context, item.uri) { shot(it, item.cover, 1_920, true) } ?: throw IllegalStateException("No picture there"), item, ratio, 0, 1_080, room)
+        val own = item.poster
+        if (own == null) return@withContext write(reader(context, item.uri) { shot(it, item.cover, 1_920, true) } ?: throw IllegalStateException("No picture there"), item, ratio, 0, 1_080, room)
+        val picture = photo(context.contentResolver, own.uri, 1_920).first
+        val done = Bitmap.createBitmap(1_080, even(1_080 / ratio), Bitmap.Config.ARGB_8888)
+        fill(Canvas(done), picture, ratio, 1_080f)
+        store(done, item, room).also { picture.recycle() }
+    }
+
+    private fun store(done: Bitmap, item: Item, room: File) = File(room, "${item.key}.jpg").also { file ->
+        file.outputStream().use { check(done.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
+        done.recycle()
     }
 
     private fun write(picture: Bitmap, item: Item, ratio: Float, back: Int, wide: Int, room: File, art: StoryArt? = null): File {
         val done = Bitmap.createBitmap(wide, even(wide / ratio), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(done)
         paint(canvas, picture, item, ratio, wide.toFloat(), back)
-        art?.draw(canvas, wide.toFloat(), done.height.toFloat())
-        return File(room, "${item.key}.jpg").also { file ->
-            file.outputStream().use { check(done.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
-            picture.recycle(); done.recycle()
-        }
+        art?.draw(canvas, wide.toFloat(), done.height.toFloat(), context)
+        return store(done, item, room).also { picture.recycle() }
     }
 
     /** [rate] is how many bits a second may take, so that all videos of a post fit. */
