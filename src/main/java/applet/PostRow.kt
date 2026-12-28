@@ -253,11 +253,11 @@ fun Burst(burst: Burst) {
 
 /** Like, Comment, Repost, Send and Save, at the same places in every post. */
 @Composable
-fun ActionBar(app: App, live: Live, post: Post, mark: Mark, from: Place) {
+fun ActionBar(app: App, live: Live, post: Post, mark: Mark, from: Place, comments: () -> Unit = { app.comments(post) }) {
     Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         val hidden = app.hideCounts(post)
         Heart(mark, visibleCount(mark.likes, hidden), colors.strong) { live.actions.like(post, from) }
-        if (!post.noComments) Act(Icons.Comment, "Comments", mark.comments) { app.comments(post) }
+        if (!post.noComments) Act(Icons.Comment, "Comments", mark.comments, action = comments)
         if (post.offer == null) Act(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", visibleCount(mark.reposts, hidden), if (mark.reposted) colors.action else colors.strong, touched = "setReposted" in mark.busy, on = mark.reposted) { app.repost(live, post, from) }
         if (!post.noShare) Act(Icons.Plane, "Share", visibleCount(post.shares, hidden)) { app.share(post) }
         Spacer(Modifier.weight(1f))

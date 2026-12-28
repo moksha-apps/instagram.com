@@ -194,10 +194,10 @@ class WebPage(private val session: Session, private val account: Account, privat
     }
 
     /** Shows the real website at [place] until the reader closes it. */
-    suspend fun reveal(place: Place, title: String, palette: Palette): Boolean = lane.withLock {
+    suspend fun reveal(place: Place, sheet: WebsiteSheet): Boolean = lane.withLock {
         if (place.path != trail.last() && !move(place.path)) return false
         account.visiting = true
-        val shown = try { session.showWebsite(PRIMARY, WebsiteSheet(title, color = palette.page.argb(), accent = palette.action.argb())) }
+        val shown = try { session.showWebsite(PRIMARY, sheet) }
             catch (_: ClientFailure) { false }
         account.visiting = shown
         shown

@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.animation.core.animateFloatAsState
+import kotlinx.coroutines.flow.first
 
 /** The page is the top one, or lies under a panel. Films play only there. */
 val LocalFront = compositionLocalOf { true }
@@ -35,9 +36,13 @@ fun Shell(app: App, reconnect: () -> Unit) {
     val live = app.live
     Box(Modifier.fillMaxSize()) {
         val account = live?.account
-        LaunchedEffect(account?.phase, account?.self?.id) {
-            if (account != null && account.phase in setOf(Phase.SIGN_IN, Phase.READY))
-                app.accounts.announce(app, account.self?.handle)
+        LaunchedEffect(account?.phase, account?.self) {
+            val me = account?.self
+            when (account?.phase) {
+                Phase.READY -> if (me != null) { app.accounts.known(me); app.accounts.announce(app) }
+                Phase.SIGN_IN -> { app.accounts.out(); app.accounts.announce(app) }
+                else -> Unit
+            }
         }
         if (app.accounts.switching) {
             Ring(Modifier.align(Alignment.Center))
@@ -47,12 +52,11 @@ fun Shell(app: App, reconnect: () -> Unit) {
             app.ended -> Blank("Instagram was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", run = reconnect)
             live == null || live.account.phase == Phase.STARTING -> Opening()
             live.account.phase == Phase.SIGN_IN -> SignIn(app)
-            live.account.phase == Phase.STUCK && !app.net.on -> Blank("You’re offline", "Instagram opens by itself once you are connected.", Modifier.align(Alignment.Center))
-            live.account.phase == Phase.STUCK -> Blank("Couldn’t reach your account", "Check your connection and try again.", Modifier.align(Alignment.Center), AGAIN, site = { app.signIn() }) { live.account.retry() }
+            live.account.phase == Phase.STUCK -> Stuck(app, live)
             else -> Signed(app, live)
         }
         if (!app.away && (live?.account?.phase != Phase.READY || live.account.covered)) {
-            Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 8.dp)) {
+            Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 6.dp, end = 4.dp)) {
                 if (live?.account?.self == null) {
                     Tap(Icons.People, "Accounts") { app.accountsMenu() }
                     Tap(Icons.Moon, "Appearance") { app.show { LookSheet(app) } }
@@ -65,7 +69,10 @@ fun Shell(app: App, reconnect: () -> Unit) {
             }
         }
         if (live?.account?.covered != true) ToastHost(app)
-        val url = app.incoming
+        // With one account to open links with, or no wish to be asked, a link opens at once.
+        val direct = app.incoming != null && (!app.accounts.asks || app.accounts.order.size == 1) && app.fronted && app.sheet == null && app.question == null && account?.phase == Phase.READY && !account.covered
+        LaunchedEffect(direct, app.incoming) { if (direct) app.incoming?.let { app.dismissLink(); app.link(it) } }
+        val url = app.incoming.takeUnless { direct }
         if (url != null && !app.away && live?.account?.covered == false && app.sheet == null &&
             app.question == null && account != null && (account.phase == Phase.SIGN_IN || account.phase == Phase.READY)) {
             val me = account.self
@@ -171,13 +178,51 @@ private fun UnsentSheet(app: App) {
 /** The first moment, before the session answers. It already looks like Home. */
 @Composable
 private fun Opening() = Column(Modifier.statusBarsPadding()) {
-    Box(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 16.dp), Alignment.CenterStart) { Label("Instagram", size = 24, color = colors.strong, weight = FontWeight.Bold, height = 28f, tracking = (-.02).em) }
+    HomeName()
     TrayBones()
     Bones()
 }
 
 @Composable
-private fun SignIn(app: App) = Column(Modifier.fillMaxSize()) {
+private fun HomeName(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 16.dp), Alignment.CenterStart) { Label("Instagram", size = 24, color = colors.strong, weight = FontWeight.Bold, height = 28f, tracking = (-.02).em) }
+
+/** Instagram has not said who is signed in. Nothing is taken away for that: it is asked again, by itself once there is a connection. */
+@Composable
+private fun Stuck(app: App, live: Live) = Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    HomeName(Modifier.line())
+    val from = app.accounts.from
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        if (!app.net.on) Blank("You’re offline", "Instagram opens by itself once you are connected.", broken = true)
+        else Blank("Instagram didn’t answer", "Your connection is fine. This is usually short.", action = AGAIN, site = { app.signIn() }) { live.account.retry() }
+    }
+    if (from != null) Foot { Button("Back to ${app.accounts.title(from)}", Modifier.fillMaxWidth(), Kind.LINE, wide = true) { app.accounts.cancel(app) } }
+}
+
+/** Another account signs in on Instagram's own page, which opens by itself once. */
+@Composable
+private fun Adding(app: App, from: String) {
+    LaunchedEffect(Unit) { snapshotFlow { app.shown && !app.away }.first { it }; if (app.accounts.opening()) app.signIn() }
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Welcome()
+            Column(Modifier.padding(horizontal = 24.dp).padding(top = 28.dp, bottom = 28.dp)) {
+                Eyebrow("Accounts on this phone")
+                Label("Add an account", Modifier.padding(top = 14.dp).semantics { heading() }, 32, colors.strong, FontWeight.Bold, height = 37f, tracking = (-.02).em)
+                Label(app.accounts.staying, Modifier.padding(top = 14.dp), 16, colors.soft, height = 24f)
+            }
+        }
+        Foot {
+            Button("Sign in on instagram.com", Modifier.fillMaxWidth(), wide = true) { app.signIn() }
+            Button("Back to ${app.accounts.title(from)}", Modifier.fillMaxWidth().padding(top = 8.dp), Kind.LINE, wide = true) { app.accounts.cancel(app) }
+        }
+    }
+}
+
+@Composable
+private fun SignIn(app: App) = app.accounts.from.let { if (it != null) Adding(app, it) else First(app) }
+
+@Composable
+private fun First(app: App) = Column(Modifier.fillMaxSize()) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         Welcome()
         Column(Modifier.padding(horizontal = 24.dp).padding(top = 28.dp, bottom = 28.dp)) {

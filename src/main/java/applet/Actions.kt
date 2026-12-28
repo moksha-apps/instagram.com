@@ -81,7 +81,7 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     fun like(post: Post, from: Place) {
         val mark = feeds.mark(post)
-        toggle(post, "setLiked", "like", !mark.liked, from, "like") { on ->
+        toggle(post, "setLiked", "like", !mark.liked, from, if (mark.liked) "unlike" else "like") { on ->
             if (mark.liked != on) { mark.liked = on; mark.likes = (mark.likes + if (on) 1 else -1).coerceAtLeast(0) }
             if (on) mark.burst++
         }
@@ -154,7 +154,8 @@ class Actions(val session: Session, private val account: Account, private val ne
         val mark = feeds.mark(post)
         wish("$command ${post.id}", on, { mark.busy = if (it) mark.busy + command else mark.busy - command; mark.recent.set(listOf(command), it) }, show, { press(post, command, button, it, from) }, done) { result, held ->
             mark.recent.drop(listOf(command))
-            if (result == Outcome.FAILED) { show(held); tell("Couldn’t $word this post", null) {} }
+            // Nothing was sent, so the same wish may be made again. It is dropped when the reader has changed the post since.
+            if (result == Outcome.FAILED) { show(held); tell("Couldn’t $word that post", AGAIN) { if (command !in mark.busy) toggle(post, command, button, !held, from, word, done, show) } }
             else { shown(post, button, from)?.let(show); tell("Not confirmed by Instagram", "Check on Instagram") { check(post) } }
         }
     }

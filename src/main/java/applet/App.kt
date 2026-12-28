@@ -233,6 +233,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         visits.top.back() -> true
         visits.pop() -> { bars.show(); visits.leaving?.let(::closed); true }
         visits.tab != Tab.HOME -> { choose(Tab.HOME); true }
+        accounts.from != null && live?.account?.self == null -> { accounts.cancel(this); true }
         else -> false
     }
 
@@ -254,20 +255,25 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun tell(text: String, action: String? = null, glyph: Glyph? = null, run: () -> Unit = {}) { toast = Toast(text, action, glyph, run) }
     fun quiet(which: Toast) { if (toast === which) toast = null }
 
-    fun website(title: String) = WebsiteSheet(title, color = palette.page.argb(), accent = palette.action.argb())
+    fun website(title: String, detail: String = "") = WebsiteSheet(title, detail, color = palette.page.argb(), accent = palette.action.argb())
 
     /** Opens Instagram itself for what the applet does not draw. */
-    fun reveal(place: Place, title: String) {
+    fun reveal(place: Place, title: String, detail: String = "You’re on the real page. Close to come back.") {
         val live = live ?: return
         sheet = null
         playback.stop()
-        scope.launch { if (!live.web.reveal(place, title, palette)) tell("Couldn’t open Instagram") }
+        scope.launch { if (!live.web.reveal(place, website(title, detail))) tell("Couldn’t open Instagram") }
     }
 
     /** Signing in happens on Instagram. */
     fun signIn() {
         val live = live ?: return
-        scope.launch { if (!live.web.signIn(website("Sign in to Instagram"))) tell("Couldn’t open Instagram") }
+        val sheet = when {
+            live.account.phase == Phase.STUCK -> website("Instagram", "Instagram may want to check it’s you. Finish here and the applet carries on by itself.")
+            accounts.from != null -> website("Add an account", accounts.staying)
+            else -> website("Sign in", "This is the real instagram.com page. Moksha doesn’t read or keep what you type here.")
+        }
+        scope.launch { if (!live.web.signIn(sheet)) tell("Couldn’t open Instagram") }
     }
 
     suspend fun closeWebsite() {
@@ -275,9 +281,10 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         try { live?.session?.showWebsite(context, false) } catch (_: ClientFailure) { }
     }
 
-    fun send(place: Place) {
+    fun send(place: Place) = send(Site.address(place))
+    fun send(address: String) {
         sheet = null
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Site.address(place))
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, address)
         context.startActivity(Intent.createChooser(send, null))
     }
 

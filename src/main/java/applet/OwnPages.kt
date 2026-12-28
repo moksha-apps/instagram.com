@@ -1,0 +1,169 @@
+package applet
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import computer.nirvana.moksha.runtime.MokshaSettings
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// Settings of the applet itself. They are kept on this phone, for one account.
+
+/** Videos, reels and text, at the top of Accessibility. */
+@Composable
+internal fun Playing(app: App) {
+    val settings = app.mediaSettings
+    Section("Videos")
+    Go("Play videos by themselves", settings.autoplay.short) { app.show {
+        SheetTitle("Play videos by themselves")
+        for (one in Autoplay.entries) ChoiceRow(one.label, one == settings.autoplay) { settings.choose(auto = one); app.hide() }
+    } }
+    Go("Reel quality", settings.quality.label) { app.show { QualitySheet(app) } }
+    Section("Text")
+    Go("Text size", sized(settings.textScale)) { app.show {
+        SheetTitle("Text size")
+        for (scale in listOf(100, 115, 130)) ChoiceRow(sized(scale), settings.textScale == scale) { settings.choose(scale = scale) }
+        Note("This is on top of the text size set for the phone.")
+    } }
+}
+
+private fun sized(scale: Int) = if (scale == 100) "Same as phone" else "$scale%"
+
+@Composable
+internal fun QualitySheet(app: App, before: () -> Unit = {}) {
+    SheetTitle("Quality")
+    for (one in Quality.entries) ChoiceRow(one.label, app.mediaSettings.quality == one) {
+        if (app.mediaSettings.quality != one) { before(); app.mediaSettings.choose(rate = one) }
+        app.hide()
+    }
+}
+
+/** The switch that leaves suggested posts out of the feed for a month. */
+@Composable
+internal fun SuggestionPause(app: App) {
+    val until = app.library.pausedUntil
+    val paused = suggestionsPaused(until, System.currentTimeMillis())
+    Section("Suggested posts")
+    Toggle("Pause for 30 days", if (paused) "Until " + android.text.format.DateFormat.format("d MMMM", until) else "Home shows only who you follow", paused) {
+        if (app.fronted) app.library.pause(if (it) System.currentTimeMillis() + PAUSE_LENGTH else 0L)
+    }
+}
+
+/** What follows a tap on a link to another website. */
+@Composable
+internal fun LinkPage(app: App, owner: String) {
+    Go("Apps and websites", note = OPENS) { app.reveal(Place("/accounts/website_permissions/"), "Apps and websites") }
+    Section("Links to other sites")
+    Toggle("Show the post under the page", "When this is off, the post starts as one line at the bottom", app.library.showSource) { if (app.fronted) app.library.showSource(owner, it) }
+}
+
+private class Sizes(val media: Long, val drafts: Long)
+
+private suspend fun App.sizes(): Sizes = withContext(Dispatchers.IO) {
+    fun File.total() = walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+    Sizes(context.cacheDir.resolve("pictures").total() + context.cacheDir.resolve("clips").total(), context.draftFolder(accounts.current).total())
+}
+
+private fun megabytes(bytes: Long) = if (bytes in 1..<1_048_576) "Under 1 MB" else "${bytes / 1_048_576} MB"
+
+@Composable
+internal fun StoragePage(app: App) {
+    var sizes by remember { mutableStateOf<Sizes?>(null) }
+    var clearing by remember { mutableStateOf(false) }
+    val settings = app.mediaSettings
+    val media = sizes?.media ?: 0
+    val drafts = sizes?.drafts ?: 0
+    LaunchedEffect(app.visits.top, settings.cacheMiB) { delay(100); sizes = app.sizes() }
+    val total = media + drafts
+    if (total > 0) Column(Modifier.padding(16.dp)) {
+        Label(megabytes(total), size = 23, color = colors.strong, weight = FontWeight.Bold)
+        Label("used on this phone", Modifier.padding(bottom = 10.dp), 13, colors.quiet)
+        Progress(height = 6.dp) { media.toFloat() / total }
+    }
+    Line("Pictures and video") { Label(sizes?.let { megabytes(it.media) } ?: "…", size = 13.5f, color = colors.quiet) }
+    Go("Drafts", sizes?.let { megabytes(it.drafts) } ?: "…") { app.open(DraftsScreen(app)) }
+    Section("Limits")
+    Go("Keep pictures up to", "${settings.cacheMiB} MB") { app.show {
+        SheetTitle("Keep pictures up to")
+        for (limit in listOf(16, 64, 128)) ChoiceRow("$limit MB", settings.cacheMiB == limit) { settings.choose(cache = limit); app.images.limit(limit); app.hide() }
+        Note("The oldest pictures go first. Video has its own limit of 48 MB.")
+    } }
+    Button("Clear pictures and video", Modifier.padding(16.dp), Kind.LINE, enabled = media > 0 && !clearing, wide = true) {
+        clearing = true
+        app.scope.launch {
+            val before = app.sizes().media
+            app.speaker.stop()
+            app.playback.forget()
+            app.images.forget()
+            // Files go in the background. What is said to be freed is what is really gone.
+            var after = before
+            for (i in 0..<20) { delay(150); after = app.sizes().media; if (after < 1_048_576) break }
+            sizes = app.sizes()
+            clearing = false
+            app.tell(if (after < before) "${megabytes(before - after)} freed. Drafts and sign-ins kept." else "Couldn’t clear pictures and video")
+        }
+    }
+}
+
+@Composable
+internal fun HelpPage(app: App) {
+    @Composable
+    fun site(label: String, glyph: Glyph, path: String) = Go(label, note = OPENS, glyph = glyph) { app.reveal(Place(path), label) }
+    site("Account status", Icons.Check, "/settings/help/account_status/")
+    site("Help and support requests", Icons.Flag, "/settings/help/")
+    site("Privacy, terms and more", Icons.Help, "/accounts/more/")
+    Go("A problem with this applet", note = "Record what goes wrong, on this phone", glyph = Icons.Warn) { MokshaSettings.show(app.context) }
+}
+
+@Composable
+internal fun AboutPage(app: App) {
+    val version = remember { app.context.packageManager.getPackageInfo(app.context.packageName, 0).versionName.orEmpty() }
+    Line("Instagram applet", note = "Version $version", glyph = Icons.Info)
+    Line("Reads instagram.com", note = "Made independently of Instagram. If a page stops loading, install the newest version from where you got this applet.", glyph = Icons.Globe)
+    Go("Open the original page", note = "instagram.com", glyph = Icons.Open) { app.reveal(Site.home, "Instagram") }
+    Go("Browser and diagnostics", note = "Moksha Settings", glyph = Icons.Sliders) { MokshaSettings.show(app.context) }
+    Go("Open-source licences", glyph = Icons.Code) { app.open(OwnScreen("Open-source licences") { it, _ -> Licences(it) }) }
+}
+
+@Composable
+private fun Licences(app: App) {
+    var open by remember { mutableStateOf("") }
+    val files by produceState<List<Pair<String, String>>?>(null) {
+        value = withContext(Dispatchers.IO) {
+            val assets = app.context.assets
+            runCatching { assets.list("licenses").orEmpty().sorted().map { it to assets.open("licenses/$it").bufferedReader().use { text -> text.readText() } } }.getOrDefault(emptyList())
+        }
+    }
+    val found = files ?: return
+    if (found.isEmpty()) return Blank("The licences couldn’t be read", small = true)
+    for ((file, text) in found) {
+        val shown = open == file
+        Line(when { file.startsWith("zen") -> "Zen Maru Gothic"; file.startsWith("ibm") -> "IBM Plex Mono"; else -> file.substringBeforeLast('.') },
+            Modifier.clickable(role = Role.Button) { open = if (shown) "" else file }.semantics { stateDescription = if (shown) "Open" else "Closed" }, "SIL Open Font License") { Icon(if (shown) Icons.Up else Icons.Down, colors.quiet, size = 18.dp) }
+        AnimatedVisibility(shown, enter = Motion.open, exit = Motion.shut) { Label(text, Modifier.background(colors.page).padding(16.dp), 12.5f, colors.soft, mono = true) }
+    }
+}
+
+/** Instagram ends the session on its own page, so nothing here says it has before it has. */
+internal fun App.logOut() {
+    val handle = live?.account?.self?.handle ?: return
+    show {
+        SheetTitle("Log out of $handle?")
+        Note("Instagram finishes this on its own page: choose Log out there." + (if (accounts.order.size > 1) " Your other accounts stay signed in." else "") + " Drafts for $handle are kept on this phone.")
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(10.dp)) {
+            Button("Continue on instagram.com", kind = Kind.DANGER, wide = true) { reveal(Site.settings, "Log out") }
+            Button("Cancel", kind = Kind.LINE, wide = true) { hide() }
+        }
+    }
+}

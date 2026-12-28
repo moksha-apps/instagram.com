@@ -2,6 +2,9 @@ package applet
 
 import androidx.compose.runtime.Composable
 
+/** How the reader’s posts did lately. Instagram shows it to professional accounts. */
+internal val INSIGHTS = Place("/accounts/insights/?timeframe=30")
+
 /** Everything of the reader's own that has a page. */
 @Composable
 internal fun MineSheet(app: App, self: Author?) {
@@ -9,6 +12,7 @@ internal fun MineSheet(app: App, self: Author?) {
     SheetRow("Your activity", Icons.Clock) { app.open(HistoryScreen()) }
     SheetRow("Archive", Icons.Archive, note = OPENS) { app.reveal(Place("/archive/stories/"), "Archive") }
     SheetRow("Scheduled posts", Icons.Calendar) { app.planned() }
+    SheetRow("Insights", Icons.Stats, note = OPENS) { app.reveal(INSIGHTS, "Insights") }
     app.live?.account?.self?.let { me ->
         SheetRow("Close friends", Icons.People) { app.open(ChosenScreen(me, Tie.CLOSE)) }
         SheetRow("Favorites", Icons.Star) { app.open(ChosenScreen(me, Tie.FAVORITE)) }

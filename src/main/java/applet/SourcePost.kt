@@ -1,18 +1,22 @@
 package applet
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import computer.nirvana.moksha.client.ClientFailure
 import java.net.URI
@@ -76,59 +80,59 @@ internal class SourcePostScreen(
         fun current() = app.live === live && app.fronted && live.account.verifiedScope == owner && app.visits.top === this
         LaunchedEffect(request, active) {
             visit.open(request, ::current) {
-                val sheet = app.website("Source post").copy(detail = "Tap to close the page and return")
+                val sheet = app.website(seed.author.handle, seed.caption.lineSequence().first().trim().take(120))
                 live.session.openLink(PRIMARY, address, sheet)
             }
         }
         if (live.account.verifiedScope != owner || live.account.covered || !app.shown) return
         val post = live.feeds.now(seed)
-        val expanded = app.library.showSource
+        val open = app.library.showSource
         val mark = live.feeds.mark(post)
+        fun act(what: () -> Unit) { if (current()) what() }
         Box(Modifier.fillMaxSize()) {
-            Spacer(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .45f))
-                .clickable(onClickLabel = "Close link options", role = Role.Button) { if (current()) app.back() })
+            Spacer(Modifier.fillMaxSize().background(Scrim).clickable(onClickLabel = "Close link options", role = Role.Button) { act { app.back() } })
             Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().widthIn(max = 560.dp).fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(colors.card)
+                .clip(SheetShape).background(colors.card).border(1.dp, colors.edge, SheetShape)
                 .pointerInput(Unit) { }.semantics { paneTitle = "Link options" }.navigationBarsPadding()
-                .verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SheetTitle(host, Modifier.weight(1f))
-                    Tap(Icons.Close, "Close link options") { if (current()) app.back() }
+                .verticalScroll(rememberScrollState()).animateContentSize(Motion.quick())) {
+                Row(Modifier.fillMaxWidth().line().padding(start = 16.dp, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    Icon(Icons.Lock, colors.quiet, size = 16.dp)
+                    Label(host, Modifier.weight(1f).semantics { heading() }, 16, colors.strong, FontWeight.Bold, 1)
+                    Tap(Icons.Close, "Close link options") { act { app.back() } }
                 }
-                if (visit.failed) Label("This browser couldn’t open the link. You can copy it or return to the post.",
-                    Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, 15, colors.quiet)
-                if (visit.opening) Label("Opening link…", Modifier.padding(16.dp), 16)
-                else SheetRow(if (visit.failed) "Try again" else "Reopen link", Icons.Globe) {
-                    if (current()) request++
-                }
-                SheetRow("Copy link", Icons.Copy) { if (current()) app.copy(address) }
-                Divider()
-                SheetRow(if (expanded) "Hide source post" else "Show source post", if (expanded) Icons.Down else Icons.ArrowUp) {
-                    if (current()) app.library.showSource(owner, !expanded)
-                }
-                if (expanded) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        post.shots.getOrNull(mark.slide)?.let {
-                            Picture(it.url(180), 180, Modifier.padding(end = 12.dp).size(64.dp), RoundedCornerShape(8.dp))
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Named(post.author)
-                            if (post.caption.isNotBlank()) Label(post.caption, size = 15, lines = 3)
-                        }
+                when {
+                    visit.opening -> Row(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Ring(size = 20.dp); Label("Opening the page", size = 15, color = colors.quiet) }
+                    visit.failed -> Column(Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(8.dp)) {
+                        Label("This page didn’t load", size = 18, color = colors.strong, weight = FontWeight.Bold)
+                        Label("The site may be down for a moment.", size = 15, color = colors.quiet)
+                        Button(AGAIN, glyph = Icons.Reload) { act { request++ } }
                     }
-                    if (!visit.opening && Site.isCode(post.code) && !post.scant) {
-                        SheetRow(if (mark.liked) "Unlike" else "Like", if (mark.liked) Icons.HeartFill else Icons.Heart) {
-                            if (current()) live.actions.like(post, place)
-                        }
-                        if (!post.noComments) SheetRow("Comments", Icons.Comment) {
-                            if (current()) {
-                                if (app.visits.stack.getOrNull(app.visits.stack.lastIndex - 1) is CommentsScreen) app.back()
-                                else app.comments(post)
-                            }
-                        }
+                    else -> SheetRow("Back to the page", Icons.Globe) { act { request++ } }
+                }
+                SheetRow("Open in your browser", Icons.Open) { act { app.outside(address) } }
+                SheetRow("Copy link", Icons.Copy) { act { app.copy(address) } }
+                SheetRow("Share this page", Icons.Share) { act { app.send(address) } }
+                Row(Modifier.fillMaxWidth().line(top = true).clickable(onClickLabel = if (open) "Hide the post" else "Show the post", role = Role.Button) { act { app.library.showSource(owner, !open) } }
+                    .heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    Picture(post.author.avatar, 90, Modifier.size(28.dp), Control)
+                    val said = post.caption.lineSequence().first().trim()
+                    Column(Modifier.weight(1f)) {
+                        Label(if (open || said.isEmpty()) post.author.handle else "${post.author.handle} · $said", size = 14.5f, color = colors.strong, weight = if (open) FontWeight.Bold else FontWeight.Medium, lines = 1)
+                        if (open && said.isNotEmpty()) Label(said, size = 13, color = colors.quiet, lines = 1)
                     }
+                    Icon(if (open) Icons.Down else Icons.Up, colors.quiet)
+                }
+                if (open && !visit.opening && Site.isCode(post.code) && !post.scant) ActionBar(app, live, post, mark, place) {
+                    act { if (app.visits.stack.getOrNull(app.visits.stack.lastIndex - 1) is CommentsScreen) app.back() else app.comments(post) }
                 }
             }
         }
     }
+}
+
+/** Hands an outside page to the browser of this phone. */
+internal fun App.outside(address: String) {
+    if (outsideHost(address) == null) return tell("This link can’t be opened")
+    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+    catch (_: ActivityNotFoundException) { tell("No browser on this phone opens links", "Copy link") { copy(address) } }
 }

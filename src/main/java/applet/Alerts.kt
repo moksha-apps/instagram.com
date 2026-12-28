@@ -103,18 +103,11 @@ internal fun AlertOffer(app: App, owner: String) {
     }
 }
 
+/** Which news shows as a banner while the applet is open. */
 @Composable
-internal fun AlertSheet(app: App) {
-    val owner = app.live?.account?.verifiedScope ?: return
+internal fun AlertPage(app: App, owner: String) {
     val settings = app.alerts
     val rules = settings.rules
-    SheetTitle("In-app alerts")
-    Label("While this account is open, show a banner when Instagram sends an update. Some events only arrive when you visit Activity or Messages. Banners hide message text.", Modifier.padding(16.dp), 15, colors.quiet)
-    for (kind in Alert.entries) Toggle(kind.label, "", kind in rules.enabled) { on ->
-        settings.save(owner, rules.copy(enabled = if (on) rules.enabled + kind else rules.enabled - kind))
-    }
-    Toggle("Quiet hours", "Pause banners every day at local time.", rules.quiet) { settings.save(owner, rules.copy(quiet = it)) }
-    if (rules.quiet) QuietTimes(app, owner, rules)
     var paused by remember(rules.until) { mutableStateOf(rules.until > System.currentTimeMillis()) }
     LaunchedEffect(rules.until) {
         if (paused) {
@@ -122,9 +115,29 @@ internal fun AlertSheet(app: App) {
             paused = false
         }
     }
-    SheetRow(if (paused) "Resume alerts now" else "Pause for one hour", Icons.Clock) {
-        settings.save(owner, rules.copy(until = if (paused) 0L else System.currentTimeMillis() + 3_600_000L))
+    Toggle("Pause for one hour", if (paused) "Nothing shows until ${clocked(app, java.time.Instant.ofEpochMilli(rules.until).atZone(java.time.ZoneId.systemDefault()).toLocalTime())}" else "", paused) {
+        settings.save(owner, rules.copy(until = if (it) System.currentTimeMillis() + 3_600_000L else 0L))
     }
+    Go("Sleep mode", if (rules.quiet) "${clocked(app, rules.start)} to ${clocked(app, rules.end)}" else "Off") { app.show { SleepSheet(app, owner) } }
+    Section("Tell me about")
+    for (kind in Alert.entries) Toggle(kind.label, "", kind in rules.enabled) { on ->
+        settings.save(owner, rules.copy(enabled = if (on) rules.enabled + kind else rules.enabled - kind))
+    }
+    Note("These show at the bottom of the screen while this account is open, without the text of a message. Some news arrives only when you open Notifications or Messages.")
+    Section("When the applet is closed")
+    Go("Push and email from Instagram", note = OPENS) { app.reveal(Place("/accounts/notifications/"), "Notifications") }
+}
+
+private fun clocked(app: App, time: LocalTime): String = time.format(java.time.format.DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(app.context)) "HH:mm" else "h:mm a"))
+private fun clocked(app: App, minutes: Int) = clocked(app, LocalTime.ofSecondOfDay(minutes * 60L))
+
+@Composable
+private fun SleepSheet(app: App, owner: String) {
+    val rules = app.alerts.rules
+    SheetTitle("Sleep mode")
+    Toggle("Use sleep mode", "", rules.quiet) { app.alerts.save(owner, rules.copy(quiet = it)) }
+    QuietTimes(app, owner, rules)
+    Note("Nothing shows between these times, every day.")
 }
 
 @Composable
@@ -132,11 +145,9 @@ private fun QuietTimes(app: App, owner: String, rules: AlertRules) {
     var changingStart by remember(owner) { mutableStateOf<Boolean?>(null) }
     var invalid by remember(owner) { mutableStateOf(false) }
     val use24 = DateFormat.is24HourFormat(app.context)
-    val format = remember(use24) { java.time.format.DateTimeFormatter.ofPattern(if (use24) "HH:mm" else "h:mm a") }
-    fun label(minutes: Int) = LocalTime.ofSecondOfDay(minutes * 60L).format(format)
-    Step("Start", label(rules.start), Icons.Clock) { changingStart = true }
-    Step(if (rules.end < rules.start) "End next day" else "End", label(rules.end), Icons.Clock) { changingStart = false }
-    if (invalid) Label("Choose different start and end times.", Modifier.padding(horizontal = 16.dp), 15, colors.danger)
+    SheetRow("From", value = clocked(app, rules.start), enabled = rules.quiet) { changingStart = true }
+    SheetRow("To", value = clocked(app, rules.end), note = if (rules.end < rules.start) "The next day" else "", enabled = rules.quiet) { changingStart = false }
+    if (invalid) Label("Choose two different times.", Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), 13.5f, colors.danger)
     val start = changingStart ?: return
     val selected = if (start) rules.start else rules.end
     DisposableEffect(owner, start, rules) {

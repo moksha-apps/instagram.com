@@ -1,18 +1,12 @@
 package applet
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import java.text.Normalizer
@@ -98,47 +92,37 @@ internal fun Filtered(label: String, modifier: Modifier = Modifier, content: @Co
     }
 }
 
+/** The list kept on this phone. It works on what Instagram already sent, and tells Instagram nothing. */
 @Composable
-internal fun WordSettings(app: App, owner: String) {
+internal fun WordList(app: App, owner: String) {
     val rules = app.library.words
     val input = remember(owner) { TextFieldState() }
-    var error by remember(owner) { mutableStateOf<String?>(null) }
-    fun save(next: PersonalWords) {
-        if (app.fronted) app.library.saveWords(owner, next)
-    }
+    var error by remember(owner) { mutableStateOf("") }
+    fun save(next: PersonalWords) { if (app.fronted) app.library.saveWords(owner, next) }
     fun add() {
-        val text = input.text.toString().trim()
-        error = rules.problem(text)
-        if (error == null) {
-            save(rules.copy(entries = rules.entries + text))
-            input.clearText()
+        var next = rules
+        val left = mutableListOf<String>()
+        var problem = ""
+        for (word in input.text.split(',').map(String::trim).filter(String::isNotEmpty)) {
+            val wrong = next.problem(word)
+            if (wrong == null) next = next.copy(entries = next.entries + word) else { left += word; problem = wrong }
         }
+        if (next !== rules) save(next)
+        error = problem
+        input.setTextAndPlaceCursorAtEnd(left.joinToString(", "))
     }
-    Divider(Modifier.padding(vertical = 8.dp))
-    Label("Personal word list", Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
-        17, colors.strong, FontWeight.Bold)
-    Label("Add one word, phrase or emoji at a time. Matches ignore case. You can reveal each match without removing the word.",
-        Modifier.padding(horizontal = 16.dp), 14, colors.quiet)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Typing(input, "Word or phrase", Modifier.weight(1f).background(colors.field, RoundedCornerShape(12.dp))
-            .heightIn(min = 48.dp).padding(horizontal = 12.dp), action = ImeAction.Done, send = ::add)
-        Button("Add", Modifier.padding(start = 8.dp), enabled = input.text.isNotBlank(), small = true) { add() }
-    }
-    error?.let { Label(it, Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.danger) }
-    Toggle("Filter comments", "Includes replies and comment previews in Activity.", rules.comments) {
-        save(rules.copy(comments = it))
-    }
-    Toggle("Filter message requests", "Hide matches in requests and until Instagram identifies a linked chat. Accepted chats stay unchanged.", rules.requests) {
-        save(rules.copy(requests = it))
-    }
-    for (word in rules.entries.sortedBy(::wordKey)) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label(word, Modifier.weight(1f), 16)
-            Tap(Icons.Close, "Remove $word") {
-                error = null
+    Section("Your own words on this phone")
+    Field(input, "Add words", Modifier.padding(horizontal = 16.dp), "Separate with commas", help = "Capital letters don’t matter. You can always show one hidden comment or request.", wrong = error, action = ImeAction.Done, send = ::add)
+    if (input.text.isNotBlank()) Button("Add", Modifier.padding(start = 16.dp, bottom = 12.dp), Kind.LINE, small = true) { add() }
+    if (rules.entries.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).animateContentSize(Motion.quick()), Arrangement.spacedBy(8.dp)) {
+        for (word in rules.entries.sortedBy(::wordKey)) key(word) {
+            Chip(word, false, Modifier.clearAndSetSemantics { contentDescription = "Remove $word"; role = Role.Button; onClick { save(rules.copy(entries = rules.entries - word)); true } }, cross = true) {
+                error = ""
                 save(rules.copy(entries = rules.entries - word))
             }
         }
     }
-    Step("Hidden words on Instagram", "", Icons.Block) { app.open(SettingScreen(Settings.WORDS)) }
+    Spacer(Modifier.fillMaxWidth().line().height(1.dp))
+    Toggle("Hide comments with these words", "Also in replies and in Notifications", rules.comments) { save(rules.copy(comments = it)) }
+    Toggle("Hide message requests with these words", "Chats you accepted stay as they are", rules.requests) { save(rules.copy(requests = it)) }
 }

@@ -52,6 +52,9 @@ private val draftLock = Mutex()
 private val revision = Regex("[a-f0-9-]{36}")
 private fun Context.drafts() = noBackupFilesDir.resolve("drafts")
 
+/** Everything one account on this phone has begun and not shared. */
+internal fun Context.draftFolder(profile: String): File = drafts().resolve(ownerKey(profile))
+
 internal suspend fun Context.removeDrafts(profile: String) = withContext(Dispatchers.IO) {
     draftLock.withLock { drafts().resolve(ownerKey(profile)).deleteRecursively() }
 }

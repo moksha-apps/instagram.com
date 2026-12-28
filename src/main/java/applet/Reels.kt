@@ -148,16 +148,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 app.hide()
             }
         } }
-        SheetRow("Quality", Icons.Stats, value = app.mediaSettings.quality.label) { app.show {
-            SheetTitle("Quality")
-            for (rate in Quality.entries) ChoiceRow(rate.label, app.mediaSettings.quality == rate) {
-                if (app.mediaSettings.quality != rate) {
-                    if (app.playback.owner === pager) app.playback.stop()
-                    app.mediaSettings.choose(rate = rate)
-                }
-                app.hide()
-            }
-        } }
+        SheetRow("Quality", Icons.Stats, value = app.mediaSettings.quality.label) { app.show { QualitySheet(app) { if (app.playback.owner === pager) app.playback.stop() } } }
         PostSheet(app, live, live.feeds.now(post), from, reel = true)
     }
 }

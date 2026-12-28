@@ -290,8 +290,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                 lead = { Faces(talk?.faces.orEmpty(), 34.dp) }, press = talk?.let { { app.open(ChatDetailsScreen(this@ChatScreen, it)) } }) {
                 if (talk?.muted == true) Icon(Icons.BellOff, colors.quiet, Modifier.padding(horizontal = 8.dp), 16.dp, "Muted")
                 if (talk != null) {
-                    Tap(Icons.Phone, "Call on the original page", size = 22.dp) { app.reveal(place, "Call") }
-                    Tap(Icons.Video, "Video call on the original page", size = 22.dp) { app.reveal(place, "Call") }
+                    Tap(Icons.Phone, "Call on the original page", size = 22.dp) { app.reveal(place, "Call", "Calls open on the original page, because they need Instagram’s own call window.") }
+                    Tap(Icons.Video, "Video call on the original page", size = 22.dp) { app.reveal(place, "Call", "Calls open on the original page, because they need Instagram’s own call window.") }
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
