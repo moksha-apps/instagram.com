@@ -42,7 +42,7 @@ fun PostRow(app: App, live: Live, read: Post, from: Place, whole: Boolean = fals
             Icon(Icons.Right, colors.strong, size = 18.dp)
         } }
         ActionBar(app, live, post, mark, from)
-        if (post.likers.isNotEmpty()) Linked(remember(post) { Words.of("Liked by @${post.likers[0]}" + if (mark.likes > 1) " and others" else "") }, 14, 20f, Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp)) { app.link(it) }
+        if (!app.hideCounts(post) && post.likers.isNotEmpty()) Linked(remember(post, mark.likes) { Words.of("Liked by @${post.likers[0]}" + if (mark.likes > 1) " and others" else "") }, 14, 20f, Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp)) { app.link(it) }
         Caption(app, live, post, from, whole)
         Label(listOfNotNull(post.at.takeIf { it > 0 }?.let(::ago)?.let { if (it == "now") "Just now" else if (it.last() in "mhd" && it.first().isDigit() && !it.contains(' ')) "$it ago" else it }, "Edited".takeIf { post.edited }, post.ai.ifEmpty { null }).joinToString(" · "),
             Modifier.padding(horizontal = 16.dp).padding(top = 4.dp), 13, colors.quiet, height = 18f)
@@ -85,6 +85,7 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
     val first = remember(post.id) { if (mark.slide in 1..post.shots.lastIndex) mark.slide else post.start.also { mark.slide = it } }
     val burst = remember(post.id) { Burst() }
     val scope = rememberCoroutineScope()
+    val hidden = app.hideCounts(post)
     val like = { at: Offset -> scope.launch { burst.play(at) }; if (!mark.liked) live.actions.like(post, from) else mark.burst++ }
     val touch = Modifier.pointerInput(post.id, whole) { detectTapGestures(onDoubleTap = { like(it) }, onLongPress = { app.options(post, from) }, onTap = { if (whole) app.media(post, mark.slide) else app.post(post) }) }
         .semantics { onClick("Open") { if (whole) app.media(post, mark.slide) else app.post(post); true } }
@@ -95,7 +96,7 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         BoxWithConstraints(Modifier.widthIn(max = most).fillMaxWidth().aspectRatio(frame)) {
             val width = constraints.maxWidth
-            if (post.shots.size == 1) Slide(app, post.shots[0], width, touch, false, frame, names) { names = !names }
+            if (post.shots.size == 1) Slide(app, post.shots[0], hidden, width, touch, false, frame, names) { names = !names }
             else if (post.shots.size > 1) {
                 val pager = rememberPagerState(first) { post.shots.size }
                 LaunchedEffect(pager) {
@@ -104,7 +105,7 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
                     post.shots.getOrNull(first + 1)?.let { next -> app.images.soon(next.url(width), width) }
                     snapshotFlow { pager.settledPage }.drop(1).collect { mark.slide = it; post.shots.getOrNull(it + 1)?.let { next -> app.images.soon(next.url(width), width) } }
                 }
-                HorizontalPager(pager, Modifier.fillMaxSize(), key = { post.shots[it].id }) { page -> Slide(app, post.shots[page], width, touch, whole, frame, names, "${page + 1} of ${post.shots.size}") { names = !names } }
+                HorizontalPager(pager, Modifier.fillMaxSize(), key = { post.shots[it].id }) { page -> Slide(app, post.shots[page], hidden, width, touch, whole, frame, names, "${page + 1} of ${post.shots.size}") { names = !names } }
                 Label("${pager.currentPage + 1}/${post.shots.size}", Modifier.align(Alignment.TopEnd).padding(12.dp).background(Color.Black.copy(.7f), CircleShape).padding(horizontal = 10.dp, vertical = 3.dp).clearAndSetSemantics { }, 13, Color.White, FontWeight.Medium)
             }
             Burst(burst)
@@ -114,10 +115,10 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
 }
 
 @Composable
-private fun Slide(app: App, shot: Shot, width: Int, touch: Modifier, fit: Boolean, frame: Float, names: Boolean, count: String = "", name: () -> Unit) {
+private fun Slide(app: App, shot: Shot, hidden: Boolean, width: Int, touch: Modifier, fit: Boolean, frame: Float, names: Boolean, count: String = "", name: () -> Unit) {
     val playback = app.playback
     val film = shot.video.isNotEmpty()
-    val what = shot.alt.ifEmpty { if (film) "Video" else "Photo" } + if (count.isEmpty()) "" else ", $count"
+    val what = mediaDescription(shot.alt, hidden).ifEmpty { if (film) "Video" else "Photo" } + if (count.isEmpty()) "" else ", $count"
     Box(Modifier.fillMaxSize().then(touch)) {
         var again by remember(shot.id) { mutableIntStateOf(0) }
         var lost by remember(shot.id) { mutableStateOf(false) }
@@ -188,10 +189,11 @@ fun Burst(burst: Burst) {
 @Composable
 fun ActionBar(app: App, live: Live, post: Post, mark: Mark, from: Place) {
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Heart(mark, if (post.hidden) 0 else mark.likes, colors.strong) { live.actions.like(post, from) }
+        val hidden = app.hideCounts(post)
+        Heart(mark, visibleCount(mark.likes, hidden), colors.strong) { live.actions.like(post, from) }
         if (!post.noComments) Act(Icons.Comment, "Comments", mark.comments) { app.comments(post) }
-        if (post.offer == null) Act(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", mark.reposts, if (mark.reposted) colors.action else colors.strong, touched = "setReposted" in mark.busy) { live.actions.repost(post, from) }
-        if (!post.noShare) Act(Icons.Plane, "Share", post.shares) { app.share(post) }
+        if (post.offer == null) Act(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", visibleCount(mark.reposts, hidden), if (mark.reposted) colors.action else colors.strong, touched = "setReposted" in mark.busy) { live.actions.repost(post, from) }
+        if (!post.noShare) Act(Icons.Plane, "Share", visibleCount(post.shares, hidden)) { app.share(post) }
         Spacer(Modifier.weight(1f))
         Act(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", 0, if (mark.saved) colors.action else colors.strong, held = { app.collect(post, from) }) { app.save(post, from) }
     }
@@ -200,7 +202,7 @@ fun ActionBar(app: App, live: Live, post: Post, mark: Mark, from: Place) {
 @Composable
 fun Act(glyph: Glyph, name: String, count: Long, tint: Color = colors.strong, modifier: Modifier = Modifier, size: Dp = 25.dp, touched: Boolean = false, held: (() -> Unit)? = null, action: () -> Unit) =
     Row(modifier.fillMaxHeight().defaultMinSize(minWidth = 44.dp).combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = held?.let { COLLECT }, onLongClick = held, onClick = action)
-        .semantics(mergeDescendants = true) { contentDescription = if (count > 0) "$name, $count" else name }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        .semantics(mergeDescendants = true) { contentDescription = countLabel(name, count) }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(glyph, tint, size = size)
         if (count > 0) Count(count, tint, touched, Modifier.padding(start = 6.dp).clearAndSetSemantics { }, 14)
     }
@@ -219,7 +221,7 @@ fun Heart(mark: Mark, count: Long, quiet: Color, modifier: Modifier = Modifier, 
     }
     val burst = colors.like
     Row(modifier.fillMaxHeight().defaultMinSize(minWidth = 44.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = action)
-        .semantics(mergeDescendants = true) { contentDescription = (if (mark.liked) "Unlike" else "Like") + if (count > 0) ", $count" else "" }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        .semantics(mergeDescendants = true) { contentDescription = countLabel(if (mark.liked) "Unlike" else "Like", count) }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(if (mark.liked) Icons.HeartFill else Icons.Heart, tint, Modifier.drawBehind {
             if (ring.value < 1f) drawCircle(burst, this.size.width * (.3f + ring.value * .7f), alpha = 1f - ring.value, style = Stroke(this.size.width * .16f * (1f - ring.value)))
         }.graphicsLayer { scaleX = swell.value; scaleY = swell.value }, size)

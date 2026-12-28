@@ -109,6 +109,7 @@ private val GROUPS = listOf(
         site("Restricted", Icons.Shield, "/accounts/restricted_accounts/", "restrict people"),
         way(Settings.WORDS)),
     "What you see" to listOf(
+        Way("Reading filters", Icons.Filters, FILTER_TERMS, "Counts on this phone") { it.open(FiltersScreen()) },
         Way("Media and text", Icons.Play, "autoplay quality video reel wifi wi-fi mobile data storage clear free space cache pictures text size", "Playback, text size and storage on this phone") { app -> app.show { MediaSheet(app) } },
         Way("Appearance", Icons.Moon, "theme dark light moksha colours colors") { app -> app.show { LookSheet(app) } },
         site("Muted", Icons.Mute, "/accounts/muted_accounts/", "mute accounts"),
@@ -168,7 +169,10 @@ class SettingsScreen : Screen {
     private fun Row(app: App, way: Way) =
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { way.go(app) }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(way.glyph, colors.strong)
-            Label(way.label, Modifier.padding(horizontal = 16.dp).weight(1f), 16, colors.text)
+            Column(Modifier.padding(horizontal = 16.dp).weight(1f)) {
+                Label(way.label, size = 16, color = colors.text)
+                if (way.note.isNotBlank()) Label(way.note, Modifier.padding(top = 2.dp), 13, colors.quiet)
+            }
             Icon(if (way.outside) Icons.Globe else Icons.Right, colors.quiet, size = 18.dp, label = if (way.outside) "Opens on Instagram" else null)
         }
 }
@@ -190,8 +194,19 @@ class SettingScreen(private val page: Settings) : Screen {
         val info = live.feeds.info(place.list.removePrefix("info "))
         val value = info.value
         val late = late(info)
+        if (page == Settings.COUNTS) {
+            val owner = live.account.verifiedScope
+            val observed = value?.opt("counts") as? Boolean
+            LaunchedEffect(owner, observed) {
+                if (owner != null && observed != null && !chosen.containsKey("counts") && app.live === live)
+                    app.library.instagramCounts(owner, observed)
+            }
+        }
         if (value == null && late.value) return@Page Blank("This didn’t load", "Instagram didn’t say what your settings are.", action = "Try again") { late.value = false; app.scope.launch { live.actions.again(place) } }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            if (page == Settings.COUNTS || page == Settings.WORDS) {
+                Label("These settings affect your Instagram account.", Modifier.padding(16.dp), 15, colors.quiet)
+            }
             for (setting in page.settings) {
                 if (value != null && !value.has(setting.key)) continue
                 val now = chosen[setting.key] ?: value?.opt(setting.key)
@@ -212,7 +227,12 @@ class SettingScreen(private val page: Settings) : Screen {
 
     private fun flip(app: App, live: Live, setting: Setting, on: Boolean) {
         val turn = {
-            live.actions.wish("setting ${page.name} ${setting.key}", on, { busy[setting.key] = it }, { chosen[setting.key] = it }, { send(live, setting, it) }) { result, held -> missed(app, live, setting, result, held) }
+            val owner = live.account.verifiedScope
+            live.actions.wish("setting ${page.name} ${setting.key}", on, { busy[setting.key] = it }, { chosen[setting.key] = it }, { send(live, setting, it) },
+                done = { result ->
+                    if (page == Settings.COUNTS && result == Outcome.DONE && owner != null && app.live === live)
+                        app.library.instagramCounts(owner, on)
+                }) { result, held -> missed(app, live, setting, result, held) }
         }
         if (page != Settings.PRIVACY) turn()
         else if (on) app.ask("Make your profile private?", "Only followers you approve will see your photos and videos. Nobody new can use your sounds or share your reels.", "Make private") { turn() }

@@ -19,7 +19,7 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place) {
     if (own) SheetRow("Edit", Icons.Edit) { app.hide(); app.edit(post) }
     SheetRow(if (mark.saved) "Remove from saved" else "Save", if (mark.saved) Icons.BookmarkFill else Icons.Bookmark) { app.hide(); app.save(post, from) }
     SheetRow(COLLECT, Icons.Album) { app.collect(post, from) }
-    if (post.offer == null && !post.hidden && mark.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.likers(post) }
+    if (post.offer == null && !app.hideCounts(post) && mark.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.likers(post) }
     SheetRow("Copy link", Icons.Link) { app.copy(Site.address(Site.post(post.code))) }
     SheetRow("Share with another app", Icons.Share) { app.send(Site.post(post.code)) }
     if (own) {

@@ -17,6 +17,22 @@ internal fun hiddenCaption(caption: String, hidden: Set<String>) = hidden.isNotE
 internal class Library(context: Context, profile: String) {
     private val prefs = context.getSharedPreferences(mediaFile(profile), Context.MODE_PRIVATE)
     private var scope = ""
+    var counts by mutableStateOf(CountRules())
+        private set
+
+    fun localCounts(owner: String, hide: Boolean) {
+        if (scope != ownerKey(owner)) return
+        counts = counts.copy(local = hide)
+        prefs.edit().putBoolean("$scope.localCounts", hide).apply()
+    }
+
+    /** Separate from the switch on this phone. Only a site read or confirmed write can change this. */
+    fun instagramCounts(owner: String, hide: Boolean) {
+        if (scope != ownerKey(owner) || counts.instagram == hide) return
+        counts = counts.copy(instagram = hide)
+        prefs.edit().putBoolean("$scope.instagramCounts", hide).apply()
+    }
+
     var places by mutableStateOf<Map<String, String>>(emptyMap())
         private set
     var followed by mutableStateOf<Set<String>>(emptySet())
@@ -36,6 +52,10 @@ internal class Library(context: Context, profile: String) {
     fun bind(owner: String?) {
         scope = owner?.let(::ownerKey).orEmpty()
         fun read(name: String) = if (scope.isEmpty()) emptySet() else prefs.getStringSet("$scope.$name", emptySet()).orEmpty().toSet()
+        counts = if (scope.isEmpty()) CountRules() else CountRules(
+            local = prefs.getBoolean("$scope.localCounts", false),
+            instagram = prefs.getBoolean("$scope.instagramCounts", false)
+        )
         pausedUntil = if (scope.isEmpty()) 0L else prefs.getLong("$scope.suggestions", 0L)
         followed = read("followed")
         hidden = read("hidden")

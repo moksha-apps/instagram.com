@@ -123,7 +123,9 @@ private fun Line(app: App, live: Live, line: Block, width: Int, ratio: Float, pi
 @Composable
 private fun Tile(app: App, live: Live, post: Post, width: Int, modifier: Modifier, pins: Boolean, open: (Post) -> Unit) {
     val cover = post.cover ?: return
-    val label = remember(post) { (if (post.moving) "Video" else if (post.shots.size > 1) "Album" else "Photo") + " by " + post.author.handle + if (cover.alt.isNotEmpty()) ". " + cover.alt else "" }
+    val hidden = app.hideCounts(post)
+    val alt = remember(cover.alt, hidden) { mediaDescription(cover.alt, hidden) }
+    val label = remember(post, alt) { (if (post.moving) "Video" else if (post.shots.size > 1) "Album" else "Photo") + " by " + post.author.handle + if (alt.isNotEmpty()) ". " + alt else "" }
     val preview = {
         app.show {
             SheetTitle(post.author.handle)
@@ -139,7 +141,7 @@ private fun Tile(app: App, live: Live, post: Post, width: Int, modifier: Modifie
         Picture(cover.url(width), width, Modifier.fillMaxSize())
         val mark = when { pins && post.pinned -> Icons.Pin; post.moving -> Icons.Reels; post.shots.size > 1 -> Icons.Album; else -> null }
         if (mark != null) Icon(mark, Color.White, Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color.Black.copy(.45f), CircleShape).padding(4.dp), 15.dp)
-        if (post.film && post.plays > 0 && !post.hidden) Row(Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color.Black.copy(.55f), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (post.film && post.plays > 0 && !hidden) Row(Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color.Black.copy(.55f), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Play, Color.White, size = 11.dp)
             Label(short(post.plays), Modifier.padding(start = 4.dp), 12, Color.White, FontWeight.Medium, 1)
         }

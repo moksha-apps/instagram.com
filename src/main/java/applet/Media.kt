@@ -65,7 +65,7 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
             Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = (1f - abs(pull.value) / size.height * 1.6f).coerceIn(0f, 1f)) }) {
                 HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer { translationY = pull.value }, key = { post.shots[it].id }, pageSpacing = 16.dp) { page ->
                     val shot = post.shots[page]
-                    Close(app, shot, keep, width, if (post.shots.size > 1) "${page + 1} of ${post.shots.size}" else "", names, { pager.settledPage == page },
+                    Close(app, shot, app.hideCounts(post), keep, width, if (post.shots.size > 1) "${page + 1} of ${post.shots.size}" else "", names, { pager.settledPage == page },
                         { by -> scope.launch { pull.snapTo(pull.value + by) } },
                         { speed, height -> if (abs(pull.value) > height * .14f || abs(speed) > 1600f && speed * pull.value > 0) app.back() else scope.launch { pull.animateTo(0f, Motion.quick()) } }) {
                         if (shot.video.isEmpty()) bars = !bars
@@ -114,7 +114,7 @@ private class Zoom {
 }
 
 @Composable
-private fun Close(app: App, shot: Shot, keep: Boolean, width: Int, count: String, names: Boolean, settled: () -> Boolean, pull: (Float) -> Unit, let: (Float, Int) -> Unit, tap: () -> Unit) {
+private fun Close(app: App, shot: Shot, hidden: Boolean, keep: Boolean, width: Int, count: String, names: Boolean, settled: () -> Boolean, pull: (Float) -> Unit, let: (Float, Int) -> Unit, tap: () -> Unit) {
     val zoom = remember(shot.id) { Zoom() }
     val scope = rememberCoroutineScope()
     val film = shot.video.isNotEmpty()
@@ -136,7 +136,7 @@ private fun Close(app: App, shot: Shot, keep: Boolean, width: Int, count: String
                 } }
             }, Alignment.Center) {
             Box(Modifier.fillMaxWidth(part.width).fillMaxHeight(part.height).graphicsLayer { scaleX = zoom.scale; scaleY = zoom.scale; translationX = zoom.at.x; translationY = zoom.at.y }) {
-                Picture(shot.url(width * 2), width * 2, Modifier.fillMaxSize(), label = shot.alt.ifEmpty { if (film) "Video" else "Photo" } + if (count.isEmpty()) "" else ", $count", back = Color.Transparent, before = shot.url(width), beforeWidth = width)
+                Picture(shot.url(width * 2), width * 2, Modifier.fillMaxSize(), label = mediaDescription(shot.alt, hidden).ifEmpty { if (film) "Video" else "Photo" } + if (count.isEmpty()) "" else ", $count", back = Color.Transparent, before = shot.url(width), beforeWidth = width)
                 val slot = if (film) playback.slot(shot.id) else null
                 if (slot != null && playback.current == shot.id) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, false)
                 if (names && !film && zoom.scale < 1.05f) Names(app, shot, shot.ratio)

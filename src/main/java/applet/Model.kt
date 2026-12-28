@@ -151,6 +151,9 @@ data class Post(val id: String, val code: String, val kind: String, val author: 
 class Mark {
     var liked by mutableStateOf(false)
     var likes by mutableLongStateOf(0L)
+    // A different list may omit the restriction on a partial copy of this post.
+    var restricted by mutableStateOf(false)
+        private set
     var saved by mutableStateOf(false)
     /** Whether the reader saved it or took it out since the applet started. */
     var decided = false
@@ -167,6 +170,7 @@ class Mark {
     var out by mutableStateOf<String?>(null)
 
     fun take(post: Post) {
+        if (post.hidden) restricted = true
         comments = maxOf(comments, post.comments)
         if (post.scant) {
             likes = maxOf(likes, post.likes)

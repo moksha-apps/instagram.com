@@ -57,7 +57,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         val linked by remember(loaded, bonds) {
             derivedStateOf {
                 loaded.mapNotNull { post ->
-                    friendContext(post.author.handle, bonds.getValue(post.id).following, post.followedLikers, live.feeds.now(post).hidden)?.let { post.id to it }
+                    friendContext(post.author.handle, bonds.getValue(post.id).following, post.followedLikers, app.hideCounts(post))?.let { post.id to it }
                 }.toMap()
             }
         }
@@ -163,6 +163,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
     val post = live.feeds.now(read)
     val playback = app.playback
     val shot = post.shots[0]
+    val hidden = app.hideCounts(post)
     val mark = remember(post.id, live) { live.feeds.mark(post) }
     val burst = remember(post.id) { Burst() }
     val scope = rememberCoroutineScope()
@@ -189,7 +190,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
                 onDoubleTap = { scope.launch { burst.play(it) }; if (!mark.liked) live.actions.like(post, from) else mark.burst++ },
                 onLongPress = { },
                 onTap = { toggle() })
-        }.semantics { contentDescription = "Reel by ${post.author.handle}. " + shot.alt; onClick("Play or pause") { toggle(); true } }) {
+        }.semantics { contentDescription = "Reel by ${post.author.handle}. " + mediaDescription(shot.alt, hidden); onClick("Play or pause") { toggle(); true } }) {
             Picture(shot.url(width), width, Modifier.fillMaxSize(), fit = !fill, back = Color.Black)
             if (slot != null) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill)
             Burst(burst)
@@ -224,10 +225,10 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
                 }
                 Column(Modifier.width(60.dp), Arrangement.spacedBy(if (low) 0.dp else 2.dp), Alignment.CenterHorizontally) {
                     val count = { value: Long -> if (value > 0 && !low) short(value) else "" }
-                    Side(if (mark.liked) Icons.HeartFill else Icons.Heart, if (mark.liked) "Unlike" else "Like", if (post.hidden) "" else count(mark.likes), if (mark.liked) colors.like else Color.White) { live.actions.like(post, from) }
+                    Side(if (mark.liked) Icons.HeartFill else Icons.Heart, if (mark.liked) "Unlike" else "Like", count(visibleCount(mark.likes, hidden)), if (mark.liked) colors.like else Color.White) { live.actions.like(post, from) }
                     if (!post.noComments) Side(Icons.Comment, "Comments", count(mark.comments)) { app.comments(post) }
-                    Side(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", count(mark.reposts), if (mark.reposted) colors.action else Color.White) { live.actions.repost(post, from) }
-                    if (!post.noShare) Side(Icons.Plane, "Share", count(post.shares)) { app.share(post) }
+                    Side(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", count(visibleCount(mark.reposts, hidden)), if (mark.reposted) colors.action else Color.White) { live.actions.repost(post, from) }
+                    if (!post.noShare) Side(Icons.Plane, "Share", count(visibleCount(post.shares, hidden))) { app.share(post) }
                     Side(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", "", if (mark.saved) colors.action else Color.White, { app.collect(post, from) }) { app.save(post, from) }
                     Side(Icons.Dots, "Reel options", "") { app.options(post, from) }
                 }

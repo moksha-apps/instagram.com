@@ -190,7 +190,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Configure private accounts, close friends, blocked and restricted people, story visibility, replies, archiving and local copies.
 - [ ] Set message routing by sender group, presence, read receipts, sensitive image blur, tags, manual approval, mentions, GIFs and comment permissions.
 - [ ] Control reposts, embeds, story and message sharing, reel reuse and downloading. Filter comments and requests with built-in and personal word lists.
-- [ ] Manage muted accounts, hidden topics, sensitivity, political suggestions, recommendation reset and visible counts.
+- [ ] Manage muted accounts, hidden topics, sensitivity, political suggestions, recommendation reset and the Instagram count setting. Reopen Like and share counts after a change on another device.
 - [ ] Opt into in-app alerts on Home. Test unread chat counts, fresh comments, mentions, likes and follows, the overnight quiet window and one-hour pause. Confirm account isolation.
 - [ ] Evaluate phone notification delivery, preview controls and polling frequency. In-app banners use only events the open website sends.
 - [ ] Check the autoplay choices on Wi-Fi and mobile data, manual playback and text scaling with large phone fonts. Verify caption availability, reduced motion and language.
@@ -203,7 +203,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Allow failed feeds, links and media to recover independently.
 - [ ] Interrupt a post and a story after pressing Share. Verify one press per gesture and a matching upload ID and published media ID before confirming a story. Check the recovery copy, confirm Instagram’s result before trying again, and verify that only the confirmed revision is retired. Test full storage and a lost picker grant.
 - [ ] Interrupt a write on each browser, reconnect, acknowledge its warning, then reopen. Confirm that acknowledgement survives a lost review reply and dispatches no new action.
-- [ ] Resolve hidden counts and native group details. Confirm unknown events return to Instagram Activity.
+- [ ] Check Reading filters and the separate Instagram count switch on two accounts. Compare other people's posts, your own, restricted posts, comment likes, Reels, Friends, profile and preview grids, and TalkBack after a restart.
+- [ ] Resolve native group details. Confirm unknown events return to Instagram Activity.
 - [ ] Decide how multi-selection reaches carousel editing, how Back revisits crop, where deleted posts go and which accounts can schedule.
 - [ ] Show real initial engagement after publishing.
 - [ ] Confirm saved drafts are hidden at sign-out, return only after matching account checks, and disappear after successful profile removal. Check original-profile limitations separately.
@@ -219,6 +220,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [x] ✅ Test Direct command coverage, partial shares and uncertain replies on the host. Compare the Dev APK Reader script with the platform source.
 - [x] ✅ Test missing and mismatched account scopes and viewer IDs. Verify that replacing either proof invalidates a previously matched pair on the host.
 - [x] ✅ Test alert opt-in, event selection, quiet hours, pause expiry and the 30-day suggestion boundary on the host.
+- [x] ✅ Test count visibility for own, other and restricted posts, comment likes and spoken labels with synthetic data.
 - [x] ✅ Test whole hashtag matches and hidden likes in the Friends filter on the host.
 - [x] ✅ Test drawing coordinates, per-stroke color, Undo and draft drawing limits on the host.
 - [x] ✅ Test draft owner separation, cancelled copies and byte limits on host.

@@ -287,6 +287,7 @@ class CommentsScreen(private val post: Post) : Screen {
 
     @Composable
     private fun One(app: App, live: Live, comment: Said, reply: (Said) -> Unit) {
+        val likes = visibleCount(comment.likes, app.library.counts.hideComment(comment.by.id, live.account.self?.id))
         var shown by remember(comment) { mutableStateOf(!comment.covered) }
         val version = live.feeds.version(comment.id)
         Row(Modifier.fillMaxWidth().combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Comment options", onLongClick = { app.show { Options(app, live, comment, reply) } }) { shown = true }
@@ -308,10 +309,10 @@ class CommentsScreen(private val post: Post) : Screen {
                     if (comment.author && comment.by.id != post.author.id) { Icon(Icons.HeartFill, colors.like, size = 12.dp); Label("by ${post.author.handle}", Modifier.padding(start = 4.dp), 13, colors.quiet, lines = 1) }
                 }
             }
-            Column(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = "See who liked it".takeIf { comment.likes > 0 }, onLongClick = if (comment.likes > 0) {{ app.hearts(post, comment) }} else null) { like(live, comment, !comment.liked) }
-                .semantics(mergeDescendants = true) { contentDescription = (if (comment.liked) "Unlike" else "Like") + " comment" + if (comment.likes > 0) ", ${comment.likes}" else "" }.padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = "See who liked it".takeIf { likes > 0 }, onLongClick = if (likes > 0) {{ app.hearts(post, comment) }} else null) { like(live, comment, !comment.liked) }
+                .semantics(mergeDescendants = true) { contentDescription = countLabel(if (comment.liked) "Unlike comment" else "Like comment", likes) }.padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(if (comment.liked) Icons.HeartFill else Icons.Heart, if (comment.liked) colors.like else colors.quiet, size = 17.dp)
-                if (comment.likes > 0) Label(short(comment.likes), Modifier.clearAndSetSemantics { }, 12, colors.quiet)
+                if (likes > 0) Label(short(likes), Modifier.clearAndSetSemantics { }, 12, colors.quiet)
             }
         }
     }
@@ -321,7 +322,7 @@ class CommentsScreen(private val post: Post) : Screen {
         val self = live.account.self?.id
         if (!post.noComments) SheetRow("Reply", Icons.Reply) { app.hide(); reply(comment) }
         if (comment.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(comment.text) }
-        if (comment.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.hearts(post, comment) }
+        if (comment.likes > 0 && !app.library.counts.hideComment(comment.by.id, self)) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.hearts(post, comment) }
         if (comment.by.id == self && comment.text.isNotBlank() && withinEditWindow(comment.at * 1000, System.currentTimeMillis())) {
             SheetRow("Editing options on Instagram", Icons.Edit) { app.reveal(place, "Comments on Instagram") }
         }
