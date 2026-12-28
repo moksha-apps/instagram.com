@@ -24,9 +24,19 @@ internal class Library(context: Context, profile: String) {
     var hidden by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    var pausedUntil by mutableLongStateOf(0L)
+        private set
+
+    fun pause(until: Long) {
+        if (scope.isEmpty()) return
+        pausedUntil = until
+        prefs.edit().putLong("$scope.suggestions", until).apply()
+    }
+
     fun bind(owner: String?) {
         scope = owner?.let(::ownerKey).orEmpty()
         fun read(name: String) = if (scope.isEmpty()) emptySet() else prefs.getStringSet("$scope.$name", emptySet()).orEmpty().toSet()
+        pausedUntil = if (scope.isEmpty()) 0L else prefs.getLong("$scope.suggestions", 0L)
         followed = read("followed")
         hidden = read("hidden")
         places = read("places").mapNotNull { saved ->
@@ -46,6 +56,28 @@ internal class Library(context: Context, profile: String) {
         followed = if (follow && !hide) followed + tag else followed - tag
         hidden = if (hide) hidden + tag else hidden - tag
         prefs.edit().putStringSet("$scope.followed", followed).putStringSet("$scope.hidden", hidden).apply()
+    }
+}
+
+internal const val PAUSE_LENGTH = 30L * 24 * 60 * 60 * 1000
+internal fun suggestionsPaused(until: Long, now: Long) = until > now && until - now <= PAUSE_LENGTH
+
+@Composable
+internal fun SuggestionAction(app: App) {
+    val before = app.library.pausedUntil
+    val paused = suggestionsPaused(before, System.currentTimeMillis())
+    SheetRow(if (paused) "Resume suggested posts on this phone" else "Pause suggested posts here for 30 days",
+        if (paused) Icons.Eye else Icons.EyeOff) {
+        app.hide()
+        if (app.fronted) {
+            val until = if (paused) 0L else System.currentTimeMillis() + PAUSE_LENGTH
+            val owner = app.live?.account?.verifiedScope
+            app.library.pause(until)
+            app.tell(if (paused) "Suggested posts resumed" else "Suggestions paused on this phone for 30 days", "Undo") {
+                if (app.fronted && owner != null && app.live?.account?.verifiedScope == owner && app.library.pausedUntil == until)
+                    app.library.pause(before)
+            }
+        }
     }
 }
 

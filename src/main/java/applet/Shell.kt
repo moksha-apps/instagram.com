@@ -84,6 +84,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
 @Composable
 private fun Signed(app: App, live: Live) {
     key(live.account.self?.id) {
+        WatchAlerts(app, live)
         val visits = app.visits
         val keys = androidx.compose.ui.platform.LocalFocusManager.current
         androidx.compose.runtime.SideEffect { app.rest = { keys.clearFocus() } }

@@ -94,6 +94,7 @@ private val GROUPS = listOf(
         site("Archive", Icons.Reload, "/archive/stories/", "stories"),
         site("Insights", Icons.Eye, "/accounts/insights/?timeframe=30", "views followers statistics analytics professional"),
         site("Your QR code", Icons.Grid, "/qr/", "share profile scan"),
+        Way("In-app alerts", Icons.Bell, "notifications comments likes messages mentions followers pause quiet", "Only while this account is open") { app -> app.show { AlertSheet(app) } },
         site("Notifications", Icons.Bell, "/accounts/notifications/", "push email pause")),
     "Who can see your content" to listOf(way(Settings.PRIVACY),
         site("Close friends", Icons.Star, "/accounts/close_friends/", "stories"),

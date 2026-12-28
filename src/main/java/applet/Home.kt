@@ -67,7 +67,10 @@ class HomeScreen : Screen {
                 Pulled(pull, status + BarHeight) {
                     when {
                         listing.rows.isNotEmpty() -> Timeline(app, live, listing, shelf.scroll, shelf.place, padding) {
-                            if (shelf === shelves[0]) item("tray", "tray") { Tray(app, live) }
+                            if (shelf === shelves[0]) {
+                                item("tray", "tray") { Tray(app, live) }
+                                if (!app.alerts.offered) item("alerts") { OfferAlerts(app) }
+                            }
                         }
                         listing.problem.isNotEmpty() || late.value -> Blank("Couldn’t load your posts", problem(listing), Modifier.padding(padding), "Try again") { late.value = false; pull.run() }
                         !listing.known -> Column(Modifier.padding(padding)) { if (shelf === shelves[0]) TrayBones(); Bones() }
@@ -108,6 +111,7 @@ class HomeScreen : Screen {
     private fun Choose(app: App, live: Live) {
         Shelves(app)
         SheetRow("Choose favorites", Icons.Star) { favorites(app, live) }
+        SuggestionAction(app)
     }
 
     private fun favorites(app: App, live: Live) {

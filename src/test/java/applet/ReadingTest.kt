@@ -27,6 +27,23 @@ class ReadingTest {
         assertEquals("Liked by @two", friendContext("one", false, listOf("two"), false))
     }
 
+    @Test fun alertsRequireAnOptInAndAKnownEvent() {
+        for (kind in Alert.entries) assertFalse(AlertRules().allows(kind, 12, 100L))
+        assertEquals(Alert.FOLLOWERS, activityAlert("new_follower"))
+        assertEquals(Alert.LIKES, activityAlert("comment_like"))
+        assertEquals(Alert.MENTIONS, activityAlert("story_mention"))
+        assertNull(activityAlert("unknown"))
+    }
+
+    @Test fun quietHoursSpanMidnightAndRespectASeparatePause() {
+        val rules = AlertRules(setOf(Alert.COMMENTS), quiet = true, until = 100L)
+        for (hour in 0..23) {
+            assertFalse(rules.allows(Alert.COMMENTS, hour, 99L))
+            assertFalse(rules.allows(Alert.LIKES, hour, 100L))
+            assertEquals(hour in 8..21, rules.allows(Alert.COMMENTS, hour, 100L))
+        }
+    }
+
     @Test fun activityUsesTheEventAndKeepsUnknownTypes() {
         assertEquals(EventType.LIKES, eventType("comment_like"))
         assertEquals(EventType.COMMENTS, eventType("comment_reply"))
@@ -41,6 +58,16 @@ class ReadingTest {
         assertFalse(withinEditWindow(sent, sent + 900000))
         assertFalse(withinEditWindow(sent, sent - 1))
         assertFalse(withinEditWindow(0, sent))
+    }
+
+    @Test fun suggestionsResumeOnDayThirty() {
+        val start = 1_750_000_000_000L
+        val until = start + 30L * 86_400_000L
+        assertFalse(suggestionsPaused(0, start))
+        assertTrue(suggestionsPaused(until, start))
+        assertTrue(suggestionsPaused(until, until - 1))
+        assertFalse(suggestionsPaused(until, until))
+        assertFalse(suggestionsPaused(until, start - 1))
     }
 
     @Test fun marksThreeDaysOfUpdates() {

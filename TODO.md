@@ -33,7 +33,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Embed a post.
 - [ ] Hide a post you don't want.
 - [ ] Find out why a post was suggested.
-- [ ] Pause suggested posts.
+- [ ] Pause suggested posts for 30 days on this phone. Check Undo, the Home menu, account switching and automatic expiry. Ads and suggested people should remain visible.
 - [ ] Open Following options from a post. Check Undo for public profiles and the confirmation for private profiles.
 - [ ] Report something.
 - [ ] Edit your own post.
@@ -190,7 +190,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Set message routing by sender group, presence, read receipts, sensitive image blur, tags, manual approval, mentions, GIFs and comment permissions.
 - [ ] Control reposts, embeds, story and message sharing, reel reuse and downloading. Filter comments and requests with built-in and personal word lists.
 - [ ] Manage muted accounts, hidden topics, sensitivity, political suggestions, recommendation reset and visible counts.
-- [ ] Set per-event alerts, message previews, quiet times, pauses and polling frequency.
+- [ ] Opt into in-app alerts on Home. Test unread chat counts, fresh comments, mentions, likes and follows, the overnight quiet window and one-hour pause. Confirm account isolation.
+- [ ] Evaluate phone notification delivery, preview controls and polling frequency. In-app banners use only events the open website sends.
 - [ ] Check the autoplay choices on Wi-Fi and mobile data, manual playback and text scaling with large phone fonts. Verify caption availability, reduced motion and language.
 - [ ] Manage website permissions, saved forms and browsing data. Check image cache trimming during downloads and Wi-Fi transitions.
 - [ ] Separate cached pictures from offline messages and drafts.
@@ -213,6 +214,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Diagnose the native WebView graphics process exit after reaching the signed-out welcome screen. Compare stable launch frame times before judging performance.
 - [ ] Verify default welcome, Accounts, Appearance and Moksha Settings after a fresh launch. The controls were present before the renderer exited.
 
+- [x] ✅ Test alert opt-in, event selection, quiet hours, pause expiry and the 30-day suggestion boundary on the host.
 - [x] ✅ Test whole hashtag matches and hidden likes in the Friends filter on the host.
 - [x] ✅ Test drawing coordinates, per-stroke color, Undo and draft drawing limits on the host.
 - [x] ✅ Test draft owner separation, cancelled copies and byte limits on host.

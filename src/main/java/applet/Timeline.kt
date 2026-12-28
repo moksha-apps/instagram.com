@@ -29,9 +29,18 @@ private const val AHEAD = 8
 fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, head: LazyListScope.() -> Unit = {}) {
     val chronological = place == Site.following || place == Site.favorites
     val hidden = if (chronological || place == Site.home) app.library.hidden else emptySet()
-    val rows = remember(listing.rows, chronological, hidden) {
-        if (!chronological && hidden.isEmpty()) listing.rows
+    val until = if (place == Site.home) app.library.pausedUntil else 0L
+    val paused = suggestionsPaused(until, System.currentTimeMillis())
+    LaunchedEffect(until, app.fronted) {
+        if (until > 0 && app.fronted) {
+            delay((until - System.currentTimeMillis()).coerceIn(0L, PAUSE_LENGTH))
+            if (app.fronted && app.library.pausedUntil == until) app.library.pause(0L)
+        }
+    }
+    val rows = remember(listing.rows, chronological, hidden, paused) {
+        if (!chronological && hidden.isEmpty() && !paused) listing.rows
         else listing.rows.filter { row ->
+            (!paused || row.kind != "post" || row.post?.suggested != true) &&
             (!chronological || row.kind == "post" && row.post?.suggested == false) &&
                 !hiddenCaption(row.post?.caption.orEmpty(), hidden)
         }
@@ -46,6 +55,7 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
         posts(app, live, rows, place)
         if (rows.isEmpty() && listing.rows.isNotEmpty()) {
             item("filtered") {
+                if (paused) SuggestionAction(app)
                 Blank("No matching updates", if (hidden.isEmpty()) "There are no posts from this feed in the loaded results."
                     else "Check your hidden tags or load more posts.", action = if (hidden.isEmpty()) "" else "Review tags") {
                     app.show { LibrarySheet(app) }

@@ -32,7 +32,10 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place) {
             app.show { FollowSheet(app, live, post.author, bond) }
         }
     }
-    if (post.suggested && from == Site.home) SheetRow("Not interested", Icons.EyeOff) { app.hide(); live.actions.unwanted(post, true, from) }
+    if (post.suggested && from == Site.home) {
+        SheetRow("Not interested", Icons.EyeOff) { app.hide(); live.actions.unwanted(post, true, from) }
+        SuggestionAction(app)
+    }
     SheetRow(if (own) "More on Instagram" else "Report and more on Instagram", Icons.Globe) { app.reveal(Site.post(post.code), "Post") }
     if (own) SheetRow("Delete", Icons.Trash, colors.danger) { app.ask("Delete this ${if (post.film) "reel" else "post"}?", "Its likes and comments go with it.", "Delete") { live.actions.scope.launch { app.delete(live, post) } } }
 }
