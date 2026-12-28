@@ -63,7 +63,7 @@ class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: (
 
 /** What the applet holds while one session is open. */
 @Stable
-class Live(app: App, val session: Session, scope: CoroutineScope, floor: android.widget.FrameLayout) {
+class Live(val app: App, val session: Session, scope: CoroutineScope, floor: android.widget.FrameLayout) {
     val account: Account = Account(session, scope, app.net, { app.closeWebsite() }, app::belongs) { app.forget() }
     internal val drafts = DraftStore(app.context, app.accounts.current, account)
     val desk = Desk(session, account, scope, app.net, floor)
@@ -240,7 +240,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     fun show(content: @Composable ColumnScope.() -> Unit) { sheet = content }
     fun hide() { sheet = null }
-    fun menu(from: Spot, content: @Composable ColumnScope.() -> Unit) { rest(); menu = Popover(from.bounds, content) }
+    fun menu(from: Spot, content: @Composable ColumnScope.() -> Unit) { rest(); menu = Popover(from.bounds, content = content) }
+    /** A closer look at the picture named [id] while it is held. See [Modifier.origin]. */
+    fun peek(id: String, content: @Composable ColumnScope.() -> Unit) { rest(); menu = Popover(where(id) ?: androidx.compose.ui.geometry.Rect.Zero, true, content) }
     fun shut() { menu = null }
     /** [danger] marks an answer that destroys something. [no] can say it in kinder words than Cancel, and [other] offers a middle way. */
     fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = true, other: String = "", also: () -> Unit = {}, refuse: () -> Unit = {}, ready: () -> Boolean = { true },

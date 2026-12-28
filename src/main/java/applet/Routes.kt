@@ -67,12 +67,19 @@ fun App.note() = open(NoteScreen())
 // The rest
 fun App.create() { if (live != null) show { CreateSheet(this@create) } }
 fun App.activity() = open(ActivityScreen())
-fun App.search(words: String) = open(ResultsScreen(words))
+/** Shows what Instagram has for [words]. A tag has a page of its own. */
+fun App.search(words: String) {
+    if (words.isBlank()) return
+    library.looked(words)
+    tagName(words)?.let(::tag) ?: open(ResultsScreen(words.trim()))
+}
+/** The posts with a tag. [posts] is how many there are, when that is known. */
+fun App.tag(name: String, posts: Long = 0) = open(HashtagScreen(name.lowercase(), posts))
 
 // Links
 fun App.link(span: Span) = when (span.kind) {
     "person", "author" -> person(span.to)
-    "tag" -> search("#" + span.to)
+    "tag" -> tag(span.to)
     else -> link(span.to)
 }
 
@@ -91,7 +98,7 @@ fun App.link(address: String) {
         inside.list.startsWith("chat:") -> open(ChatScreen(inside.list.substringAfter(':'), null))
         inside.list.startsWith("audio:") -> sound(Sound(inside.list.substringAfter(':'), "", "", ""))
         inside.path.startsWith("/explore/locations/") -> inside.path.split('/')[3].let { id -> location(id, "", Around.entries.first { Site.location(id, it) == inside }) }
-        inside.list.startsWith("results:") -> search(address.substringAfter("/tags/", "").trim('/').let { "#" + android.net.Uri.decode(it) })
+        inside.list.startsWith("results:") -> tag(android.net.Uri.decode(address.substringAfter("/tags/", "").trim('/')))
         else -> person(inside.path.trim('/'))
     }
 }

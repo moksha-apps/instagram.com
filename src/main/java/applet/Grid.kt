@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,11 +34,11 @@ private fun blocks(rows: List<Entry>): List<Block> = rows.filter { it.post?.cove
 /** Posts as pictures, three to a line. [films] opens a video among the other videos of the list instead of among its posts. */
 @Composable
 fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, title: String, ratio: Float = 1f, films: Boolean = false, pins: Boolean = false, reelsOnly: Boolean = false, head: LazyListScope.() -> Unit = {}) {
-    // A post that is no longer saved leaves the grid, and comes back when it is saved again.
+    // A post that is no longer saved, or that the reader did not want, leaves the grid. It comes back when that is undone.
     val saved = listing.key == "saved" || listing.key.startsWith("shelf:")
     val query = remember(listing) { TextFieldState() }
     val term = query.text.trim().toString()
-    val source = if (!saved) listing.rows else remember(live, listing.rows) { derivedStateOf { listing.rows.filter { row -> row.post?.let { live.feeds.mark(it).saved } != false } } }.value
+    val source = if (!saved && place != Site.explore) listing.rows else remember(live, listing.rows) { derivedStateOf { listing.rows.filter { row -> row.post?.let { val mark = live.feeds.mark(it); if (saved) mark.saved else mark.out == null } != false } } }.value
     val rows = remember(source, term, reelsOnly) {
         when {
             reelsOnly -> source.filter { it.post?.film == true }
@@ -64,17 +63,12 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
         if (saved) item("saved-search") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Search, colors.quiet)
-                Typing(query, "Search loaded posts", Modifier.weight(1f).padding(start = 8.dp))
-                if (query.text.isNotEmpty()) Tap(Icons.Close, "Clear search") { query.clearText() }
-            }
+            SearchField(query, "Search loaded posts", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         }
         if (filtered && lines.isEmpty()) item("empty-filter") {
             Label(if (reelsOnly) "No reels in these results." else "No matching posts loaded.", Modifier.padding(16.dp), 15, colors.quiet)
         }
-        items(lines, { it.key }, { "line" }) { line -> Line(app, live, line, width, ratio, pins, open) }
+        items(lines, { it.key }, { "line" }) { line -> Line(app, live, line, place, width, ratio, pins, open) }
         if (filtered) loadMatches(live, listing, place) else foot(live, listing, place)
     }
 }
@@ -88,34 +82,44 @@ fun LazyListScope.loadMatches(live: Live, listing: Listing, place: Place) {
 private val Gap = 2.dp
 
 @Composable
-private fun Line(app: App, live: Live, line: Block, width: Int, ratio: Float, pins: Boolean, open: (Post) -> Unit) = Row(Modifier.fillMaxWidth().padding(bottom = Gap), Arrangement.spacedBy(Gap)) {
-    for (tile in line.tiles) tile.post?.let { Tile(app, live, it, width, Modifier.weight(1f).aspectRatio(ratio), pins, open) }
+private fun Line(app: App, live: Live, line: Block, place: Place, width: Int, ratio: Float, pins: Boolean, open: (Post) -> Unit) = Row(Modifier.fillMaxWidth().padding(bottom = Gap), Arrangement.spacedBy(Gap)) {
+    for (tile in line.tiles) tile.post?.let { Tile(app, live, it, place, width, Modifier.weight(1f).aspectRatio(ratio), pins, open) }
     repeat(3 - line.tiles.size) { Spacer(Modifier.weight(1f)) }
 }
 
 @Composable
-private fun Tile(app: App, live: Live, post: Post, width: Int, modifier: Modifier, pins: Boolean, open: (Post) -> Unit) {
+private fun Tile(app: App, live: Live, post: Post, place: Place, width: Int, modifier: Modifier, pins: Boolean, open: (Post) -> Unit) {
     val cover = post.cover ?: return
     val hidden = app.hideCounts(post)
     val alt = remember(cover.alt, hidden) { mediaDescription(cover.alt, hidden) }
     val label = remember(post, alt) { (if (post.moving) "Video" else if (post.shots.size > 1) "Album" else "Photo") + " by " + post.author.handle + if (alt.isNotEmpty()) ". " + alt else "" }
     val source = remember { MutableInteractionSource() }
-    val preview = {
-        app.show {
-            SheetTitle(post.author.handle)
-            Picture(cover.url(width * 3), width * 3, Modifier.fillMaxWidth().heightIn(max = 400.dp)
-                .aspectRatio(cover.ratio.coerceIn(.8f, 1.91f)).clickable { open(post) }, label = label, fit = true)
-            if (post.caption.isNotBlank()) Label(post.caption, Modifier.padding(16.dp), 15, lines = 3)
-            SheetRow("Open post", Icons.Photo) { open(post) }
-            SheetRow("Post options", Icons.Dots) { app.options(post, Site.post(post.code)) }
-        }
-    }
+    val preview = { app.peek("shot:${cover.id}") { Peek(app, live, post, cover, place, label, open) } }
     Box(modifier.origin(app, "shot:${cover.id}").combinedClickable(source, LocalIndication.current, role = Role.Button, onLongClickLabel = "Preview post", onLongClick = preview) { open(post) }
         .clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { open(post); true }; onLongClick("Preview post") { preview(); true } }) {
         Picture(cover.url(width), width, Modifier.fillMaxSize())
         val mark = when { pins && post.pinned -> Icons.Pin; post.moving -> Icons.Reels; post.shots.size > 1 -> Icons.Album; else -> null }
         if (mark != null) Icon(mark, OnPlate, Modifier.align(Alignment.TopEnd).padding(6.dp).background(Plate, RoundedCornerShape(2.dp)).padding(4.dp), 14.dp)
         if (post.film && post.plays > 0 && !hidden) Plated(short(post.plays), Modifier.align(Alignment.BottomStart).padding(6.dp))
+    }
+}
+
+/** A picture of a grid up close while it is held, with the few things one may want without opening it. */
+@Composable
+internal fun Peek(app: App, live: Live, post: Post, cover: Shot, place: Place, label: String, open: (Post) -> Unit) {
+    val mark = live.feeds.mark(post)
+    val own = post.author.id == live.account.self?.id
+    if (post.author.handle.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Avatar(post.author.avatar, 30.dp)
+        Label(post.author.handle, Modifier.weight(1f), 14.5f, colors.strong, FontWeight.Bold, 1)
+    }
+    Picture(cover.url(1080), 1080, Modifier.fillMaxWidth().aspectRatio(cover.ratio.coerceIn(.9f, 1.91f)).clickable { app.shut(); open(post) }, label = label)
+    MenuRow(app, if (mark.liked) "Unlike" else "Like", if (mark.liked) Icons.HeartFill else Icons.Heart) { live.actions.like(post, place) }
+    if (post.author.handle.isNotEmpty()) MenuRow(app, "See profile", Icons.Person) { app.person(post.author.handle) }
+    if (!post.noShare) MenuRow(app, "Share", Icons.Plane) { app.share(post) }
+    if (place == Site.explore && !own) MenuRow(app, "Not interested", Icons.EyeOff) {
+        live.actions.unwanted(post, true, place)
+        app.tell("You’ll see fewer posts like this", "Undo") { live.actions.unwanted(post, false, place) }
     }
 }
 
@@ -184,12 +188,12 @@ fun late(listing: Listing, wait: Long = 25_000): MutableState<Boolean> {
 
 /** A list in each of its states. [bones] is drawn while the first answer is awaited, and [rows] once there are some. */
 @Composable
-fun Stated(live: Live, listing: Listing, place: Place, modifier: Modifier, empty: Pair<String, String>, bones: @Composable () -> Unit, act: String = "", run: () -> Unit = {}, rows: @Composable () -> Unit) {
+fun Stated(live: Live, listing: Listing, place: Place, modifier: Modifier, empty: Pair<String, String>, bones: @Composable () -> Unit, act: String = "", run: () -> Unit = {}, broken: Pair<String, String>? = null, rows: @Composable () -> Unit) {
     // The second page has to be opened first.
     val late = late(listing, if (place.desk) 45_000 else 25_000)
     when {
         listing.rows.isNotEmpty() -> rows()
-        listing.problem.isNotEmpty() || late.value -> Blank("This didn’t load", problem(listing), modifier, "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(place) } }
+        listing.problem.isNotEmpty() || late.value -> Blank(broken?.first ?: "This didn’t load", broken?.second?.takeIf { listing.problem != "limit" && listing.problem != "changed" } ?: problem(listing), modifier, AGAIN, site = { live.app.reveal(place, "Instagram") }) { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(place) } }
         !listing.known -> Box(modifier) { bones() }
         else -> Blank(empty.first, empty.second, modifier, act, run = run)
     }

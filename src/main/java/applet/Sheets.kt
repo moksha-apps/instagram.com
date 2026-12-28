@@ -25,6 +25,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -140,9 +141,10 @@ fun AskHost(app: App) {
 class Spot { internal var at: LayoutCoordinates? = null; val bounds: Rect get() = at?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero }
 fun Modifier.spot(spot: Spot) = onPlaced { spot.at = it }
 
-class Popover(val from: Rect, val content: @Composable ColumnScope.() -> Unit)
+/** With [peek] it is a card in the middle of the screen, for a closer look at what is held. */
+class Popover(val from: Rect, val peek: Boolean = false, val content: @Composable ColumnScope.() -> Unit)
 
-/** The small menu beside what was tapped. It grows out of that corner and goes back into it. */
+/** The small menu beside what was tapped, or a closer look at it. Either grows out of that spot and goes back into it. */
 @Composable
 fun MenuHost(app: App) {
     var last by remember { mutableStateOf<Popover?>(null) }
@@ -153,19 +155,26 @@ fun MenuHost(app: App) {
         else if (last != null) { open.animateTo(0f, Motion.quick()); last = null }
     }
     val menu = last ?: return
+    val small = if (menu.peek) .5f else .8f
     var origin by remember { mutableStateOf(TransformOrigin(0f, 0f)) }
     Box(Modifier.fillMaxSize().drawBehind { drawRect(Scrim, alpha = open.value) }.pointerInput(Unit) { detectTapGestures { app.shut() } }) {
         Column(Modifier.layout { measurable, room ->
-            val side = 12.dp.roundToPx()
-            val card = measurable.measure(room.copy(minWidth = 0, minHeight = 0, maxHeight = (room.maxHeight - 120.dp.roundToPx()).coerceAtLeast(0)))
+            val side = (if (menu.peek) 20.dp else 12.dp).roundToPx()
+            val wide = if (menu.peek) (room.maxWidth - side * 2).coerceIn(0, 420.dp.roundToPx()) else 236.dp.roundToPx()
+            val card = measurable.measure(Constraints(wide, wide, 0, (room.maxHeight - 120.dp.roundToPx()).coerceAtLeast(0)))
+            if (menu.peek) {
+                val at = IntOffset((room.maxWidth - card.width) / 2, (room.maxHeight - card.height) / 2)
+                origin = TransformOrigin(((menu.from.center.x - at.x) / card.width).coerceIn(0f, 1f), ((menu.from.center.y - at.y) / card.height.coerceAtLeast(1)).coerceIn(0f, 1f))
+                return@layout layout(room.maxWidth, room.maxHeight) { card.place(at) }
+            }
             val right = menu.from.center.x > room.maxWidth / 2f
             val below = menu.from.bottom + card.height + side * 4 < room.maxHeight
             val x = (if (right) menu.from.right.toInt() - card.width else menu.from.left.toInt()).coerceIn(side, (room.maxWidth - card.width - side).coerceAtLeast(side))
             val y = (if (below) menu.from.bottom.toInt() + 4.dp.roundToPx() else menu.from.top.toInt() - card.height - 4.dp.roundToPx()).coerceAtLeast(side)
             origin = TransformOrigin(((menu.from.center.x - x) / card.width).coerceIn(0f, 1f), if (below) 0f else 1f)
             layout(room.maxWidth, room.maxHeight) { card.place(IntOffset(x, y)) }
-        }.graphicsLayer { transformOrigin = origin; alpha = open.value; scaleX = .8f + .2f * open.value; scaleY = scaleX; shadowElevation = 6.dp.toPx() * open.value; shape = RoundedCornerShape(4.dp) }
-            .width(236.dp).clip(RoundedCornerShape(4.dp)).background(colors.card).border(1.dp, colors.edge, RoundedCornerShape(4.dp)).pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState())
+        }.graphicsLayer { transformOrigin = origin; alpha = open.value; scaleX = small + (1f - small) * open.value; scaleY = scaleX; shadowElevation = 6.dp.toPx() * open.value; shape = RoundedCornerShape(4.dp) }
+            .clip(RoundedCornerShape(4.dp)).background(colors.card).border(1.dp, colors.edge, RoundedCornerShape(4.dp)).pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState())
             .semantics { paneTitle = "Menu" }) { menu.content(this) }
     }
 }

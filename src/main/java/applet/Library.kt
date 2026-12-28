@@ -3,11 +3,10 @@ package applet
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
 
 private val hashtag = Regex("""#[\p{L}\p{N}_][\p{L}\p{N}_.]{0,99}""")
 
@@ -70,6 +69,20 @@ internal class Library(private val prefs: SharedPreferences) {
         }
     }
 
+    /** What was searched for on this phone, the newest first. Instagram keeps only the people. */
+    var searched by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    private fun searched(next: List<String>) {
+        if (scope.isEmpty()) return
+        searched = next
+        prefs.edit { putStringSet("$scope.searched", next.mapIndexed { index, words -> "$index:$words" }.toSet()) }
+    }
+
+    fun looked(words: String) = words.trim().take(200).let { new -> if (new.isNotEmpty()) searched((listOf(new) + searched.filterNot { it.equals(new, true) }).take(20)) }
+    fun unlook(words: String) = searched(searched - words)
+    fun unlook() = searched(emptyList())
+
     var places by mutableStateOf<Map<String, String>>(emptyMap())
         private set
     var followed by mutableStateOf<Set<String>>(emptySet())
@@ -102,6 +115,7 @@ internal class Library(private val prefs: SharedPreferences) {
         showSource = scope.isEmpty() || prefs.getBoolean("$scope.showSource", true)
         sounds = read("sounds").sortedBy { it.substringBefore(':').toIntOrNull() ?: Int.MAX_VALUE }
             .mapNotNull { SavedSound.decode(it.substringAfter(':', "")) }.distinctBy { it.id }.take(100)
+        searched = read("searched").sortedBy { it.substringBefore(':').toIntOrNull() ?: Int.MAX_VALUE }.map { it.substringAfter(':') }.filter(String::isNotBlank).take(20)
         followed = read("followed")
         hidden = read("hidden")
         places = read("places").mapNotNull { saved ->
@@ -131,14 +145,13 @@ internal fun suggestionsPaused(until: Long, now: Long) = until > now && until - 
 internal fun SuggestionAction(app: App) {
     val before = app.library.pausedUntil
     val paused = suggestionsPaused(before, System.currentTimeMillis())
-    SheetRow(if (paused) "Resume suggested posts on this phone" else "Pause suggested posts here for 30 days",
-        if (paused) Icons.Eye else Icons.EyeOff) {
+    SheetRow(if (paused) "Show suggested posts again" else "Pause suggested posts for 30 days", if (paused) Icons.Eye else Icons.Clock, note = "On this phone") {
         app.hide()
         if (app.fronted) {
             val until = if (paused) 0L else System.currentTimeMillis() + PAUSE_LENGTH
             val owner = app.live?.account?.verifiedScope
             app.library.pause(until)
-            app.tell(if (paused) "Suggested posts resumed" else "Suggestions paused on this phone for 30 days", "Undo") {
+            app.tell(if (paused) "Suggested posts are back" else "Suggested posts paused until " + android.text.format.DateFormat.format("d MMMM", until), "Undo") {
                 if (app.fronted && owner != null && app.live?.account?.verifiedScope == owner && app.library.pausedUntil == until)
                     app.library.pause(before)
             }
@@ -146,27 +159,26 @@ internal fun SuggestionAction(app: App) {
     }
 }
 
+/** The places and tags kept on this phone. */
 @Composable
 internal fun LibrarySheet(app: App) {
     val library = app.library
     SheetTitle("Places and tags")
-    Label("Saved for this account on this phone.", Modifier.padding(16.dp), 15, colors.quiet)
     if (library.places.isEmpty() && library.followed.isEmpty() && library.hidden.isEmpty())
-        Label("Open a place or search for a hashtag to add it here.", Modifier.padding(16.dp), 15, colors.quiet)
-    for ((id, title) in library.places.entries.sortedBy { it.value }) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SheetRow(title.ifBlank { "Location" }, Icons.Location) { app.hide(); app.location(id, title) } }
-            Tap(Icons.Close, "Remove saved place") { app.placeSaved(id, title, false) }
-        }
+        return Note("Save a place or follow a tag and it shows here. The list stays on this phone.")
+    if (library.places.isNotEmpty()) Section("Saved places")
+    for ((id, title) in library.places.entries.sortedBy { it.value })
+        Kept(title.ifBlank { "Place" }, Icons.Location, "Remove $title", { app.placeSaved(id, title, false) }) { app.hide(); app.location(id, title) }
+    for ((name, tags) in listOf("Tags you follow" to library.followed, "Tags not shown on Home" to library.hidden)) {
+        if (tags.isNotEmpty()) Section(name)
+        for (tag in tags.sorted()) Kept(tag, Icons.Hash, "Remove #$tag", { app.changeTag(tag, false, false) }) { app.hide(); app.tag(tag) }
     }
-    for ((name, tags) in listOf("Following" to library.followed, "Hidden on Home" to library.hidden)) {
-        if (tags.isNotEmpty()) SheetTitle(name)
-        for (tag in tags.sorted()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SheetRow("#$tag", Icons.Search) { app.hide(); app.search("#$tag") } }
-            Tap(Icons.Close, "Remove #$tag") { app.changeTag(tag, false, false) }
-        }
-    }
+    Note("Kept for this account on this phone.")
 }
+
+@Composable
+private fun Kept(title: String, glyph: Glyph, drop: String, remove: () -> Unit, open: () -> Unit) =
+    ItemRow(title, Modifier.clickable(role = Role.Button, onClick = open), lead = { Sign(glyph) }) { Tap(Icons.Close, drop, tint = colors.quiet, action = remove) }
 
 internal fun App.placeSaved(id: String, title: String, save: Boolean) {
     hide()
@@ -177,25 +189,17 @@ internal fun App.placeSaved(id: String, title: String, save: Boolean) {
     }
 }
 
-private fun App.changeTag(tag: String, follow: Boolean, hideTag: Boolean) {
+/** Following and hiding a tag are kept on this phone. Instagram isn’t told. */
+internal fun App.changeTag(tag: String, follow: Boolean, hideTag: Boolean) {
     hide()
     if (!fronted) return
     val wasFollowed = tag in library.followed
     val wasHidden = tag in library.hidden
     library.tag(tag, follow, hideTag)
     tell(when {
-        hideTag -> "Hidden on Home"
-        follow -> "Added to Places and tags"
-        else -> "Tag removed"
+        hideTag -> "Posts with #$tag won’t show on Home"
+        wasHidden -> "Posts with #$tag show on Home again"
+        follow -> "Following #$tag on this phone"
+        else -> "Unfollowed #$tag"
     }, "Undo") { if (fronted) library.tag(tag, wasFollowed, wasHidden) }
-}
-
-@Composable
-internal fun TagOptions(app: App, tag: String) {
-    val followed = tag in app.library.followed
-    val hidden = tag in app.library.hidden
-    SheetTitle("#$tag")
-    Label("Follow a tag to keep it in Search. Hiding filters posts with that tag on Home. These choices apply only on this phone.", Modifier.padding(16.dp), 15, colors.quiet)
-    SheetRow(if (followed) "Unfollow" else "Follow on this phone", Icons.Star) { app.changeTag(tag, !followed, false) }
-    SheetRow(if (hidden) "Show on Home" else "Hide on Home", Icons.EyeOff) { app.changeTag(tag, false, !hidden) }
 }
