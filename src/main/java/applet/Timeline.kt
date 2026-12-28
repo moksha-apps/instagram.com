@@ -27,12 +27,16 @@ private const val AHEAD = 8
 /** A list of posts that asks the website for more as the reader nears the end. */
 @Composable
 fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, head: LazyListScope.() -> Unit = {}) {
-    val rows = remember(listing.rows, place) {
-        if (place == Site.following || place == Site.favorites)
-            listing.rows.filter { it.kind == "post" && it.post?.suggested == false }
-        else listing.rows
+    val chronological = place == Site.following || place == Site.favorites
+    val hidden = if (chronological || place == Site.home) app.library.hidden else emptySet()
+    val rows = remember(listing.rows, chronological, hidden) {
+        if (!chronological && hidden.isEmpty()) listing.rows
+        else listing.rows.filter { row ->
+            (!chronological || row.kind == "post" && row.post?.suggested == false) &&
+                !hiddenCaption(row.post?.caption.orEmpty(), hidden)
+        }
     }
-    Ahead(live, listing, place) { rows.size - scroll.firstVisibleItemIndex < AHEAD }
+    Ahead(live, listing, place) { rows.isNotEmpty() && rows.size - scroll.firstVisibleItemIndex < AHEAD }
     // Looked up for every frame of a fling, so never by walking the list.
     val places = remember(listing.rows) { HashMap<Any, Int>(listing.rows.size * 2).apply { listing.rows.forEachIndexed { at, row -> put(row.key, at) } } }
     AutoPlay(app, live, scroll) { key -> places[key]?.let(listing.rows::getOrNull)?.post?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
@@ -40,7 +44,15 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
         posts(app, live, rows, place)
-        foot(live, listing, place)
+        if (rows.isEmpty() && listing.rows.isNotEmpty()) {
+            item("filtered") {
+                Blank("No matching updates", if (hidden.isEmpty()) "There are no posts from this feed in the loaded results."
+                    else "Check your hidden tags or load more posts.", action = if (hidden.isEmpty()) "" else "Review tags") {
+                    app.show { LibrarySheet(app) }
+                }
+            }
+            loadMatches(live, listing, place)
+        } else foot(live, listing, place)
     }
 }
 

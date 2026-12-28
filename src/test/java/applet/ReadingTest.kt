@@ -11,6 +11,22 @@ class ReadingTest {
         assertFalse(match("unrelated"))
     }
 
+    @Test fun hiddenTagsAreWholeHashtagsOnly() {
+        val tags = setOf("summer")
+        assertEquals("summer", tagName(" #Summer "))
+        assertNull(tagName("#two words"))
+        assertTrue(hiddenCaption("Hello #SUMMER!", tags))
+        for (caption in listOf("#summerday", "summer", "@summer", "https://example.com/#summer"))
+            assertFalse(hiddenCaption(caption, tags))
+    }
+
+    @Test fun friendsFilterDoesNotExposeHiddenLikes() {
+        assertNull(friendContext("one", false, emptyList(), false))
+        assertNull(friendContext("one", false, listOf("two"), true))
+        assertEquals("You follow @one", friendContext("one", true, listOf("two"), true))
+        assertEquals("Liked by @two", friendContext("one", false, listOf("two"), false))
+    }
+
     @Test fun activityUsesTheEventAndKeepsUnknownTypes() {
         assertEquals(EventType.LIKES, eventType("comment_like"))
         assertEquals(EventType.COMMENTS, eventType("comment_reply"))

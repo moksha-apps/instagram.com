@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 
 /** One video at a time, filling the screen. Without arguments it is the Reels tab. */
 @Stable
-class ReelsScreen(private val list: String = Site.reels.list, private val from: Place = Site.reels, private val title: String = "", private val start: String = "") : Screen {
+class ReelsScreen(private val list: String = Site.reels.list, private val from: Place = Site.reels, private val title: String = "", private val start: String = "", private val first: Post? = null) : Screen {
     override val key = "reels:$list:$start"
     private val filler = Filler(from)
     override val place get() = filler.place
@@ -39,7 +39,10 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
     override val dark = true
     private val root get() = title.isEmpty()
     private var films by mutableStateOf<List<Post>>(emptyList())
-    private var pager: PagerState? = null
+    private var friends by mutableStateOf(false)
+    private var regular: PagerState? = null
+    private var social: PagerState? = null
+    private val pager get() = if (friends) social else regular
     private var speed by mutableFloatStateOf(1f)
 
     override suspend fun top(app: App) { pager?.let { if (it.currentPage > 3) it.scrollToPage(3); it.animateScrollToPage(0) } }
@@ -47,19 +50,37 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
     @Composable
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(list)
-        remember(listing.rows) { films = listing.rows.mapNotNull { row -> row.post?.takeIf { it.shots.firstOrNull()?.video?.isNotEmpty() == true } }; 0 }
-        val pager = pager ?: PagerState(films.indexOfFirst { it.id == start }.coerceAtLeast(0)) { films.size }.also { pager = it }
+        val loaded = remember(listing.rows, first) {
+            (listOfNotNull(first) + listing.rows.mapNotNull { it.post?.takeIf { post -> post.film } }).distinctBy { it.id }
+        }
+        val bonds = remember(loaded, live) { loaded.associate { it.id to live.feeds.bond(it.author) } }
+        val linked by remember(loaded, bonds) {
+            derivedStateOf {
+                loaded.mapNotNull { post ->
+                    friendContext(post.author.handle, bonds.getValue(post.id).following, post.followedLikers, live.feeds.now(post).hidden)?.let { post.id to it }
+                }.toMap()
+            }
+        }
+        films = remember(loaded, friends, linked) { if (friends) loaded.filter { it.id in linked } else loaded }
+        val pager = pager ?: PagerState(films.indexOfFirst { it.id == start }.coerceAtLeast(0)) { films.size }.also {
+            if (friends) social = it else regular = it
+        }
         val front = LocalFront.current && app.fronted
         val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
         val automatic = app.autoplay
         val quality = app.mediaSettings.quality
-        LaunchedEffect(front, live, automatic, quality) {
+        LaunchedEffect(front, live, automatic, quality, pager) {
+            if (films.isEmpty() && app.playback.owner === pager) app.playback.stop()
             if (!front) { delay(200); if (app.playback.owner === pager) app.playback.stop(); return@LaunchedEffect }
             // The next film is loaded once the one on screen plays, so a fast flick costs nothing.
             // Halfway through a swipe the film that comes in is loaded, and it plays once the swipe has settled on it.
             if (automatic) launch { snapshotFlow { films.getOrNull(pager.currentPage)?.takeIf { pager.currentPage != pager.settledPage } }.collect { post -> post?.shots?.firstOrNull()?.let { app.playback.prepare(it.id, quality.choose(it.video, it.qualities), true) } } }
             snapshotFlow { films.getOrNull(pager.settledPage) }.collectLatest { post ->
-                val shot = post?.shots?.firstOrNull() ?: return@collectLatest
+                val shot = post?.shots?.firstOrNull()
+                if (shot == null) {
+                    if (app.playback.owner === pager) app.playback.stop()
+                    return@collectLatest
+                }
                 app.playback.owner = pager
                 if (!automatic) {
                     app.playback.stop()
@@ -74,20 +95,37 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         }
         DisposableEffect(pager) { onDispose { if (app.playback.owner === pager) app.playback.stop() } }
         // Lists that mix photos with videos may have to be read far for the next video.
-        Ahead(live, listing, from) { films.size - pager.currentPage < 4 }
+        Ahead(live, listing, from) { !friends && films.size - pager.currentPage < 4 }
         filler.Fill(live, pager) { films.getOrNull(pager.currentPage) }
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         CompositionLocalProvider(LocalOverscrollFactory provides null) {
             Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = bottom)) {
                 if (films.isEmpty()) {
                     val late = late(listing)
-                    if (listing.problem.isNotEmpty() || late.value || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(from) } } }
+                    if (friends && listing.known && !listing.loading) Night {
+                        Blank("No friend activity in these reels", "This filter shows reels from people you follow and their visible likes.", Modifier.align(Alignment.Center),
+                            if (listing.more) "Load more" else "Show all reels") {
+                            if (listing.more) live.actions.more(listing, from) else friends = false
+                        }
+                    }
+                    else if (listing.problem.isNotEmpty() || late.value || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(from) } } }
                     else Night { Ring(Modifier.align(Alignment.Center), 32.dp) }
                 } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films[it].id },
-                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], from, width, speed) { pager.settledPage == page } }
+                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], from, width, speed, linked[films[page].id]) { pager.settledPage == page } }
+                if (friends && films.isNotEmpty() && pager.settledPage == films.lastIndex && listing.more) {
+                    Pill(if (listing.loading) "Loading…" else "Load more", Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = BarHeight + 10.dp), enabled = !listing.loading) {
+                        live.actions.more(listing, from)
+                    }
+                }
                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.66f), Color.Black.copy(.5f), Color.Transparent))).statusBarsPadding().padding(bottom = 16.dp).height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!root) Tap(Icons.Back, "Back", tint = Color.White) { app.back() }
-                    Label(title.ifEmpty { "Reels" }, Modifier.padding(start = if (root) 12.dp else 8.dp).weight(1f).semantics { heading() }, if (root) 24 else 20, Color.White, FontWeight.Bold, 1)
+                    if (root) Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                        for ((name, filter) in listOf("Reels" to false, "Friends" to true)) {
+                            Label(name, Modifier.clickable(role = Role.Tab) { friends = filter }
+                                .semantics { selected = friends == filter }.padding(horizontal = 9.dp, vertical = 12.dp),
+                                18, Color.White.copy(alpha = if (friends == filter) 1f else .72f), FontWeight.Bold, 1)
+                        }
+                    } else Label(title, Modifier.padding(start = 8.dp).weight(1f).semantics { heading() }, 20, Color.White, FontWeight.Bold, 1)
                     Tap(Icons.Clock, "Playback speed and quality, ${speed}×", tint = Color.White) {
                         app.show {
                             SheetTitle("Playback speed")
@@ -121,7 +159,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
 fun Night(content: @Composable () -> Unit) = Themed(colors.night, content)
 
 @Composable
-private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, speed: Float, settled: () -> Boolean) {
+private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, speed: Float, context: String?, settled: () -> Boolean) {
     val post = live.feeds.now(read)
     val playback = app.playback
     val shot = post.shots[0]
@@ -176,6 +214,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
                     if (post.caption.isNotEmpty()) Linked(version.words() ?: remember(post.caption, open) { Words.of(if (open) post.caption else post.caption.replace(gaps, " ")) }, 15, 21f, Modifier.padding(top = 6.dp).then(if (open) Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()) else Modifier)
                         .clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (open) "Show less" else "Read more") { open = !open }, if (open) Int.MAX_VALUE else 2) { app.link(it) }
                     if (post.foreign && !low) Translate(version) { live.actions.translate(post, from) }
+                    if (context != null && !low) Label(context, Modifier.padding(top = 4.dp), 13, colors.text, lines = 1)
                     val under = listOfNotNull("Paid partnership".takeIf { post.paid }, post.place.ifEmpty { null }, post.ai.ifEmpty { null })
                     if (under.isNotEmpty()) Label(under.joinToString(" · "), Modifier.padding(top = 4.dp), 13, colors.text, lines = 1)
                     post.sound?.let { Row(Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "See reels with this audio", role = Role.Button) { app.sound(it) }.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {

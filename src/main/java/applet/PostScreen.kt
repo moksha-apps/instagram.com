@@ -20,6 +20,15 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
     @Composable
     override fun Draw(app: App, live: Live) {
         val post = seed ?: live.feeds.info("whole:$code").value?.let { json -> remember(json) { Read.post(json) } }
+        if (post?.kind == "reel" && post.film) {
+            LaunchedEffect(post, app.visits.top) {
+                if (app.visits.top === this@PostScreen) {
+                    app.visits.swap(ReelsScreen(title = "Reels", start = post.id, first = post))
+                    close(live)
+                }
+            }
+            return
+        }
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         Box(Modifier.fillMaxSize()) {

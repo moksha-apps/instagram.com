@@ -51,7 +51,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Watch stories.
 - [ ] Reply to a story.
 - [ ] Like a story.
-- [ ] Use a sticker.
+- [ ] Check links, mentions, location and shared-post stickers by touch and from Story options. Verify that questions, polls, quizzes and countdowns work on Instagram.
 - [ ] Mute someone's stories.
 - [ ] See who watched your story.
 - [ ] Delete a picture from your story.
@@ -67,7 +67,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## 7. Reels and audio
 
-- [ ] Watch reels.
+- [ ] Open a reel from Home, a grid and a link. Swipe through the same viewer, then check that Back restores the source. Check the Friends filter against visible activity in loaded reels.
 - [ ] Respond to a reel.
 - [ ] Check all six playback speeds, switching reels and returning to normal speed in Home. Verify the Create shortcut.
 - [ ] Use or save a sound.
@@ -77,8 +77,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Hold a grid tile to preview its full cover, read the caption or open post options. Check TalkBack and Back.
 - [ ] Type two queries in quick succession and check that the first result cannot replace the second. Verify account, tag and place suggestions plus Reels and Audio from loaded results.
 - [ ] Remove recent searches.
-- [ ] Follow or hide a tag.
-- [ ] Open a place, switch Top, Recent and Nearby, open maps and verify share and copy links. Add saved places.
+- [ ] Follow a tag in local Search or hide it from Home. Test Undo, restart and account separation. Check site-wide tag support separately.
+- [ ] Open a place, switch Top, Recent and Nearby, open maps and verify share and copy links. Save a place on this phone and reopen it from Places and tags in Search or Settings.
 
 ## 9. Profiles and relationships
 
@@ -103,7 +103,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Check local day headings. Verify supported event links, post and profile fallbacks, then return to the same filter.
 - [ ] Exercise the Activity header filter for likes, comments, mentions, followers and other events. Check requests in All and Followers.
 - [ ] Answer follow requests.
-- [ ] Answer from a phone notification.
+- [ ] Implement notification routing and replies after confirming delivery and active account proof. Do not infer another account’s unread counts.
 
 ## 11. Conversations
 
@@ -209,6 +209,10 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## Remaining verification
 
+- [ ] Diagnose the native WebView graphics process exit after reaching the signed-out welcome screen. Compare stable launch frame times before judging performance.
+- [ ] Verify default welcome, Accounts, Appearance and Moksha Settings after a fresh launch. The controls were present before the renderer exited.
+
+- [x] ✅ Test whole hashtag matches and hidden likes in the Friends filter on the host.
 - [x] ✅ Test draft owner separation, cancelled copies and byte limits on host.
 
 - [x] ✅ Compare the APK browser trust file byte for byte with the generated Dev asset.

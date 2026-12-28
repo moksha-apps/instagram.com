@@ -447,7 +447,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
 
     @Composable
     private fun Options(app: App, live: Live, reel: Reel, slide: Slide, place: Place) {
-        for (person in slide.stickers.filter { it.kind == "person" }.map { it.to }.distinct().take(6)) SheetRow("Mentioned: @$person", Icons.Person) { app.person(person); app.hide() }
+        for (mark in slide.stickers.distinctBy { it.kind to it.to }) {
+            SheetRow(mark.label, mark.glyph) { app.hide(); app.go(mark) }
+        }
         if (slide.film && !slide.shot.silent) SheetRow(if (app.playback.muted) "Turn sound on" else "Turn sound off", if (app.playback.muted) Icons.SoundOff else Icons.SoundOn) { app.hide(); app.playback.sound() }
         SheetRow(if (paused) "Play" else "Pause", if (paused) Icons.Play else Icons.Pause) { app.hide(); paused = !paused }
         if (reel.handle.isNotEmpty()) SheetRow("Go to profile", Icons.PersonFill) { app.hide(); app.person(reel.handle) }
@@ -455,7 +457,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
         if (reel.handle == live.account.self?.handle) {
             if (!reel.highlight) SheetRow("Insights on Instagram", Icons.Eye) { app.reveal(Site.insights(slide.id), "Insights") }
-            SheetRow("Open on Instagram", Icons.Globe) { app.reveal(place, "Your story") }
+            SheetRow("Viewers and highlights on Instagram", Icons.Globe) { app.reveal(place, "Your story") }
             if (!reel.highlight) SheetRow("Delete story", Icons.Trash, colors.danger) {
                 app.ask("Delete this ${if (slide.film) "video" else "photo"} from your story?", "It is removed for everyone who could see it.", "Delete") { live.actions.scope.launch {
                     erasing = true
@@ -465,7 +467,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             }
         }
         else {
-            if (reel.highlight) SheetRow("Open on Instagram", Icons.Globe) { app.reveal(place, reel.name) }
+            SheetRow(if (reel.highlight) "Open on Instagram" else "Interactive stickers on Instagram", Icons.Globe) {
+                app.reveal(place, reel.name)
+            }
             if (!reel.highlight) {
                 // The story says whose it is by number. The handle may be somebody else's by now.
                 val who = remember(reel) { val id = reel.place.list.substringAfter(':'); live.feeds.person(reel.handle)?.takeIf { it.id == id } ?: Author(id, reel.handle, reel.name, reel.face, false, false, 0, "", null) }
@@ -546,7 +550,7 @@ private fun Sticker.middle(width: Int, height: Int, frame: Size) = Offset((width
 private fun App.go(mark: Sticker) = when (mark.kind) {
     "person" -> person(mark.to)
     "place" -> location(mark.to, "")
-    "post", "reel" -> open(PostScreen(mark.to, null))
+    "post", "reel" -> if (Site.isCode(mark.to)) open(PostScreen(mark.to, null)) else tell("This post isn’t available.")
     else -> link(mark.to)
 }
 

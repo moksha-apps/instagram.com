@@ -86,6 +86,8 @@ export function post(source: Json | null | undefined): Json | null {
       place: source.location?.pk ? { id: id(source.location.pk), name: text(source.location.name, 100) } : null, sound: sound(source),
       with: list(source.coauthor_producers).slice(0, 5).map(person).filter(Boolean),
       invited: list(source.invited_coauthor_producers).slice(0, 5).map(person).filter(Boolean),
+      followedLikers: list(source.top_likers).filter(liker => liker.friendship_status?.following === true)
+        .map(liker => text(liker.username, 30)).filter(Boolean).slice(0, 3),
       known: list(source.social_context).slice(0, 3).map(context => text(context.context ?? context.text ?? context.username, 80)).filter(Boolean),
       likers: list(source.top_likers).slice(0, 2).map(liker => text(liker.username ?? liker, 40)).filter(Boolean),
       start: text(source.main_feed_carousel_starting_media_id, 60).split("_")[0],

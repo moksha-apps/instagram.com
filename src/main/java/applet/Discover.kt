@@ -109,6 +109,7 @@ class DiscoverScreen : Screen {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
             if (asked.isEmpty() && words.text.isNotBlank()) return@LazyColumn
             if (asked.isEmpty()) {
+                item("local") { SheetRow("Places and tags", Icons.Bookmark) { app.show { LibrarySheet(app) } } }
                 val left = recent.rows.filter { it.key !in gone }
                 if (left.isNotEmpty()) item { Label("Recent", Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics { heading() }, 17, colors.strong, FontWeight.Bold) }
                 items(left, { it.key }) { row -> row.person?.let { who ->
@@ -192,7 +193,11 @@ class ResultsScreen(private val words: String) : Screen {
                 } else Mosaic(app, live, listing, scroll, place, inset, words, .8f, films = true, reelsOnly = kind == ResultKind.REELS)
             }
             Column(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) {
-                TopBar(app, words)
+                TopBar(app, words) {
+                    tagName(words)?.let { tag ->
+                        Tap(Icons.Dots, "Tag options") { app.show { TagOptions(app, tag) } }
+                    }
+                }
                 Row(Modifier.height(52.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     for (type in ResultKind.entries) Pill(type.label, quiet = kind != type) { kind = type }

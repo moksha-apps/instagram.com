@@ -62,6 +62,10 @@ class LocationScreen(private val id: String, private val name: String, private v
             Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Location") {
                 Tap(Icons.Dots, "Place options") {
                     app.show {
+                        val saved = id in app.library.places
+                        SheetRow(if (saved) "Remove from saved places" else "Save place on this phone", Icons.Bookmark) {
+                            app.placeSaved(id, title, !saved)
+                        }
                         SheetRow("Share place", Icons.Link) { app.send(Site.location(id)) }
                         SheetRow("Copy link", Icons.Copy) { app.copy(Site.address(Site.location(id))) }
                     }

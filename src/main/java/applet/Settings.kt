@@ -87,6 +87,7 @@ private val GROUPS = listOf(
         site("Meta Account", Icons.People, "/accounts/settings/", "accounts center password security email phone two-factor personal details delete deactivate ads payments"),
         Way("Accounts", Icons.Person, "switch add remove account log out sign out") { it.accountsMenu() }),
     "How you use Instagram" to listOf(
+        Way("Places and tags", Icons.Location, "saved locations bookmarks hidden hashtags following", "Saved on this phone") { app -> app.show { LibrarySheet(app) } },
         Way("Saved", Icons.Bookmark, "collections") { it.shelves() },
         Way("Planned posts", Icons.Clock, "schedule scheduled later calendar reels") { it.planned() },
         site("Your activity", Icons.Clock, "/your_activity/", "likes comments history time interactions download"),
@@ -151,6 +152,7 @@ class SettingsScreen : Screen {
             if (asked.isNotEmpty()) Tap(Icons.Close, "Clear", tint = colors.quiet, size = 20.dp) { words.clearText() }
         }
         val found = if (asked.isEmpty()) emptyList() else GROUPS.flatMap { it.second }.filter { way -> way.found(asked) }
+        LaunchedEffect(asked) { if (asked.isNotBlank()) list.scrollToItem(0) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list) {
             if (asked.isEmpty()) for ((title, ways) in GROUPS) {
                 item(title) { Head(title) }

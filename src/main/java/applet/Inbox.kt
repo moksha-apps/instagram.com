@@ -58,7 +58,8 @@ class InboxScreen : Screen {
         val padding = PaddingValues(top = top, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
         val late = late(listing)
-        Ahead(live, listing, place) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
+        val filtering = term.isNotEmpty() || unreadOnly
+        Ahead(live, listing, place) { !filtering && scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
         Box(Modifier.fillMaxSize()) {
             Pulled(pull, top) {
                 LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
@@ -70,8 +71,8 @@ class InboxScreen : Screen {
                     } }
                     items(talks, { it.key }, { "chat" }) { TalkRow(app, it, Modifier.animateItem(), doing = live.actions.talks[it.key]) { app.show { Options(app, live, it) } } }
                     when {
-                        talks.isNotEmpty() -> if (listing.more && listing.known) item("foot") { Foot(live, listing, place) }
-                        (term.isNotEmpty() || unreadOnly) && chats.known -> item("blank") {
+                        talks.isNotEmpty() -> if (!filtering && listing.more && listing.known) item("foot") { Foot(live, listing, place) }
+                        filtering && chats.known -> item("blank") {
                             Blank("No matching chats", "Search checks loaded chats and their latest messages.", action = "Clear filters") {
                                 query.clearText()
                                 unreadOnly = false
@@ -81,6 +82,7 @@ class InboxScreen : Screen {
                         !listing.known || !chats.known -> item("bones") { Lines(face = 56.dp) }
                         else -> item("blank") { Blank("No messages yet", "Send someone a message, or share a post with them.", action = "New message") { app.newChat() } }
                     }
+                    if (filtering && listing.known && listing.more) loadMatches(live, listing, place)
                 }
             }
             Row(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding().height(BarHeight).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {

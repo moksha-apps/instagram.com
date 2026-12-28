@@ -75,7 +75,7 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
             for (line in lines.subList(at, minOf(at + 4, lines.size))) for (tile in line.tiles) tile.post?.cover?.let { app.images.soon(it.url(width), width) }
         }
     }
-    val open = { post: Post -> if (films && post.film) app.open(ReelsScreen(listing.key, place, title, post.id)) else app.open(PostsScreen(title, listing.key, place, post.id)) }
+    val open = { post: Post -> if ((films || post.kind == "reel") && post.film) app.open(ReelsScreen(listing.key, place, title, post.id)) else app.open(PostsScreen(title, listing.key, place, post.id)) }
     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
         if (saved) item("saved-search") {
@@ -187,8 +187,9 @@ class Filler(private val from: Place) {
     @Composable
     fun Fill(live: Live, state: ScrollableState, current: () -> Post?) {
         val front = LocalFront.current
-        LaunchedEffect(front, live) {
-            if (front) snapshotFlow { current()?.takeIf { !state.isScrollInProgress && live.feeds.now(it).scant } }.collectLatest { found ->
+        val latest by rememberUpdatedState(current)
+        LaunchedEffect(front, live, state) {
+            if (front) snapshotFlow { latest()?.takeIf { !state.isScrollInProgress && live.feeds.now(it).scant } }.collectLatest { found ->
                 post = null
                 if (found == null) return@collectLatest
                 delay(400)

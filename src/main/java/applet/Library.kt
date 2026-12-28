@@ -1,0 +1,104 @@
+package applet
+
+import android.content.Context
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+private val hashtag = Regex("""#[\p{L}\p{N}_][\p{L}\p{N}_.]{0,99}""")
+
+internal fun tagName(text: String) = text.trim().takeIf(hashtag::matches)?.drop(1)?.lowercase()
+internal fun hiddenCaption(caption: String, hidden: Set<String>) = hidden.isNotEmpty() && '#' in caption &&
+    Words.of(caption).spans.any { it.kind == "tag" && it.to.lowercase() in hidden }
+
+/** Private shortcuts and filters. No website change is implied. */
+internal class Library(context: Context, profile: String) {
+    private val prefs = context.getSharedPreferences(mediaFile(profile), Context.MODE_PRIVATE)
+    private var scope = ""
+    var places by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    var followed by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var hidden by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    fun bind(owner: String?) {
+        scope = owner?.let(::ownerKey).orEmpty()
+        fun read(name: String) = if (scope.isEmpty()) emptySet() else prefs.getStringSet("$scope.$name", emptySet()).orEmpty().toSet()
+        followed = read("followed")
+        hidden = read("hidden")
+        places = read("places").mapNotNull { saved ->
+            val id = saved.substringBefore(':')
+            if (Site.hasLocation(id)) id to saved.substringAfter(':', "") else null
+        }.toMap()
+    }
+
+    fun place(id: String, title: String?) {
+        if (scope.isEmpty() || !Site.hasLocation(id)) return
+        places = if (title == null) places - id else places + (id to title.take(120))
+        prefs.edit().putStringSet("$scope.places", places.map { (key, value) -> "$key:$value" }.toSet()).apply()
+    }
+
+    fun tag(tag: String, follow: Boolean, hide: Boolean) {
+        if (scope.isEmpty() || !hashtag.matches("#$tag")) return
+        followed = if (follow && !hide) followed + tag else followed - tag
+        hidden = if (hide) hidden + tag else hidden - tag
+        prefs.edit().putStringSet("$scope.followed", followed).putStringSet("$scope.hidden", hidden).apply()
+    }
+}
+
+@Composable
+internal fun LibrarySheet(app: App) {
+    val library = app.library
+    SheetTitle("Places and tags")
+    Label("Saved for this account on this phone.", Modifier.padding(16.dp), 15, colors.quiet)
+    if (library.places.isEmpty() && library.followed.isEmpty() && library.hidden.isEmpty())
+        Label("Open a place or search for a hashtag to add it here.", Modifier.padding(16.dp), 15, colors.quiet)
+    for ((id, title) in library.places.entries.sortedBy { it.value }) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SheetRow(title.ifBlank { "Location" }, Icons.Location) { app.hide(); app.location(id, title) } }
+            Tap(Icons.Close, "Remove saved place") { app.placeSaved(id, title, false) }
+        }
+    }
+    for ((name, tags) in listOf("Following" to library.followed, "Hidden on Home" to library.hidden)) {
+        if (tags.isNotEmpty()) SheetTitle(name)
+        for (tag in tags.sorted()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SheetRow("#$tag", Icons.Search) { app.hide(); app.search("#$tag") } }
+            Tap(Icons.Close, "Remove #$tag") { app.changeTag(tag, false, false) }
+        }
+    }
+}
+
+internal fun App.placeSaved(id: String, title: String, save: Boolean) {
+    hide()
+    if (!fronted) return
+    library.place(id, if (save) title else null)
+    tell(if (save) "Place saved on this phone" else "Place removed", "Undo") {
+        if (fronted) library.place(id, if (save) null else title)
+    }
+}
+
+private fun App.changeTag(tag: String, follow: Boolean, hideTag: Boolean) {
+    hide()
+    if (!fronted) return
+    val wasFollowed = tag in library.followed
+    val wasHidden = tag in library.hidden
+    library.tag(tag, follow, hideTag)
+    tell(when {
+        hideTag -> "Hidden on Home"
+        follow -> "Added to Places and tags"
+        else -> "Tag removed"
+    }, "Undo") { if (fronted) library.tag(tag, wasFollowed, wasHidden) }
+}
+
+@Composable
+internal fun TagOptions(app: App, tag: String) {
+    val followed = tag in app.library.followed
+    val hidden = tag in app.library.hidden
+    SheetTitle("#$tag")
+    Label("Follow a tag to keep it in Search. Hiding filters posts with that tag on Home. These choices apply only on this phone.", Modifier.padding(16.dp), 15, colors.quiet)
+    SheetRow(if (followed) "Unfollow" else "Follow on this phone", Icons.Star) { app.changeTag(tag, !followed, false) }
+    SheetRow(if (hidden) "Show on Home" else "Hide on Home", Icons.EyeOff) { app.changeTag(tag, false, !hidden) }
+}
