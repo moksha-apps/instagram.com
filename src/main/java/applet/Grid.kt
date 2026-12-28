@@ -8,6 +8,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -47,12 +49,25 @@ fun blocks(rows: List<Entry>): List<Block> {
 
 /** Posts as pictures, three to a line. [films] opens a video among the other videos of the list instead of among its posts. */
 @Composable
-fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, title: String, ratio: Float = 1f, films: Boolean = false, pins: Boolean = false, head: LazyListScope.() -> Unit = {}) {
+fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, title: String, ratio: Float = 1f, films: Boolean = false, pins: Boolean = false, reelsOnly: Boolean = false, head: LazyListScope.() -> Unit = {}) {
     // A post that is no longer saved leaves the grid, and comes back when it is saved again.
-    val rows = if (listing.key != "saved" && !listing.key.startsWith("shelf:")) listing.rows else remember(live, listing.rows) { derivedStateOf { listing.rows.filter { row -> row.post?.let { live.feeds.mark(it).saved } != false } } }.value
+    val saved = listing.key == "saved" || listing.key.startsWith("shelf:")
+    val query = remember(listing) { TextFieldState() }
+    val term = query.text.trim().toString()
+    val source = if (!saved) listing.rows else remember(live, listing.rows) { derivedStateOf { listing.rows.filter { row -> row.post?.let { live.feeds.mark(it).saved } != false } } }.value
+    val rows = remember(source, term, reelsOnly) {
+        when {
+            reelsOnly -> source.filter { it.post?.film == true }
+            term.isEmpty() -> source
+            else -> source.filter { row -> row.post?.let { post ->
+                matchesPost(term, post.author.handle, post.caption, post.place, post.sound?.title.orEmpty())
+            } == true }
+        }
+    }
     val lines = remember(rows) { blocks(rows) }
     val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() } / 3
-    Ahead(live, listing, place) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
+    val filtered = term.isNotEmpty() || reelsOnly
+    Ahead(live, listing, place) { !filtered && scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
     LaunchedEffect(scroll, lines, width) {
         val places = HashMap<Any, Int>(lines.size * 2).apply { lines.forEachIndexed { at, line -> put(line.key, at) } }
         snapshotFlow { scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.key }.collectLatest { last ->
@@ -63,9 +78,26 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
     val open = { post: Post -> if (films && post.film) app.open(ReelsScreen(listing.key, place, title, post.id)) else app.open(PostsScreen(title, listing.key, place, post.id)) }
     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
+        if (saved) item("saved-search") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Search, colors.quiet)
+                Typing(query, "Search loaded posts", Modifier.weight(1f).padding(start = 8.dp))
+                if (query.text.isNotEmpty()) Tap(Icons.Close, "Clear search") { query.clearText() }
+            }
+        }
+        if (filtered && lines.isEmpty()) item("empty-filter") {
+            Label(if (reelsOnly) "No reels in these results." else "No matching posts loaded.", Modifier.padding(16.dp), 15, colors.quiet)
+        }
         items(lines, { it.key }, { if (it.tall < 0) "line" else "block" }) { line -> Line(app, live, line, width, ratio, pins, open) }
-        foot(live, listing, place)
+        if (filtered) loadMatches(live, listing, place) else foot(live, listing, place)
     }
+}
+
+fun LazyListScope.loadMatches(live: Live, listing: Listing, place: Place) {
+    if (listing.more && !listing.loading && listing.problem.isEmpty()) item("load-matches") {
+        SheetRow("Load more results", Icons.Down) { live.actions.more(listing, place) }
+    } else foot(live, listing, place)
 }
 
 private val Gap = 2.dp
@@ -92,8 +124,18 @@ private fun Line(app: App, live: Live, line: Block, width: Int, ratio: Float, pi
 private fun Tile(app: App, live: Live, post: Post, width: Int, modifier: Modifier, pins: Boolean, open: (Post) -> Unit) {
     val cover = post.cover ?: return
     val label = remember(post) { (if (post.moving) "Video" else if (post.shots.size > 1) "Album" else "Photo") + " by " + post.author.handle + if (cover.alt.isNotEmpty()) ". " + cover.alt else "" }
-    Box(modifier.combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = "Post options", onLongClick = { app.options(post, Site.post(post.code)) }) { open(post) }
-        .clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { open(post); true } }) {
+    val preview = {
+        app.show {
+            SheetTitle(post.author.handle)
+            Picture(cover.url(width * 3), width * 3, Modifier.fillMaxWidth().heightIn(max = 400.dp)
+                .aspectRatio(cover.ratio.coerceIn(.8f, 1.91f)).clickable { open(post) }, label = label, fit = true)
+            if (post.caption.isNotBlank()) Label(post.caption, Modifier.padding(16.dp), 15, lines = 3)
+            SheetRow("Open post", Icons.Photo) { open(post) }
+            SheetRow("Post options", Icons.Dots) { app.options(post, Site.post(post.code)) }
+        }
+    }
+    Box(modifier.combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = "Preview post", onLongClick = preview) { open(post) }
+        .clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { open(post); true }; onLongClick("Preview post") { preview(); true } }) {
         Picture(cover.url(width), width, Modifier.fillMaxSize())
         val mark = when { pins && post.pinned -> Icons.Pin; post.moving -> Icons.Reels; post.shots.size > 1 -> Icons.Album; else -> null }
         if (mark != null) Icon(mark, Color.White, Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color.Black.copy(.45f), CircleShape).padding(4.dp), 15.dp)

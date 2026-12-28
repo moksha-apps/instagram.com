@@ -207,6 +207,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         prepare(id, url, keep)
         val next = slot(id) ?: return
         current = id
+        next.player.setPlaybackSpeed(1f)
         paused = id == resting
         resting = ""
         held = false

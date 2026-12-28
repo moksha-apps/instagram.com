@@ -21,6 +21,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -85,26 +86,28 @@ class DiscoverScreen : Screen {
         LaunchedEffect(live) {
             snapshotFlow { words.text.trim().toString().take(200) to again }.collectLatest { (text) ->
                 failed = false
-                if (text.isEmpty()) { asked = ""; return@collectLatest }
-                delay(300)
                 val before = asked
                 asked = text
+                if (before.isNotEmpty() && before != text) live.feeds.forget("search:$before")
+                if (text.isEmpty()) return@collectLatest
+                delay(250)
                 val list = live.feeds.follow("search:$text")
                 if (list.known) return@collectLatest
                 val came = live.web.at(Site.typing) { live.actions.view("search", "more search:$text", JSONObject().put("query", text)) } == true
-                if (came) withTimeoutOrNull(4_000) { while (!list.known) delay(30) }
+                if (came) withTimeoutOrNull(4_000) { snapshotFlow { list.known }.first { it } }
                 failed = !list.known
-                if (before.isNotEmpty() && before != text) live.feeds.forget("search:$before")
             }
         }
         val recent = live.feeds.follow(Site.typing.list)
         val shown = if (asked.isEmpty()) recent else live.feeds.follow("search:$asked")
-        // The last names stay until the new ones are in, so the list does not blink at every letter.
-        var kept by remember { mutableStateOf<List<Entry>>(emptyList()) }
-        LaunchedEffect(shown.rows, shown.known) { if (asked.isEmpty()) kept = emptyList() else if (shown.known) kept = shown.rows }
-        val rows = if (asked.isNotEmpty() && !shown.known) (if (failed) emptyList() else kept) else shown.rows
+        DisposableEffect(live) {
+            onDispose { if (asked.isNotEmpty()) live.feeds.forget("search:$asked") }
+        }
+        var kind by remember { mutableStateOf("") }
+        val rows = if (shown.known && asked == words.text.trim().toString().take(200)) shown.rows else emptyList()
         val gone = remember { mutableStateMapOf<String, Boolean>() }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
+            if (asked.isEmpty() && words.text.isNotBlank()) return@LazyColumn
             if (asked.isEmpty()) {
                 val left = recent.rows.filter { it.key !in gone }
                 if (left.isNotEmpty()) item { Label("Recent", Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics { heading() }, 17, colors.strong, FontWeight.Bold) }
@@ -116,7 +119,15 @@ class DiscoverScreen : Screen {
                 return@LazyColumn
             }
             item("words") { Plain(Icons.Search, "Search for “$asked”", "") { app.search(asked) } }
-            items(rows, { it.key }) { row -> when (row.kind) {
+            item("types") {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), Arrangement.spacedBy(6.dp)) {
+                    for ((key, name) in listOf("" to "Top", "person" to "Accounts", "hashtag" to "Tags", "place" to "Places"))
+                        Pill(name, quiet = kind != key) { kind = key }
+                }
+            }
+            val matches = if (kind.isEmpty()) rows else rows.filter { it.kind == kind }
+            if (shown.known && matches.isEmpty()) item("empty") { Blank("No matching suggestions", "Try another search or filter.") }
+            items(matches, { it.key }) { row -> when (row.kind) {
                 "person" -> row.person?.let { PersonRow(app, live, it) { } }
                 "hashtag" -> Plain(null, "#" + row.data.optString("name"), short(row.data.optLong("posts")) + " posts") { app.search("#" + row.data.optString("name")) }
                 "place" -> Plain(Icons.Location, row.data.optString("name"), row.data.optString("note")) { app.location(row.data.optString("id"), row.data.optString("name")) }
@@ -144,12 +155,16 @@ fun Actions.forgetRecent(who: Author, gone: () -> Unit) {
     }
 }
 
+private enum class ResultKind(val label: String) { TOP("Top"), REELS("Reels"), AUDIO("Audio") }
+
 /** The posts for some words or a tag. */
 @Stable
 class ResultsScreen(private val words: String) : Screen {
     override val place = Site.search(words)
     override val key = place.list
-    private val scroll = LazyListState()
+    private var kind by mutableStateOf(ResultKind.TOP)
+    private val lists = ResultKind.entries.associateWith { LazyListState() }
+    private val scroll get() = lists.getValue(kind)
 
     override suspend fun top(app: App) = glide(scroll)
     override fun close(live: Live) = live.feeds.forget(place.list)
@@ -162,9 +177,27 @@ class ResultsScreen(private val words: String) : Screen {
         val padding = PaddingValues(top = top, bottom = bottom)
         Box(Modifier.fillMaxSize()) {
             Stated(live, listing, place, Modifier.padding(padding), "Nothing found" to "Try other words.", { Tiles(ratio = .8f) }) {
-                Mosaic(app, live, listing, scroll, place, padding, words, .8f)
+                val inset = PaddingValues(top = top + 52.dp, bottom = bottom)
+                if (kind == ResultKind.AUDIO) {
+                    val tracks = remember(listing.rows) {
+                        listing.rows.mapNotNull { it.post?.sound }.filter { Site.hasSound(it.id) }.distinctBy { it.id }
+                    }
+                    LazyColumn(Modifier.fillMaxSize(), scroll, inset) {
+                        if (tracks.isEmpty()) item { Label("No audio in the loaded posts.", Modifier.padding(16.dp), 15, colors.quiet) }
+                        items(tracks, { it.id }) { track ->
+                            SheetRow(listOf(track.title.ifBlank { "Original audio" }, track.by).filter(String::isNotBlank).joinToString(" · "), Icons.SoundOn) { app.sound(track) }
+                        }
+                        loadMatches(live, listing, place)
+                    }
+                } else Mosaic(app, live, listing, scroll, place, inset, words, .8f, films = true, reelsOnly = kind == ResultKind.REELS)
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, words) }
+            Column(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) {
+                TopBar(app, words)
+                Row(Modifier.height(52.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    for (type in ResultKind.entries) Pill(type.label, quiet = kind != type) { kind = type }
+                }
+            }
         }
     }
 }

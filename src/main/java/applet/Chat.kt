@@ -361,7 +361,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val scope = rememberCoroutineScope()
         val answer = { line: Line -> editing = null; to = line; runCatching { focus.requestFocus() }; Unit }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Head(app, talk) { talk?.let { app.show { Details(app, live, it, lines.filter { line -> line.pinned }) { app, id -> scope.launchJump(app, id) } } } }
+            Head(app, talk) { talk?.let { app.show { Details(app, live, it, spots.map { spot -> spot.line }) { app, id -> scope.launchJump(app, id) } } } }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Older(live, older)
                 // The reader stays with the newest message while they are near it, and always goes to their own.
@@ -404,7 +404,12 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     private suspend fun jump(app: App, spots: List<Spot>, id: String) {
         val at = spots.indexOfFirst { it.line.id == id }
         if (at < 0) return app.tell("That message is further back in the chat")
-        scroll.animateScrollToItem(at)
+        val offset = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }?.index
+            ?: scroll.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
+                val index = spots.indexOfFirst { it.line.id == item.key }
+                if (index < 0) null else item.index - index + at
+            } ?: at
+        scroll.animateScrollToItem(offset.coerceAtLeast(0))
         lit = id
         delay(900)
         if (lit == id) lit = ""
@@ -590,7 +595,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         if (line.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(line.text) }
         if (line.kind == "text" && !big(line.text)) SheetRow(if (version(live, line).shown) "Hide translation" else "Translate", Icons.Globe) { app.hide(); translate(live, line) }
         // Instagram takes changes for 15 minutes.
-        if (line.mine && line.kind == "text" && System.currentTimeMillis() - line.at < 15 * 60_000) SheetRow("Edit", Icons.Edit) { app.hide(); to = null; editing = line; draft.setTextAndPlaceCursorAtEnd(line.text) }
+        if (line.mine && line.kind == "text" && withinEditWindow(line.at, System.currentTimeMillis())) SheetRow("Edit", Icons.Edit) { app.hide(); to = null; editing = line; draft.setTextAndPlaceCursorAtEnd(line.text) }
         SheetRow(if (line.pinned) "Unpin" else "Pin", Icons.Pin) { app.hide(); act(live, line, if (line.pinned) "unpinMessage" else "pinMessage", if (line.pinned) "unpin" else "pin") {} }
         if (line.mine) SheetRow("Unsend", Icons.Trash, colors.danger) { app.ask("Unsend this message?", "It’s removed for everyone in the chat. They may have read it already.", "Unsend") { unsend(live, line) } }
         else SheetRow("Report", Icons.Flag, colors.danger) { app.reveal(place, talk?.title ?: "Chat") }
@@ -598,13 +603,32 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     }
 
     @Composable
-    private fun Details(app: App, live: Live, talk: Talk, pinned: List<Line>, jump: (App, String) -> Unit) {
+    private fun FindMessages(app: App, live: Live, jump: (App, String) -> Unit) {
+        val query = remember { TextFieldState() }
+        var media by remember { mutableStateOf(false) }
+        val term = query.text.trim().toString()
+        val lines = held(live).values.asSequence().filter { !it.gone && it.id !in gone && it.kind != "system" }
+            .filter { !media || it.card != null || it.kind !in setOf("text", "other") }
+            .filter { it.brief.contains(term, ignoreCase = true) }
+            .sortedByDescending { it.at }.take(50).toList()
+        SheetTitle("Search loaded messages")
+        Typing(query, "Search this chat", Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp))
+        ChoiceRow("Messages and media", !media) { media = false }
+        ChoiceRow("Shared media", media) { media = true }
+        if (lines.isEmpty()) Label("No matching messages loaded. Scroll up in the chat to load older messages.", Modifier.padding(16.dp), 15, colors.quiet)
+        for (line in lines) SheetRow(ago(line.at) + " · " + line.brief.take(90), Icons.Reply) { jump(app, line.id) }
+    }
+
+    @Composable
+    private fun Details(app: App, live: Live, talk: Talk, lines: List<Line>, jump: (App, String) -> Unit) {
         SheetTitle(talk.title)
         for (mate in talk.mates.take(20)) Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open profile") { app.person(mate.who.handle) }.heightIn(min = 60.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(mate.who.avatar, 44.dp)
             Column(Modifier.padding(start = 12.dp)) { Named(mate.who, size = 16); Label(mate.name, size = 13, color = colors.quiet, lines = 1) }
         }
-        for (line in pinned) SheetRow("Pinned: " + line.brief.take(60), Icons.Pin) { jump(app, line.id) }
+        SheetRow("Search messages and media", Icons.Search) { app.show { FindMessages(app, live, jump) } }
+        SheetRow(if (talk.group) "Group settings and calls on Instagram" else "Call on Instagram", Icons.Globe) { app.reveal(place, talk.title) }
+        for (line in lines.filter { it.pinned }) SheetRow("Pinned: " + line.brief.take(60), Icons.Pin) { jump(app, line.id) }
         if (talk.muted) SheetRow("Unmute", Icons.Bell) { app.hide(); mute(live, 0) }
         else SheetRow("Mute", Icons.Mute) { app.show { MuteFor(app) { mute(live, it) } } }
         PinRow(app, live, talk)

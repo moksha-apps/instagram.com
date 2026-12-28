@@ -35,6 +35,7 @@ object Site {
     /** First parts of an address that are places of the website and never someone's name. */
     private val taken = setOf("p", "reel", "reels", "explore", "stories", "direct", "accounts", "notifications", "about", "legal", "developer", "web", "your_activity", "create", "tv", "ar", "api", "graphql", "archive", "emails", "qr")
 
+    fun isCode(text: String) = code.matches(text)
     fun isName(text: String) = name.matches(text)
 
     /** A post. [whole] is asked for when nothing of it has been read yet. */

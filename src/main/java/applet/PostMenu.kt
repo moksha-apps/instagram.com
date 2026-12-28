@@ -13,6 +13,9 @@ import org.json.JSONObject
 fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place) {
     val mark = live.feeds.mark(post)
     val own = post.author.id == live.account.self?.id
+    if (own && post.id.all(Char::isDigit) && post.id.length in 1..30) {
+        SheetRow("Insights on Instagram", Icons.Eye) { app.reveal(Site.insights(post.id), "Post insights") }
+    }
     if (own) SheetRow("Edit", Icons.Edit) { app.hide(); app.edit(post) }
     SheetRow(if (mark.saved) "Remove from saved" else "Save", if (mark.saved) Icons.BookmarkFill else Icons.Bookmark) { app.hide(); app.save(post, from) }
     SheetRow(COLLECT, Icons.Album) { app.collect(post, from) }

@@ -183,6 +183,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
     override fun Draw(app: App, live: Live) = Night {
+        LaunchedEffect(this) { if (!app.playback.muted) app.playback.sound() }
         val focus = LocalFocusManager.current
         val keys = WindowInsets.isImeVisible
         SideEffect { unfocus = { focus.clearFocus() } }

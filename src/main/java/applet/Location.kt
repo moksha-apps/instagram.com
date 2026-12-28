@@ -59,7 +59,14 @@ class LocationScreen(private val id: String, private val name: String, private v
                     items(listing.rows, { it.key }) { Near(app, it.data) }
                 } else Mosaic(app, live, listing, scroll, here, padding, title, .8f) { item("about") { Head(app, title, about) } }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Location") }
+            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Location") {
+                Tap(Icons.Dots, "Place options") {
+                    app.show {
+                        SheetRow("Share place", Icons.Link) { app.send(Site.location(id)) }
+                        SheetRow("Copy link", Icons.Copy) { app.copy(Site.address(Site.location(id))) }
+                    }
+                }
+            } }
         }
     }
 

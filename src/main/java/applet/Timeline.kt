@@ -27,14 +27,19 @@ private const val AHEAD = 8
 /** A list of posts that asks the website for more as the reader nears the end. */
 @Composable
 fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, head: LazyListScope.() -> Unit = {}) {
-    Ahead(live, listing, place) { listing.rows.size - scroll.firstVisibleItemIndex < AHEAD }
+    val rows = remember(listing.rows, place) {
+        if (place == Site.following || place == Site.favorites)
+            listing.rows.filter { it.kind == "post" && it.post?.suggested == false }
+        else listing.rows
+    }
+    Ahead(live, listing, place) { rows.size - scroll.firstVisibleItemIndex < AHEAD }
     // Looked up for every frame of a fling, so never by walking the list.
     val places = remember(listing.rows) { HashMap<Any, Int>(listing.rows.size * 2).apply { listing.rows.forEachIndexed { at, row -> put(row.key, at) } } }
     AutoPlay(app, live, scroll) { key -> places[key]?.let(listing.rows::getOrNull)?.post?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
     Coming(app, scroll, listing, places)
     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
-        posts(app, live, listing.rows, place)
+        posts(app, live, rows, place)
         foot(live, listing, place)
     }
 }
@@ -42,7 +47,8 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
 /** Asks for the next rows while [near] says the reader gets close to the end. */
 @Composable
 fun Ahead(live: Live, listing: Listing, place: Place, near: () -> Boolean) {
-    val close by remember(listing) { derivedStateOf(near) }
+    val latest by rememberUpdatedState(near)
+    val close by remember(listing) { derivedStateOf { latest() } }
     val wanted by live.web.wants.collectAsState()
     val front = LocalFront.current && (place.desk || wanted.path == place.path)
     LaunchedEffect(listing, front, close, listing.rows.size, listing.loading, listing.problem, live.account.covered) {
@@ -62,13 +68,25 @@ private fun Coming(app: App, scroll: LazyListState, listing: Listing, places: Ma
     }
 }
 
-fun LazyListScope.posts(app: App, live: Live, rows: List<Entry>, place: Place) =
+fun LazyListScope.posts(app: App, live: Live, rows: List<Entry>, place: Place) {
+    val now = System.currentTimeMillis() / 1000
+    val cutoff = if (place in listOf(Site.following, Site.favorites)) rows.firstOrNull { row ->
+        row.post?.let { !it.suggested && catchesUp(it.at / 1000, now) } == true
+    }?.key else null
     items(rows, { it.key }, { it.post?.let { post -> if (post.shots.size > 1) "album" else if (post.film) "film" else "photo" } ?: it.kind }) { row ->
+        if (row.key == cutoff) {
+            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Check, colors.action)
+                Label("You’re caught up", Modifier.semantics { heading() }, 18, colors.strong, FontWeight.Bold)
+                Label("Older posts from more than three days ago", size = 14, color = colors.quiet)
+            }
+        }
         when (row.kind) {
             "post", "ad" -> row.post?.let { if (live.feeds.mark(it).out == null) PostRow(app, live, it, place) else Unwanted(live, it, place) }
             "people" -> Suggested(app, live, row)
         }
     }
+}
 
 /** People Instagram suggests between two posts. */
 @Composable

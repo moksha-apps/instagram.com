@@ -187,8 +187,13 @@ class ProfileScreen(private val given: String = "") : Screen {
             Part.SAVED -> "Nothing saved yet" to "Tap the bookmark on a post to keep it here. Only you can see it."
         }
         // Someone with an empty list may still have collections.
-        val none = if (part == Part.SAVED) "Collections" else ""
-        Stated(live, listing, place, Modifier.verticalScroll(rememberScrollState()), empty, { Tiles(ratio = part.ratio) }, none, { app.shelves() }) {
+        val first = part == Part.POSTS && live.account.self?.handle == handle
+        val none = when {
+            first -> "Create your first post"
+            part == Part.SAVED -> "Collections"
+            else -> ""
+        }
+        Stated(live, listing, place, Modifier.verticalScroll(rememberScrollState()), empty, { Tiles(ratio = part.ratio) }, none, { if (first) app.make(Make.POST) else app.shelves() }) {
             Mosaic(app, live, listing, lists.getValue(part), place, padding, if (part == Part.SAVED || part == Part.REPOSTS) part.label else handle, part.ratio, part == Part.REELS, part == Part.POSTS) { if (part == Part.SAVED) item("shelves", "shelves") { ShelvesRow(app) } }
         }
     }

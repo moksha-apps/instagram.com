@@ -19,6 +19,11 @@ private val list = Place("/direct/inbox/", desk = true)
 
 /** Uses the list of chats on the desktop page, whose rows have a menu. The row in the inbox says so meanwhile. */
 fun Actions.alter(talk: Talk, how: Alter, seconds: Int = 0) {
+    if (how == Alter.PIN) {
+        val pinned = feeds.live("inbox").rows.filter { it.data.optBoolean("pin") }.map { it.key }
+        val pending = talks.filterValues { it == Alter.PIN }.keys
+        if ((pinned + pending).distinct().size >= 3) return tell("Unpin a chat before pinning another.", null) {}
+    }
     if (talks.putIfAbsent(talk.key, how) != null) return
     scope.launch {
         try {

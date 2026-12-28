@@ -40,6 +40,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
     private val root get() = title.isEmpty()
     private var films by mutableStateOf<List<Post>>(emptyList())
     private var pager: PagerState? = null
+    private var speed by mutableFloatStateOf(1f)
 
     override suspend fun top(app: App) { pager?.let { if (it.currentPage > 3) it.scrollToPage(3); it.animateScrollToPage(0) } }
 
@@ -59,6 +60,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 val shot = post?.shots?.firstOrNull() ?: return@collectLatest
                 app.playback.owner = pager
                 app.playback.play(shot.id, shot.video, true)
+                app.playback.slot(shot.id)?.player?.setPlaybackSpeed(speed)
                 val next = films.getOrNull(pager.settledPage + 1)?.shots?.firstOrNull() ?: return@collectLatest
                 app.images.soon(next.url(width), width)
                 snapshotFlow { app.playback.slot(shot.id)?.let { it.drawn && !it.waiting } == true }.collect { if (it) app.playback.prepare(next.id, next.video, true) }
@@ -80,6 +82,18 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.66f), Color.Black.copy(.5f), Color.Transparent))).statusBarsPadding().padding(bottom = 16.dp).height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!root) Tap(Icons.Back, "Back", tint = Color.White) { app.back() }
                     Label(title.ifEmpty { "Reels" }, Modifier.padding(start = if (root) 12.dp else 8.dp).weight(1f).semantics { heading() }, if (root) 24 else 20, Color.White, FontWeight.Bold, 1)
+                    Tap(Icons.Clock, "Playback speed, ${speed}×", tint = Color.White) {
+                        app.show {
+                            SheetTitle("Playback speed")
+                            for (rate in listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f)) ChoiceRow("${rate}×", speed == rate) {
+                                speed = rate
+                                if (app.playback.owner === pager)
+                                    app.playback.slot(app.playback.current)?.player?.setPlaybackSpeed(rate)
+                                app.hide()
+                            }
+                        }
+                    }
+                    Tap(Icons.Create, "Create a reel", tint = Color.White) { app.make(Make.REEL) }
                     Tap(if (app.playback.muted) Icons.SoundOff else Icons.SoundOn, if (app.playback.muted) "Turn sound on" else "Turn sound off", tint = Color.White) { app.playback.sound() }
                 }
             }

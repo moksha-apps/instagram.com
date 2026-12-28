@@ -67,6 +67,7 @@ class CommentsScreen(private val post: Post) : Screen {
     override val rises = true
     override val clear = true
     private val scroll = LazyListState()
+    private var order by mutableStateOf(CommentOrder.PERSONAL)
     private val panel = Panel()
     private val field = TextFieldState()
     private var to by mutableStateOf<Said?>(null)
@@ -202,7 +203,24 @@ class CommentsScreen(private val post: Post) : Screen {
         val focus = remember { FocusRequester() }
         val keys = LocalFocusManager.current
         val reply = { comment: Said -> answer(comment); focus.requestFocus(); Unit }
-        Panel(app, this, panel, "Comments", { if (!post.noComments) Bar(live, focus) { keys.clearFocus(); send(live) } }) {
+        val ordered by remember(listing.rows, order) {
+            val comments = listing.rows.map { said(it, "") }
+            val bonds = if (order == CommentOrder.FOLLOWING)
+                comments.associateWith { live.feeds.bond(it.by) } else emptyMap()
+            derivedStateOf {
+                val pinned = compareByDescending<Said> { it.pinned }
+                comments.sortedWith(when (order) {
+                    CommentOrder.PERSONAL -> pinned
+                    CommentOrder.RECENT -> pinned.thenByDescending { it.at }
+                    CommentOrder.VERIFIED -> pinned.thenByDescending { it.by.verified }
+                    CommentOrder.FOLLOWING -> pinned.thenByDescending { bonds.getValue(it).following }
+                })
+            }
+        }
+        Panel(app, this, panel, "Comments", {
+            if (!post.noComments) Bar(live, focus) { keys.clearFocus(); send(live) }
+            else Label("Comments are turned off for this post.", Modifier.padding(16.dp), 15, colors.quiet)
+        }) {
             Ahead(live, listing, place) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
             var late by remember { mutableStateOf(false) }
             LaunchedEffect(listing.known, late) { if (!listing.known && !late) { delay(25_000); late = true } }
@@ -212,18 +230,28 @@ class CommentsScreen(private val post: Post) : Screen {
             LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = 96.dp + (if (panel.shift > 0f) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
                 if (post.caption.isNotEmpty()) item("caption") { Written(app, live, post) }
                 items(sending.filter { it.to == null }, { it.key }) { Waiting(app, live, it, 0) }
-                for (row in listing.rows.sortedBy { !said(it, "").pinned }) {
-                    if (row.key in gone) continue
-                    val comment = said(row, "")
-                    item(row.key, "comment") { Box(Modifier.animateItem(null, fadeOutSpec = null)) { One(app, live, comment, reply) } }
+                if (ordered.size > 1) item("order") {
+                    SheetRow(order.label, Icons.Down) {
+                        app.show {
+                            SheetTitle("Order comments")
+                            for (choice in CommentOrder.entries) ChoiceRow(choice.label, choice == order) {
+                                order = choice
+                                app.hide()
+                            }
+                        }
+                    }
+                }
+                for (comment in ordered) {
+                    if (comment.id in gone) continue
+                    item(comment.id, "comment") { Box(Modifier.animateItem(null, fadeOutSpec = null)) { One(app, live, comment, reply) } }
                     val answers = sending.filter { it.to?.let { to -> to.thread.ifEmpty { to.id } } == comment.id }
                     val below = if (comment.id in opened) live.feeds.follow("thread:${comment.id}") else null
                     val rows = below?.rows.orEmpty().filter { it.key !in gone }
-                    items(rows, { "${row.key} ${it.key}" }, { "comment" }) { One(app, live, said(it, comment.id), reply) }
+                    items(rows, { "${comment.id} ${it.key}" }, { "comment" }) { One(app, live, said(it, comment.id), reply) }
                     items(answers, { it.key }) { Waiting(app, live, it, 44) }
                     val left = comment.replies - rows.size
-                    if (asking[comment.id] == true) item("wait ${row.key}") { Box(Modifier.padding(start = 64.dp).height(40.dp), Alignment.CenterStart) { Ring(size = 18.dp) } }
-                    else if (comment.replies > 0 && (below == null || below.known && below.more && left > 0)) item("more ${row.key}") {
+                    if (asking[comment.id] == true) item("wait ${comment.id}") { Box(Modifier.padding(start = 64.dp).height(40.dp), Alignment.CenterStart) { Ring(size = 18.dp) } }
+                    else if (comment.replies > 0 && (below == null || below.known && below.more && left > 0)) item("more ${comment.id}") {
                         Box(Modifier.padding(start = 56.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { open(live, comment) }.padding(start = 8.dp, top = 4.dp, end = 8.dp), Alignment.TopStart) {
                             Label(if (below == null) "View $left ${if (left == 1) "reply" else "replies"}" else "View $left more", size = 14, color = colors.action, weight = FontWeight.SemiBold)
                         }
@@ -294,7 +322,15 @@ class CommentsScreen(private val post: Post) : Screen {
         if (!post.noComments) SheetRow("Reply", Icons.Reply) { app.hide(); reply(comment) }
         if (comment.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(comment.text) }
         if (comment.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.hearts(post, comment) }
-        if (post.author.id == self && comment.thread.isEmpty()) SheetRow(if (comment.pinned) "Unpin" else "Pin to the top", Icons.Pin) { app.hide(); pin(live, comment, !comment.pinned) }
+        if (comment.by.id == self && comment.text.isNotBlank() && withinEditWindow(comment.at * 1000, System.currentTimeMillis())) {
+            SheetRow("Editing options on Instagram", Icons.Edit) { app.reveal(place, "Comments on Instagram") }
+        }
+        if (post.author.id == self && comment.thread.isEmpty()) SheetRow(if (comment.pinned) "Unpin" else "Pin to the top", Icons.Pin) {
+            app.hide()
+            if (!comment.pinned && made.values.count { it.pinned && it.thread.isEmpty() && it.id !in gone } >= 3)
+                app.tell("Unpin a comment before pinning another.")
+            else pin(live, comment, !comment.pinned)
+        }
         if (comment.by.id == self || post.author.id == self) SheetRow("Delete", Icons.Trash, colors.danger) { app.ask("Delete this comment?", if (comment.replies > 0) "Its replies are deleted too." else "It can’t be brought back.", "Delete") { delete(live, comment) } }
         if (comment.by.id != self) {
             TieRows(app, live, comment.by)

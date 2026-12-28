@@ -96,7 +96,11 @@ class Parcel(private val app: App, private val live: Live, val draft: Draft) {
                 (if (item.film) export.film(item, ratio, rate, room) { progress = (index + it) / items.size }
                 else export.photo(item, ratio, draft.back, if (draft.make == Make.STORY) Export.STORY else Export.POST, room)).also { progress = (index + 1f) / items.size }
             } catch (gone: CancellationException) { throw gone } catch (_: Exception) { throw Stop("Couldn’t prepare $name") }
-        }.also { made = it }
+        }.also { files ->
+            if (withContext(Dispatchers.IO) { files.any { it.length() !in 1L..MAX_UPLOAD_BYTES } })
+                throw Stop("Each edited file must be between 1 byte and 100 MB. Try trimming the video.")
+            made = files
+        }
     }
 
     private suspend fun post(room: File) = coroutineScope {

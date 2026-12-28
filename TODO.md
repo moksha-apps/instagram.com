@@ -16,8 +16,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## 2. Reading Home
 
-- [ ] Change feed.
-- [ ] Catch up on the feed.
+- [ ] Refresh Following and Favorites. Confirm the website’s order, absence of suggested rows and Back position.
+- [ ] Verify the three-day marker before older posts in chronological feeds and the new-post notice on Home.
 - [ ] Set up Favorites.
 - [ ] See a picture full screen.
 - [ ] Read one post on its own.
@@ -39,7 +39,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Edit your own post.
 - [ ] Archive your own post.
 - [ ] Delete your own post.
-- [ ] Check how your post did.
+- [ ] Check the Insights destination with eligible and ineligible posts. Distinguish reach, views and follower breakdowns.
 
 ## 4. Reading outside links
 
@@ -58,27 +58,27 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## 6. Discussion
 
-- [ ] Read and sort comments.
+- [ ] Verify For you, Most recent, Verified first and Following first with pins and replies kept together. Check disabled comments explain the restriction.
 - [ ] Write a comment or reply.
 - [ ] Comment with a GIF.
 - [ ] Translate a comment.
-- [ ] Edit or delete your comment.
+- [ ] Check editing availability on Instagram within 15 minutes and deletion in the applet. Native editing needs a confirmed website command.
 - [ ] Manage a comment.
 
 ## 7. Reels and audio
 
 - [ ] Watch reels.
 - [ ] Respond to a reel.
-- [ ] Change how a reel plays.
+- [ ] Check all six playback speeds, switching reels and returning to normal speed in Home. Verify the Create shortcut.
 - [ ] Use or save a sound.
 
 ## 8. Discovery
 
-- [ ] Browse Explore.
-- [ ] Search.
+- [ ] Hold a grid tile to preview its full cover, read the caption or open post options. Check TalkBack and Back.
+- [ ] Type two queries in quick succession and check that the first result cannot replace the second. Verify account, tag and place suggestions plus Reels and Audio from loaded results.
 - [ ] Remove recent searches.
 - [ ] Follow or hide a tag.
-- [ ] Explore a place.
+- [ ] Open a place, switch Top, Recent and Nearby, open maps and verify share and copy links. Add saved places.
 
 ## 9. Profiles and relationships
 
@@ -96,12 +96,12 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Look after who you follow and who follows you.
 - [ ] Edit your profile.
 - [ ] Share your code, or scan one.
-- [ ] Post your first picture.
+- [ ] Open Create from an empty personal grid and verify that an empty public grid has no Create button.
 
 ## 10. Activity and alerts
 
-- [ ] See what happened.
-- [ ] Filter notifications.
+- [ ] Check local day headings. Verify supported event links, post and profile fallbacks, then return to the same filter.
+- [ ] Exercise the Activity header filter for likes, comments, mentions, followers and other events. Check requests in All and Followers.
 - [ ] Answer follow requests.
 - [ ] Answer from a phone notification.
 
@@ -113,7 +113,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Send a voice message.
 - [ ] Reply to or react to a message.
 - [ ] Edit or unsend your message.
-- [ ] Search messages.
+- [ ] Search chats by person and last message. Combine with Unread, clear filters and verify the three-pin limit.
 - [ ] Mute a chat.
 - [ ] Delete a chat.
 - [ ] Leave, change or answer a note.
@@ -123,13 +123,13 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Leave a group.
 - [ ] Set a nickname.
 - [ ] Make messages disappear.
-- [ ] Find things shared in a chat.
+- [ ] Search loaded chat history, switch to Shared media and jump to the selected message after a new arrival.
 - [ ] Call someone.
 
 ## 12. Publishing
 
 - [ ] Share a picture post.
-- [ ] Share several pictures in one post.
+- [ ] Choose and reorder up to 20 files, cancel an addition, reject a mixed invalid selection and check exported file sizes before any upload.
 - [ ] Share a reel.
 - [ ] Write a caption with a mention.
 - [ ] Tag people in a picture.
@@ -139,11 +139,11 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Schedule a post and look after it.
 - [ ] Keep or drop an unfinished post.
 - [ ] Make a story.
-- [ ] Go live.
+- [ ] Check whether Live is available through Create on the Instagram website for an eligible account.
 
 ## 13. Personal library
 
-- [ ] Find something you saved.
+- [ ] Search loaded saved posts and collections by handle, caption, place or audio. Load more and clear the query.
 - [ ] Create a collection.
 - [ ] Rename or share a collection.
 - [ ] Move or remove several saved posts.
@@ -173,9 +173,9 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 - [ ] Keep account, timestamp, media, caption and actions together.
 - [ ] Show carousel position, offer older posts after catch-up and distinguish views, reach, reactions, saves and follower breakdown in insights.
-- [ ] Start story video muted with a sound control.
+- [ ] Verify story video starts muted after a reel with sound. Check the sound control and story transitions.
 - [ ] Support highlighting and forwarding one's own story.
-- [ ] Give reels speed, captions, quality, permitted downloads, recommendation controls, reporting and a camera entry.
+- [ ] Check captions, quality selection, permitted downloads, recommendation controls, reporting and direct camera capture.
 - [ ] Check the proposed 15-minute comment and message edit windows and three pinned comments per post.
 - [ ] Support comment copy, message forwarding, pins and view-once photos.
 - [ ] Offer original, square, portrait and landscape cropping with pan and zoom. Adjust brightness, contrast, fade, saturation, warmth and vignette.
@@ -200,7 +200,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Allow failed feeds, links and media to recover independently.
 - [ ] Preserve edited media and upload drafts across process loss. Verify the last upload on Instagram before trying again.
 - [ ] Interrupt a write on each browser, reconnect, acknowledge its warning, then reopen. Confirm that acknowledgement survives a lost review reply and dispatches no new action.
-- [ ] Resolve hidden counts, activity filter access, group detail routing and destinations for notification types beyond likes.
+- [ ] Resolve hidden counts and native group details. Confirm unknown events return to Instagram Activity.
 - [ ] Decide how multi-selection reaches carousel editing, how Back revisits crop, where deleted posts go and which accounts can schedule.
 - [ ] Show real initial engagement after publishing.
 - [ ] Clarify draft retention after sign-out versus removal.
@@ -208,6 +208,10 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Validate private actions and failure paths with controlled data.
 
 ## Remaining verification
+
+- [x] ✅ Compare the APK browser trust file byte for byte with the generated Dev asset.
+- [x] ✅ Check theme restoration, recovery decisions, profile handles, pending profile removal and supported incoming link routing in host tests.
+- [x] ✅ Check event classification, three-day and 15-minute boundaries, saved search fields and per-file MIME and size limits in host tests.
 
 - [ ] Search Settings for "debug" and open Moksha Settings with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
 - [ ] With test data, start a diagnostic recording. Confirm the timer and Stop control stay visible across navigation, then stop and preview the report.

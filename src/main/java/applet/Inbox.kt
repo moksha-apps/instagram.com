@@ -31,6 +31,13 @@ class InboxScreen : Screen {
     override val place = Site.inbox
     private val scroll = LazyListState()
     private val shelf = LazyListState()
+    private val query = TextFieldState()
+    private var unreadOnly by mutableStateOf(false)
+    override fun back(): Boolean = when {
+        query.text.isNotEmpty() -> { query.clearText(); true }
+        unreadOnly -> { unreadOnly = false; true }
+        else -> false
+    }
 
     override suspend fun top(app: App) = glide(scroll)
 
@@ -39,7 +46,14 @@ class InboxScreen : Screen {
         val listing = live.feeds.follow(place.list)
         val chats = live.feeds.live("inbox")
         val notes = live.feeds.live("notes")
-        val talks = remember(chats.rows) { chats.rows.map(::Talk) }
+        val all = remember(chats.rows) { chats.rows.map(::Talk) }
+        val term = query.text.trim().toString()
+        val talks = remember(all, term, unreadOnly) {
+            all.filter { talk ->
+                (!unreadOnly || talk.unread) && (term.isBlank() || talk.title.contains(term, true) ||
+                    talk.text.contains(term, true) || talk.mates.any { it.who.handle.contains(term, true) || it.name.contains(term, true) })
+            }
+        }
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val padding = PaddingValues(top = top, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
@@ -48,8 +62,8 @@ class InboxScreen : Screen {
         Box(Modifier.fillMaxSize()) {
             Pulled(pull, top) {
                 LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
-                    item("find") { Find(app) }
-                    item("notes") { Notes(app, live, notes.rows) }
+                    item("find") { Find() }
+                    if (term.isEmpty()) item("notes") { Notes(app, live, notes.rows) }
                     item("title") { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Label("Messages", Modifier.weight(1f).semantics { heading() }, 17, colors.strong, FontWeight.Bold)
                         Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { app.asks() }.padding(horizontal = 8.dp), Alignment.Center) { Label("Requests", size = 15, color = colors.action, weight = FontWeight.SemiBold) }
@@ -57,6 +71,12 @@ class InboxScreen : Screen {
                     items(talks, { it.key }, { "chat" }) { TalkRow(app, it, Modifier.animateItem(), doing = live.actions.talks[it.key]) { app.show { Options(app, live, it) } } }
                     when {
                         talks.isNotEmpty() -> if (listing.more && listing.known) item("foot") { Foot(live, listing, place) }
+                        (term.isNotEmpty() || unreadOnly) && chats.known -> item("blank") {
+                            Blank("No matching chats", "Search checks loaded chats and their latest messages.", action = "Clear filters") {
+                                query.clearText()
+                                unreadOnly = false
+                            }
+                        }
                         listing.problem.isNotEmpty() || late.value -> item("blank") { Blank("Your messages didn’t load", problem(listing), action = "Try again") { late.value = false; pull.run() } }
                         !listing.known || !chats.known -> item("bones") { Lines(face = 56.dp) }
                         else -> item("blank") { Blank("No messages yet", "Send someone a message, or share a post with them.", action = "New message") { app.newChat() } }
@@ -65,15 +85,19 @@ class InboxScreen : Screen {
             }
             Row(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding().height(BarHeight).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label("Inbox", Modifier.weight(1f).semantics { heading() }, 24, colors.strong, FontWeight.Bold, 1, height = 30f)
+                Pill(if (unreadOnly) "Show all" else "Unread", quiet = !unreadOnly) { unreadOnly = !unreadOnly }
                 Tap(Icons.Edit, "New message") { app.newChat() }
             }
         }
     }
 
     @Composable
-    private fun Find(app: App) = Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).clickable(role = Role.Button) { app.newChat() }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    private fun Find() = Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
+        .heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(colors.field)
+        .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Search, colors.quiet, size = 20.dp)
-        Label("Search people", Modifier.padding(start = 10.dp), 16, colors.quiet)
+        Typing(query, "Search chats", Modifier.padding(start = 10.dp).weight(1f))
+        if (query.text.isNotEmpty()) Tap(Icons.Close, "Clear search") { query.clearText() }
     }
 
     @Composable

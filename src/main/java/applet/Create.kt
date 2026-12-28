@@ -68,6 +68,7 @@ class Picker(activity: ComponentActivity) {
 fun CreateSheet(app: App) {
     SheetTitle("Create")
     for (make in Make.entries) Choice(make.label, make.note, make.glyph) { app.make(make) }
+    Choice("Live on Instagram", "Check broadcast availability on Instagram", Icons.Globe) { app.reveal(Site.home, "Create on Instagram") }
     Choice("Note", "A few words over your picture in messages", Icons.Smile) { app.hide(); app.note() }
 }
 
@@ -84,10 +85,21 @@ private fun Choice(title: String, note: String, glyph: Glyph, action: () -> Unit
 /** Reads the chosen files, a few at a time, and says which kinds work when one does not open. */
 suspend fun App.items(make: Make, most: Int): List<Item> {
     val uris = picker.pick(make, most)
+    val problem = withContext(Dispatchers.IO) {
+        uris.firstNotNullOfOrNull { uri ->
+            try {
+                val resolver = context.contentResolver
+                val bytes = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+                fileProblem(resolver.getType(uri), bytes)
+            } catch (_: java.io.IOException) { "This file couldn’t be opened." }
+              catch (_: SecurityException) { "Choose the file again to give access." }
+        }
+    }
+    if (problem != null) { tell(problem); return emptyList() }
     val read = uris.chunked(4).flatMap { part -> coroutineScope { part.map { async { readItem(context, it) } }.awaitAll() } }
     val lost = read.count { it == null }
-    if (lost > 0) tell(if (lost == 1 && read.size == 1) "This file can’t be opened. Use a JPEG, PNG, HEIC, AVIF or WebP photo, or an MP4 video." else "$lost of ${read.size} files can’t be opened")
-    return read.filterNotNull()
+    if (lost > 0) tell(if (lost == 1 && read.size == 1) "This file can’t be opened. Use a JPEG or PNG photo, or an MP4 video." else "$lost of ${read.size} files can’t be opened")
+    return if (lost == 0) read.filterNotNull() else emptyList()
 }
 
 fun App.make(make: Make) {
@@ -321,7 +333,14 @@ class EditScreen(private val app: App, val draft: Draft) : Screen {
         }
     }
 
-    private fun add(app: App) { app.scope.launch { draft.items.addAll(app.items(Make.POST, 20 - draft.items.size)) } }
+    private fun add(app: App) {
+        val actions = app.live?.actions ?: return
+        actions.scope.launch {
+            val added = app.items(Make.POST, 20 - draft.items.size)
+            if (actions.same() && app.visits.top === this@EditScreen && draft.items.size + added.size <= 20)
+                draft.items.addAll(added)
+        }
+    }
 
     private fun remove(app: App, item: Item) {
         val at = draft.items.indexOf(item)

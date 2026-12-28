@@ -13,19 +13,40 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 /** Who liked, followed, tagged or answered, newest first. */
 @Stable
 class ActivityScreen : Screen {
     override val key = "activity"
     override val place = Site.activity
-    private val scroll = LazyListState()
+    private var filter by mutableStateOf(EventType.ALL)
+    private val lists = EventType.entries.associateWith { LazyListState() }
+    private val scroll get() = lists.getValue(filter)
 
     override suspend fun top(app: App) = glide(scroll)
 
     @Composable
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(place.list)
+        val zone = ZoneId.systemDefault()
+        val formatter = remember(java.util.Locale.getDefault()) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
+        val rows = remember(listing.rows, filter, zone) {
+            val events = listing.rows.filter { row ->
+                when (row.kind) {
+                    "requests" -> filter == EventType.ALL || filter == EventType.FOLLOWS
+                    "event" -> filter == EventType.ALL || eventType(row.data.optString("name")) == filter
+                    else -> false
+                }
+            }
+            events.groupBy { row ->
+                val at = row.data.optLong("at")
+                if (at in 1..253402300799L) Instant.ofEpochSecond(at).atZone(zone).toLocalDate() else null
+            }
+        }
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         val padding = PaddingValues(top = top, bottom = bottom)
@@ -34,15 +55,33 @@ class ActivityScreen : Screen {
             Pulled(pull, top) {
                 Stated(live, listing, place, Modifier.padding(padding), "No activity yet" to "Likes, comments and new followers will show here.", { Lines(face = 44.dp) }) {
                     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
-                        items(listing.rows, { it.key }, { it.kind }) { row -> when (row.kind) {
-                            "requests" -> Requests(app, row)
-                            "title" -> Label(row.data.optString("text"), Modifier.padding(start = 16.dp, top = 20.dp, bottom = 6.dp).semantics { heading() }, 17, colors.strong, FontWeight.Bold)
-                            "event" -> Event(app, live, row)
-                        } }
+                        if (rows.isEmpty()) item {
+                            Blank("No matching activity", "Try another filter.", action = "Show all") { filter = EventType.ALL }
+                        }
+                        for ((day, events) in rows) {
+                            if (day != null) item("day $day") {
+                                Label(day.format(formatter), Modifier.padding(start = 16.dp, top = 20.dp, bottom = 6.dp).semantics { heading() }, 17, colors.strong, FontWeight.Bold)
+                            }
+                            items(events, { it.key }, { it.kind }) { row ->
+                                if (row.kind == "requests") Requests(app, row) else Event(app, live, row)
+                            }
+                        }
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Activity") }
+            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) {
+                TopBar(app, filter.label) {
+                    Tap(Icons.Filters, "Filter activity") {
+                        app.show {
+                            SheetTitle("Filter activity")
+                            for (choice in EventType.entries) ChoiceRow(choice.label, filter == choice) {
+                                filter = choice
+                                app.hide()
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -81,7 +120,16 @@ private fun Event(app: App, live: Live, row: Entry) {
     }
     val follow = remember(row) { data.optJSONObject("follow")?.let(Read::author) }
     val code = data.optString("post")
-    val open = { if (code.isNotEmpty()) app.link("$ORIGIN/p/$code/") else said.spans.firstOrNull()?.let { app.person(it.to) } ?: data.optString("person").takeIf(String::isNotEmpty)?.let(app::person) }
+    val destination = data.optString("to").let { if (it.startsWith("/")) ORIGIN + it else it }
+    val person = said.spans.firstOrNull()?.to ?: data.optString("person")
+    val open = {
+        when {
+            Site.inside(destination) != null -> app.link(destination)
+            Site.isCode(code) -> app.link("$ORIGIN/p/$code/")
+            Site.isName(person) -> app.person(person)
+            else -> app.reveal(Site.activity, "Activity on Instagram")
+        }
+    }
     Row(Modifier.fillMaxWidth().background(if (data.optBoolean("fresh")) colors.card else colors.page).clickable(role = Role.Button) { open() }.heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Faces(listOf(data.optString("pic"), data.optString("second")).filter(String::isNotEmpty))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
