@@ -1,12 +1,9 @@
 package applet
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -15,19 +12,16 @@ import org.json.JSONObject
 /** Hidden only in the applet, as Instagram could not be told: it no longer lists the post, or there is no connection. */
 private const val HERE = "here"
 
-/** What stands in the feed for a suggested post the reader did not want. */
+/** What stands in the feed for a post the reader did not want. */
 @Composable
-fun Unwanted(live: Live, post: Post, from: Place) = Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(colors.card).padding(vertical = 12.dp)) {
+fun Unwanted(live: Live, post: Post, from: Place) = Column(Modifier.fillMaxWidth().line().padding(horizontal = 16.dp, vertical = 14.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
     val why = live.feeds.mark(post).out.orEmpty()
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Label(when (why) { "author" -> "No more suggestions from ${post.author.handle}"; "snooze" -> "Suggested posts are off for 30 days"; else -> "Post hidden" }, size = 17, color = colors.strong, weight = FontWeight.SemiBold)
-            Label(when (why) { "" -> "You will see fewer posts like it. Tell Instagram why if you like."; HERE -> "Only in this app. Instagram couldn’t be told."; else -> "Thanks. Instagram will take it into account." }, Modifier.padding(top = 2.dp), 14, colors.quiet)
-        }
-        Pill("Undo", Modifier.padding(horizontal = 12.dp), quiet = true) { live.actions.unwanted(post, false, from) }
+    Label(when (why) { "author" -> "All posts from ${post.author.handle} hidden"; "snooze" -> "Suggested posts paused for 30 days"; else -> "Post hidden" }, size = 15, color = colors.strong, weight = FontWeight.Bold)
+    Label(when (why) { "" -> "You’ll see fewer posts like this."; HERE -> "Only in this app. Instagram couldn’t be told."; else -> "Instagram will take it into account." }, Modifier.padding(top = 2.dp), 13.5f, colors.quiet)
+    FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) {
+        Button("Undo", kind = Kind.LINE, small = true) { live.actions.unwanted(post, false, from) }
+        if (why.isEmpty()) Button("Hide all from this account", kind = Kind.LINE, small = true) { live.actions.unwanted(post, "author", from) }
     }
-    if (why.isEmpty()) for ((key, text) in listOf("author" to "Don’t suggest posts from ${post.author.handle}", "snooze" to "Snooze all suggested posts for 30 days", "uneasy" to "This post made me uncomfortable"))
-        Box(Modifier.fillMaxWidth().clickable(role = Role.Button) { live.actions.unwanted(post, key, from) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), Alignment.CenterStart) { Label(text, size = 15, color = colors.text) }
 }
 
 private fun args(post: Post) = JSONObject().put("id", post.id).put("code", post.code).put("handle", post.author.handle)

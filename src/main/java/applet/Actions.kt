@@ -87,9 +87,9 @@ class Actions(val session: Session, private val account: Account, private val ne
         }
     }
 
-    fun repost(post: Post, from: Place) {
+    fun repost(post: Post, from: Place, done: (Outcome) -> Unit = {}) {
         val mark = feeds.mark(post)
-        toggle(post, "setReposted", "repost", !mark.reposted, from, "repost") { on ->
+        toggle(post, "setReposted", "repost", !mark.reposted, from, "repost", done) { on ->
             if (mark.reposted != on) { mark.reposted = on; mark.reposts = (mark.reposts + if (on) 1 else -1).coerceAtLeast(0) }
         }
     }

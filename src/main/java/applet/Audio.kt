@@ -70,8 +70,8 @@ class SoundScreen(private val seed: Sound) : Screen {
             }
             if (about != null) Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
                 val on = app.speaker.id == key && app.speaker.playing
-                if (file.isNotEmpty()) Pill(if (app.speaker.failed && app.speaker.id == key) "Try again" else if (on) "Pause" else "Listen", Modifier.weight(1f), quiet = true, height = 40.dp, wide = true) { app.speaker.press(key, file) }
-                Pill(if (saved) "Saved" else "Save audio", Modifier.weight(1f), quiet = saved, height = 40.dp, wide = true) { save(app, live, !saved, title, by) }
+                if (file.isNotEmpty()) Button(if (app.speaker.failed && app.speaker.id == key) "Try again" else if (on) "Pause" else "Listen", Modifier.weight(1f), kind = Kind.LINE, wide = true) { app.speaker.press(key, file) }
+                Button(if (saved) "Saved" else "Save audio", Modifier.weight(1f), kind = if (saved) Kind.LINE else Kind.WINE, wide = true) { save(app, live, !saved, title, by) }
             }
         }
     }

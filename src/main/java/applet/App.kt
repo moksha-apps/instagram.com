@@ -9,6 +9,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.layout.boundsInWindow
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.Session
@@ -37,6 +38,10 @@ interface Screen {
     val clear: Boolean get() = false
     /** The page draws under the clock itself. */
     val tall: Boolean get() = false
+    /** Back now closes something inside the page, so the page itself does not follow the finger. */
+    val inner: Boolean get() = false
+    /** What the page grows out of and goes back into, as named by [origin]. Null for a page that slides in. */
+    val grows: String? get() = null
     /** The page is dark in every theme, so the clock above it is white. */
     val dark: Boolean get() = false
     /** Back closes something inside the page first. False when there is nothing to close. */
@@ -48,7 +53,11 @@ interface Screen {
 }
 
 /** Something to be sure about before it happens. */
-class Question(val title: String, val text: String, val yes: String, val run: () -> Unit)
+class Question(val title: String, val text: String, val yes: String, val run: () -> Unit, val no: String = "Cancel", val danger: Boolean = true, val other: String = "", val also: () -> Unit = {},
+               val refuse: () -> Unit = {}, val ready: () -> Boolean = { true }, val body: (@Composable ColumnScope.() -> Unit)? = null)
+
+/** What the Back gesture is about to close. */
+enum class Layer { QUESTION, SHEET, PAGE }
 
 class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: () -> Unit)
 
@@ -90,6 +99,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     var sheet by mutableStateOf<(@Composable ColumnScope.() -> Unit)?>(null)
         private set
     var question by mutableStateOf<Question?>(null)
+        private set
+    var menu by mutableStateOf<Popover?>(null)
         private set
     var toast by mutableStateOf<Toast?>(null)
         private set
@@ -173,10 +184,50 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         }
     }
 
+    private val pull = Animatable(0f)
+    private var pulled: Layer? = null
+    /** Which side the finger came from: 1 from the start, -1 from the end. */
+    var side = 1f
+        private set
+
+    /** How far the Back gesture has come for [layer], from 0 to 1. Read it only while drawing. */
+    fun peeked(layer: Layer) = if (pulled == layer) pull.value else 0f
+
+    fun peek(part: Float, left: Boolean) {
+        if (pulled == null) {
+            side = if (left) 1f else -1f
+            pulled = when {
+                accounts.switching || incoming != null || menu != null -> null
+                question != null -> Layer.QUESTION
+                sheet != null -> Layer.SHEET
+                visits.stack.size > 1 && visits.leaving == null && !visits.top.inner -> Layer.PAGE
+                else -> null
+            }
+        }
+        if (pulled != null) scope.launch { pull.snapTo(part) }
+    }
+
+    /** The gesture ended. A closed page keeps its place under the finger until it is gone. */
+    fun unpeek(done: Boolean) {
+        val layer = pulled ?: return
+        scope.launch {
+            if (done && layer == Layer.PAGE) snapshotFlow { visits.leaving }.first { it == null } else pull.animateTo(0f, Motion.settle())
+            pull.snapTo(0f)
+            pulled = null
+        }
+    }
+
+    private val spots = HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>()
+    internal fun placed(id: String, at: androidx.compose.ui.layout.LayoutCoordinates) { spots[id] = at }
+    internal fun lost(id: String, at: androidx.compose.ui.layout.LayoutCoordinates?) { if (spots[id] === at) spots.remove(id) }
+    /** Where [id] is drawn now, or null when it is not on screen. */
+    fun where(id: String): androidx.compose.ui.geometry.Rect? = spots[id]?.takeIf { it.isAttached }?.boundsInWindow()?.takeIf { it.width > 8f && it.height > 8f }
+
     /** Back closes the nearest layer first. False when nothing is left to close. */
     fun back(): Boolean = when {
         accounts.switching -> true
         incoming != null && sheet == null && question == null -> { dismissLink(); true }
+        menu != null -> { menu = null; true }
         question != null -> { question = null; true }
         sheet != null -> { sheet = null; true }
         visits.top.back() -> true
@@ -189,7 +240,13 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     fun show(content: @Composable ColumnScope.() -> Unit) { sheet = content }
     fun hide() { sheet = null }
-    fun ask(title: String, text: String, yes: String, run: () -> Unit) { sheet = null; question = Question(title, text, yes, run) }
+    fun menu(from: Spot, content: @Composable ColumnScope.() -> Unit) { rest(); menu = Popover(from.bounds, content) }
+    fun shut() { menu = null }
+    /** [danger] marks an answer that destroys something. [no] can say it in kinder words than Cancel, and [other] offers a middle way. */
+    fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = true, other: String = "", also: () -> Unit = {}, refuse: () -> Unit = {}, ready: () -> Boolean = { true },
+            body: (@Composable ColumnScope.() -> Unit)? = null, run: () -> Unit) { sheet = null; menu = null; question = Question(title, text, yes, run, no, danger, other, also, refuse, ready, body) }
+    /** Something to know, with nothing to decide. */
+    fun note(title: String, text: String) = ask(title, text, "OK", "", false) { }
     fun answered() { question = null }
 
     fun tell(text: String, action: String? = null, glyph: Glyph? = null, run: () -> Unit = {}) { toast = Toast(text, action, glyph, run) }
@@ -242,6 +299,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         playback.forget()
         images.forget()
         sheet = null
+        menu = null
         question = null
         toast = null
         visits.clear()
@@ -264,6 +322,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun end() {
         outbox.clear()
         sheet = null
+        menu = null
         question = null
         toast = null
         live = null
@@ -276,10 +335,10 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 /** The five places in the bottom bar. A tab without [make] still opens Instagram. Give it its first page to make it native. */
 enum class Tab(val label: String, val line: Glyph, val fill: Glyph, val place: Place, val make: (() -> Screen)?) {
     HOME("Home", Icons.Home, Icons.HomeFill, Site.home, { HomeScreen() }),
-    DISCOVER("Discover", Icons.Search, Icons.SearchFill, Site.explore, { DiscoverScreen() }),
+    DISCOVER("Search", Icons.Search, Icons.SearchFill, Site.explore, { DiscoverScreen() }),
     REELS("Reels", Icons.Reels, Icons.ReelsFill, Site.reels, { ReelsScreen() }),
-    INBOX("Inbox", Icons.Plane, Icons.PlaneFill, Site.inbox, { InboxScreen() }),
-    ME("Me", Icons.Person, Icons.PersonFill, Site.settings, { ProfileScreen() })
+    INBOX("Messages", Icons.Chat, Icons.ChatFill, Site.inbox, { InboxScreen() }),
+    ME("Profile", Icons.Person, Icons.PersonTab, Site.settings, { ProfileScreen() })
 }
 
 /** Each tab's own pages. The page under the top one stays composed, so Back has nothing to build. */
@@ -297,18 +356,22 @@ class Visits(private val scope: CoroutineScope) {
         private set
     /** How far the top page, or the one that is leaving, covers the one below. */
     val cover = Animatable(1f)
-    /** How far a newly chosen tab has faded in. */
-    val fade = Animatable(1f)
+    /** The page of the tab that was just left, while the next one fades in over it. */
+    var past by mutableStateOf<Screen?>(null)
+        private set
+    /** How far a newly chosen tab has come in, and from which side. */
+    val turn = Animatable(1f)
+    var way = 1f
+        private set
     private var motion: Job? = null
 
     fun push(screen: Screen) {
-        motion?.cancel()
-        leaving = null
+        still()
         motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            fade.snapTo(1f)
+            turn.snapTo(1f)
             cover.snapTo(0f)
             stack.add(screen)
-            cover.animateTo(1f, Motion.page())
+            cover.animateTo(1f, if (screen.rises) Motion.rise() else Motion.page())
         }
     }
 
@@ -317,11 +380,15 @@ class Visits(private val scope: CoroutineScope) {
 
     fun pop(): Boolean {
         if (stack.size < 2) return false
-        motion?.cancel()
-        leaving = stack.removeAt(stack.lastIndex)
+        // A page that is still coming in turns round where it is.
+        val from = if (leaving == null) cover.value else 1f
+        still()
+        val page = stack.removeAt(stack.lastIndex)
+        leaving = page
         motion = scope.launch {
-            fade.snapTo(1f)
-            cover.animateTo(0f, Motion.page())
+            turn.snapTo(1f)
+            cover.snapTo(from)
+            cover.animateTo(0f, if (page.rises) Motion.fall() else Motion.back())
             leaving = null
             cover.snapTo(1f)
         }
@@ -340,23 +407,31 @@ class Visits(private val scope: CoroutineScope) {
     }
 
     fun select(next: Tab) {
-        motion?.cancel()
-        leaving = null
+        still()
         motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             cover.snapTo(1f)
-            fade.snapTo(0f)
+            turn.snapTo(0f)
+            way = if (next > tab) 1f else -1f
             stacks.getOrPut(next) { start(next) }
+            past = top
             tab = next
-            fade.animateTo(1f, androidx.compose.animation.core.tween(100))
+            turn.animateTo(1f, Motion.tab())
+            past = null
         }
     }
 
-    fun clear() {
+    /** Ends whatever moves, so that the next movement starts from pages in their places. */
+    private fun still() {
         motion?.cancel()
         leaving = null
+        past = null
+    }
+
+    fun clear() {
+        still()
         tab = Tab.HOME
         stacks.clear()
         stacks[Tab.HOME] = start(Tab.HOME)
-        scope.launch { cover.snapTo(1f); fade.snapTo(1f) }
+        scope.launch { cover.snapTo(1f); turn.snapTo(1f) }
     }
 }

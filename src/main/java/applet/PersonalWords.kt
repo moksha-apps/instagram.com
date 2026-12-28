@@ -122,7 +122,7 @@ internal fun WordSettings(app: App, owner: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Typing(input, "Word or phrase", Modifier.weight(1f).background(colors.field, RoundedCornerShape(12.dp))
             .heightIn(min = 48.dp).padding(horizontal = 12.dp), action = ImeAction.Done, send = ::add)
-        Pill("Add", Modifier.padding(start = 8.dp), enabled = input.text.isNotBlank()) { add() }
+        Button("Add", Modifier.padding(start = 8.dp), enabled = input.text.isNotBlank(), small = true) { add() }
     }
     error?.let { Label(it, Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.danger) }
     Toggle("Filter comments", "Includes replies and comment previews in Activity.", rules.comments) {

@@ -22,6 +22,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.animation.core.animateFloatAsState
 
 /** The page is the top one, or lies under a panel. Films play only there. */
 val LocalFront = compositionLocalOf { true }
@@ -42,14 +44,11 @@ fun Shell(app: App, reconnect: () -> Unit) {
             return@Box
         }
         when {
-            app.ended -> Blank("Instagram was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", reconnect)
+            app.ended -> Blank("Instagram was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", run = reconnect)
             live == null || live.account.phase == Phase.STARTING -> Opening()
             live.account.phase == Phase.SIGN_IN -> SignIn(app)
-            live.account.phase == Phase.STUCK && !app.net.on -> Blank("There’s no connection", "Instagram opens by itself once you are connected.", Modifier.align(Alignment.Center))
-            live.account.phase == Phase.STUCK -> Column(Modifier.align(Alignment.Center)) {
-                Blank("Couldn’t reach your account", "Check the connection, then try again.", action = "Try again") { live.account.retry() }
-                Pill("Open Instagram", Modifier.padding(start = 24.dp), quiet = true, height = 44.dp) { app.signIn() }
-            }
+            live.account.phase == Phase.STUCK && !app.net.on -> Blank("You’re offline", "Instagram opens by itself once you are connected.", Modifier.align(Alignment.Center))
+            live.account.phase == Phase.STUCK -> Blank("Couldn’t reach your account", "Check your connection and try again.", Modifier.align(Alignment.Center), AGAIN, site = { app.signIn() }) { live.account.retry() }
             else -> Signed(app, live)
         }
         if (!app.away && (live?.account?.phase != Phase.READY || live.account.covered)) {
@@ -70,10 +69,10 @@ fun Shell(app: App, reconnect: () -> Unit) {
         if (url != null && !app.away && live?.account?.covered == false && app.sheet == null &&
             app.question == null && account != null && (account.phase == Phase.SIGN_IN || account.phase == Phase.READY)) {
             val me = account.self
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(colors.card)
-                .navigationBarsPadding().padding(16.dp)) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(SheetShape).background(colors.card).border(1.dp, colors.edge, SheetShape).navigationBarsPadding().padding(bottom = 14.dp)) {
+                Grip()
                 SheetTitle("Open this Instagram link")
-                if (me != null) SheetRow("Open as @${me.handle}", Icons.Person) {
+                if (me != null) SheetRow("Open as ${me.handle}", Icons.Person) {
                     if (app.fronted && live.account.self?.id == me.id) {
                         app.dismissLink()
                         app.link(url)
@@ -89,9 +88,8 @@ fun Shell(app: App, reconnect: () -> Unit) {
 @Composable
 private fun Signed(app: App, live: Live) {
     val visits = app.visits
-    val leaving = visits.leaving
-    // Include the departing page and the page beneath transparent panels.
-    val pages = visits.stack.takeLast(if (leaving == null) 2 else 1) + listOfNotNull(leaving)
+    // Every page that is drawn, also one that is still leaving.
+    val pages = visits.stack.takeLast(2) + listOfNotNull(visits.leaving, visits.past)
     if (pages.any { it.direct } && !checkOwners(app, live)) return
     key(live.account.self?.id) {
         WatchAlerts(app, live)
@@ -101,31 +99,13 @@ private fun Signed(app: App, live: Live) {
         LaunchedEffect(covered) { if (covered) keys.clearFocus() }
         // Covered, none of it can be seen or reached, and a screen reader does not find it either.
         Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)) {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = visits.fade.value }.nestedScroll(app.bars)) {
-            pages.forEachIndexed { index, page ->
-                key(page) {
-                    val upper = index == pages.lastIndex && pages.size > 1
-                    val under = index < pages.lastIndex
-                    // The view behind all pages has this colour already. Only a page that moves over another one paints its own.
-                    val paper = colors.page
-                    // Covered, it cannot be reached. It is still drawn when the page above lets it through.
-                    val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
-                    // Listening for touches, even without using them, keeps them from the page below.
-                    Box(Modifier.fillMaxSize().pointerInput(Unit) { }.graphicsLayer {
-                        if (!upper) return@graphicsLayer
-                        // A panel over the page below moves by itself, so that its shade can fade.
-                        if (page.rises && page.clear) return@graphicsLayer
-                        if (page.rises) translationY = (1f - visits.cover.value) * size.height else alpha = visits.cover.value
-                        if (!page.rises && !page.clear) translationX = (1f - visits.cover.value) * 24.dp.toPx()
-                    }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.then(if (covered || under && visits.top is SourcePostScreen) Modifier.clearAndSetSemantics { } else Modifier).drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f)) drawRect(paper) }) {
-                        CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === visits.stack.getOrNull(visits.stack.lastIndex - 1))) { page.Draw(app, live) }
-                    }
-                }
-            }
-        }
+        Box(Modifier.fillMaxSize().nestedScroll(app.bars)) { Pages(app, live) }
         val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         if (!visits.top.bare && !visits.top.tall) Spacer(Modifier.fillMaxWidth().height(status).background(colors.page))
-        if (!visits.top.bare) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { Themed(if (visits.top.dark) colors.night else colors) { Column { Departing(app); if (!app.net.on) Offline(); BottomBar(app, live.account.self) } } }
+        val hidden by remember(visits) { derivedStateOf { visits.sunk() == 1f } }
+        if (!hidden) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
+            Themed(if (visits.top.dark && !visits.top.bare) colors.night else colors) { BottomBar(app, live.account.self, Modifier.graphicsLayer { translationY = visits.sunk() * size.height }) }
+        }
         if (!covered && app.fronted) live.actions.pending?.let { pending ->
             val task = when (pending.command) {
                 "share", "replyStory", "sendMessage", "sendMedia", "deskFileSend", "deskTile" -> "message"
@@ -136,12 +116,13 @@ private fun Signed(app: App, live: Live) {
             }
             Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
                 .padding(bottom = if (visits.top.bare) 56.dp else DockHeight)
-                .fillMaxWidth().background(colors.card).padding(12.dp)
+                .fillMaxWidth().background(colors.cream).line(top = true).padding(start = 16.dp, end = 6.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
-                Label("Instagram didn’t confirm your $task. Check it before trying again.", Modifier.weight(1f), 14)
-                Pill("Reviewed") { live.actions.acknowledge(pending) }
+                Label("Instagram didn’t confirm your $task. Check it before trying again.", Modifier.weight(1f).padding(vertical = 11.dp), 13.5f, colors.soft)
+                Word("Reviewed") { live.actions.acknowledge(pending) }
             }
         }
+        MenuHost(app)
         SheetHost(app)
         AskHost(app)
         }
@@ -149,33 +130,25 @@ private fun Signed(app: App, live: Live) {
     }
 }
 
+/** The post on its way out, under the bar of Home until it is there. */
 @Composable
-private fun Offline() = Row(Modifier.fillMaxWidth().background(colors.card).pointerInput(Unit) { detectTapGestures { } }.padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center) {
-    Label("No connection", size = 13, color = colors.quiet, weight = FontWeight.Medium, lines = 1)
-}
-
-/** The post on its way out, above the bottom bar until it is there. */
-@Composable
-private fun Departing(app: App) {
+fun Departing(app: App) {
     val now = app.outbox.current?.takeIf { it.asked } ?: return
     val failed = now.stage == Stage.FAILED
-    val line = colors.divider
-    val fill = colors.action
-    val part by androidx.compose.animation.core.animateFloatAsState(now.progress, label = "sent")
     val draft = now.draft
-    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(colors.card).border(1.dp, colors.divider, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).pointerInput(Unit) { detectTapGestures { } }
-        .semantics(true) { liveRegion = LiveRegionMode.Polite }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).drawBehind { drawIntoCanvas { paint(it.nativeCanvas, draft.items[0].face, draft.items[0], 1f, size.width, draft.back) } })
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+    val part = animateFloatAsState(now.progress, Motion.flow(), label = "sent")
+    Row(Modifier.fillMaxWidth().background(colors.cream).line().semantics(true) { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Spacer(Modifier.size(44.dp).clip(Control).drawBehind { drawIntoCanvas { paint(it.nativeCanvas, draft.items[0].face, draft.items[0], 1f, size.width, draft.back) } })
+        Column(Modifier.weight(1f)) {
             if (failed) {
-                Label("Your ${draft.name} isn’t shared", size = 15, color = colors.strong, weight = FontWeight.Medium, lines = 1)
-                Label(now.problem, size = 13, color = colors.danger, lines = 2)
+                Label("Not shared", size = 15, color = colors.strong, weight = FontWeight.Bold, lines = 1)
+                Label(now.problem, size = 13, color = colors.quiet, lines = 2)
             } else {
-            Label(if (now.stage != Stage.SHARING) "Getting your ${draft.name} ready" else if (draft.at == null) "Sharing your ${draft.name}" else "Planning your ${draft.name}", size = 15, color = colors.strong, weight = FontWeight.Medium, lines = 1)
-            Spacer(Modifier.padding(top = 8.dp).fillMaxWidth().height(3.dp).clip(androidx.compose.foundation.shape.CircleShape).drawBehind { drawRect(line); drawRect(fill, size = size.copy(width = size.width * part)) })
+                Label(if (now.stage != Stage.SHARING) "Getting your ${draft.name} ready" else if (draft.at == null) "Sharing your ${draft.name}" else "Planning your ${draft.name}", size = 14.5f, color = colors.strong, weight = FontWeight.Medium, lines = 1)
+                Progress(Modifier.padding(top = 8.dp, end = 12.dp)) { part.value }
             }
         }
-        if (failed) { Pill("Try again", quiet = true) { now.start() }; Tap(Icons.Dots, "More about this ${draft.name}") { app.show { UnsentSheet(app) } } } else Ring(size = 22.dp)
+        if (failed) { Word(AGAIN) { now.start() }; Tap(Icons.More, "More about this ${draft.name}") { app.show { UnsentSheet(app) } } }
     }
 }
 
@@ -186,14 +159,14 @@ private fun UnsentSheet(app: App) {
     SheetTitle("This ${draft.name} isn’t shared")
     SheetRow("Open the draft", Icons.Edit) { app.hide(); app.outbox.reopen() }
     SheetRow("Discard it", Icons.Trash, colors.danger) {
-        app.ask("Discard this upload?", "Its recovery copy will be deleted. Previously saved drafts are kept.", "Discard") { app.outbox.discard() }
+        app.ask("Discard this upload?", "Its recovery copy will be deleted. Previously saved drafts are kept.", "Discard", no = "Keep it") { app.outbox.discard() }
     }
 }
 
 /** The first moment, before the session answers. It already looks like Home. */
 @Composable
 private fun Opening() = Column(Modifier.statusBarsPadding()) {
-    Box(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 16.dp), Alignment.CenterStart) { Label("Home", size = 24, color = colors.strong, weight = FontWeight.Bold, height = 30f) }
+    Box(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 16.dp), Alignment.CenterStart) { Label("Instagram", size = 24, color = colors.strong, weight = FontWeight.Bold, height = 28f, tracking = (-.02).em) }
     TrayBones()
     Bones()
 }
@@ -202,17 +175,14 @@ private fun Opening() = Column(Modifier.statusBarsPadding()) {
 private fun SignIn(app: App) = Column(Modifier.fillMaxSize()) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         Welcome()
-        Column(Modifier.padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 28.dp)) {
-            Eyebrow("MOKSHA  ·  INSTAGRAM.COM", color = colors.danger)
-            Label("Pictures from people,", Modifier.padding(top = 14.dp).semantics { heading() }, 32, colors.strong, FontWeight.Bold, height = 36f)
-            Label("at your own pace.", size = 32, color = colors.action, weight = FontWeight.Bold, height = 36f)
-            Label("You sign in on instagram.com itself. Your password goes only to Instagram and the session stays on this phone.", Modifier.padding(top = 16.dp), 16, colors.text, height = 23f)
+        Column(Modifier.padding(horizontal = 24.dp).padding(top = 28.dp, bottom = 28.dp)) {
+            Eyebrow("Moksha · instagram.com")
+            Label("Pictures from people,", Modifier.padding(top = 14.dp).semantics { heading() }, 32, colors.strong, FontWeight.Bold, height = 37f, tracking = (-.02).em)
+            Label("at your own pace.", size = 32, color = colors.action, weight = FontWeight.Bold, height = 37f, tracking = (-.02).em)
+            Label("You sign in on instagram.com itself. Your password goes only to them, and the session stays on this phone.", Modifier.padding(top = 14.dp), 16, colors.soft, height = 24f)
         }
     }
-    Divider()
-    Box(Modifier.background(colors.card).navigationBarsPadding().padding(16.dp)) {
-        Pill("Sign in on instagram.com", Modifier.fillMaxWidth(), height = 52.dp, wide = true) { app.signIn() }
-    }
+    Foot { Button("Sign in on instagram.com", Modifier.fillMaxWidth(), wide = true) { app.signIn() } }
 }
 
 // The welcome illustration. A layered, translucent flower on a warm gradient, drawn in Compose so

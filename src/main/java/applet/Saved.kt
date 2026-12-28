@@ -52,8 +52,12 @@ private fun App.shelf(folder: Folder) { live?.account?.self?.let { open(ShelfScr
 fun App.save(post: Post, from: Place) {
     val live = live ?: return
     val saved = live.feeds.mark(post).saved
-    val go = { live.actions.save(post, !saved, from) { if (saved && it == Outcome.DONE) live.feeds.shelved(post.id).forEach { list -> live.feeds.unshelve(list, post) } } }
-    if (saved && live.feeds.shelved(post.id).isNotEmpty()) ask("Remove from saved?", "It leaves your collections too.", "Remove", go) else go()
+    val go: () -> Unit = { live.actions.save(post, !saved, from) {
+        if (it != Outcome.DONE) return@save
+        if (saved) live.feeds.shelved(post.id).forEach { list -> live.feeds.unshelve(list, post) }
+        else if (live.feeds.mark(post).saved) tell("Saved to All posts", "Add to collection") { collect(post, from) }
+    } }
+    if (saved && live.feeds.shelved(post.id).isNotEmpty()) ask("Remove from saved?", "It leaves your collections too.", "Remove", run = go) else go()
 }
 
 private fun Feeds.unshelve(list: Listing, post: Post) {
@@ -168,7 +172,7 @@ fun ShelvesRow(app: App) = Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).cli
     app.live?.account?.let { account ->
         val owner = account.verifiedScope
         val handle = account.self?.handle
-        if (owner != null && handle != null) Pill("Select", Modifier.padding(end = 8.dp), quiet = true) {
+        if (owner != null && handle != null) Button("Select", Modifier.padding(end = 8.dp), kind = Kind.LINE, small = true) {
             app.open(ManageSaved(app, handle, owner, null))
         }
     }
@@ -237,7 +241,7 @@ class ShelvesScreen(private val handle: String) : Screen {
                             val folder = remember(row) { row.folder }
                             Column(Modifier.animateItem().clickable(role = Role.Button) { app.shelf(folder) }.semantics(mergeDescendants = true) { }) {
                                 Covers(folder, side)
-                                Label(folder.name, Modifier.padding(top = 8.dp), 16, colors.strong, FontWeight.SemiBold, 1)
+                                Label(folder.name, Modifier.padding(top = 8.dp), 16, colors.strong, FontWeight.Bold, 1)
                                 Label(size(folder.count), size = 13, color = colors.quiet)
                             }
                         }
@@ -348,7 +352,7 @@ abstract class Shelving(protected val app: App) : Screen {
 
     @Composable
     protected fun Send(text: String, enabled: Boolean, run: () -> Unit) =
-        if (busy) Ring(Modifier.padding(end = 24.dp), 22.dp) else Pill(text, Modifier.padding(end = 8.dp), enabled = enabled, action = run)
+        if (busy) Ring(Modifier.padding(end = 24.dp), 22.dp) else Button(text, Modifier.padding(end = 8.dp), enabled = enabled, action = run, small = true)
 
     @Composable
     protected fun Problem() { if (problem.isNotEmpty()) Label(problem, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 15, colors.danger) }
@@ -616,7 +620,7 @@ fun App.collect(post: Post, from: Place) {
         when {
             listing.problem.isNotEmpty() -> Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label("Your collections didn’t load", Modifier.weight(1f), 15, colors.quiet)
-                Pill("Try again", quiet = true) { listing.problem = ""; live.actions.scope.launch { if (!live.actions.again(Site.shelves(handle))) listing.problem = "failed" } }
+                Button("Try again", kind = Kind.LINE, small = true) { listing.problem = ""; live.actions.scope.launch { if (!live.actions.again(Site.shelves(handle))) listing.problem = "failed" } }
             }
             !listing.known -> Box(Modifier.fillMaxWidth().height(72.dp), Alignment.Center) { Ring() }
         }

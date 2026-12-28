@@ -53,7 +53,7 @@ internal fun checkOwners(app: App, live: Live): Boolean {
             Ring()
             Label("Checking your account…", Modifier.padding(16.dp), 15, colors.quiet)
         }
-        Pill("Back", quiet = true) { app.back() }
+        Button("Back", kind = Kind.LINE, small = true) { app.back() }
     }
     return false
 }

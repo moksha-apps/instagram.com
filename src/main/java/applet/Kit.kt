@@ -16,12 +16,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -40,21 +42,12 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// Pieces every screen shares. Colours come from Theme.kt.
+// Words, buttons and fields. Colours come from Theme.kt and movement from Motion.kt.
 
 /** 3 dp corners on controls, cards and pictures; 8 dp only at the top of a sheet. */
 val Control = RoundedCornerShape(3.dp)
-
-object Motion {
-    val ease = CubicBezierEasing(.2f, 0f, 0f, 1f)
-    fun <T> page(): TweenSpec<T> = tween(180, easing = ease)
-    fun <T> rise(): TweenSpec<T> = tween(200, easing = ease)
-    fun <T> fall(): TweenSpec<T> = tween(180, easing = ease)
-    fun <T> quick(): TweenSpec<T> = tween(160, easing = ease)
-}
 
 /** A soft tint on press and focus. Clip the target before making it clickable. */
 object Press : IndicationNodeFactory {
@@ -76,38 +69,57 @@ private class PressNode(private val source: InteractionSource) : Modifier.Node()
                     is FocusInteraction.Focus -> held.add(event)
                     is FocusInteraction.Unfocus -> held.remove(event.focus)
                 }
-                val target = if (held.isEmpty()) 0f else 1f
-                launch { level.animateTo(target, tween(if (target > 0) 60 else 200)) }
+                val down = held.isNotEmpty()
+                // A quick tap is let go before the tint has come. It still has to be seen.
+                launch { if (!down && level.value < .6f) level.snapTo(.6f); level.animateTo(if (down) 1f else 0f, Motion.press(down)) }
             }
         }
     }
     override fun ContentDrawScope.draw() {
         drawContent()
-        if (level.value > 0f) drawRect(Color.Gray, alpha = .14f * level.value)
+        if (level.value > 0f) drawRect(Color.Gray, alpha = .18f * level.value)
     }
 }
 
+/** Shrinks a little under the finger, for a mark or a button that has no plate to tint. */
 @Composable
-fun Label(text: String, modifier: Modifier = Modifier, size: Int = 16, color: Color = colors.text, weight: FontWeight = FontWeight.Normal,
-          lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.36f, mono: Boolean = false, tracking: TextUnit = TextUnit.Unspecified) =
+fun Modifier.give(source: InteractionSource, by: Float = .1f): Modifier {
+    val level = remember { Animatable(0f) }
+    LaunchedEffect(source) {
+        source.interactions.collect { event ->
+            if (event is PressInteraction.Press) launch { level.animateTo(1f, Motion.press(true)) }
+            else if (event is PressInteraction.Release || event is PressInteraction.Cancel) launch { level.animateTo(0f, Motion.pop()) }
+        }
+    }
+    return graphicsLayer { scaleX = 1f - by * level.value; scaleY = scaleX }
+}
+
+@Composable
+fun Label(text: String, modifier: Modifier = Modifier, size: Float = 15f, color: Color = colors.text, weight: FontWeight = FontWeight.Normal,
+          lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.4f, mono: Boolean = false, tracking: TextUnit = TextUnit.Unspecified) =
     BasicText(text, modifier, maxLines = lines, overflow = TextOverflow.Ellipsis, style = style(size, color, weight, align, height, if (mono) fonts.mono else fonts.body, tracking))
 
 @Composable
-fun style(size: Int, color: Color, weight: FontWeight = FontWeight.Normal, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.36f,
+fun Label(text: String, modifier: Modifier = Modifier, size: Int, color: Color = colors.text, weight: FontWeight = FontWeight.Normal,
+          lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.4f, mono: Boolean = false, tracking: TextUnit = TextUnit.Unspecified) =
+    Label(text, modifier, size.toFloat(), color, weight, lines, align, height, mono, tracking)
+
+@Composable
+fun style(size: Float, color: Color, weight: FontWeight = FontWeight.Normal, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.4f,
           family: FontFamily = fonts.body, tracking: TextUnit = TextUnit.Unspecified) =
     remember(size, color, weight, align, height, family, tracking) { TextStyle(color, size.sp, weight, fontFamily = family, lineHeight = height.sp, textAlign = align, letterSpacing = tracking) }
 
 /** A small uppercase label in the fixed-width family, the eyebrow over a title or beside a mark. */
 @Composable
-fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = colors.quiet, size: Int = 11) =
-    Label(text, modifier, size, color, FontWeight.Medium, lines = 1, mono = true, tracking = 0.08.em)
+fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = colors.note, size: Int = 11) =
+    Label(text.uppercase(), modifier, size, color, FontWeight.Medium, lines = 1, mono = true, tracking = 0.08.em)
 
 /** Text whose links react. A touch anywhere else belongs to whatever holds the text. */
 @Composable
-fun Linked(words: Words, size: Int, height: Float, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE, cut: ((Boolean) -> Unit)? = null, open: ((Span) -> Unit)? = null) {
+fun Linked(words: Words, size: Float, height: Float, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE, cut: ((Boolean) -> Unit)? = null, ink: Color = colors.text, link: Color = colors.link, open: ((Span) -> Unit)? = null) {
     val laid = remember { arrayOfNulls<TextLayoutResult>(1) }
     val links = open != null && words.spans.any { it.to.isNotEmpty() }
-    val text: AnnotatedString = words.styled(colors.link)
+    val text: AnnotatedString = words.styled(link)
     BasicText(text, if (!links) modifier else modifier.pointerInput(words) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -118,117 +130,151 @@ fun Linked(words: Words, size: Int, height: Float, modifier: Modifier = Modifier
             down.consume()
             waitForUpOrCancellation()?.let { it.consume(); open(span) }
         }
-    }, style = style(size, colors.text, height = height), maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { laid[0] = it; cut?.invoke(it.hasVisualOverflow) })
+    }, style = style(size, ink, height = height), maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { laid[0] = it; cut?.invoke(it.hasVisualOverflow) })
 }
+
+@Composable
+fun Linked(words: Words, size: Int, height: Float, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE, cut: ((Boolean) -> Unit)? = null, open: ((Span) -> Unit)? = null) =
+    Linked(words, size.toFloat(), height, modifier, lines, cut, open = open)
 
 @Composable
 fun Divider(modifier: Modifier = Modifier) {
     val color = colors.divider
-    Spacer(modifier.fillMaxWidth().height(1.dp).drawBehind { drawRect(color, Offset(0f, size.height - 1f), Size(size.width, 1f)) })
+    Spacer(modifier.fillMaxWidth().height(1.dp).drawBehind { drawRect(color) })
 }
 
-/** A round icon button with a full 48 dp touch target. */
+/** A hairline along the bottom, or the [top], of whatever this is put on. */
 @Composable
-fun Tap(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint: Color = colors.strong, size: Dp = 24.dp, action: () -> Unit) =
-    Box(modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = action), Alignment.Center) { Icon(glyph, tint, size = size, label = label) }
+fun Modifier.line(top: Boolean = false, color: Color = colors.divider): Modifier = drawWithContent {
+    drawContent()
+    val thick = 1.dp.toPx().coerceAtMost(3f)
+    drawRect(color, Offset(0f, if (top) 0f else size.height - thick), Size(size.width, thick))
+}
 
-/** A button with words. A [quiet] one has only an outline, and a [wide] one fills its place. */
+/** An icon button. Its touch target is 44 dp wide and the whole bar high. */
 @Composable
-fun Pill(text: String, modifier: Modifier = Modifier, quiet: Boolean = false, fill: Color = colors.action, ink: Color = colors.onAction,
-         enabled: Boolean = true, height: Dp = 34.dp, wide: Boolean = false, action: () -> Unit) =
-    Box(modifier.heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, enabled, role = Role.Button, onClick = action), Alignment.Center) {
-        val shape = Control
-        Box(Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).alpha(if (enabled) 1f else .5f).heightIn(min = height).clip(shape)
-            .then(if (quiet) Modifier.border(1.dp, colors.divider, shape) else Modifier.background(fill)).padding(horizontal = 18.dp, vertical = 6.dp), Alignment.Center) {
-            Label(text, size = 15, color = if (quiet) colors.strong else ink, weight = FontWeight.Bold, lines = 1)
+fun Tap(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint: Color = colors.strong, size: Dp = 22.dp, enabled: Boolean = true, action: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Box(modifier.size(44.dp, 48.dp).clip(Control).clickable(source, LocalIndication.current, enabled, role = Role.Button, onClick = action), Alignment.Center) { Icon(glyph, if (enabled) tint else tint.copy(tint.alpha * .4f), Modifier.give(source), size, label) }
+}
+
+enum class Kind { WINE, LINE, GOLD, TEXT, DANGER, DARK }
+
+/** A button with words: 46 dp high, or 36 inside a row. Its touch target is never smaller than 44. */
+@Composable
+fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, glyph: Glyph? = null, enabled: Boolean = true, small: Boolean = false, wide: Boolean = false, action: () -> Unit) {
+    val ink = when (kind) {
+        Kind.WINE -> colors.onAction
+        Kind.LINE -> colors.strong
+        Kind.GOLD -> GoldInk
+        Kind.TEXT -> colors.action
+        Kind.DANGER -> colors.danger
+        Kind.DARK -> OnPlate
+    }.let { if (enabled) it else colors.quiet }
+    val source = remember { MutableInteractionSource() }
+    Box(modifier.heightIn(min = 44.dp).clickable(source, null, enabled, role = Role.Button, onClick = action), Alignment.Center) {
+        Row(Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).give(source, .03f).heightIn(min = if (small) 36.dp else 46.dp).clip(Control).then(when {
+            !enabled && kind != Kind.TEXT -> Modifier.background(colors.fog)
+            kind == Kind.WINE -> Modifier.background(colors.action)
+            kind == Kind.GOLD -> Modifier.background(Gold).border(1.dp, GoldEdge, Control)
+            kind == Kind.LINE -> Modifier.border(1.dp, colors.rim, Control)
+            kind == Kind.DANGER -> Modifier.border(1.dp, colors.danger, Control)
+            kind == Kind.DARK -> Modifier.background(OnPlate.copy(.1f)).border(1.dp, OnPlate.copy(.5f), Control)
+            else -> Modifier
+        }).indication(source, LocalIndication.current).padding(horizontal = if (kind == Kind.TEXT) 12.dp else if (small) 14.dp else 20.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+            if (glyph != null) Icon(glyph, ink, size = 18.dp)
+            Label(text, Modifier.weight(1f, false), if (small) 14f else 15f, ink, FontWeight.Bold, 1)
         }
     }
-
-/** What a screen says when it has nothing to list, with the next step when there is one. */
-@Composable
-fun Blank(title: String, detail: String = "", modifier: Modifier = Modifier, action: String = "", run: () -> Unit = {}) =
-    Column(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-        Label(title, size = 24, color = colors.strong, weight = FontWeight.Bold, height = 30f)
-        if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 8.dp), 15, colors.quiet)
-        if (action.isNotEmpty()) Pill(action, Modifier.padding(top = 16.dp), fill = colors.action, ink = colors.onAction, height = 44.dp, action = run)
-    }
+}
 
 /** A line, or a few, to type in. The words live in [text], so they stay when the page is left and seen again. */
 @Composable
-fun Typing(text: TextFieldState, hint: String, modifier: Modifier = Modifier, lines: Int = 1, action: ImeAction = ImeAction.Default, focus: FocusRequester? = null, enabled: Boolean = true, size: Int = 16, top: Boolean = false, send: () -> Unit = {}) {
+fun Typing(text: TextFieldState, hint: String, modifier: Modifier = Modifier, lines: Int = 1, action: ImeAction = ImeAction.Default, focus: FocusRequester? = null, enabled: Boolean = true, size: Int = 15, top: Boolean = false, ink: Color = colors.text, faint: Color = colors.quiet, send: () -> Unit = {}) {
     val empty by remember(text) { derivedStateOf { text.text.isEmpty() } }
     BasicTextField(text, modifier.then(if (focus == null) Modifier else Modifier.focusRequester(focus)).semantics { contentDescription = hint }, enabled,
-        textStyle = style(size, colors.text, height = size * 1.4f), cursorBrush = SolidColor(colors.action),
+        textStyle = style(size.toFloat(), ink, height = size * 1.45f), cursorBrush = SolidColor(colors.action),
         lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(1, lines),
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences.takeIf { lines > 1 } ?: KeyboardCapitalization.None, imeAction = action),
         onKeyboardAction = if (action == ImeAction.Default) null else KeyboardActionHandler { send() },
-        decorator = { field -> Box(contentAlignment = if (top) Alignment.TopStart else Alignment.CenterStart) { if (empty) Label(hint, size = size, color = colors.quiet, lines = 1, height = size * 1.4f); field() } })
+        decorator = { field -> Box(contentAlignment = if (top) Alignment.TopStart else Alignment.CenterStart) { if (empty) Label(hint, size = size, color = faint, lines = 1, height = size * 1.45f); field() } })
 }
 
-/** The turning ring, about 26 dp wide. It turns while drawing only, so nothing is laid out again. */
+/** The outline of a field. It warms up while the reader types in it. */
 @Composable
-fun Ring(modifier: Modifier = Modifier, size: Dp = 26.dp) {
-    val turn = rememberInfiniteTransition(label = "ring").animateFloat(0f, 360f, infiniteRepeatable(tween(750, easing = LinearEasing)), label = "ring")
-    val color = colors.action
+private fun Modifier.outlined(focused: Boolean, wrong: Boolean, fill: Color, ring: Boolean = true): Modifier {
+    val warm by animateColorAsState(if (wrong || focused) colors.note else colors.edge, Motion.quick(), label = "field")
+    val halo by animateFloatAsState(if (focused && ring) .12f else 0f, Motion.quick(), label = "halo")
+    val tint = colors.note
+    return drawBehind {
+        if (halo > 0f) { val out = 2.dp.toPx(); drawRoundRect(tint, Offset(-out, -out), Size(size.width + out * 2, size.height + out * 2), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()), alpha = halo) }
+    }.clip(Control).background(fill).drawWithContent { drawContent(); drawRoundRect(warm, cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style = Stroke(1.dp.toPx() * 2)) }
+}
+
+/** A named field with room for a count, a hint or what is wrong with it. */
+@Composable
+fun Field(text: TextFieldState, name: String, modifier: Modifier = Modifier, hint: String = "", most: Int = 0, lines: Int = 1, help: String = "", wrong: String = "", enabled: Boolean = true,
+          action: ImeAction = ImeAction.Default, focus: FocusRequester? = null, send: () -> Unit = {}) {
+    var focused by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        val length by remember(text) { derivedStateOf { text.text.codePoints().count().toInt() } }
+        val over = most in 1..<length
+        Row(Modifier.padding(bottom = 6.dp)) {
+            Label(name, Modifier.weight(1f), 13, colors.strong, FontWeight.Bold)
+            if (most > 0) Label("%,d/%,d".format(length, most), size = 13, color = if (over) colors.danger else colors.quiet)
+        }
+        Box(Modifier.fillMaxWidth().outlined(focused, over || wrong.isNotEmpty(), if (colors.dark) colors.field else colors.page).heightIn(min = if (lines > 1) (24 * lines.coerceAtMost(5) + 22).dp else 46.dp)
+            .padding(horizontal = 13.dp, vertical = 11.dp), if (lines > 1) Alignment.TopStart else Alignment.CenterStart) {
+            Typing(text, hint.ifEmpty { name }, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }, lines, action, focus, enabled, top = lines > 1, send = send)
+        }
+        AnimatedVisibility(wrong.isNotEmpty(), enter = Motion.open, exit = Motion.shut) {
+            val last = remember { mutableStateOf(wrong) }.also { if (wrong.isNotEmpty()) it.value = wrong }.value
+            Row(Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }) { Icon(Icons.Warn, colors.danger, Modifier.padding(top = 1.dp, end = 6.dp), 16.dp); Label(last, size = 13, color = colors.danger) }
+        }
+        if (wrong.isEmpty() && help.isNotEmpty()) Label(help, Modifier.padding(top = 6.dp), 13, colors.quiet)
+    }
+}
+
+/** Where words are searched for, with a way to empty it. */
+@Composable
+fun SearchField(text: TextFieldState, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, action: ImeAction = ImeAction.Search, send: () -> Unit = {}) {
+    var focused by remember { mutableStateOf(false) }
+    val filled by remember(text) { derivedStateOf { text.text.isNotEmpty() } }
+    Row(modifier.outlined(focused, false, colors.card, false).heightIn(min = 44.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Search, colors.quiet, Modifier.padding(end = 9.dp), 19.dp)
+        Typing(text, hint, Modifier.weight(1f).padding(end = 12.dp).onFocusChanged { focused = it.isFocused }, action = action, focus = focus, send = send)
+        AnimatedVisibility(filled, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) { Tap(Icons.Close, "Clear search", tint = colors.quiet) { text.clearText() } }
+    }
+}
+
+/** Looks like the search field and opens the page that has it. */
+@Composable
+fun SearchLink(hint: String, modifier: Modifier = Modifier, action: () -> Unit) =
+    Row(modifier.heightIn(min = 44.dp).clip(Control).background(colors.card).border(1.dp, colors.edge, Control).clickable(role = Role.Button, onClick = action).padding(horizontal = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Icon(Icons.Search, colors.quiet, size = 19.dp)
+        Label(hint, size = 15, color = colors.quiet, lines = 1)
+    }
+
+/** The turning ring. It turns while drawing only, so nothing is laid out again. */
+@Composable
+fun Ring(modifier: Modifier = Modifier, size: Dp = 26.dp, color: Color = colors.action) {
+    val turn = rememberInfiniteTransition(label = "ring").animateFloat(0f, 360f, Motion.turn(), label = "ring")
     Spacer(modifier.size(size).semantics { contentDescription = "Loading" }.drawBehind {
-        val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
+        val stroke = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
         drawCircle(color, this.size.minDimension / 2 - stroke.width, alpha = .2f, style = stroke)
         val inset = stroke.width
         drawArc(color, turn.value, 90f, false, Offset(inset, inset), Size(this.size.width - inset * 2, this.size.height - inset * 2), style = stroke)
     })
 }
 
-/** Post placeholders reserve the media area without requesting animation frames. */
+/** How much of something is done, from 0 to 1. Read while drawing, so progress costs no layout. */
 @Composable
-fun Bones(modifier: Modifier = Modifier, count: Int = 2) = Placeholders(modifier) { fill ->
-    repeat(count) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.size(40.dp).background(fill, CircleShape))
-            Spacer(Modifier.padding(start = 12.dp).size(140.dp, 14.dp).background(fill, RoundedCornerShape(4.dp)))
-        }
-        Spacer(Modifier.fillMaxWidth().aspectRatio(.8f).background(fill))
-        Spacer(Modifier.padding(start = 16.dp, top = 60.dp, bottom = 24.dp).size(240.dp, 14.dp).background(fill, RoundedCornerShape(4.dp)))
-    }
-}
-
-/** The shape of a grid with [ratio] tiles. */
-@Composable
-fun Tiles(modifier: Modifier = Modifier, ratio: Float = 1f, rows: Int = 5) = Placeholders(modifier) { fill ->
-    repeat(rows) { Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), Arrangement.spacedBy(2.dp)) { repeat(3) { Spacer(Modifier.weight(1f).aspectRatio(ratio).background(fill)) } } }
-}
-
-/** Rows with a face and two lines, for people, comments and chats. */
-@Composable
-fun Lines(modifier: Modifier = Modifier, count: Int = 8, face: Dp = 44.dp) = Placeholders(modifier) { fill ->
-    repeat(count) { index ->
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.size(face).background(fill, CircleShape))
-            Column(Modifier.padding(start = 12.dp), Arrangement.spacedBy(8.dp)) {
-                Spacer(Modifier.size((110 + index % 3 * 30).dp, 12.dp).background(fill, RoundedCornerShape(4.dp)))
-                Spacer(Modifier.size((200 - index % 2 * 40).dp, 12.dp).background(fill, RoundedCornerShape(4.dp)))
-            }
-        }
-    }
-}
-
-@Composable
-fun Placeholders(modifier: Modifier, content: @Composable ColumnScope.(Color) -> Unit) {
-    var late by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(2_000); late = true }
-    val fill = colors.field
-    Box(modifier.fillMaxWidth()) {
-        Column(Modifier.clearAndSetSemantics { contentDescription = "Loading" }) { content(fill) }
-        if (late) Label("Waiting for Instagram", Modifier.align(Alignment.TopCenter).padding(top = 96.dp).background(colors.card, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.quiet)
-    }
-}
+fun Progress(modifier: Modifier = Modifier, height: Dp = 4.dp, fill: Color = colors.action, groove: Color = colors.fog, part: () -> Float) =
+    Spacer(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(2.dp)).drawBehind { drawRect(groove); drawRect(fill, size = size.copy(width = size.width * part().coerceIn(0f, 1f))) })
 
 /** A number that rolls when the reader changes it, and simply shows otherwise. */
 @Composable
-fun Count(value: Long, color: Color, touched: Boolean, modifier: Modifier = Modifier, size: Int = 13) {
-    val text = if (value > 0) short(value) else ""
-    if (!touched) Label(text, modifier, size, color, lines = 1)
-    else AnimatedContent(text, modifier, transitionSpec = {
-        (slideInVertically(Motion.quick()) { it } + fadeIn(Motion.quick())) togetherWith (slideOutVertically(Motion.quick()) { -it } + fadeOut(Motion.quick()))
-    }, label = "count") { Label(it, size = size, color = color, lines = 1) }
+fun Count(value: Long, color: Color, touched: Boolean, modifier: Modifier = Modifier, size: Float = 13f, weight: FontWeight = FontWeight.Normal) {
+    if (!touched) Label(if (value > 0) short(value) else "", modifier, size, color, weight, 1)
+    else AnimatedContent(value, modifier, transitionSpec = { Motion.roll(targetState > initialState) }, label = "count") { Label(if (it > 0) short(it) else "", size = size, color = color, weight = weight, lines = 1) }
 }

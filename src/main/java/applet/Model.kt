@@ -78,7 +78,7 @@ class Words(val text: String, val spans: List<Span>) {
         styled?.takeIf { styledFor == link }?.let { return it }
         return buildAnnotatedString {
             append(text)
-            for (span in spans) addStyle(if (span.kind == "author") SpanStyle(fontWeight = FontWeight.SemiBold) else SpanStyle(link), span.start, span.end)
+            for (span in spans) addStyle(if (span.kind == "author") SpanStyle(fontWeight = FontWeight.Bold) else SpanStyle(link), span.start, span.end)
         }.also { styled = it; styledFor = link }
     }
 

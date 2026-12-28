@@ -67,7 +67,7 @@ fun TileSheet(app: App, live: Live, chat: String, open: suspend (suspend () -> B
         for (one in Shelfful.entries) {
             val on = one == kind
             Box(Modifier.weight(1f).height(40.dp).clip(CircleShape).background(if (on) colors.action else colors.field).selectable(on, role = Role.Tab) { if (!on) { app.speaker.stop(); words.clearText(); asked = ""; kind = one } }, Alignment.Center) {
-                Label(one.label, size = 14, color = if (on) colors.onAction else colors.strong, weight = FontWeight.SemiBold)
+                Label(one.label, size = 14, color = if (on) colors.onAction else colors.strong, weight = FontWeight.Bold)
             }
         }
     }

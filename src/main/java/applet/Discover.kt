@@ -123,7 +123,7 @@ class DiscoverScreen : Screen {
             item("types") {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), Arrangement.spacedBy(6.dp)) {
                     for ((key, name) in listOf("" to "Top", "person" to "Accounts", "hashtag" to "Tags", "place" to "Places"))
-                        Pill(name, quiet = kind != key) { kind = key }
+                        Chip(name, kind == key) { kind = key }
                 }
             }
             val matches = if (kind.isEmpty()) rows else rows.filter { it.kind == kind }
@@ -200,7 +200,7 @@ class ResultsScreen(private val words: String) : Screen {
                 }
                 Row(Modifier.height(52.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    for (type in ResultKind.entries) Pill(type.label, quiet = kind != type) { kind = type }
+                    for (type in ResultKind.entries) Chip(type.label, kind == type) { kind = type }
                 }
             }
         }

@@ -276,7 +276,7 @@ class CommentsScreen(private val post: Post) : Screen {
                     if (asking[comment.id] == true) item("wait ${comment.id}") { Box(Modifier.padding(start = 64.dp).height(40.dp), Alignment.CenterStart) { Ring(size = 18.dp) } }
                     else if (comment.replies > 0 && (below == null || below.known && below.more && left > 0)) item("more ${comment.id}") {
                         Box(Modifier.padding(start = 56.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { open(live, comment) }.padding(start = 8.dp, top = 4.dp, end = 8.dp), Alignment.TopStart) {
-                            Label(if (below == null) "View $left ${if (left == 1) "reply" else "replies"}" else "View $left more", size = 14, color = colors.action, weight = FontWeight.SemiBold)
+                            Label(if (below == null) "View $left ${if (left == 1) "reply" else "replies"}" else "View $left more", size = 14, color = colors.action, weight = FontWeight.Bold)
                         }
                     }
                 }
@@ -334,7 +334,7 @@ class CommentsScreen(private val post: Post) : Screen {
             Avatar(comment.by.avatar, if (comment.thread.isEmpty()) 36.dp else 28.dp, Modifier.padding(top = 2.dp).clickable(onClickLabel = "Open profile") { app.person(comment.by.handle) })
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Named(comment.by, Modifier.weight(1f, false).clickable { app.person(comment.by.handle) }, 14)
+                    Named(comment.by, Modifier.weight(1f, false).clickable { app.person(comment.by.handle) }, 13.5f)
                     Label("  " + ago(comment.at * 1000) + (if (comment.edited) " · Edited" else "") + (if (comment.by.id == post.author.id) " · Author" else "") + if (comment.pinned) " · Pinned" else "", size = 13, color = colors.quiet, lines = 1)
                 }
                 if (!shown) Label("This comment may offend. Tap to read it.", size = 15, color = colors.quiet)
@@ -343,7 +343,7 @@ class CommentsScreen(private val post: Post) : Screen {
                     if (comment.gif.isNotEmpty()) Picture(comment.gif, 320, Modifier.padding(vertical = 4.dp).size(128.dp), RoundedCornerShape(12.dp), "GIF", fit = true)
                 }
                 Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (notice(live) == null) Label("Reply", Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { reply(comment) }.padding(vertical = 8.dp).padding(end = 16.dp), 13, colors.quiet, FontWeight.SemiBold)
+                    if (notice(live) == null) Label("Reply", Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { reply(comment) }.padding(vertical = 8.dp).padding(end = 16.dp), 13, colors.quiet, FontWeight.Bold)
                     if (comment.foreign && shown) Translate(version, Modifier.padding(end = 16.dp)) { live.actions.translate(post, comment, place) }
                     if (comment.author && comment.by.id != post.author.id) { Icon(Icons.HeartFill, colors.like, size = 12.dp); Label("by ${post.author.handle}", Modifier.padding(start = 4.dp), 13, colors.quiet, lines = 1) }
                 }
@@ -386,15 +386,15 @@ class CommentsScreen(private val post: Post) : Screen {
         Row(Modifier.fillMaxWidth().padding(start = (16 + inset).dp, top = 8.dp, end = 16.dp, bottom = 8.dp)) {
             Avatar(self?.avatar.orEmpty(), if (inset == 0) 36.dp else 28.dp)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Label(self?.handle.orEmpty(), size = 14, color = colors.strong, weight = FontWeight.SemiBold)
+                Label(self?.handle.orEmpty(), size = 14, color = colors.strong, weight = FontWeight.Bold)
                 Label(item.text, Modifier.graphicsLayer { alpha = if (item.state == Outcome.CHANGED) .6f else 1f }, 15)
                 when (item.state) {
                     Outcome.CHANGED -> Label("Sending…", size = 13, color = colors.quiet)
                     Outcome.DONE -> Label("now", size = 13, color = colors.quiet)
                     Outcome.UNSURE -> Label("Not confirmed. Refresh to see if it was sent.", size = 13, color = colors.quiet)
                     Outcome.FAILED -> Row {
-                        if (notice(live) == null) Pill("Send again") { push(live, item) }
-                        Pill("Discard", Modifier.padding(start = 8.dp), quiet = true) { sending -= item }
+                        if (notice(live) == null) Button("Send again", small = true) { push(live, item) }
+                        Button("Discard", Modifier.padding(start = 8.dp), kind = Kind.LINE, small = true) { sending -= item }
                     }
                 }
             }

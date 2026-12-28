@@ -1,22 +1,26 @@
 package applet
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -24,7 +28,7 @@ import kotlinx.coroutines.delay
 
 val BarHeight = 56.dp
 /** The bar with the five tabs, without the system's own bar below it. */
-val DockHeight = 64.dp
+val DockHeight = 60.dp
 
 /** The top bar of Home slides away while the reader moves down, and returns as soon as they move up. */
 @Stable
@@ -43,7 +47,7 @@ class Bars : NestedScrollConnection {
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
         if (shift > 0f && shift < 1f) {
             hidden.snapTo(shift)
-            hidden.animateTo(if (shift > .5f) 1f else 0f, Motion.quick()) { shift = value }
+            hidden.animateTo(if (shift > .5f) 1f else 0f, Motion.settle()) { shift = value }
         }
         return Velocity.Zero
     }
@@ -51,33 +55,45 @@ class Bars : NestedScrollConnection {
     fun show() { shift = 0f }
 }
 
+/** The five tabs. The line above the chosen one glides to the next, and the bar turns dark with a dark page. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier) {
-    val edge = colors.divider
-    Row(modifier.fillMaxWidth().background(colors.page).drawBehind { drawRect(edge, size = size.copy(height = 1f)) }
-        .pointerInput(Unit) { detectTapGestures { } }.navigationBarsPadding().height(DockHeight).selectableGroup()) {
-        for (tab in Tab.entries) {
-            val chosen = app.visits.tab == tab
-            val count = if (tab == Tab.INBOX) self?.messages ?: 0 else 0
-            val dot = tab == Tab.HOME && app.live?.feeds?.waiting == true
-            Column(Modifier.weight(1f).fillMaxHeight().combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Tab,
-                onLongClick = if (tab == Tab.ME) ({ app.accountsMenu() }) else null) { app.choose(tab) }
-                .clearAndSetSemantics {
-                    selected = chosen
-                    role = Role.Tab
-                    contentDescription = tab.label + if (count > 0) ", $count unread" else if (dot) ", new posts" else ""
-                    onClick { app.choose(tab); true }
-                    if (tab == Tab.ME) onLongClick("Switch account") { app.accountsMenu(); true }
-                }, Arrangement.Center, Alignment.CenterHorizontally) {
-                Box(contentAlignment = Alignment.Center) {
-                    val tint = if (chosen) colors.action else colors.quiet
-                    if (tab == Tab.ME && self != null && self.avatar.isNotEmpty()) Avatar(self.avatar, 20.dp, Modifier.border(2.dp, if (chosen) colors.action else colors.page, CircleShape).padding(3.dp))
-                    else Icon(if (chosen) tab.fill else tab.line, tint, size = 26.dp)
-                    if (dot) Spacer(Modifier.offset(12.dp, (-10).dp).size(8.dp).background(colors.mark, CircleShape))
-                    Badge(count, Modifier.offset(13.dp, (-9).dp))
+    val back by animateColorAsState(if (colors.dark) colors.page else colors.card, Motion.tab(), label = "dock")
+    val edge by animateColorAsState(colors.divider, Motion.tab(), label = "edge")
+    val mark by animateColorAsState(colors.action, Motion.tab(), label = "mark")
+    val at by animateFloatAsState(app.visits.tab.ordinal.toFloat(), Motion.glide(), label = "tab")
+    val phone = LocalDensity.current
+    // The words keep their size up to a point, since five of them share the width of the phone.
+    CompositionLocalProvider(LocalDensity provides Density(phone.density, phone.fontScale.coerceAtMost(1.3f))) {
+        Row(modifier.fillMaxWidth().drawBehind {
+            drawRect(back)
+            drawRect(edge, size = Size(size.width, 1.dp.toPx()))
+            val cell = size.width / Tab.entries.size
+            drawRect(mark, Offset(at * cell, 0f), Size(cell, 2.dp.toPx()))
+        }.pointerInput(Unit) { detectTapGestures { } }.navigationBarsPadding().height(DockHeight).selectableGroup()) {
+            for (tab in Tab.entries) {
+                val chosen = app.visits.tab == tab
+                val count = if (tab == Tab.INBOX) self?.messages ?: 0 else 0
+                val dot = tab == Tab.HOME && app.live?.feeds?.waiting == true
+                val source = remember { MutableInteractionSource() }
+                val tint by animateColorAsState(if (chosen) (if (colors.dark) colors.strong else colors.action) else colors.quiet, Motion.tab(), label = "ink")
+                Column(Modifier.weight(1f).fillMaxHeight().combinedClickable(source, null, role = Role.Tab,
+                    onLongClick = if (tab == Tab.ME) ({ app.accountsMenu() }) else null) { app.choose(tab) }
+                    .clearAndSetSemantics {
+                        selected = chosen
+                        role = Role.Tab
+                        contentDescription = tab.label + if (count > 0) ", $count unread" else if (dot) ", new posts" else ""
+                        onClick { app.choose(tab); true }
+                        if (tab == Tab.ME) onLongClick("Switch account") { app.accountsMenu(); true }
+                    }, Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                    Box(Modifier.give(source), Alignment.Center) {
+                        Icon(if (chosen) tab.fill else tab.line, tint, size = 23.dp)
+                        if (dot) Spacer(Modifier.offset(13.dp, (-9).dp).size(8.dp).background(colors.mark, CircleShape))
+                        if (count > 0) Badge(count, Modifier.offset(14.dp, (-8).dp))
+                    }
+                    Label(tab.label, size = 11.5f, color = tint, weight = if (chosen) FontWeight.Bold else FontWeight.Medium, lines = 1, height = 15f)
                 }
-                Label(tab.label, Modifier.padding(top = 3.dp), 12, if (chosen) colors.action else colors.quiet, if (chosen) FontWeight.SemiBold else FontWeight.Medium, 1)
             }
         }
     }
@@ -86,39 +102,58 @@ fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier) {
 /** How many are unread. Nothing for none. */
 @Composable
 fun Badge(count: Int, modifier: Modifier = Modifier) {
-    if (count > 0) Box(modifier.defaultMinSize(18.dp, 18.dp).background(colors.mark, CircleShape).padding(horizontal = 4.dp), Alignment.Center) {
-        Label(if (count > 99) "99+" else count.toString(), size = 11, color = colors.onMark, weight = FontWeight.Bold, lines = 1)
+    if (count > 0) Box(modifier.defaultMinSize(16.dp, 16.dp).background(colors.mark, Control).padding(horizontal = 4.dp), Alignment.Center) {
+        Label(if (count > 99) "99+" else count.toString(), size = 10.5f, color = colors.onMark, weight = FontWeight.Bold, lines = 1, height = 14f)
     }
 }
 
-/** A page's own bar, with Back. */
+/** A page's own bar, with Back, or a cross when it came up from below. [press] makes the title itself lead somewhere. */
 @Composable
-fun TopBar(app: App, title: String, end: @Composable RowScope.() -> Unit = {}) =
-    Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Tap(Icons.Back, "Back") { app.back() }
-        Label(title, Modifier.padding(start = 8.dp).weight(1f).semantics { heading() }, 20, colors.strong, FontWeight.Bold, 1)
+fun TopBar(app: App, title: String, sub: String = "", close: Boolean = false, line: Boolean = true, lead: (@Composable () -> Unit)? = null, press: (() -> Unit)? = null, leave: () -> Unit = { app.back() }, end: @Composable RowScope.() -> Unit = {}) =
+    Row(Modifier.fillMaxWidth().then(if (line) Modifier.line() else Modifier).heightIn(min = BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Tap(if (close) Icons.Close else Icons.Back, if (close) "Close" else "Back", action = leave)
+        Row(Modifier.weight(1f).then(if (press == null) Modifier else Modifier.clip(Control).clickable(role = Role.Button, onClick = press)).padding(start = 4.dp, end = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            lead?.invoke()
+            Column(Modifier.weight(1f)) {
+                Label(title, Modifier.semantics { heading() }, 18, colors.strong, FontWeight.Bold, 1, height = 23f)
+                if (sub.isNotEmpty()) Label(sub, size = 12.5f, color = colors.quiet, lines = 1, height = 16f)
+            }
+        }
         end()
+    }
+
+/** The bar of a tab's first page: a large title and what can be done there. */
+@Composable
+fun BigBar(title: String, end: @Composable RowScope.() -> Unit = {}) =
+    Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label(title, Modifier.weight(1f).semantics { heading() }, 24, colors.strong, FontWeight.Bold, 1, height = 28f, tracking = (-.02).em)
+        end()
+    }
+
+/** A strip under the top bar that says how things are, with at most one next step. */
+@Composable
+fun Banner(text: String, glyph: Glyph = Icons.Info, modifier: Modifier = Modifier, action: String = "", run: () -> Unit = {}) =
+    Row(modifier.fillMaxWidth().background(colors.cream).line().heightIn(min = 46.dp).padding(start = 16.dp, end = if (action.isEmpty()) 16.dp else 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
+        Icon(glyph, colors.note, size = 19.dp)
+        Label(text, Modifier.weight(1f).padding(vertical = 11.dp), 13.5f, colors.soft)
+        if (action.isNotEmpty()) Word(action, 14f, action = run)
     }
 
 @Composable
 fun Avatar(url: String, size: Dp, modifier: Modifier = Modifier) =
-    Picture(url, with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }, modifier.size(size), CircleShape)
+    Picture(url, with(LocalDensity.current) { size.roundToPx() }, modifier.size(size), CircleShape)
 
-/** A face with a ring for a story: gold and warm when new, a thin line once seen. */
+/** A face with a ring for a story: red when new, a thin quiet line once seen. [size] is the ring's own. */
 @Composable
 fun Ringed(url: String, size: Dp, fresh: Boolean, modifier: Modifier = Modifier) {
-    val from = colors.mark
-    val to = colors.action
-    val seen = colors.divider
+    val fill by animateColorAsState(if (fresh) colors.mark else colors.edge, Motion.quick(), label = "ring")
     Box(modifier.size(size).drawBehind {
-        val width = (if (fresh) 2.5f else 1.5f).dp.toPx()
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width)
-        if (fresh) drawCircle(androidx.compose.ui.graphics.Brush.linearGradient(listOf(from, to)), this.size.width / 2 - width / 2, style = stroke)
-        else drawCircle(seen, this.size.width / 2 - width / 2, style = stroke)
-    }, Alignment.Center) { Avatar(url, size - 10.dp) }
+        val width = 2.dp.toPx()
+        drawCircle(fill, this.size.width / 2 - width / 2, style = Stroke(width))
+    }, Alignment.Center) { Avatar(url, size - 8.dp) }
 }
 
-/** The message at the top of the screen, with at most one next step. */
+/** The short message above the tabs, with at most one next step. It can be pushed down and away. */
 @Composable
 fun ToastHost(app: App) {
     var last by remember { mutableStateOf<Toast?>(null) }
@@ -137,18 +172,14 @@ fun ToastHost(app: App) {
         }
     }
     val toast = last ?: return
-    Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp, start = 24.dp, end = 24.dp), Alignment.TopCenter) {
-        Row(Modifier.widthIn(max = 400.dp).graphicsLayer { alpha = shown.value; translationY = (shown.value - 1f) * 40.dp.toPx() }
-            .clip(RoundedCornerShape(12.dp)).background(colors.strong).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite }
+    val lift = if (app.live?.account?.phase == Phase.READY && !app.visits.top.bare) DockHeight + 12.dp else 84.dp
+    Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, bottom = lift), Alignment.BottomCenter) {
+        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 28.dp.toPx() }
+            .clip(Control).background(colors.toast).draggable(rememberDraggableState { if (it > 6f) app.quiet(toast) }, Orientation.Vertical).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite }
             .heightIn(min = 48.dp).padding(start = 16.dp, end = if (toast.action == null) 16.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            toast.glyph?.let { Icon(it, colors.page, Modifier.padding(end = 10.dp), 20.dp) }
-            Label(toast.text, Modifier.weight(1f, false).padding(vertical = 12.dp), 15, colors.page, FontWeight.Medium)
-            toast.action?.let { action ->
-                Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
-                    .clickable(role = Role.Button) { app.quiet(toast); toast.run() }.padding(horizontal = 12.dp), Alignment.Center) {
-                    Label(action, size = 15, color = colors.page, weight = FontWeight.Bold, lines = 1)
-                }
-            }
+            toast.glyph?.let { Icon(it, colors.onToast, Modifier.padding(end = 10.dp), 19.dp) }
+            Label(toast.text, Modifier.weight(1f).padding(vertical = 12.dp), 14.5f, colors.onToast)
+            toast.action?.let { action -> Word(action, 14.5f, color = colors.toastAction) { app.quiet(toast); toast.run() } }
         }
     }
 }

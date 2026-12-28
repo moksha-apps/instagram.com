@@ -16,19 +16,22 @@ import applet.android.R
 import computer.nirvana.moksha.runtime.MokshaSettings
 import kotlin.math.roundToInt
 
-private const val TabTitle = "Home"
+private const val TabTitle = "Instagram"
+/** How high the row of stories is: 4 above, a 68 ring, 4, a line of 17 and 8 below. */
+internal const val TRAY = 101
 private const val Waiting = "Waiting for Instagram"
 
 internal fun needsShell(phase: Phase?, ended: Boolean, overlay: Boolean) =
     ended || overlay || phase != null && phase != Phase.STARTING
 
-// Match the 80 dp story cells, their 4 dp gap and the 12 dp leading inset.
+/** Grey faces and names exactly where the stories of [HomeScreen] will be. */
 internal fun drawStoryPlaces(canvas: Canvas, width: Float, density: Float, color: Int) {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
-    var x = 52f * density
-    while (x < width + 36f * density) {
-        canvas.drawCircle(x, 44f * density, 36f * density, paint)
-        x += 84f * density
+    var x = 50f * density
+    while (x < width + 39f * density) {
+        canvas.drawCircle(x, 38f * density, 30f * density, paint)
+        canvas.drawRoundRect(x - 24f * density, 80f * density, x + 24f * density, 89f * density, 2f * density, 2f * density, paint)
+        x += 78f * density
     }
 }
 
@@ -36,7 +39,7 @@ internal fun drawStoryPlaces(canvas: Canvas, width: Float, density: Float, color
  * A tap that needs a sheet immediately hands the screen to Compose. */
 internal fun firstHome(app: App): FrameLayout = object : FrameLayout(app.context) {
     private val density = resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = app.palette.field.argb() }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = app.palette.fog.argb() }
     private val ink = app.palette.strong.argb()
     private fun px(dp: Int) = (dp * density).roundToInt()
 
@@ -49,12 +52,13 @@ internal fun firstHome(app: App): FrameLayout = object : FrameLayout(app.context
         }
         val title = TextView(context).apply {
             text = TabTitle
-            contentDescription = "Home, loading"
+            contentDescription = "Instagram, loading"
             gravity = Gravity.CENTER_VERTICAL
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(ink)
             textSize = 24f
+            letterSpacing = -.02f
             typeface = if (app.palette === MokshaLight) resources.getFont(R.font.zen_maru_bold) else Typeface.DEFAULT_BOLD
             ViewCompat.setAccessibilityHeading(this, true)
         }
@@ -74,7 +78,7 @@ internal fun firstHome(app: App): FrameLayout = object : FrameLayout(app.context
             visibility = INVISIBLE
         }
         addView(waiting, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = px(268)
+            topMargin = px(252)
         })
         postDelayed({ if (isShown) waiting.visibility = VISIBLE }, 2_000)
     }
@@ -108,12 +112,14 @@ internal fun firstHome(app: App): FrameLayout = object : FrameLayout(app.context
         val densityScale = density
         canvas.withTranslation(0f, paddingTop + 56f * densityScale) {
             drawStoryPlaces(this, width.toFloat(), densityScale, fill.color)
-            translate(0f, 116f * densityScale)
+            translate(0f, TRAY * densityScale)
             scale(densityScale, densityScale)
-            drawCircle(36f, 28f, 20f, fill)
-            drawRoundRect(68f, 21f, 208f, 35f, 4f, 4f, fill)
+            // The head of the first post, as in Bones: a face, two lines, and the square of the picture.
+            drawCircle(35f, 29f, 19f, fill)
+            drawRoundRect(66f, 14.5f, 206f, 26.5f, 2f, 2f, fill)
+            drawRoundRect(66f, 33.5f, 156f, 43.5f, 2f, 2f, fill)
             val side = width / densityScale
-            drawRect(0f, 56f, side, 56f + side / .8f, fill)
+            drawRect(0f, 58f, side, 58f + side, fill)
         }
     }
 }

@@ -7,15 +7,12 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -57,19 +54,19 @@ class Panel : NestedScrollConnection {
         return (to - shift).also { shift = to }
     }
 
-    fun full() = go(0f)
+    fun full() = go(0f, 0f)
 
-    private fun go(to: Float) {
+    private fun go(to: Float, speed: Float) {
         motion?.cancel()
-        motion = scope?.launch { animate(shift, to, animationSpec = Motion.rise()) { now, _ -> shift = now } }
+        motion = scope?.launch { animate(shift, to, speed, Motion.settle()) { now, _ -> shift = now.coerceAtLeast(0f) } }
     }
 
     /** The finger let go with this [speed], down being more than 0. */
     fun settle(speed: Float) {
         when {
             shift > rest && (speed > 700f || shift > rest * 1.5f) -> leave()
-            speed < -700f || shift < rest * .5f && speed < 700f -> go(0f)
-            else -> go(rest)
+            speed < -700f || shift < rest * .5f && speed < 700f -> go(0f, speed)
+            else -> go(rest, speed)
         }
     }
 
@@ -100,16 +97,16 @@ fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composab
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
         SideEffect { panel.size(height) }
-        Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .5f * cover() * (1f - ((panel.shift - panel.rest) / (height - panel.rest)).coerceIn(0f, 1f))) }
+        Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Scrim, alpha = cover() * (1f - ((panel.shift - panel.rest) / (height - panel.rest)).coerceIn(0f, 1f))) }
             .pointerInput(Unit) { detectTapGestures { app.back() } }.semantics { onClick("Close") { app.back(); true } })
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 8.dp).graphicsLayer { translationY = panel.shift + (1f - cover()) * (size.height - panel.shift) }
-            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(colors.page).pointerInput(Unit) { detectTapGestures { } }.nestedScroll(panel).semantics { paneTitle = title }) {
-            Box(Modifier.fillMaxWidth().draggable(rememberDraggableState { panel.move(it) }, Orientation.Vertical, onDragStopped = { panel.settle(it) }).padding(bottom = 4.dp)) {
-                Spacer(Modifier.align(Alignment.TopCenter).padding(top = 8.dp).size(36.dp, 4.dp).background(colors.divider, CircleShape))
-                SheetTitle(title, Modifier.padding(top = 16.dp))
+            .clip(SheetShape).background(colors.card).pointerInput(Unit) { detectTapGestures { } }.nestedScroll(panel).semantics { paneTitle = title }) {
+            Column(Modifier.fillMaxWidth().draggable(rememberDraggableState { panel.move(it) }, Orientation.Vertical, onDragStopped = { panel.settle(it) })) {
+                Grip()
+                SheetTitle(title)
             }
             content()
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { translationY = maxOf((panel.shift - panel.rest).coerceAtLeast(0f), (1f - cover()) * height) }.background(colors.page).navigationBarsPadding().imePadding()) { foot() }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { translationY = maxOf((panel.shift - panel.rest).coerceAtLeast(0f), (1f - cover()) * height) }.background(colors.card).navigationBarsPadding().imePadding()) { foot() }
     }
 }

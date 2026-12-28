@@ -99,7 +99,7 @@ class PlannedScreen : Screen {
                             Row(Modifier.animateItem().fillMaxWidth().clickable(role = Role.Button) { app.show { PlanSheet(app, live, plan) } }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Picture(plan.cover, 200, Modifier.size(56.dp, 70.dp), RoundedCornerShape(6.dp))
                                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                                    Label(if (plan.at * 1000 > System.currentTimeMillis()) app.moment(plan.at) else "On its way now", size = 16, color = colors.strong, weight = FontWeight.SemiBold, lines = 1)
+                                    Label(if (plan.at * 1000 > System.currentTimeMillis()) app.moment(plan.at) else "On its way now", size = 16, color = colors.strong, weight = FontWeight.Bold, lines = 1)
                                     Label(plan.caption.ifEmpty { "No caption" }, Modifier.padding(top = 2.dp), 14, colors.quiet, lines = 2)
                                 }
                                 if (plan.film || plan.count > 1) Icon(if (plan.film) Icons.Reels else Icons.Album, colors.quiet, size = 20.dp, label = if (plan.film) "Reel" else "${plan.count} pictures")
@@ -184,13 +184,13 @@ class WhenScreen(private val app: App, start: Long?, private val none: String? =
     @Composable
     override fun Draw(app: App, live: Live) {
         val good = at >= soonest()
-        Page(app, "Share later", { Pill("Done", Modifier.padding(end = 8.dp), enabled = good) { choose(at); app.back() } }) {
+        Page(app, "Share later", { Button("Done", Modifier.padding(end = 8.dp), enabled = good, small = true) { choose(at); app.back() } }) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Label(app.moment(at), Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, 22, colors.strong, FontWeight.Bold)
                 Label(if (good) "Instagram shares it by itself then." else "Choose a time at least 20 minutes from now.", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), 14, if (good) colors.quiet else colors.danger)
                 Days()
                 Clock()
-                if (none != null) Pill(none, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp), quiet = true) { choose(null); app.back() }
+                if (none != null) Button(none, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp), kind = Kind.LINE, small = true) { choose(null); app.back() }
             }
         }
     }
@@ -216,7 +216,7 @@ class WhenScreen(private val app: App, start: Long?, private val none: String? =
                             .clearAndSetSemantics { contentDescription = date("EEEEdMMMM", date.atStartOfDay(zone).toEpochSecond() * 1000); selected = on; role = Role.RadioButton; if (open) onClick { day = date; true } else disabled() },
                             Arrangement.Center, Alignment.CenterHorizontally) {
                             val ink = if (on) colors.onAction else if (!open) colors.divider else if (date == today) colors.action else colors.strong
-                            if (date.dayOfMonth == 1 || date == today) Label(if (date == today) "Today" else date.month.getDisplayName(TextStyle.SHORT, locale), size = 10, color = ink, weight = FontWeight.SemiBold, lines = 1)
+                            if (date.dayOfMonth == 1 || date == today) Label(if (date == today) "Today" else date.month.getDisplayName(TextStyle.SHORT, locale), size = 10, color = ink, weight = FontWeight.Bold, lines = 1)
                             Label("${date.dayOfMonth}", size = 16, color = ink, weight = if (on || date == today) FontWeight.Bold else FontWeight.Normal)
                         }
                     }
@@ -261,7 +261,7 @@ class WhenScreen(private val app: App, start: Long?, private val none: String? =
                     alpha = (1f - away * .32f).coerceAtLeast(.15f)
                     val scale = (1f - away * .08f).coerceAtLeast(.8f)
                     scaleX = scale; scaleY = scale
-                }, Alignment.Center) { Label(text(index), size = 22, color = colors.strong, weight = FontWeight.SemiBold, lines = 1) }
+                }, Alignment.Center) { Label(text(index), size = 22, color = colors.strong, weight = FontWeight.Bold, lines = 1) }
             }
         }
     }

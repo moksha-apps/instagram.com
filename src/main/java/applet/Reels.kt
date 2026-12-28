@@ -113,7 +113,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films[it].id },
                     flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], from, width, speed, linked[films[page].id]) { pager.settledPage == page } }
                 if (friends && films.isNotEmpty() && pager.settledPage == films.lastIndex && listing.more) {
-                    Pill(if (listing.loading) "Loading…" else "Load more", Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = BarHeight + 10.dp), enabled = !listing.loading) {
+                    Button(if (listing.loading) "Loading…" else "Load more", Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = BarHeight + 10.dp), enabled = !listing.loading, small = true) {
                         live.actions.more(listing, from)
                     }
                 }
@@ -197,7 +197,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
         }
         if (active && slot?.waiting == true && !playback.paused) Night { Late { Ring(Modifier.align(Alignment.Center), 36.dp) } }
         if (active && playback.paused || !active && !app.autoplay) Icon(Icons.Play, Color.White, Modifier.align(Alignment.Center).background(Color.Black.copy(.5f), CircleShape).padding(20.dp), 36.dp)
-        if (active && slot?.failed == true) Pill("Try again", Modifier.align(Alignment.Center)) { toggle() }
+        if (active && slot?.failed == true) Button("Try again", Modifier.align(Alignment.Center), small = true) { toggle() }
         Night {
             // The shade is as high as what stands on it, so words and buttons stay readable on any picture.
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(if (low) Brush.verticalGradient(.45f to Color.Transparent, 1f to Color.Black.copy(.72f))
@@ -205,7 +205,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
                 Column(Modifier.weight(1f).padding(start = 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Avatar(post.author.avatar, 36.dp, Modifier.clickable(onClickLabel = "Open profile") { app.person(post.author.handle) })
-                        Named(post.author, Modifier.padding(horizontal = 10.dp).weight(1f, false).clickable { app.person(post.author.handle) }, 16)
+                        Named(post.author, Modifier.padding(horizontal = 10.dp).weight(1f, false).clickable { app.person(post.author.handle) }, 15.5f)
                         val bond = remember(post.author.id, live) { live.feeds.bond(post.author) }
                         // Following says nothing new here, so the button is there only while it can be used.
                         var asked by remember(post.id) { mutableStateOf(false) }
@@ -253,7 +253,7 @@ private fun Side(glyph: Glyph, name: String, count: String, tint: Color = Color.
     Column(Modifier.width(56.dp).heightIn(min = if (LocalConfiguration.current.screenHeightDp < 480) 42.dp else 52.dp).combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onLongClickLabel = held?.let { COLLECT }, onLongClick = held, onClick = action)
         .semantics(mergeDescendants = true) { contentDescription = if (count.isEmpty()) name else "$name, $count" }, Arrangement.Center, Alignment.CenterHorizontally) {
         Icon(glyph, tint, size = 28.dp)
-        if (count.isNotEmpty()) Label(count, Modifier.padding(top = 3.dp).clearAndSetSemantics { }, 12, Color.White, FontWeight.SemiBold, 1, TextAlign.Center)
+        if (count.isNotEmpty()) Label(count, Modifier.padding(top = 3.dp).clearAndSetSemantics { }, 12, Color.White, FontWeight.Bold, 1, TextAlign.Center)
     }
 
 /** How far the film is. A drag along it looks for another moment. */

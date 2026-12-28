@@ -200,7 +200,7 @@ class EditScreen(private val app: App, val draft: Draft) : Screen {
             } finally { item.still = null }
         }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            TopBar(app, if (draft.make == Make.STORY) "Your story" else if (draft.reel) "New reel" else "New post") { Pill("Next", Modifier.padding(end = 8.dp)) { next() } }
+            TopBar(app, if (draft.make == Make.STORY) "Your story" else if (draft.reel) "New reel" else "New post") { Button("Next", Modifier.padding(end = 8.dp), small = true) { next() } }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Alignment.Center) {
                 val ratio = draft.ratio
                 val wide = minOf(maxWidth, maxHeight * ratio)
@@ -411,8 +411,8 @@ private fun StorySheet(app: App, draft: Draft) {
     SheetTitle("Share to your story")
     Label("People can see it for a day. A recovery copy stays on this phone until Instagram confirms your upload.", Modifier.padding(horizontal = 16.dp), 15, colors.quiet)
     Toggle("Label as made with AI", "", draft.ai) { draft.ai = it }
-    Pill("Share", Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(), height = 48.dp, wide = true) {
-        if (!app.fronted || app.outbox.current != null || (app.visits.top as? EditScreen)?.draft !== draft) return@Pill
+    Button("Share", Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(), wide = true) {
+        if (!app.fronted || app.outbox.current != null || (app.visits.top as? EditScreen)?.draft !== draft) return@Button
         app.hide()
         app.outbox.begin(live, draft).share()
         app.visits.pop()
@@ -461,32 +461,6 @@ private fun Frames(context: android.content.Context, item: Item) {
         }
     }
 }
-
-@Composable
-fun Chip(text: String, on: Boolean, action: () -> Unit) =
-    Box(Modifier.heightIn(min = 48.dp).selectable(on, remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, role = Role.RadioButton, onClick = action), Alignment.Center) {
-        Box(Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(12.dp)).background(if (on) colors.action else colors.field).padding(horizontal = 14.dp, vertical = 6.dp), Alignment.Center) {
-            Label(text, size = 14, color = if (on) colors.onAction else colors.strong, weight = FontWeight.Medium, lines = 1)
-        }
-    }
-
-/** Something that is on or off. */
-@Composable
-fun Toggle(label: String, detail: String, on: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) =
-    Row(Modifier.fillMaxWidth().semantics(true) { }.clickable(enabled = enabled, role = Role.Switch) { change(!on) }.semantics { toggleableState = androidx.compose.ui.state.ToggleableState(on) }
-        .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            Label(label, size = 16, color = if (enabled) colors.text else colors.quiet)
-            if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, height = 18f)
-        }
-        val part by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, Motion.quick(), label = "toggle")
-        val off = colors.divider; val fill = colors.action; val dot = colors.onAction
-        Spacer(Modifier.size(46.dp, 28.dp).drawBehind {
-            val round = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
-            drawRoundRect(androidx.compose.ui.graphics.lerp(off, fill, part), cornerRadius = round)
-            drawCircle(dot, size.height / 2 - 3.dp.toPx(), androidx.compose.ui.geometry.Offset(size.height / 2 + part * (size.width - size.height), size.height / 2))
-        })
-    }
 
 private fun Modifier.adjustable(name: String, value: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) = semantics {
     contentDescription = name

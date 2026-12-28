@@ -18,13 +18,12 @@ import applet.android.R
 class Fonts(val body: FontFamily, val mono: FontFamily)
 
 /**
- * Zen Maru Gothic, a rounded humanist sans, for the Moksha theme. The upstream family has no 600, so a
- * SemiBold request draws the 700 file rather than letting the system fake one, which would double the weight.
+ * Zen Maru Gothic, a rounded humanist sans, for the Moksha theme. The upstream family has no 600, so
+ * emphasis is always 700 and nothing asks for a weight in between.
  */
 private val ZenMaru = FontFamily(
     Font(R.font.zen_maru_regular, FontWeight.Normal),
     Font(R.font.zen_maru_medium, FontWeight.Medium),
-    Font(R.font.zen_maru_bold, FontWeight.SemiBold),
     Font(R.font.zen_maru_bold, FontWeight.Bold),
 )
 

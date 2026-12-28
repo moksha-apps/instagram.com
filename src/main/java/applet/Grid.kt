@@ -220,6 +220,6 @@ fun Stated(live: Live, listing: Listing, place: Place, modifier: Modifier, empty
         listing.rows.isNotEmpty() -> rows()
         listing.problem.isNotEmpty() || late.value -> Blank("This didn’t load", problem(listing), modifier, "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(place) } }
         !listing.known -> Box(modifier) { bones() }
-        else -> Blank(empty.first, empty.second, modifier, act, run)
+        else -> Blank(empty.first, empty.second, modifier, act, run = run)
     }
 }

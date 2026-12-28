@@ -6,6 +6,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.FrameLayout
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
@@ -61,7 +62,10 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(screen)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (!app.back()) finish() }
+            override fun handleOnBackStarted(backEvent: BackEventCompat) = app.peek(0f, backEvent.swipeEdge == BackEventCompat.EDGE_LEFT)
+            override fun handleOnBackProgressed(backEvent: BackEventCompat) = app.peek(backEvent.progress, backEvent.swipeEdge == BackEventCompat.EDGE_LEFT)
+            override fun handleOnBackCancelled() = app.unpeek(false)
+            override fun handleOnBackPressed() { if (!app.back()) finish(); app.unpeek(true) }
         })
         // A session that ends takes this view out of the window, so the screen that offers to start again needs it back.
         fun ended() {

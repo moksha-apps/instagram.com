@@ -61,14 +61,14 @@ fun Actions.follow(who: Author, on: Boolean, undoable: Boolean = true) {
 
 /** Follow, Following or Requested. Nothing for the reader's own name. */
 @Composable
-fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifier, wide: Boolean = false) {
+fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifier, wide: Boolean = false, plain: Boolean = false) {
     if (who.id == live.account.self?.id) return
     val bond = remember(who.id, live) { live.feeds.bond(who) }
     // Instagram says who is followed a moment after the list itself.
     val late by produceState(false, who.id) { delay(4_000); value = true }
-    if (!bond.known && !late) return Pill("", modifier.width(96.dp), quiet = false, fill = colors.field, enabled = false, wide = true) {}
+    if (!bond.known && !late) return Box(modifier.height(44.dp), Alignment.Center) { Spacer(Modifier.size(88.dp, 36.dp).background(colors.fog, Control)) }
     val held = bond.following || bond.requested
-    Pill(if (bond.blocking) "Unblock" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, quiet = held || bond.blocking, wide = wide) {
+    Button(if (bond.blocking) "Unblock" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, if (held || bond.blocking || plain) Kind.LINE else Kind.WINE, small = true, wide = wide) {
         if (bond.blocking) app.unblock(live, who) else if (held) app.show { FollowSheet(app, live, who, bond) } else live.actions.follow(who, true)
     }
 }
@@ -83,21 +83,18 @@ internal fun FollowSheet(app: App, live: Live, who: Author, bond: Bond) {
         }
     }
     if (bond.following) Ties(live, who, bond)
-    SheetRow(if (bond.requested) "Cancel request" else "Unfollow", Icons.Close, colors.danger) {
-        if (who.locked && bond.following) app.ask("Unfollow ${who.handle}?", "This account is private. To follow again, you have to ask again.", "Unfollow") { live.actions.follow(who, false) }
-        else { app.hide(); live.actions.follow(who, false) }
-    }
+    SheetRow(if (bond.requested) "Cancel request" else "Unfollow", Icons.PersonOff, colors.danger) { app.unfollow(live, who, bond) }
 }
 
 /** Someone in a list, with why they are there. */
 @Composable
 fun PersonRow(app: App, live: Live, who: Author, note: String = who.note, end: @Composable RowScope.() -> Unit = { FollowButton(app, live, who) }) =
-    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open profile") { app.person(who.handle) }.heightIn(min = 68.dp).padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(who.avatar, 48.dp)
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Named(who, size = 16)
-            if (who.name.isNotEmpty()) Label(who.name, size = 14, color = colors.quiet, lines = 1, height = 19f)
-            if (note.isNotEmpty() && note != who.name) Label(note, size = 13, color = colors.quiet, lines = 1, height = 18f)
+    Row(Modifier.fillMaxWidth().line().clickable(onClickLabel = "Open profile") { app.person(who.handle) }.heightIn(min = 66.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Avatar(who.avatar, 46.dp)
+        Column(Modifier.weight(1f).padding(vertical = 9.dp)) {
+            Named(who)
+            val under = listOf(who.name, note).filter(String::isNotEmpty).distinct().joinToString(" · ")
+            if (under.isNotEmpty()) Label(under, size = 13.5f, color = colors.quiet, lines = 1, height = 19f)
         }
         end()
     }
@@ -105,10 +102,10 @@ fun PersonRow(app: App, live: Live, who: Author, note: String = who.note, end: @
 /** Someone in a row of cards. */
 @Composable
 fun PersonCard(app: App, live: Live, who: Author) =
-    Column(Modifier.width(156.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, colors.divider, RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open profile") { app.person(who.handle) }.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Avatar(who.avatar, 84.dp)
-        Named(who, Modifier.padding(top = 10.dp), 15)
-        Label(who.note.ifEmpty { who.name }, Modifier.padding(top = 2.dp).height(36.dp), 13, colors.quiet, lines = 2, align = TextAlign.Center, height = 18f)
+    Column(Modifier.width(150.dp).clip(Control).border(1.dp, colors.edge, Control).clickable(onClickLabel = "Open profile") { app.person(who.handle) }.padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Avatar(who.avatar, 64.dp)
+        Named(who, Modifier.padding(top = 9.dp), 14.5f)
+        Label(who.note.ifEmpty { who.name }, Modifier.padding(top = 1.dp, bottom = 4.dp).height(36.dp), 12.5f, colors.quiet, lines = 2, align = TextAlign.Center, height = 17f)
         FollowButton(app, live, who, Modifier.fillMaxWidth(), true)
     }
 

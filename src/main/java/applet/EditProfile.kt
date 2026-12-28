@@ -178,7 +178,7 @@ class EditProfileScreen(private val app: App) : Screen {
         val size = words.length
         Page(app, "Edit profile", {
             if (saving) Ring(Modifier.padding(end = 24.dp), 22.dp)
-            else Pill("Save", Modifier.padding(end = 8.dp), enabled = changed && !photo && size <= BIO && (gender != CUSTOM || own.isNotEmpty())) { save(live) }
+            else Button("Save", Modifier.padding(end = 8.dp), enabled = changed && !photo && size <= BIO && (gender != CUSTOM || own.isNotEmpty()), small = true) { save(live) }
         }) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -190,11 +190,11 @@ class EditProfileScreen(private val app: App) : Screen {
                         Label(self?.name?.ifEmpty { self.handle }.orEmpty(), size = 17, color = colors.strong, weight = FontWeight.Bold, lines = 1)
                         Label(self?.handle.orEmpty(), size = 15, color = colors.quiet, lines = 1)
                     }
-                    Pill("Change photo", quiet = true, enabled = !photo) { app.show { PhotoSheet(live) } }
+                    Button("Change photo", kind = Kind.LINE, enabled = !photo, small = true) { app.show { PhotoSheet(live) } }
                 }
                 if (problem.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label(problem, Modifier.weight(1f), 15, colors.danger)
-                    Pill("Try again", quiet = true, enabled = !saving) { save(live) }
+                    Button("Try again", kind = Kind.LINE, enabled = !saving, small = true) { save(live) }
                 }
                 val form = form
                 if (form == null) {
@@ -241,7 +241,7 @@ private class CropScreen(private val item: Item, private val use: () -> Unit) : 
     override val bare = true
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Profile photo", { Pill("Use", Modifier.padding(end = 8.dp)) { app.visits.pop(); use() } }) {
+    override fun Draw(app: App, live: Live) = Page(app, "Profile photo", { Button("Use", Modifier.padding(end = 8.dp), small = true) { app.visits.pop(); use() } }) {
         LaunchedEffect(item) {
             if (item.still == null) item.still = withContext(Dispatchers.IO) { try { photo(app.context.contentResolver, item.uri, 1_440).first } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null } }
         }

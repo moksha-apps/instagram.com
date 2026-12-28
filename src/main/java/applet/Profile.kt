@@ -137,7 +137,7 @@ class ProfileScreen(private val given: String = "") : Screen {
         val blocked = bond?.blocking == true
         val open = !missing && !shut && !blocked
         val link = remember { FoldScroll(fold) }
-        val pull = remember(live) { Pull(scope) { place?.let { live.actions.refresh(live.feeds.follow(it.list), it) } } }
+        val pull = rememberPull(live) { place?.let { live.actions.refresh(live.feeds.follow(it.list), it) } }
         // A list can only be further down while the header is closed.
         LaunchedEffect(open) {
             snapshotFlow { fold.shift < fold.range }.collect { opened -> for (part in parts) if (opened && !(open && part == parts[pager.currentPage])) lists.getValue(part).requestScrollToItem(0) }
@@ -249,7 +249,7 @@ class ProfileScreen(private val given: String = "") : Screen {
             }
             val title = who?.name.orEmpty()
             Row(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (title.isNotEmpty()) Label(title, Modifier.weight(1f, false), 17, colors.strong, FontWeight.SemiBold, height = 23f)
+                if (title.isNotEmpty()) Label(title, Modifier.weight(1f, false), 17, colors.strong, FontWeight.Bold, height = 23f)
                 if (!profile?.pronouns.isNullOrEmpty()) Label(profile?.pronouns.orEmpty(), Modifier.padding(start = 8.dp), 13, colors.quiet)
             }
             if (profile == null) Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
@@ -271,17 +271,17 @@ class ProfileScreen(private val given: String = "") : Screen {
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 if (own) {
-                    Pill("Edit profile", Modifier.weight(1f), quiet = true, wide = true) { app.editProfile() }
-                    Pill("Share profile", Modifier.weight(1f), quiet = true, wide = true) { app.send(place(Part.POSTS)) }
+                    Button("Edit profile", Modifier.weight(1f), kind = Kind.LINE, wide = true, small = true) { app.editProfile() }
+                    Button("Share profile", Modifier.weight(1f), kind = Kind.LINE, wide = true, small = true) { app.send(place(Part.POSTS)) }
                 } else if (who != null && profile != null) {
                     FollowButton(app, live, who, Modifier.weight(1f), true)
-                    if (!live.feeds.bond(who).blocking) Pill("Message", Modifier.weight(1f), quiet = true, wide = true) { app.message(who) }
+                    if (!live.feeds.bond(who).blocking) Button("Message", Modifier.weight(1f), kind = Kind.LINE, wide = true, small = true) { app.message(who) }
                     if (similar.rows.isNotEmpty()) Tap(if (alike) Icons.PersonFill else Icons.PersonAdd, if (alike) "Hide similar accounts" else "Show similar accounts") { alike = !alike }
                 } else Spacer(Modifier.height(48.dp))
             }
             Column(Modifier.animateContentSize(Motion.quick())) {
                 if (alike) {
-                    Label("Similar accounts", Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() }, 15, colors.strong, FontWeight.SemiBold)
+                    Label("Similar accounts", Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() }, 15, colors.strong, FontWeight.Bold)
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(similar.rows, { it.key }) { row -> row.person?.let { PersonCard(app, live, it) } } }
                 }
             }

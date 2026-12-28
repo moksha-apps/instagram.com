@@ -70,7 +70,7 @@ class InboxScreen : Screen {
                     if (term.isEmpty()) item("notes") { Notes(app, live, notes.rows) }
                     item("title") { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Label("Messages", Modifier.weight(1f).semantics { heading() }, 17, colors.strong, FontWeight.Bold)
-                        Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { app.asks() }.padding(horizontal = 8.dp), Alignment.Center) { Label("Requests", size = 15, color = colors.action, weight = FontWeight.SemiBold) }
+                        Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { app.asks() }.padding(horizontal = 8.dp), Alignment.Center) { Label("Requests", size = 15, color = colors.action, weight = FontWeight.Bold) }
                     } }
                     items(talks, { it.key }, { "chat" }) { TalkRow(app, it, Modifier.animateItem(), doing = live.actions.talks[it.key]) { app.show { Options(app, live, it) } } }
                     when {
@@ -90,7 +90,7 @@ class InboxScreen : Screen {
             }
             Row(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding().height(BarHeight).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label("Inbox", Modifier.weight(1f).semantics { heading() }, 24, colors.strong, FontWeight.Bold, 1, height = 30f)
-                Pill(if (unreadOnly) "Show all" else "Unread", quiet = !unreadOnly) { unreadOnly = !unreadOnly }
+                Button(if (unreadOnly) "Show all" else "Unread", kind = if (!unreadOnly) Kind.LINE else Kind.WINE, small = true) { unreadOnly = !unreadOnly }
                 Tap(Icons.Edit, "New message") { app.newChat() }
             }
         }
@@ -138,7 +138,7 @@ private fun TalkRow(app: App, talk: Talk, modifier: Modifier = Modifier, ask: Bo
                 if (talk.pinned) Icon(Icons.Pin, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Pinned")
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Label((doing?.doing ?: preview).ifEmpty { "Say hello" }.replace('\n', ' '), Modifier.weight(1f, false), 14, if (fresh) colors.strong else colors.quiet, if (fresh) FontWeight.SemiBold else FontWeight.Normal, 1, height = 20f)
+                Label((doing?.doing ?: preview).ifEmpty { "Say hello" }.replace('\n', ' '), Modifier.weight(1f, false), 14, if (fresh) colors.strong else colors.quiet, if (fresh) FontWeight.Bold else FontWeight.Normal, 1, height = 20f)
                 if (talk.at > 0) Label(" · " + ago(talk.at), size = 14, color = colors.quiet, lines = 1, height = 20f)
             }
         }
@@ -285,7 +285,7 @@ class NewChatScreen(private val to: Author?) : Screen {
                 items(rows, { it.key }) { row -> row.person?.let { who ->
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(app, live, row, false) }.heightIn(min = 68.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(who.avatar, 48.dp)
-                        Column(Modifier.padding(start = 12.dp)) { Named(who, size = 16); if (who.name.isNotEmpty()) Label(who.name, size = 14, color = colors.quiet, lines = 1) }
+                        Column(Modifier.padding(start = 12.dp)) { Named(who, size = 16f); if (who.name.isNotEmpty()) Label(who.name, size = 14, color = colors.quiet, lines = 1) }
                     }
                 } }
                 if (rows.isEmpty() && known.isEmpty()) item("blank") { when {

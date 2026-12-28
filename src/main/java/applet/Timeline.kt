@@ -7,12 +7,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -96,13 +93,7 @@ fun LazyListScope.posts(app: App, live: Live, rows: List<Entry>, place: Place) {
         row.post?.let { !it.suggested && catchesUp(it.at / 1000, now) } == true
     }?.key else null
     items(rows, { it.key }, { it.post?.let { post -> if (post.shots.size > 1) "album" else if (post.film) "film" else "photo" } ?: it.kind }) { row ->
-        if (row.key == cutoff) {
-            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Check, colors.action)
-                Label("You’re caught up", Modifier.semantics { heading() }, 18, colors.strong, FontWeight.Bold)
-                Label("Older posts from more than three days ago", size = 14, color = colors.quiet)
-            }
-        }
+        if (row.key == cutoff) CaughtUp(row.key != rows.first().key)
         when (row.kind) {
             "post", "ad" -> row.post?.let { if (live.feeds.mark(it).out == null) PostRow(app, live, it, place) else Unwanted(live, it, place) }
             "people" -> Suggested(app, live, row)
@@ -110,18 +101,21 @@ fun LazyListScope.posts(app: App, live: Live, rows: List<Entry>, place: Place) {
     }
 }
 
+/** Stands between the new posts and those the reader has most likely seen. */
+@Composable
+private fun CaughtUp(new: Boolean) = Column(Modifier.fillMaxWidth().line()) {
+    if (new) Scenery(false, modifier = Modifier.padding(start = 16.dp, top = 20.dp))
+    Label("You’re caught up", Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp).semantics { heading() }, 21, colors.strong, FontWeight.Bold)
+    Label("That’s every new post from the last 3 days. Older ones follow.", Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 20.dp), 15, colors.soft)
+}
+
 /** People Instagram suggests between two posts. */
 @Composable
-private fun Suggested(app: App, live: Live, row: Entry) = Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(colors.card).padding(vertical = 12.dp)) {
+private fun Suggested(app: App, live: Live, row: Entry) = Column(Modifier.fillMaxWidth().line().padding(bottom = 16.dp)) {
     val people = remember(row) { row.data.optJSONArray("people").items(Read::author) }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Label("Suggested for you", Modifier.weight(1f).semantics { heading() }, 17, colors.strong, FontWeight.SemiBold)
-        Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { app.suggestions() }.padding(horizontal = 12.dp), Alignment.Center) { Label("See all", size = 14, color = colors.action, weight = FontWeight.SemiBold) }
-    }
+    Heading("Suggested for you", action = "See all") { app.suggestions() }
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(people, { it.id }) { who ->
-            PersonCard(app, live, who)
-        }
+        items(people, { it.id }) { who -> PersonCard(app, live, who) }
     }
 }
 
@@ -133,11 +127,11 @@ fun Foot(live: Live, listing: Listing, place: Place, done: String = "") = Box(Mo
     when {
         listing.problem.isNotEmpty() -> Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Label(if (listing.problem == "limit") "Instagram is limiting how much you can read for now" else "The rest didn’t load", size = 15, color = colors.quiet, align = TextAlign.Center)
-            Pill("Retry", quiet = true) { live.actions.more(listing, place) }
+            Button(AGAIN, Modifier.padding(top = 8.dp), Kind.LINE, small = true) { live.actions.more(listing, place) }
         }
         listing.more -> Ring()
         done.isNotEmpty() -> Label(done, size = 14, color = colors.quiet)
-        else -> Spacer(Modifier.size(5.dp).background(colors.divider, CircleShape))
+        else -> Spacer(Modifier.size(24.dp, 2.dp).background(colors.divider))
     }
 }
 
@@ -146,7 +140,8 @@ fun Foot(live: Live, listing: Listing, place: Place, done: String = "") = Box(Mo
 fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) {
     val find by rememberUpdatedState(post)
     val front by rememberUpdatedState(LocalFront.current && app.fronted)
-    val head = with(LocalDensity.current) { 56.dp.roundToPx() }
+    val head = with(LocalDensity.current) { HeadHeight.roundToPx() }
+    val reason = with(LocalDensity.current) { ContextHeight.roundToPx() }
     LaunchedEffect(scroll, live) {
         snapshotFlow<Any?> {
             if (!front) return@snapshotFlow Unit
@@ -156,7 +151,7 @@ fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) 
             val seen = layout.visibleItemsInfo.mapNotNull { item ->
                 val found = find(item.key) ?: return@mapNotNull null
                 val shot = found.shots.getOrNull(live.feeds.mark(found).slide)?.takeIf { it.video.isNotEmpty() } ?: return@mapNotNull null
-                val start = item.offset + head
+                val start = item.offset + head + if (found.suggested) reason else 0
                 val height = (layout.viewportSize.width / found.frame).toInt().coerceAtLeast(1)
                 Triple(shot, (minOf(bottom, start + height) - maxOf(top, start)).coerceAtLeast(0).toFloat() / minOf(height, bottom - top), scroll.isScrollInProgress)
             }

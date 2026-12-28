@@ -89,14 +89,14 @@ class LocationScreen(private val id: String, private val name: String, private v
         val at = said("at")
         val handle = said("handle")
         if (at.isNotEmpty()) Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
-            Pill("Open in maps", Modifier.weight(1f), quiet = true, height = 40.dp, wide = true) { app.link("https://www.google.com/maps/search/?api=1&query=$at") }
-            if (Site.isName(handle)) Pill("Profile", Modifier.weight(1f), quiet = true, height = 40.dp, wide = true) { app.person(handle) }
+            Button("Open in maps", Modifier.weight(1f), kind = Kind.LINE, wide = true) { app.link("https://www.google.com/maps/search/?api=1&query=$at") }
+            if (Site.isName(handle)) Button("Profile", Modifier.weight(1f), kind = Kind.LINE, wide = true) { app.person(handle) }
         }
         Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
             for (one in Around.entries) {
                 val on = one == part
                 Box(Modifier.weight(1f).height(40.dp).clip(CircleShape).background(if (on) colors.action else colors.field).selectable(on, role = Role.Tab) { part = one }, Alignment.Center) {
-                    Label(one.label, size = 14, color = if (on) colors.onAction else colors.strong, weight = FontWeight.SemiBold)
+                    Label(one.label, size = 14, color = if (on) colors.onAction else colors.strong, weight = FontWeight.Bold)
                 }
             }
         }
@@ -105,7 +105,7 @@ class LocationScreen(private val id: String, private val name: String, private v
     /** A place close by, with the newest pictures from there. */
     @Composable
     private fun Near(app: App, spot: JSONObject) = Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open location", role = Role.Button) { app.location(spot.optString("id"), spot.optString("name")) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Label(spot.optString("name"), size = 16, color = colors.strong, weight = FontWeight.SemiBold, lines = 1)
+        Label(spot.optString("name"), size = 16, color = colors.strong, weight = FontWeight.Bold, lines = 1)
         Label(listOf("category", "hours", "posts").map(spot::optString).filter(String::isNotEmpty).joinToString(" · "), size = 13, color = colors.quiet, lines = 1, height = 18f)
         val shots = spot.optJSONArray("shots").strings()
         if (shots.isNotEmpty()) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(4.dp)) {

@@ -79,7 +79,7 @@ internal fun OfferAlerts(app: App) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Label("Get alerts while using Instagram?", Modifier.weight(1f).padding(end = 8.dp), 15, colors.strong)
-        Pill("Choose") { app.alerts.save(owner); app.show { AlertSheet(app) } }
+        Button("Choose", small = true) { app.alerts.save(owner); app.show { AlertSheet(app) } }
         Tap(Icons.Close, "Skip in-app alerts") { app.alerts.save(owner) }
     }
 }

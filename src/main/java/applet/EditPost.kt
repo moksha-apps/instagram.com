@@ -131,7 +131,7 @@ class EditPostScreen(private val app: App, private val post: Post) : Screen, Pla
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             TopBar(app, if (post.film) "Edit reel" else "Edit post") {
                 if (asked) Ring(Modifier.padding(end = 24.dp), 22.dp)
-                else Pill("Save", Modifier.padding(end = 8.dp), enabled = changed && size <= WORDS) { asked = true; if (stage == Stage.FAILED) start(live) else wanted.complete(Unit) }
+                else Button("Save", Modifier.padding(end = 8.dp), enabled = changed && size <= WORDS, small = true) { asked = true; if (stage == Stage.FAILED) start(live) else wanted.complete(Unit) }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -144,7 +144,7 @@ class EditPostScreen(private val app: App, private val post: Post) : Screen, Pla
                 Label("${WORDS - size}", Modifier.align(Alignment.End).padding(end = 16.dp, bottom = 8.dp), 13, if (size > WORDS) colors.danger else colors.quiet)
                 if (stage == Stage.FAILED) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label(problem, Modifier.weight(1f), 15, colors.danger)
-                    Pill("Try again", quiet = true) { start(live) }
+                    Button("Try again", kind = Kind.LINE, small = true) { start(live) }
                 }
                 Divider()
                 Step(if (spot == null) "Add a location" else "Location", spot?.name.orEmpty(), Icons.Location) { if (!asked) app.open(SpotScreen(app, this@EditPostScreen)) }

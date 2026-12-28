@@ -144,7 +144,7 @@ private fun Close(app: App, shot: Shot, hidden: Boolean, keep: Boolean, width: I
             if (film) {
                 val slot = playback.slot(shot.id)
                 val active = playback.current == shot.id
-                if (slot?.failed == true && active) Pill("Try again") { playback.play(shot.id, shot.video, keep) }
+                if (slot?.failed == true && active) Button("Try again", small = true) { playback.play(shot.id, shot.video, keep) }
                 else if (active && playback.paused) Icon(Icons.Play, Color.White, Modifier.background(Color.Black.copy(.5f), CircleShape).padding(20.dp), 36.dp)
                 else if (active && slot?.waiting == true) Late { Ring(size = 36.dp) }
             }
@@ -195,7 +195,7 @@ private suspend fun PointerInputScope.look(zoom: Zoom, part: Size, close: Boolea
 @Composable
 fun Names(app: App, shot: Shot, frame: Float) = Layout({
     for (tag in shot.tags) Box(Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { app.person(tag.handle) }.padding(vertical = 6.dp)
-        .background(Color.Black.copy(.8f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) { Label(tag.handle, size = 13, color = Color.White, weight = FontWeight.SemiBold, lines = 1) }
+        .background(Color.Black.copy(.8f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) { Label(tag.handle, size = 13, color = Color.White, weight = FontWeight.Bold, lines = 1) }
 }, Modifier.fillMaxSize()) { parts, limits ->
     val edge = 8.dp.roundToPx()
     val placed = parts.map { it.measure(Constraints(maxWidth = (limits.maxWidth - 2 * edge).coerceAtLeast(0))) }

@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
@@ -29,6 +30,8 @@ class Listing(val key: String) {
     var waiting by mutableStateOf<List<Entry>>(emptyList())
     /** The first answer has arrived, so an empty list is really empty. */
     var known by mutableStateOf(false)
+    /** When Instagram last answered, in milliseconds. */
+    var at by mutableLongStateOf(0L)
     var more by mutableStateOf(true)
     var loading by mutableStateOf(false)
     /** "", "limit", "changed", "failed" or "stopped". */
@@ -193,6 +196,7 @@ class Feeds(private val session: Session, private val account: Account, private 
                             held = next.associateByTo(HashMap()) { it.second.key }
                             listing.rows = next.map { it.second }
                             listing.known = true
+                            listing.at = System.currentTimeMillis()
                         }
                     }
                 } catch (_: ClientFailure) { }
@@ -264,6 +268,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         listing.held = batches
         listing.more = meta.optBoolean("more")
         listing.problem = meta.optString("problem")
+        if (listing.problem.isEmpty()) listing.at = System.currentTimeMillis()
         listing.known = batches > 0 || meta.optInt("replies") > 0
         return true
     }

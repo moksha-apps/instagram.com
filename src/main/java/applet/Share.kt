@@ -128,7 +128,7 @@ class ShareScreen(private val item: Shared, private val from: Place) : Screen {
                 Avatar(who.avatar, 64.dp)
                 if (on) Box(Modifier.align(Alignment.BottomEnd).size(24.dp).background(colors.action, CircleShape).border(2.dp, colors.page, CircleShape), Alignment.Center) { Icon(Icons.Check, colors.onAction, size = 14.dp) }
             }
-            Label(who.name.ifEmpty { who.handle }, Modifier.padding(top = 8.dp), 13, colors.strong, if (on) FontWeight.SemiBold else FontWeight.Normal, 1, TextAlign.Center)
+            Label(who.name.ifEmpty { who.handle }, Modifier.padding(top = 8.dp), 13, colors.strong, if (on) FontWeight.Bold else FontWeight.Normal, 1, TextAlign.Center)
             Label(who.handle, size = 12, color = colors.quiet, lines = 1, align = TextAlign.Center)
         }
 
@@ -138,14 +138,14 @@ class ShareScreen(private val item: Shared, private val from: Place) : Screen {
         val keys = LocalFocusManager.current
         AnimatedContent(chosen.isNotEmpty(), Modifier.fillMaxWidth().drawBehind { drawRect(edge, size = size.copy(height = 1f)) }, transitionSpec = { fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quick()) }, label = "foot") { ready ->
             if (!ready) Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
-                Pill("Copy link", Modifier.weight(1f), quiet = true, height = 44.dp, wide = true) { app.copy(Site.address(item.page), "Link copied"); app.back() }
-                Pill("Another app", Modifier.weight(1f), quiet = true, height = 44.dp, wide = true) { app.send(item.page) }
+                Button("Copy link", Modifier.weight(1f), kind = Kind.LINE, wide = true) { app.copy(Site.address(item.page), "Link copied"); app.back() }
+                Button("Another app", Modifier.weight(1f), kind = Kind.LINE, wide = true) { app.send(item.page) }
             } else Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.padding(end = 8.dp, bottom = 2.dp).weight(1f).clip(RoundedCornerShape(12.dp)).background(colors.field).heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 10.dp), Alignment.CenterStart) {
                     Typing(message, "Add a message", Modifier.fillMaxWidth())
                 }
-                Pill(if (chosen.size > 1) "Send to ${chosen.size}" else "Send", height = 44.dp) {
-                    if (sending || chosen.isEmpty() || !app.fronted || app.visits.top !== this@ShareScreen) return@Pill
+                Button(if (chosen.size > 1) "Send to ${chosen.size}" else "Send") {
+                    if (sending || chosen.isEmpty() || !app.fronted || app.visits.top !== this@ShareScreen) return@Button
                     sending = true
                     keys.clearFocus()
                     used = false

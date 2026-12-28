@@ -1,0 +1,120 @@
+package applet
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.util.lerp
+
+// How pages come, go and stand over one another.
+
+/** Names the place of a face or a picture that a page can grow out of. See [Screen.grows]. */
+fun Modifier.origin(app: App, id: String): Modifier = this then OriginElement(app, id)
+
+private data class OriginElement(val app: App, val id: String) : ModifierNodeElement<OriginNode>() {
+    override fun create() = OriginNode(app, id)
+    override fun update(node: OriginNode) { if (node.id != id) { node.app.lost(node.id, node.at); node.id = id; node.at?.let { app.placed(id, it) } } }
+}
+
+private class OriginNode(val app: App, var id: String) : Modifier.Node(), LayoutAwareModifierNode {
+    var at: LayoutCoordinates? = null
+    override fun onPlaced(coordinates: LayoutCoordinates) { at = coordinates; app.placed(id, coordinates) }
+    override fun onDetach() { app.lost(id, at); at = null }
+}
+
+/** A window of [size] in the middle of the page, with round corners. */
+private class Window(private val size: Size, private val corner: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val left = (size.width - this.size.width) / 2
+        val top = (size.height - this.size.height) / 2
+        return Outline.Rounded(RoundRect(left, top, left + this.size.width, top + this.size.height, CornerRadius(corner)))
+    }
+}
+
+/** Shows the page as if it lay in [from] at 0, and in its own place at 1. A face stays round until it is opened. */
+private fun GraphicsLayerScope.grow(from: Rect, part: Float, round: Boolean) {
+    val scale = maxOf(from.width / size.width, from.height / size.height).coerceIn(.05f, 1f)
+    val now = lerp(scale, 1f, part)
+    scaleX = now
+    scaleY = now
+    translationX = (from.center.x - size.width / 2) * (1f - part)
+    translationY = (from.center.y - size.height / 2) * (1f - part)
+    val seen = Size(lerp(from.width / scale, size.width, part), lerp(from.height / scale, size.height, part))
+    clip = true
+    shape = Window(seen, (if (round) minOf(seen.width, seen.height) / 2 else 3.dp.toPx() / scale) * (1f - part))
+    alpha = (part * 5f).coerceAtMost(1f)
+}
+
+/** The pages of the open tab: the top one, the one under it so that Back has nothing to build, and whatever is still leaving. */
+@Composable
+fun Pages(app: App, live: Live) {
+    val visits = app.visits
+    val leaving = visits.leaving
+    val past = visits.past
+    val pages = listOfNotNull(past) + visits.stack.takeLast(if (leaving == null) 2 else 1) + listOfNotNull(leaving)
+    val paper = colors.page
+    val behind = visits.stack.getOrNull(visits.stack.lastIndex - 1)
+    pages.forEach { page ->
+        key(page) {
+            val upper = page === pages.last() && pages.size > 1 && past == null
+            val old = page === past
+            val under = !old && page !== pages.last()
+            // Covered, it cannot be reached. It is still drawn when the page above lets it through.
+            val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
+            val moving = pages.last()
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { }.graphicsLayer {
+                val cover = visits.cover.value
+                val turn = visits.turn.value
+                val peek = app.peeked(Layer.PAGE)
+                when {
+                    old -> { alpha = 1f - turn; translationX = -visits.way * turn * 16.dp.toPx() }
+                    under -> if (!moving.clear && !moving.rises && moving.grows == null) {
+                        // The page below steps back a little, and comes forward again with the finger.
+                        val far = cover * (1f - peek * .6f)
+                        scaleX = 1f - Motion.RECEDE * far; scaleY = scaleX
+                    }
+                    !upper -> if (turn < 1f) { alpha = turn; translationX = visits.way * (1f - turn) * 16.dp.toPx() }
+                    // A panel over the page below moves by itself, so that its shade can fade.
+                    page.rises && page.clear -> Unit
+                    else -> {
+                        val from = page.grows?.takeIf { cover < 1f }?.let(app::where)
+                        when {
+                            page.rises -> translationY = (1f - cover) * size.height + peek * 48.dp.toPx()
+                            from != null -> grow(from, cover, page.grows.orEmpty().startsWith("story:"))
+                            page.clear || page.grows != null -> { alpha = cover; scaleX = .94f + .06f * cover; scaleY = scaleX }
+                            else -> { translationX = (1f - cover) * size.width * Motion.SLIDE; alpha = (cover * 1.6f).coerceAtMost(1f) }
+                        }
+                        if (peek > 0f) {
+                            scaleX *= 1f - .08f * peek; scaleY *= 1f - .08f * peek
+                            if (!page.rises) translationX += app.side * peek * 20.dp.toPx()
+                            if (from == null) { clip = true; shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp * peek) }
+                        }
+                    }
+                }
+            }.drawWithContent { if (!covered || moving.clear || app.peeked(Layer.PAGE) > 0f) drawContent() }
+                .then(if (covered || old || under && visits.top is SourcePostScreen) Modifier.clearAndSetSemantics { } else Modifier)
+                .drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f || app.peeked(Layer.PAGE) > 0f)) drawRect(paper) }) {
+                CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === behind)) { page.Draw(app, live) }
+            }
+        }
+    }
+}
+
+/** How far the tabs are out of sight, from 0 to 1. They make room together with a page that fills the screen. */
+fun Visits.sunk(): Float {
+    val out = leaving
+    val below = stack.getOrNull(stack.lastIndex - 1)
+    return when {
+        !top.bare -> if (out?.bare == true) cover.value else 0f
+        out != null || below == null || below.bare -> 1f
+        else -> cover.value
+    }
+}

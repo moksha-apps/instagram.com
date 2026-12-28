@@ -250,10 +250,10 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                             if (listing.problem.isNotEmpty() || late) {
                                 Blank("This story didn’t load", problem(listing), action = "Try again") { listing.problem = ""; late = false; live.actions.scope.launch { live.web.again(reel.place) } }
-                                Pill("Open on Instagram", Modifier.align(Alignment.Start).padding(start = 24.dp), quiet = true, height = 44.dp) { app.reveal(reel.place, reel.name) }
+                                Button("Open on Instagram", Modifier.align(Alignment.Start).padding(start = 24.dp), kind = Kind.LINE) { app.reveal(reel.place, reel.name) }
                             } else {
                                 Ringed(reel.face, 92.dp, !reel.highlight)
-                                Label(reel.name, Modifier.padding(top = 12.dp), 17, Color.White, FontWeight.SemiBold, 1)
+                                Label(reel.name, Modifier.padding(top = 12.dp), 17, Color.White, FontWeight.Bold, 1)
                                 if (!app.net.on) Label("There’s no connection", Modifier.padding(top = 4.dp), 15, Color.White.copy(alpha = .7f))
                             }
                         }
@@ -382,7 +382,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             }
             val shown = remember { Animatable(1f) }
             LaunchedEffect(held) { shown.animateTo(if (held) 0f else 1f, Motion.quick()) }
-            if (failed) Pill("Try again", Modifier.align(Alignment.Center)) { picture = null; again++ }
+            if (failed) Button("Try again", Modifier.align(Alignment.Center), small = true) { picture = null; again++ }
             else if (!ready && active) Late { Ring(Modifier.align(Alignment.Center), 36.dp) }
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
                 Head(app, live, reel, slide, Modifier.align(Alignment.TopCenter), slides, clock, place)
@@ -423,7 +423,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                     Avatar(reel.face, 34.dp)
                     Column(Modifier.padding(start = 10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Label(reel.name, Modifier.weight(1f, false), 15, Color.White, FontWeight.SemiBold, 1)
+                            Label(reel.name, Modifier.weight(1f, false), 15, Color.White, FontWeight.Bold, 1)
                             if (slide != null && slide.at > 0) Label(ago(slide.at * 1000), Modifier.padding(start = 8.dp), 13, Color.White.copy(.8f), lines = 1)
                         }
                         val note = slide?.run { listOf(if (paid) "Paid partnership" else "", if (credit.isEmpty()) "" else "From @$credit", ai).filter(String::isNotEmpty).joinToString(" · ") }.orEmpty()
@@ -513,7 +513,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                     if (written) Box(Modifier.heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { val text = field.text.trim().toString(); field.clearText(); unfocus(); answer(app, live, slide, place, text, field) }
                         .padding(horizontal = 12.dp), Alignment.Center) { Label("Send", size = 15, color = colors.action, weight = FontWeight.Bold) }
                 } else {
-                    if (own && !reel.highlight) Pill("Insights", Modifier.padding(start = 8.dp), quiet = true) { app.reveal(Site.insights(slide.id), "Insights") }
+                    if (own && !reel.highlight) Button("Insights", Modifier.padding(start = 8.dp), kind = Kind.LINE, small = true) { app.reveal(Site.insights(slide.id), "Insights") }
                     if (lead != null) Go(lead, Modifier.padding(start = 8.dp)) { app.go(lead) }
                     Spacer(Modifier.weight(1f))
                 }
@@ -558,6 +558,6 @@ private fun App.go(mark: Sticker) = when (mark.kind) {
 private fun Go(mark: Sticker, modifier: Modifier, action: () -> Unit) =
     Row(modifier.heightIn(min = 48.dp).clip(CircleShape).background(Color.White).clickable(role = Role.Button, onClick = action).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(mark.glyph, Color.Black, size = 18.dp)
-        Label(mark.label, Modifier.padding(start = 8.dp).weight(1f, false), 15, Color.Black, FontWeight.SemiBold, 1)
+        Label(mark.label, Modifier.padding(start = 8.dp).weight(1f, false), 15, Color.Black, FontWeight.Bold, 1)
         Icon(Icons.Right, Color.Black.copy(.6f), Modifier.padding(start = 6.dp), 16.dp)
     }

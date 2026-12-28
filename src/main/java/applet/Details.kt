@@ -61,7 +61,7 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
         val size by remember { derivedStateOf { draft.words.text.trim().length } }
         val failed = sending?.stage == Stage.FAILED
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            TopBar(app, if (draft.reel) "New reel" else "New post") { Pill(if (draft.at == null) "Share" else "Schedule", Modifier.padding(end = 8.dp), enabled = size <= WORDS && !failed && sending != null) { share() } }
+            TopBar(app, if (draft.reel) "New reel" else "New post") { Button(if (draft.at == null) "Share" else "Schedule", Modifier.padding(end = 8.dp), enabled = size <= WORDS && !failed && sending != null, small = true) { share() } }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Box(Modifier.width(72.dp)) {
@@ -83,7 +83,7 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
                 sending?.takeIf { it.stage == Stage.FAILED }?.let { now ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Label(now.problem, Modifier.weight(1f), 15, colors.danger)
-                        Pill("Try again", quiet = true) { now.start() }
+                        Button("Try again", kind = Kind.LINE, small = true) { now.start() }
                     }
                 }
                 Divider()
@@ -161,7 +161,7 @@ private fun PeopleSearch(app: App, live: Live, words: TextFieldState, modifier: 
                 val who = row.person ?: return@items
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { choose(who) }.heightIn(min = 64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(who.avatar, 44.dp)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Named(who, size = 16); if (who.name.isNotEmpty()) Label(who.name, size = 14, color = colors.quiet, lines = 1) }
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Named(who, size = 16f); if (who.name.isNotEmpty()) Label(who.name, size = 14, color = colors.quiet, lines = 1) }
                     end(who)
                 }
             }
@@ -183,7 +183,7 @@ private fun SearchField(words: TextFieldState, hint: String, focus: FocusRequest
 
 @Composable
 fun Page(app: App, title: String, end: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) { TopBar(app, title, end); content() }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) { TopBar(app, title, end = end); content() }
 
 /** Others who are asked to put the post on their own page too. [held] are already on it. */
 @Stable
@@ -194,7 +194,7 @@ class MatesScreen(private val app: App, private val mates: SnapshotStateList<Aut
     private val words = TextFieldState()
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Invite others", { if (mates.isNotEmpty()) Pill("Done", Modifier.padding(end = 8.dp)) { app.back() } }) {
+    override fun Draw(app: App, live: Live) = Page(app, "Invite others", { if (mates.isNotEmpty()) Button("Done", Modifier.padding(end = 8.dp), small = true) { app.back() } }) {
         Label("When they accept, the post is on their page too. You can invite $MATES people.", Modifier.padding(horizontal = 16.dp), 14, colors.quiet)
         Chosen(mates) { mates.remove(it) }
         PeopleSearch(app, live, words, Modifier.weight(1f), { who -> if ((held + mates).any { it.id == who.id }) Icon(Icons.Check, colors.action, label = "Invited") }) { who ->
@@ -223,7 +223,7 @@ private class NamesScreen(private val app: App, private val people: SnapshotStat
     private val words = TextFieldState()
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Tag people", { if (people.isNotEmpty()) Pill("Done", Modifier.padding(end = 8.dp)) { app.back() } }) {
+    override fun Draw(app: App, live: Live) = Page(app, "Tag people", { if (people.isNotEmpty()) Button("Done", Modifier.padding(end = 8.dp), small = true) { app.back() } }) {
         Label("Their names are listed on the reel, and they hear about it.", Modifier.padding(horizontal = 16.dp), 14, colors.quiet)
         Chosen(people.map { it.who }) { who -> people.removeAll { it.who.id == who.id } }
         PeopleSearch(app, live, words, Modifier.weight(1f), { who -> if (people.any { it.who.id == who.id }) Icon(Icons.Check, colors.action, label = "Tagged") }) { who ->
@@ -245,7 +245,7 @@ class TagScreen(private val app: App, private val draft: Draft) : Screen {
     override fun back(): Boolean = (spot != null).also { spot = null }
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Tag people", { Pill("Done", Modifier.padding(end = 8.dp)) { spot = null; app.back() } }) {
+    override fun Draw(app: App, live: Live) = Page(app, "Tag people", { Button("Done", Modifier.padding(end = 8.dp), small = true) { spot = null; app.back() } }) {
         val at = spot
         if (at != null) {
             PeopleSearch(app, live, words, Modifier.weight(1f)) { who ->
@@ -300,7 +300,7 @@ class SpotScreen(private val app: App, private val post: Placed) : Screen {
     private var busy by mutableStateOf(false)
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, if (post.spot == null) "Add a location" else "Location", { if (post.spot != null) Pill("Remove", Modifier.padding(end = 8.dp), quiet = true) { post.spot = null; app.back() } }) {
+    override fun Draw(app: App, live: Live) = Page(app, if (post.spot == null) "Add a location" else "Location", { if (post.spot != null) Button("Remove", Modifier.padding(end = 8.dp), kind = Kind.LINE, small = true) { post.spot = null; app.back() } }) {
         val focus = remember { FocusRequester() }
         val keys = LocalFocusManager.current
         LaunchedEffect(Unit) { delay(250); runCatching { focus.requestFocus() } }
@@ -339,7 +339,7 @@ class AltScreen(private val app: App, private val photos: List<Described>) : Scr
     override val bare = true
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Describe the photos", { Pill("Done", Modifier.padding(end = 8.dp)) { app.back() } }) {
+    override fun Draw(app: App, live: Live) = Page(app, "Describe the photos", { Button("Done", Modifier.padding(end = 8.dp), small = true) { app.back() } }) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Label("These words are read aloud to people who can’t see the photos. Leave one empty and Instagram describes it by itself.", Modifier.padding(horizontal = 16.dp), 14, colors.quiet)
             for (photo in photos) Row(Modifier.fillMaxWidth().padding(16.dp)) {

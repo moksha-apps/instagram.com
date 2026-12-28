@@ -147,7 +147,7 @@ fun SongRow(speaker: Speaker, id: String, song: Song, modifier: Modifier = Modif
     val ring = colors.action
     Picture(song.cover, 144, Modifier.size(48.dp), RoundedCornerShape(8.dp))
     Column(Modifier.weight(1f).padding(start = 12.dp)) {
-        Label(song.title, size = 15, color = colors.strong, weight = FontWeight.SemiBold, lines = 1)
+        Label(song.title, size = 15, color = colors.strong, weight = FontWeight.Bold, lines = 1)
         Label(if (speaker.failed && speaker.id == id) "Couldn’t play it" else song.by, size = 13, color = colors.quiet, lines = 1)
     }
     if (song.url.isNotEmpty()) Box(contentAlignment = Alignment.Center) {

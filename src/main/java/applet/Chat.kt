@@ -135,7 +135,7 @@ private class Unsent(val key: String, val text: String, val to: Line?, val item:
 }
 
 /** A message in its place: whether it opens or ends a run by one person, and the time above it. */
-private class Spot(val line: Line, val first: Boolean, val last: Boolean, val time: String)
+private class Held(val line: Line, val first: Boolean, val last: Boolean, val time: String)
 
 private val FACES = listOf("❤️", "😂", "😮", "😢", "😡", "👍")
 private const val LONGEST = 1_000
@@ -412,7 +412,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                             } else One(app, live, talk, spot, me, request, answer, open)
                         }
                         if (older.loading || older.more && older.known) item("foot") { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) {
-                            if (older.problem.isEmpty()) Ring(size = 20.dp) else Pill("Load older messages", quiet = true) { older(live, older) }
+                            if (older.problem.isEmpty()) Ring(size = 20.dp) else Button("Load older messages", kind = Kind.LINE, small = true) { older(live, older) }
                         } }
                     }
                     older.problem.isNotEmpty() || late.value -> Blank("This chat didn’t load", problem(older), action = "Try again") { late.value = false; older.problem = ""; live.actions.scope.launch { live.web.again(place) } }
@@ -423,7 +423,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                 if (away) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(colors.action).clickable(role = Role.Button) { scope.launch { glide(scroll) } }
                     .heightIn(min = 40.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.ArrowDown, colors.onAction, size = 16.dp)
-                    Label("Latest", Modifier.padding(start = 8.dp), 14, colors.onAction, FontWeight.SemiBold)
+                    Label("Latest", Modifier.padding(start = 8.dp), 14, colors.onAction, FontWeight.Bold)
                 }
             }
             if (request) Asked(app, talk) else Bar(app, live, talk, me, focus, lines.any { it.kind != "system" })
@@ -437,7 +437,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         launch { jump(app, place(held(live).values.filter { !it.gone && it.id !in left }.sortedByDescending { it.at }), id) }
     }
 
-    private suspend fun jump(app: App, spots: List<Spot>, id: String) {
+    private suspend fun jump(app: App, spots: List<Held>, id: String) {
         val at = spots.indexOfFirst { it.line.id == id }
         if (at < 0) return app.tell("That message is further back in the chat")
         val offset = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }?.index
@@ -470,7 +470,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             Faces(talk?.faces.orEmpty(), 36.dp)
             Column(Modifier.padding(start = 10.dp).weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Label(talk?.title.orEmpty(), Modifier.weight(1f, false).semantics { heading() }, 17, colors.strong, FontWeight.SemiBold, 1, height = 22f)
+                    Label(talk?.title.orEmpty(), Modifier.weight(1f, false).semantics { heading() }, 17, colors.strong, FontWeight.Bold, 1, height = 22f)
                     if (talk?.muted == true) Icon(Icons.Mute, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Muted")
                 }
                 if (talk != null) Label(if (talk.group) "${talk.mates.size + 1} people" else talk.mates.firstOrNull()?.who?.handle.orEmpty(), size = 13, color = colors.quiet, lines = 1, height = 17f)
@@ -481,7 +481,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
 
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
-    private fun One(app: App, live: Live, talk: Talk?, spot: Spot, me: String, request: Boolean, answer: (Line) -> Unit, jump: (String) -> Unit) {
+    private fun One(app: App, live: Live, talk: Talk?, spot: Held, me: String, request: Boolean, answer: (Line) -> Unit, jump: (String) -> Unit) {
         val line = spot.line
         Column(Modifier.fillMaxWidth()) {
             if (spot.time.isNotEmpty()) Label(spot.time, Modifier.fillMaxWidth().padding(vertical = 14.dp), 12, colors.quiet, FontWeight.Medium, align = TextAlign.Center)
@@ -524,7 +524,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     }
 
     @Composable
-    private fun Bubble(app: App, line: Line, spot: Spot, touching: @Composable ((() -> Unit)?) -> Modifier) {
+    private fun Bubble(app: App, line: Line, spot: Held, touching: @Composable ((() -> Unit)?) -> Modifier) {
         val touch = touching(null)
         val shape = shape(line.mine, spot.first, spot.last)
         val fill = if (line.mine) colors.action else colors.field
@@ -542,7 +542,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                     if (card.blank) Label("This can’t be shown. It may be deleted, or only some people can see it.", Modifier.padding(horizontal = 12.dp, vertical = 10.dp), 14, colors.quiet, lines = 3)
                     if (card.title.isNotEmpty()) Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (card.icon.isNotEmpty()) Avatar(card.icon, 24.dp, Modifier.padding(end = 0.dp))
-                        Label(card.title, Modifier.padding(start = if (card.icon.isNotEmpty()) 8.dp else 0.dp), 14, colors.strong, FontWeight.SemiBold, 1)
+                        Label(card.title, Modifier.padding(start = if (card.icon.isNotEmpty()) 8.dp else 0.dp), 14, colors.strong, FontWeight.Bold, 1)
                     }
                     if (card.pic.isNotEmpty()) Picture(card.pic, 640, Modifier.fillMaxWidth().aspectRatio(if (card.width > 0 && card.height > 0) (card.width.toFloat() / card.height).coerceIn(.6f, 1.91f) else 1f), label = card.title)
                     if (card.label.isNotEmpty() || card.about.isNotEmpty()) Label(listOf(card.label, card.about).filter(String::isNotEmpty).joinToString(" "), Modifier.padding(horizontal = 12.dp, vertical = 10.dp), 14, colors.text, lines = 3)
@@ -574,7 +574,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                     val more = if (at == 3) all.size + line.left - 4 else 0
                     Box(touch(at).weight(1f).aspectRatio(if (single) shot.ratio.coerceIn(.6f, 1.91f) else row.size.toFloat()), Alignment.Center) {
                         Picture(shot.url(640), 640, Modifier.fillMaxSize(), label = (if (shot.video.isEmpty()) "Photo" else "Video") + if (single) "" else ", ${at + 1} of ${all.size + line.left}")
-                        if (more > 0) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0x99000000)), Alignment.Center) { Label("+$more", size = 24, color = androidx.compose.ui.graphics.Color.White, weight = FontWeight.SemiBold) }
+                        if (more > 0) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0x99000000)), Alignment.Center) { Label("+$more", size = 24, color = androidx.compose.ui.graphics.Color.White, weight = FontWeight.Bold) }
                         else if (shot.video.isNotEmpty()) FilmMark()
                     }
                 }
@@ -587,7 +587,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val whose = if (by == me) "you" else talk?.mates?.find { it.fbid == by }?.name.orEmpty()
         val edge = colors.divider
         Column(Modifier.padding(bottom = 3.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Go to that message", onClick = open).drawBehind { drawRect(edge, size = size.copy(width = 3.dp.toPx())) }.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)) {
-            Label(if (whose.isEmpty()) "Reply" else "Reply to $whose", size = 12, color = colors.quiet, weight = FontWeight.SemiBold, lines = 1)
+            Label(if (whose.isEmpty()) "Reply" else "Reply to $whose", size = 12, color = colors.quiet, weight = FontWeight.Bold, lines = 1)
             Label(text.ifEmpty { "A message" }, size = 14, color = colors.quiet, lines = 2)
         }
     }
@@ -661,7 +661,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         SheetTitle(talk.title)
         for (mate in talk.mates.take(20)) Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open profile") { app.person(mate.who.handle) }.heightIn(min = 60.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(mate.who.avatar, 44.dp)
-            Column(Modifier.padding(start = 12.dp)) { Named(mate.who, size = 16); Label(mate.name, size = 13, color = colors.quiet, lines = 1) }
+            Column(Modifier.padding(start = 12.dp)) { Named(mate.who, size = 16f); Label(mate.name, size = 13, color = colors.quiet, lines = 1) }
         }
         SheetRow("Search messages and media", Icons.Search) { app.show { FindMessages(app, live, jump) } }
         SheetRow(if (talk.group) "Group settings and calls on Instagram" else "Call on Instagram", Icons.Globe) { app.reveal(place, talk.title) }
@@ -699,7 +699,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             Outcome.UNSURE -> Label("Not confirmed. Check the chat before you send it again.", Modifier.clickable { discard(item) }.padding(horizontal = 6.dp, vertical = 2.dp), 12, colors.quiet)
             Outcome.FAILED -> {
                 Label("Not sent", Modifier.padding(horizontal = 6.dp, vertical = 2.dp), 12, colors.danger)
-                Row { Pill("Discard", quiet = true) { discard(item) }; Pill("Send again", Modifier.padding(start = 8.dp)) { push(live, item) } }
+                Row { Button("Discard", kind = Kind.LINE, small = true) { discard(item) }; Button("Send again", Modifier.padding(start = 8.dp), small = true) { push(live, item) } }
             }
         }
     }
@@ -714,7 +714,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     @Composable
     private fun Asked(app: App, talk: Talk?) = Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Label("They don’t know that you’ve read this until you accept.", size = 14, color = colors.quiet, align = TextAlign.Center)
-        Pill("Answer on Instagram", Modifier.padding(top = 8.dp).fillMaxWidth(), height = 44.dp, wide = true) { app.reveal(place, talk?.title ?: "Request") }
+        Button("Answer on Instagram", Modifier.padding(top = 8.dp).fillMaxWidth(), wide = true) { app.reveal(place, talk?.title ?: "Request") }
     }
 
     @Composable
@@ -728,7 +728,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             if (strip != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (editing != null) Icons.Edit else Icons.Reply, colors.action, size = 18.dp)
                 Column(Modifier.weight(1f).padding(start = 12.dp, top = 6.dp)) {
-                    Label(strip.first, size = 13, color = colors.strong, weight = FontWeight.SemiBold, lines = 1)
+                    Label(strip.first, size = 13, color = colors.strong, weight = FontWeight.Bold, lines = 1)
                     Label(strip.second, size = 13, color = colors.quiet, lines = 1)
                 }
                 Tap(Icons.Close, "Cancel", size = 16.dp, tint = colors.quiet) { back() }
@@ -771,12 +771,12 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         }
 
         /** [lines] come newest first and stay so. */
-        fun place(lines: List<Line>): List<Spot> = lines.mapIndexed { index, line ->
+        fun place(lines: List<Line>): List<Held> = lines.mapIndexed { index, line ->
             val above = lines.getOrNull(index + 1)
             val below = lines.getOrNull(index - 1)
             val time = if (above == null || line.at - above.at > HOUR || day(line.at) != day(above.at)) stamp(line.at) else ""
             fun together(one: Line, other: Line) = one.by == other.by && one.kind != "system" && other.kind != "system" && other.at - one.at < HOUR / 12 && day(one.at) == day(other.at)
-            Spot(line, above == null || !together(above, line), below == null || !together(line, below), time)
+            Held(line, above == null || !together(above, line), below == null || !together(line, below), time)
         }
 
         private fun day(at: Long): Int = Calendar.getInstance().run { timeInMillis = at; get(Calendar.YEAR) * 1_000 + get(Calendar.DAY_OF_YEAR) }

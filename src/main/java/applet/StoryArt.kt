@@ -128,10 +128,10 @@ internal fun ArtControls(app: App, art: StoryArt, drawing: Boolean) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             if (drawing) {
-                Pill("Undo", enabled = art.strokes.isNotEmpty()) { art.undo() }
+                Button("Undo", enabled = art.strokes.isNotEmpty(), small = true) { art.undo() }
                 Label(if (art.full) "Drawing full. Undo to continue." else "Draw on the photo", Modifier.padding(start = 12.dp), 14, colors.quiet)
             } else {
-                Pill(if (art.words.isEmpty()) "Add text" else "Edit text") {
+                Button(if (art.words.isEmpty()) "Add text" else "Edit text", small = true) {
                     app.show {
                         val field = remember { TextFieldState(art.words) }
                         SheetTitle("Story text")
@@ -139,7 +139,7 @@ internal fun ArtControls(app: App, art: StoryArt, drawing: Boolean) {
                         val length = field.text.length
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Label("$length / $MAX_TEXT", Modifier.weight(1f), 14, if (length > MAX_TEXT) colors.danger else colors.quiet)
-                            Pill("Done", enabled = length <= MAX_TEXT) {
+                            Button("Done", enabled = length <= MAX_TEXT, small = true) {
                                 art.words = field.text.toString().trim().replace(Regex("[\\r\\n]+"), " ")
                                 app.hide()
                             }

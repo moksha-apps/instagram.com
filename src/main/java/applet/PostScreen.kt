@@ -35,15 +35,15 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
             if (seed?.scant == true) LaunchedEffect(live) { if (live.feeds.now(seed).scant) live.feeds.fill(seed) }
             AutoPlay(app, live, scroll) { post }
             var late by remember { mutableStateOf(false) }
-            LaunchedEffect(post == null) { if (post == null) { kotlinx.coroutines.delay(25_000); late = true } }
+            LaunchedEffect(post == null) { if (post == null) { kotlinx.coroutines.delay(20_000); late = true } }
             LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(top = top, bottom = bottom + 16.dp)) {
                 item("post") {
                     if (post != null) PostRow(app, live, post, place, true)
-                    else if (late) Blank("This post can’t be shown", "It may be deleted, or only some people can see it.", action = "Open on Instagram") { app.reveal(place, "Post") }
+                    else if (late) Blank("This post isn’t here", "It was deleted, or the account is private and you don’t follow it.", action = "Back to Home", broken = true, site = { app.reveal(place, "Post") }) { app.choose(Tab.HOME) }
                     else Bones(count = 1)
                 }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Post") }
+            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Post", post?.author?.handle.orEmpty()) }
         }
     }
 }

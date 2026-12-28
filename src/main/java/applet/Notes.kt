@@ -50,7 +50,7 @@ class NoteScreen : Screen {
         val old = live.feeds.live("notes").rows.any { it.data.optBoolean("mine") }
         LaunchedEffect(Unit) { delay(250); runCatching { focus.requestFocus() } }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            TopBar(app, "New note") { if (busy) Ring(Modifier.padding(end = 16.dp)) else Pill("Share", Modifier.padding(end = 8.dp), enabled = size in 1..LONGEST) { share(app, live) } }
+            TopBar(app, "New note") { if (busy) Ring(Modifier.padding(end = 16.dp)) else Button("Share", Modifier.padding(end = 8.dp), enabled = size in 1..LONGEST, small = true) { share(app, live) } }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.widthIn(min = 160.dp, max = 280.dp).clip(RoundedCornerShape(20.dp)).background(colors.field).padding(horizontal = 18.dp, vertical = 14.dp), Alignment.Center) {
                     Typing(words, "Share a thought", lines = 4, focus = focus, enabled = !busy, size = 18)
