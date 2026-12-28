@@ -60,7 +60,7 @@ Comments group replies under their parent and keep pinned comments first. A view
 
 ## 7. Reels and audio
 
-The vertical viewer offers Reels and Friends. Friends uses followed authors and visible activity from people you follow in loaded reels. The audio page offers a preview, Save audio and related reels. Its bookmark and the Saved entry in Settings lead to Saved audio. The list keeps up to 100 shortcuts to sounds this account saved here after Instagram confirmed the change. It stores no audio files or playback addresses.
+The vertical viewer offers Reels and Friends. Friends uses followed authors and visible activity from people you follow in loaded reels. The audio page offers a preview, Save audio and related reels. Its bookmark opens Saved audio directly. In Settings, Saved opens Collections, which has a separate Saved audio entry. The list keeps up to 100 shortcuts to sounds this account saved here after Instagram confirmed the change. It stores no audio files or playback addresses.
 
 - [ ] Open a reel from Home, a grid and a link. Check the same viewer, swipe, tap to pause, friend attribution and Back. Check reactions, sharing, recommendation feedback and reporting on Instagram.
 - [ ] Try all six speeds. Check that Home returns to normal speed and a quality change keeps the current position using only available sizes.
@@ -170,19 +170,27 @@ The applet keeps a journal of uncertain submissions. Acknowledging a warning mus
 
 ### Signed-in cold launches on Samsung
 
-- [x] ✅ One Samsung phone kept its signed-in session after an in-place update to the debuggable Dev APK at `0c290b7`. The update used the same signing certificate and had version code 1.
-- [x] ✅ Android reported first display and frame counts for four cold launches. Home showed "Your story" after each of the three repeat launches.
+- [x] ✅ The Samsung phone stayed signed in after in-place updates to `0c290b7` and `597f4e5`. Both Dev APKs used the same signing certificate and version code 1.
+- [x] ✅ Home showed "Your story" after the three repeat launches of `0c290b7` and the first launch of `597f4e5`.
 
-| Cold launch | First display | Janky frames / total frames |
-| --- | ---: | ---: |
-| First after update | 1,816 ms | 53 / 66 |
-| Repeat 1 | 1,748 ms | 99 / 133 |
-| Repeat 2 | 1,657 ms | 89 / 129 |
-| Repeat 3 | 1,706 ms | 112 / 150 |
+| Dev build | Cold launch | First display | Janky frames / total frames |
+| --- | --- | ---: | ---: |
+| `0c290b7` | First after update | 1,816 ms | 53 / 66 |
+| `0c290b7` | Repeat 1 | 1,748 ms | 99 / 133 |
+| `0c290b7` | Repeat 2 | 1,657 ms | 89 / 129 |
+| `0c290b7` | Repeat 3 | 1,706 ms | 112 / 150 |
+| `597f4e5` | First after update | 1,972 ms | 52 / 75 |
 
-The first row counts janky frames during the first ten seconds after launch. The three repeats paired `am start -W` with `gfxinfo`. Network conditions varied. These measurements describe one phone and a debuggable build. They cannot predict release performance.
+For each update, the frame counts cover the first ten seconds of the first cold launch. The three repeats paired `am start -W` with `gfxinfo`. Network conditions varied. One run on the newer build cannot establish a change in startup speed. Both builds were debuggable, so these results cannot predict release performance.
 
 First display can show the Home loading screen. The "Your story" label can appear even with an empty story tray. The runs did not time the first live story, first live post or first usable action.
+
+### Saved audio navigation on Samsung
+
+- [x] ✅ On `597f4e5`, the Profile menu opened Settings. Saved led to Collections, then Saved audio opened in a separate screen.
+- [x] ✅ Back returned through Collections and Settings to Profile. Returning to Home showed "Your story" again.
+
+This check covered navigation only. It involved no actions on posts and verified no website writes. Audio playback, saving audio and changes to collections still need device checks.
 
 ### Earlier device observations
 
@@ -193,7 +201,7 @@ First display can show the Home loading screen. The "Your story" label can appea
 
 ### Host and package checks
 
-The comments and Saved update passed 62 Kotlin tests, 16 adapter tests, strict TypeScript checking and the applet check. The default Dev build passed. These host checks do not measure the first frame or confirm live website actions.
+Build `597f4e5` passed 62 Kotlin tests, 16 adapter tests, strict TypeScript checking and the applet check. The default Dev build passed. These host checks do not measure the first frame or confirm live website actions.
 
 - [x] ✅ Synthetic comment checks distinguished viewer limits from comments turned off for everyone. They covered audience notices, hidden and disabled GIF buttons and navigation away from the comments page.
 - [x] ✅ Saved fixtures covered account changes, disappearing rows, destination exclusions, ambiguous pictures and stale, duplicate or partial replies. The removal loop stopped on a refusal, uncertainty, a changed request or leaving the selection. A queued removal requires both account proofs.
@@ -219,7 +227,7 @@ The comments and Saved update passed 62 Kotlin tests, 16 adapter tests, strict T
 
 ### Device checks on the current build
 
-- [ ] Investigate startup jank. Repeat the signed-in cold launch on the same phone with WebView and diagnostics off. Record the build, compilation state and network conditions. Compare first display and the first ten seconds of frames across matching runs.
+- [ ] Investigate startup jank. Collect repeat launches for `597f4e5` on the same signed-in phone with WebView and diagnostics off. Record the build, compilation state and network conditions. Compare first display and the first ten seconds of frames across matching runs.
 - [ ] Time the first live story, first live post and first enabled action separately on each run. Check startup controls, response to a tap, recovery, return from the background and TalkBack.
 - [ ] Open a story and exchange test messages on the current build.
 - [ ] Check the gradient flower on the welcome screen after the artwork fix. Confirm petals stay inside the illustration at narrow widths and large font sizes.
