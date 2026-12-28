@@ -165,41 +165,57 @@ The applet keeps a journal of uncertain submissions. Acknowledging a warning mus
 
 ## Remaining verification
 
+### Signed-in cold launches on Samsung
+
+- [x] ✅ One Samsung phone kept its signed-in session after an in-place update to the debuggable Dev APK at `0c290b7`. The update used the same signing certificate and had version code 1.
+- [x] ✅ Android reported first display and frame counts for four cold launches. Home showed "Your story" after each of the three repeat launches.
+
+| Cold launch | First display | Janky frames / total frames |
+| --- | ---: | ---: |
+| First after update | 1,816 ms | 53 / 66 |
+| Repeat 1 | 1,748 ms | 99 / 133 |
+| Repeat 2 | 1,657 ms | 89 / 129 |
+| Repeat 3 | 1,706 ms | 112 / 150 |
+
+The first row counts janky frames during the first ten seconds after launch. The three repeats paired `am start -W` with `gfxinfo`. Network conditions varied. These measurements describe one phone and a debuggable build. They cannot predict release performance.
+
+First display can show the Home loading screen. The "Your story" label can appear even with an empty story tray. The runs did not time the first live story, first live post or first usable action.
+
 ### Earlier device observations
 
 - [x] ✅ A phone reached Home after the user completed sign-in. An in-place Dev upgrade retained the session.
 - [x] ✅ A Samsung phone showed the signed-out welcome screen and Instagram login form. Appearance reflected Classic Dark, Classic Light and the Moksha theme in turn.
-- [x] ✅ On build `805c0dc`, the Samsung showed signed-in Home navigation and the story, Inbox and Appearance labels. In Me, the theme changed from Classic Dark to Classic Light and back to Moksha. Viewing a story and exchanging messages still need checks on the current build.
+- [x] ✅ On build `805c0dc`, the Samsung showed signed-in Home navigation and the story, Inbox and Appearance labels. In Me, the theme changed from Classic Dark to Classic Light and back to Moksha.
 - [x] ✅ [Earlier emulator checks](docs/verification.md) covered one signed-in account, including feeds, stories, reels, self-chat, settings and a draft across rotation. They do not establish cross-account isolation or draft recovery after process restart.
 
 ### Host and package checks
 
-The current host run passed 55 Kotlin checks and 10 adapter checks. The checks below include earlier package comparisons. Host checks do not measure the first frame or confirm live website actions.
+At `0c290b7`, 55 Kotlin checks and 10 adapter checks passed on the host. The checks below include earlier package comparisons. Host checks do not measure the first frame or confirm live website actions.
 
 - [x] ✅ The welcome illustration uses the height of its band to size and clip its petals. The [sample screens](README.md) show Welcome and Settings in Android Layoutlib.
 - [x] ✅ The Moksha theme uses Zen Maru Gothic for body text and maps semibold to the bold file. Classic uses Android body text. Both use IBM Plex Mono for fixed-width labels. All four font files matched the Dev APK byte for byte.
 - [x] ✅ The Dev APK contains the shared offline license reader `LicenseNoticesKt`. Both bundled OFL notices and `res/raw/moksha_reader.js` matched their source files byte for byte.
 - [x] ✅ Synthetic link checks covered host display, account changes, repeated opens, explicit retries, cancellation, late failure and the per-account source panel preference. The Dev APK includes the panel.
 - [x] ✅ Host checks covered title matching, local audio shortcut limits and ordering, quiet hours across midnight and within a day, restart, owner separation and stale callbacks.
-- [x] ✅ Test story publication with synthetic replies on the host. Confirm that a press alone, processing, mismatched account or upload IDs and late replies to an earlier request leave the result unknown. Check explicit refusal and success separately.
-- [x] ✅ Test Direct command coverage, partial shares and uncertain replies on the host. Compare the Dev APK Reader script with the platform source.
-- [x] ✅ Test missing and mismatched account scopes and viewer IDs. Verify that replacing either proof invalidates a previously matched pair on the host.
-- [x] ✅ Test alert opt-in, event selection, quiet hours, pause expiry and the 30-day suggestion boundary on the host.
-- [x] ✅ Test when the static Home screen hands off to Compose and check stored owner and image keys against the previous format on the host.
-- [x] ✅ Test linked thread aliases, late mailbox classification, missing sender IDs and personal word filtering in synthetic chats. Check that spoken descriptions keep phrases such as "5 views of the canyon" when totals are hidden.
-- [x] ✅ Test personal word matching, settings search, hidden request previews, stale callbacks and switching accounts with synthetic data on the host.
-- [x] ✅ Test count visibility for own, other and restricted posts, comment likes and spoken labels with synthetic data.
-- [x] ✅ Test whole hashtag matches and hidden likes in the Friends filter on the host.
-- [x] ✅ Test drawing coordinates, per-stroke color, Undo and draft drawing limits on the host.
-- [x] ✅ Test draft owner separation, cancelled copies and byte limits on the host.
-- [x] ✅ Compare the APK browser trust file byte for byte with the generated Dev asset.
-- [x] ✅ Check theme restoration, recovery decisions, profile handles, pending profile removal and supported incoming link routing in host tests.
-- [x] ✅ Check event classification, three-day and 15-minute boundaries, saved search fields and per-file MIME and size limits in host tests.
+- [x] ✅ Synthetic story replies distinguished a confirmed publication from a refusal. A press alone, processing, mismatched account or upload IDs and late replies left publication unconfirmed.
+- [x] ✅ The tested Direct commands required matching mobile and desktop accounts. Partial delivery checks allowed another send only for explicitly refused parts. The delivery rules flagged ambiguous results for review in the chat.
+- [x] ✅ Missing or mismatched account scopes and viewer IDs failed the owner check. Replacing either proof invalidated the pair.
+- [x] ✅ Host checks covered alert opt-in, event selection, pause expiry and the 30-day suggestion boundary.
+- [x] ✅ Host tests confirmed that an overlay, a disconnect or an account result triggers the decision to show Compose. Owner and image keys matched the previous format.
+- [x] ✅ Synthetic chat checks covered linked thread aliases, late mailbox classification, missing sender IDs and hidden request previews. Word filters stayed separate across accounts.
+- [x] ✅ Count checks covered own, other and restricted posts, comment likes and spoken labels. Hiding totals preserved descriptions such as "5 views of the canyon".
+- [x] ✅ Host checks covered whole hashtag matches, hidden likes in Friends, settings search, saved post search fields and event classification.
+- [x] ✅ The quality selector used only the supplied video sizes. The Wi-Fi autoplay rule rejected mobile data in host tests.
+- [x] ✅ Drawing checks covered coordinates, per-stroke color, Undo and draft drawing limits.
+- [x] ✅ Draft checks covered owner and profile separation, cancelled copies and byte limits. Upload checks covered file types and the 100 MB per-file limit.
+- [x] ✅ The APK browser trust file matched the generated Dev asset byte for byte.
+- [x] ✅ Host checks covered theme restoration, recovery decisions, profile handles, pending removal, supported incoming links and the three-day and 15-minute boundaries.
 
 ### Device checks on the current build
 
-The new Home loading frame has no device timing yet. Measure it separately from live content.
-
+- [ ] Investigate startup jank. Repeat the signed-in cold launch on the same phone with WebView and diagnostics off. Record the build, compilation state and network conditions. Compare first display and the first ten seconds of frames across matching runs.
+- [ ] Time the first live story, first live post and first enabled action separately on each run. Check startup controls, response to a tap, recovery, return from the background and TalkBack.
+- [ ] Open a story and exchange test messages on the current build.
 - [ ] Check the gradient flower on the welcome screen after the artwork fix. Confirm petals stay inside the illustration at narrow widths and large font sizes.
 - [ ] Check welcome, Accounts, Appearance and Moksha Settings after restart on the latest build. Investigate the earlier emulator WebView graphics exit separately before comparing launch times.
 - [ ] Search Settings for "debug" and open Moksha Settings with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
@@ -219,5 +235,4 @@ The new Home loading frame has no device timing yet. Measure it separately from 
 - [ ] Interrupt a multi-recipient share, change a staged file and restart with unresolved desktop receipts. Confirm no completed delivery repeats and each remaining target is clear.
 - [ ] Delay a story image or advance while replying. Check the seen marker, reply, deletion and comment parent against the intended item.
 - [ ] Check voice recording on backgrounding, headphone removal, large story controls, bright reels in light and dark themes, interrupted media downloads and stale searches.
-- [ ] Repeat the signed-in cold Dev launch with WebView and diagnostics off on the same phone. Compare the first frame and the first ten seconds of frames. Record first live stories and posts separately. Check startup controls, recovery, returning from the background and TalkBack.
-- [ ] Measure frame times on an approved phone and compare memory with the desktop page closed and open. Check the cold offline error bar in each theme.
+- [ ] Check individual frame times and compare memory use with the desktop page closed and open. Check the cold offline error bar in each theme.
