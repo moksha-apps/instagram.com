@@ -87,7 +87,7 @@ private fun Signed(app: App, live: Live) {
     val leaving = visits.leaving
     // Include the departing page and the page beneath transparent panels.
     val pages = visits.stack.takeLast(if (leaving == null) 2 else 1) + listOfNotNull(leaving)
-    if (pages.any { it.direct } && !CheckOwners(app, live)) return
+    if (pages.any { it.direct } && !checkOwners(app, live)) return
     key(live.account.self?.id) {
         WatchAlerts(app, live)
         val keys = androidx.compose.ui.platform.LocalFocusManager.current
@@ -123,7 +123,7 @@ private fun Signed(app: App, live: Live) {
         if (!visits.top.bare) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { Themed(if (visits.top.dark) colors.night else colors) { Column { Departing(app); if (!app.net.on) Offline(); BottomBar(app, live.account.self) } } }
         if (!covered && app.fronted) live.actions.pending?.let { pending ->
             val task = when (pending.command) {
-                "share", "sendMessage", "sendMedia", "deskFileSend", "deskTile" -> "message"
+                "share", "replyStory", "sendMessage", "sendMedia", "deskFileSend", "deskTile" -> "message"
                 "storyShare" -> "story"
                 "deskShare" -> "post"
                 "setLiked" -> "like"

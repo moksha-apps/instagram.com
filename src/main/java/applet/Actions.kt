@@ -239,17 +239,33 @@ class Actions(val session: Session, private val account: Account, private val ne
      * After [Outcome.FAILED] nothing was sent either, and [refused] also stops retries for cancelled or rejected commands.
      */
     suspend fun submit(command: String, target: String, args: JSONObject, context: String = PRIMARY, patience: Long = 0, refused: () -> Unit = {}): Outcome {
-        val end = SystemClock.elapsedRealtime() + patience
-        while (true) {
-            val outcome = attempt(command, target, args, context, refused)
-            // Only missing evidence before dispatch can be checked again.
-            if (outcome != null || (if (context == PRIMARY) !web.filling else SystemClock.elapsedRealtime() > end)) return outcome ?: Outcome.FAILED
-            delay(400)
+        val paired = requiresOwnerPair(command, context)
+        // Desktop commands already run inside Desk.use. A mobile send can outlive
+        // the share sheet or start on a story without a desktop page open.
+        val acquire = paired && context == PRIMARY
+        if (acquire) desk.hold()
+        try {
+            val proof = if (paired) {
+                val phone = account.proof.value
+                if (phone == 0L || owner() == null || account.covered || !net.on) return Outcome.FAILED
+                if (acquire && withTimeoutOrNull(18_000) { desk.matchReader() } != true) return Outcome.FAILED
+                OwnerProof(phone, desk.proof.value)
+            } else null
+            val end = SystemClock.elapsedRealtime() + patience
+            while (true) {
+                if (proof?.current(account.proof.value, desk.proof.value) == false) return Outcome.FAILED
+                val outcome = attempt(command, target, args, context, proof, refused)
+                // Only missing evidence before dispatch can be checked again.
+                if (outcome != null || (if (context == PRIMARY) !web.filling else SystemClock.elapsedRealtime() > end)) return outcome ?: Outcome.FAILED
+                delay(400)
+            }
+        } finally {
+            if (acquire) desk.release()
         }
     }
 
     /** Null only before creating a submission, while the page is loading. */
-    private suspend fun attempt(command: String, target: String, args: JSONObject, context: String, refused: () -> Unit): Outcome? {
+    private suspend fun attempt(command: String, target: String, args: JSONObject, context: String, proof: OwnerProof?, refused: () -> Unit): Outcome? {
         // Without a connection a press would only leave everyone guessing.
         if (!net.on) return Outcome.FAILED
         val owner = owner() ?: return Outcome.FAILED
@@ -258,7 +274,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         running += identity.submissionId
         try {
             if (!journal.open(owner, identity)) return Outcome.FAILED
-            if (owner() != owner || !proven(owner, context) || command in DIRECT && desk.proof.value == 0L) {
+            if (owner() != owner || !proven(owner, context) || proof?.current(account.proof.value, desk.proof.value) == false) {
                 withContext(NonCancellable) { journal.close(owner, identity) }
                 return Outcome.FAILED
             }
@@ -430,10 +446,6 @@ class Actions(val session: Session, private val account: Account, private val ne
     }
 
     private companion object {
-        // Mobile Direct writes may wait behind a page turn or a file export.
-        val DIRECT = setOf("attachMedia", "sendMedia", "sendMessage", "editMessage", "unsendMessage",
-            "setReaction", "muteChat", "setNickname", "setNicknameEditors", "saveNote", "deleteNote")
-
         /** An older command for the same target is in the way, and nothing was sent. */
         const val BLOCKED = "blocked"
         /** Moksha keeps no more results until some are cleared, and nothing was sent. */

@@ -14,9 +14,19 @@ internal data class OwnerProof(val mobile: Long, val desktop: Long) {
 internal fun matchingViewer(expected: String?, scope: String?, viewer: String?, desktopScope: String?) =
     !expected.isNullOrBlank() && !scope.isNullOrBlank() && expected == viewer && scope == desktopScope
 
+/** A reply to a story goes to Direct. Publishing a story uses the mobile composer,
+ * but its queued upload must pass the same account check before either step. */
+internal fun requiresOwnerPair(command: String, context: String) = context == DESK || command in pairedMobileWrites
+
+private val pairedMobileWrites = setOf(
+    "share", "replyStory", "attachMedia", "sendMedia", "sendMessage", "editMessage", "unsendMessage",
+    "pinMessage", "unpinMessage", "setReaction", "muteChat", "setNickname", "setNicknameEditors",
+    "saveNote", "deleteNote", "storyAttach", "storyShare"
+)
+
 /** Keep both pages verified for Direct and restored drafts. Never navigate the desktop composer here. */
 @Composable
-internal fun CheckOwners(app: App, live: Live): Boolean {
+internal fun checkOwners(app: App, live: Live): Boolean {
     val phone by live.account.proof.collectAsState()
     val desktop by live.desk.proof.collectAsState()
     val shown = app.fronted

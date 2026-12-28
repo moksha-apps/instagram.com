@@ -44,6 +44,8 @@ class Shared(val id: String, val code: String, val page: Place, val story: Boole
 /** Sends a post or a story to people in Instagram, or its link to another app. */
 @Stable
 class ShareScreen(private val item: Shared, private val from: Place) : Screen {
+    override val direct = true
+    private var sending = false
     override val key = "share:${item.id}"
     /** A story plays on by itself, but stands still under its open sheet, so there the website stays until this is over. */
     override val place get() = if (item.story && used) from else null
@@ -143,6 +145,8 @@ class ShareScreen(private val item: Shared, private val from: Place) : Screen {
                     Typing(message, "Add a message", Modifier.fillMaxWidth())
                 }
                 Pill(if (chosen.size > 1) "Send to ${chosen.size}" else "Send", height = 44.dp) {
+                    if (sending || chosen.isEmpty() || !app.fronted || app.visits.top !== this@ShareScreen) return@Pill
+                    sending = true
                     keys.clearFocus()
                     used = false
                     live.actions.share(item, from, chosen.toList(), message.text.trim().toString())
@@ -168,6 +172,20 @@ suspend fun Actions.openShare(item: Shared, from: Place, work: suspend () -> Boo
 
 /** Someone to send to, and whether the post or story itself still has to go. */
 private class Rest(val row: Entry, val words: String)
+
+internal enum class Delivery { COMPLETE, FAILED, POST_ONLY, TEXT_ONLY, CHECK_CHAT }
+
+/** A single press may send two messages. Missing evidence is never a reason to resend either. */
+internal fun delivery(result: Outcome, withText: Boolean, post: Boolean?, text: Boolean?): Delivery = when {
+    result == Outcome.DONE -> Delivery.COMPLETE
+    !withText -> if (result == Outcome.FAILED) Delivery.FAILED else Delivery.CHECK_CHAT
+    post == null || text == null -> Delivery.CHECK_CHAT
+    post && text -> Delivery.COMPLETE
+    post -> Delivery.POST_ONLY
+    result != Outcome.FAILED -> Delivery.CHECK_CHAT
+    text -> Delivery.TEXT_ONLY
+    else -> Delivery.FAILED
+}
 
 /** Sends [item] to each of [people] on its own, so one that fails leaves the others alone. */
 fun Actions.share(item: Shared, from: Place, people: List<Entry>, words: String) = share(item, from, people.map { Rest(it, words) })
@@ -199,13 +217,12 @@ private fun Actions.share(item: Shared, from: Place, people: List<Rest>) {
             if (result == Outcome.DONE) continue
             val both = one.words.isNotEmpty() && begun
             val parts = if (!both) null else withTimeoutOrNull(2_000) { snapshotFlow { told.value }.first { it != null && it.optString("ask") == ask && it.has("post") && it.has("words") } }
-            when {
-                // Of two messages, one may have arrived. Only what Instagram refused is offered again.
-                parts == null -> if (both || result == Outcome.UNSURE) unsure += row else failed += one
-                parts.optBoolean("post") && parts.optBoolean("words") -> { }
-                parts.optBoolean("post") -> wordless += row
-                parts.optBoolean("words") -> { postless += row; failed += Rest(row, "") }
-                else -> failed += one
+            when (delivery(result, both, parts?.opt("post") as? Boolean, parts?.opt("words") as? Boolean)) {
+                Delivery.COMPLETE -> Unit
+                Delivery.CHECK_CHAT -> unsure += row
+                Delivery.POST_ONLY -> wordless += row
+                Delivery.TEXT_ONLY -> { postless += row; failed += Rest(row, "") }
+                Delivery.FAILED -> failed += one
             }
         }
         val nothing = failed.map { it.row } - postless.toSet()

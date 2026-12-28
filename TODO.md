@@ -28,7 +28,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] See who liked a post.
 - [ ] Save a post to a collection.
 - [ ] Repost.
-- [ ] Send a post to people.
+- [ ] Open the share sheet for a post, reel or story. Refuse a mismatched account before showing recipients. Verify the owner again before each send, including a manual retry.
 - [ ] Copy a link.
 - [ ] Embed a post.
 - [ ] Hide a post you don't want.
@@ -49,7 +49,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## 5. Stories and highlights
 
 - [ ] Watch stories.
-- [ ] Reply to a story.
+- [ ] Reply to a story with text and a quick reaction. Check that a desktop owner mismatch blocks both sends.
 - [ ] Like a story.
 - [ ] Check links, mentions, location and shared-post stickers by touch and from Story options. Verify that questions, polls, quizzes and countdowns work on Instagram.
 - [ ] Mute someone's stories.
@@ -211,9 +211,10 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## Remaining verification
 
-- [ ] Diagnose the native WebView graphics process exit after reaching the signed-out welcome screen. Compare stable launch frame times before judging performance.
-- [ ] Verify default welcome, Accounts, Appearance and Moksha Settings after a fresh launch. The controls were present before the renderer exited.
+- [x] ✅ On a Samsung phone, reach the signed-out welcome screen and Instagram login form. Confirm the Appearance radio selection changes to Classic Dark, Classic Light and back to Moksha.
+- [ ] Check welcome, Accounts, Appearance and Moksha Settings after restart on the latest build. Investigate the earlier emulator WebView graphics exit separately before comparing launch times.
 
+- [x] ✅ Test Direct command coverage, partial shares and uncertain replies on the host. Compare the Dev APK Reader script with the platform source.
 - [x] ✅ Test missing and mismatched account scopes and viewer IDs. Verify that replacing either proof invalidates a previously matched pair on the host.
 - [x] ✅ Test alert opt-in, event selection, quiet hours, pause expiry and the 30-day suggestion boundary on the host.
 - [x] ✅ Test whole hashtag matches and hidden likes in the Friends filter on the host.

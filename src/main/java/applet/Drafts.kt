@@ -215,7 +215,7 @@ internal class DraftStore(private val context: Context, private val profile: Str
 @Composable
 internal fun DraftList(app: App, live: Live) {
     SheetTitle("Drafts on this phone")
-    if (!CheckOwners(app, live)) return
+    if (!checkOwners(app, live)) return
     var files by remember { mutableStateOf<List<File>?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
