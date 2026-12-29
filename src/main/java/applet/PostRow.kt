@@ -151,7 +151,11 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
     val screen = LocalConfiguration.current
     val most = if (screen.screenWidthDp > screen.screenHeightDp) (screen.screenHeightDp * .72f * frame).dp else Dp.Infinity
     val viewer = LocalViewer.current
-    Column(Modifier.fillMaxWidth().onPlaced { at -> at.positionInParent().y.toInt().let { viewer.frames[post.id] = it..it + at.size.height } }, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().onPlaced { at ->
+        // It is placed with every step of a scroll, and writing the same place again would wake all who read it.
+        val frame = at.positionInParent().y.toInt().let { it..it + at.size.height }
+        if (viewer.frames[post.id] != frame) viewer.frames[post.id] = frame
+    }, horizontalAlignment = Alignment.CenterHorizontally) {
         BoxWithConstraints(Modifier.widthIn(max = most).fillMaxWidth().aspectRatio(frame).background(colors.fog)) {
             val width = constraints.maxWidth
             if (post.shots.size == 1) Slide(app, post.shots[0], hidden, width, touch, false, frame, names) { names = !names }

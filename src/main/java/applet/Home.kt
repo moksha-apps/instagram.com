@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.em
 import kotlinx.coroutines.launch
 
 /** One of the lists behind the title. */
-private class Shelf(val title: String, val label: String, val glyph: Glyph, val place: Place) { val scroll by lazy(LazyThreadSafetyMode.NONE) { LazyListState() } }
+private class Shelf(val title: String, val label: String, val glyph: Glyph, val place: Place) { val scroll by lazy(LazyThreadSafetyMode.NONE) { postList() } }
 
 /** A long way up is jumped, so it always takes the same short time. */
 suspend fun glide(scroll: LazyListState) {
@@ -169,7 +169,7 @@ class HomeScreen : Screen {
 class FavoritePostsScreen : Screen {
     override val key = "favorite posts"
     override val place = Site.favorites
-    private val scroll = LazyListState()
+    private val scroll = postList()
 
     override suspend fun top(app: App) { toNew(app.live ?: return, place, scroll) }
 

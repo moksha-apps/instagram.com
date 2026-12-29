@@ -1,12 +1,14 @@
 package applet
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,11 +93,19 @@ fun Ahead(live: Live, listing: Listing, place: Place, near: () -> Boolean) {
     }
 }
 
-/** Fetches the pictures of the next two posts, so they are there when the reader reaches them. */
+/**
+ * The place in a list of posts. The posts of about one screen above stay built, and the next ones are built early, so a change of
+ * direction finds them ready.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+fun postList(first: Int = 0) = LazyListState(LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = 1f), first)
+
+/** Fetches the pictures of the next two posts in the direction the reader goes, so they are there when the reader reaches them. */
 @Composable
 private fun Coming(app: App, scroll: LazyListState, listing: Listing, places: Map<Any, Int>) {
     val width = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
     val away = LocalAway.current
+    val soon = { row: Entry -> row.post?.let { post -> post.shots.getOrNull(post.start)?.let { app.images.soon(it.url(app.wide(width)), width) } } }
     LaunchedEffect(scroll, listing.rows, width) {
         snapshotFlow { if (away.value) null else scroll.layoutInfo.visibleItemsInfo.run { if (isEmpty()) null else lastOrNull { it.key in places }?.key ?: Unit } }.collectLatest { last ->
             // Before the first layout nothing says what is on screen, and that goes first. On a page out of sight nothing is to come.
@@ -103,7 +113,14 @@ private fun Coming(app: App, scroll: LazyListState, listing: Listing, places: Ma
             // Without a post on screen the reader is above the first one, or at the end, where nothing is to come.
             if (last == Unit && scroll.firstVisibleItemIndex > 0) return@collectLatest
             val at = (places[last] ?: -1) + 1
-            for (row in listing.rows.subList(at, minOf(at + 2, listing.rows.size))) row.post?.let { post -> post.shots.getOrNull(post.start)?.let { app.images.soon(it.url(app.wide(width)), width) } }
+            for (row in listing.rows.subList(at, minOf(at + 2, listing.rows.size))) soon(row)
+        }
+    }
+    // On the way up only a few large pictures are still in memory, so the ones above are read again before they are seen.
+    LaunchedEffect(scroll, listing.rows, width) {
+        snapshotFlow { if (away.value || !scroll.lastScrolledBackward) null else scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key in places }?.key }.collectLatest { first ->
+            val at = places[first ?: return@collectLatest] ?: return@collectLatest
+            for (row in listing.rows.subList(maxOf(at - 2, 0), at).asReversed()) soon(row)
         }
     }
 }

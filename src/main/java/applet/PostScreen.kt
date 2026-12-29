@@ -19,7 +19,7 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
     /** Where the person's other posts are, once the reader has asked for them. The website stays with this post until then. */
     private var next by mutableStateOf<Place?>(null)
     override val place get() = next ?: here
-    private val scroll = LazyListState()
+    private val scroll = postList()
 
     override suspend fun top(app: App) = glide(scroll)
 

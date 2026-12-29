@@ -24,9 +24,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** One line of a grid. */
+/** One line of a grid. Two lines with the same posts are equal, so more posts below build none of the lines above again. */
 @Immutable
-private class Block(val key: String, val tiles: List<Entry>)
+private data class Block(val key: String, val tiles: List<Entry>)
 
 /** Lines are cut from the start, so the ones already on screen stay the same while more arrive. */
 private fun blocks(rows: List<Entry>): List<Block> = rows.filter { it.post?.cover != null }.chunked(3).map { Block(it[0].key, it) }
@@ -136,7 +136,7 @@ class PostsScreen(private val title: String, private val list: String, private v
     @Composable
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(list)
-        val scroll = scroll ?: LazyListState(listing.rows.indexOfFirst { it.key == start }.coerceAtLeast(0)).also { scroll = it }
+        val scroll = scroll ?: postList(listing.rows.indexOfFirst { it.key == start }.coerceAtLeast(0)).also { scroll = it }
         // Fresh rows can replace the stored ones a few at a time. The tapped post stays in place until the reader scrolls.
         LaunchedEffect(listing) {
             if (moved) return@LaunchedEffect

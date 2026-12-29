@@ -45,7 +45,7 @@ internal suspend fun Live.propose(words: String): Boolean {
 @Stable
 class DiscoverScreen(private val seed: String? = null) : Screen {
     override val key = if (seed == null) "discover" else "search"
-    private val scroll = LazyListState()
+    private val scroll = postList()
     private val words = TextFieldState(seed.orEmpty())
     private var typing by mutableStateOf(seed != null)
     /** How often the search was opened here. */
