@@ -104,7 +104,7 @@ fun Pages(app: App, live: Live) {
                 .drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f || app.peeked(Layer.PAGE) > 0f)) drawRect(paper) }) {
                 CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === behind)) {
                     val owners = LocalOwners.current
-                    if (!page.direct || page.clear || owners.matched) page.Draw(app, live) else CheckingPage(app, page, owners)
+                    if (!page.direct || owners.matched) page.Draw(app, live) else CheckingPage(app, page, owners)
                 }
             }
         }

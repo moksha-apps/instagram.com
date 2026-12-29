@@ -144,8 +144,9 @@ class MainActivity : ComponentActivity() {
         when (signal) {
             is SessionSignal.Account -> if (signal.context == DESK && !signal.verified) {
                 live.desk.lost()
-                if (app.visits.top.direct) {
+                if (app.visits.stack.any { it.direct }) {
                     app.speaker.pause()
+                    if (app.visits.top.direct) app.playback.stop()
                 }
             } else if (signal.context == PRIMARY && !signal.verified) {
                 app.speaker.pause()

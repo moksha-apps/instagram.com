@@ -43,6 +43,8 @@ import kotlinx.coroutines.*
 abstract class Making(protected val app: App, val draft: Draft, private val first: Boolean) : Screen {
     final override val place = null
     final override val bare = true
+    /** What was kept on this phone shows only to the person who kept it. */
+    final override val direct = draft.saved != null
     override val rises get() = first
     override val inner get() = first
     private var saving by mutableStateOf(false)

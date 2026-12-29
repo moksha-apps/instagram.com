@@ -100,7 +100,8 @@ private fun Signed(app: App, live: Live) {
     val pages = visits.stack.takeLast(2) + listOfNotNull(visits.leaving, visits.past)
     // Direct needs both pages to be the reader's. Until then its pages show their bar only, and nothing opens over them.
     val direct = pages.any { it.direct }
-    val owners = if (direct) rememberOwners(app, live) else remember { Owners() }
+    // The post on its way out is a draft too, but only its own bar waits for that.
+    val owners = if (direct || app.outbox.current != null) rememberOwners(app, live) else remember { Owners() }
     val known = !direct || owners.matched
     key(live.account.self?.id) {
         WatchAlerts(app, live)
@@ -136,10 +137,12 @@ private fun Signed(app: App, live: Live) {
 fun Departing(app: App) {
     val now = app.outbox.current?.takeIf { it.stage != Stage.STORING } ?: return
     val draft = now.draft
+    val owners = LocalOwners.current
     val part = animateFloatAsState(now.progress, Motion.flow(), label = "ready")
     Column(Modifier.fillMaxWidth().background(colors.cream).line().semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Spacer(Modifier.size(44.dp).clip(Control).drawBehind { drawIntoCanvas { draft.items[0].small(it.nativeCanvas, 1f, size.width, draft.back) } })
+            if (!owners.matched) Box(Modifier.size(44.dp).clip(Control).background(colors.fog), Alignment.Center) { Icon(Icons.Draft, colors.quiet, size = 20.dp) }
+            else Spacer(Modifier.size(44.dp).clip(Control).drawBehind { drawIntoCanvas { draft.items[0].small(it.nativeCanvas, 1f, size.width, draft.back) } })
             Column(Modifier.weight(1f)) {
                 Label(when (now.stage) {
                     Stage.FAILED -> "Your ${draft.name} isn’t ready"
@@ -147,16 +150,17 @@ fun Departing(app: App) {
                     Stage.GIVEN -> "Did you share your ${draft.name}?"
                     else -> "Getting your ${draft.name} ready"
                 }, size = 14.5f, color = if (now.stage == Stage.FAILED) colors.danger else colors.strong, weight = FontWeight.Bold)
-                val more = now.problem.ifEmpty { if (now.stage == Stage.READY) "You share it in Instagram’s app." else "" }
+                val more = if (owners.failed) "Couldn’t check whose draft this is." else now.problem.ifEmpty { if (now.stage == Stage.READY) "You share it in Instagram’s app." else "" }
                 if (now.stage == Stage.PREPARING) Progress(Modifier.padding(top = 8.dp, end = 12.dp)) { part.value }
                 else if (more.isNotEmpty()) Label(more, size = 13, color = colors.quiet)
             }
             Tap(Icons.More, "More about this ${draft.name}") { app.show { ParcelSheet(app) } }
         }
-        if (now.stage != Stage.PREPARING) FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+        if (owners.failed) Button(AGAIN, Modifier.padding(top = 8.dp), small = true) { owners.tries++ }
+        else if (now.stage != Stage.PREPARING) FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             when (now.stage) {
                 Stage.FAILED -> Button(AGAIN, small = true) { now.start() }
-                Stage.READY -> Button("Open Instagram", small = true) { app.outbox.give() }
+                Stage.READY -> Button("Open Instagram", enabled = owners.matched, small = true) { app.outbox.give() }
                 else -> {
                     Button("Yes, remove the draft", small = true) { app.outbox.shared() }
                     Button("No, keep it", kind = Kind.LINE, small = true) { app.outbox.keep() }

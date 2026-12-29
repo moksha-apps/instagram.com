@@ -22,6 +22,7 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
     override val key = "details"
     override val place = null
     override val bare = true
+    override val direct = draft.saved != null
     private var storing by mutableStateOf(false)
 
     private fun share(live: Live) {

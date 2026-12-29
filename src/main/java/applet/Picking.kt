@@ -113,8 +113,7 @@ fun CreateSheet(app: App) {
     for (make in Make.entries) SheetRow(make.label, make.glyph) { app.make(make) }
     live.account.self?.let { self -> SheetRow("Highlight", Icons.Star, note = OPENS) { app.reveal(Site.profile(self.handle), "Instagram") } }
     SheetRow("Note", Icons.Chat) { app.hide(); app.note() }
-    val drafts by produceState(0) { value = live.drafts.list()?.size ?: 0 }
-    SheetRow("Drafts", Icons.Draft, value = if (drafts > 0) "$drafts" else "") { app.hide(); app.open(DraftsScreen(app)) }
+    SheetRow("Drafts", Icons.Draft) { app.hide(); app.open(DraftsScreen(app)) }
 }
 
 /** Reads the chosen files, a few at a time. When one cannot be posted, it says why and offers to choose again. */

@@ -98,6 +98,7 @@ class Parcel internal constructor(private val app: App, private val live: Live, 
     internal suspend fun give() {
         val folder = folder ?: return
         if (stage != Stage.READY && stage != Stage.GIVEN) return
+        if (!live.desk.matchReader() || !live.actions.same()) return app.tell("Couldn’t check whose draft this is. Try again.")
         // From here on it may be public, which a restart has to know.
         if (!live.drafts.mark(folder, true)) return app.tell("Couldn’t note this on the phone. Check the storage.")
         val gave = app.give(made)

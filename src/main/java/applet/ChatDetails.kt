@@ -142,7 +142,7 @@ class ChatSharedScreen(private val chat: ChatScreen) : Screen {
         val rules = chat.mailbox(live).rules(app.library.words)
         val all = chat.lines(live)
         val lines = remember(all, rules) { all.filter { line -> with(chat) { line.id !in gone && !line.filtered(live, rules) } } }
-        val shots = remember(lines) { lines.flatMap { line -> line.shots.mapIndexed { at, shot -> Piece("${line.id} $at", shot.url(480), shot.video.isNotEmpty(), if (shot.video.isEmpty()) "Photo" else "Video") { it.open(MediaScreen(asPost(line.id, line.shots), at)) } } } }
+        val shots = remember(lines) { lines.flatMap { line -> line.shots.mapIndexed { at, shot -> Piece("${line.id} $at", shot.url(480), shot.video.isNotEmpty(), if (shot.video.isEmpty()) "Photo" else "Video") { it.open(MediaScreen(asPost(line.id, line.shots), at, direct = true)) } } } }
         val reels = remember(lines) { lines.filter { it.card?.to?.contains("/reel") == true && it.card.pic.isNotEmpty() }.map { line -> Piece(line.id, line.card!!.pic, true, line.card.title.ifEmpty { "Reel" }) { it.link(line.card.to) } } }
         val links = remember(lines) { lines.mapNotNull { line ->
             val to = line.card?.to.orEmpty().ifEmpty { line.words.spans.firstOrNull { it.to.startsWith("http") }?.to.orEmpty() }

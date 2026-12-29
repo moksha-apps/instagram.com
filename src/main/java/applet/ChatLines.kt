@@ -83,7 +83,7 @@ private fun ChatScreen.Bubble(app: App, line: Line, touching: @Composable ((() -
     val card = line.card
     val pic = line.files?.optString("u").orEmpty()
     when {
-        line.shots.isNotEmpty() -> Shots(app, line, shape) { at -> touching { app.open(MediaScreen(asPost(line.id, line.shots), at)) } }
+        line.shots.isNotEmpty() -> Shots(app, line, shape) { at -> touching { app.open(MediaScreen(asPost(line.id, line.shots), at, direct = true)) } }
         line.spoken != null -> SpokenRow(app.speaker, line.id, line.spoken, if (line.mine) colors.onAction else colors.strong, Modifier.width(200.dp).clip(shape).background(fill).then(touch))
         line.moving != null -> MovingPicture(line.moving.url, 480, Modifier.width(if (line.moving.sticker) 140.dp else 194.dp).aspectRatio(line.moving.ratio).then(touch), if (line.moving.sticker) RectangleShape else shape, line.moving.alt.ifEmpty { line.brief })
         line.song != null -> SongRow(app.speaker, line.id, line.song, Modifier.width(250.dp).clip(shape).background(colors.field).then(touch).padding(start = 10.dp, top = 8.dp, bottom = 8.dp))

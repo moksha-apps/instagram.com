@@ -1,5 +1,6 @@
 package applet
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -69,7 +70,10 @@ internal val LocalOwners = staticCompositionLocalOf { Owners() }
 
 /** The same for a whole page, which keeps its bar and its way back. */
 @Composable
-internal fun CheckingPage(app: App, page: Screen, owners: Owners) = Column(Modifier.fillMaxSize().statusBarsPadding()) {
-    if (page.bare || app.visits.stack.size > 1) TopBar(app, "", close = page.rises) else BigBar(app.visits.tab.label)
-    Checking(owners)
+internal fun CheckingPage(app: App, page: Screen, owners: Owners) = Themed(if (page.dark) colors.night else colors) {
+    // A page that lets the one below through covers it here.
+    Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding()) {
+        if (page.bare || app.visits.stack.size > 1) TopBar(app, "", close = page.rises) else BigBar(app.visits.tab.label)
+        Checking(owners)
+    }
 }
