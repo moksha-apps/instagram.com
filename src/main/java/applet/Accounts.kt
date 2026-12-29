@@ -47,9 +47,12 @@ private fun whole(key: String, value: Any?): Boolean = when (key.substringBefore
     else -> true
 }
 
-/** What a stored status says: true when the person was signed out. Null for a record that can't be read, which then stays as it is. */
+/**
+ * What a stored status says: true when the person was signed out. Every build that kept a status wrote this as a Boolean, so
+ * there is no older shape to allow. Null for any other record, which then stays as it is.
+ */
 private fun out(value: Any?): Boolean? = try {
-    (value as? String)?.let(::JSONObject)?.let { if (it.has("out")) it.get("out") as? Boolean else false }
+    (value as? String)?.let(::JSONObject)?.opt("out") as? Boolean
 } catch (_: org.json.JSONException) { null }
 
 private fun added(id: Any?) = id is String && handlePattern.matches(id)
