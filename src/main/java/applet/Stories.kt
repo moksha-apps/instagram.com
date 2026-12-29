@@ -276,7 +276,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 else {
                     if (listing.problem.isNotEmpty() || late || stopped) Blank("This story didn’t load", problem(listing), Modifier.align(Alignment.Center), action = AGAIN, broken = true, site = { app.reveal(reel.place, reel.name) }) { again(app, live, reel) }
                     else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Late { Ring(size = 34.dp, color = OnPlate) }
+                        Ring(size = 34.dp, color = OnPlate)
                         if (!app.net.on) Label("You’re offline", Modifier.padding(top = 12.dp), 14, colors.quiet)
                     }
                     Head(app, live, reel, null, Modifier.align(Alignment.TopCenter))
@@ -339,6 +339,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             val density = LocalDensity.current
             val width = constraints.maxWidth
             val url = shot.url(app.wide(width))
+            val bare = remember(slide.id, again) { app.images.ready(url, width) == null }
             LaunchedEffect(slide.id, active, again, viewer) {
                 if (!active) return@LaunchedEffect
                 viewer.take()
@@ -438,7 +439,10 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             LaunchedEffect(held) { shown.animateTo(if (held) 0f else 1f, Motion.quick()) }
             if (failed) Button("Try again", Modifier.align(Alignment.Center), small = true) { picture = null; again++ }
             else if (stopped) Button("Go on", Modifier.align(Alignment.Center), kind = Kind.GOLD, glyph = Icons.Play) { resume(app, live, reel) }
-            else if (!ready && active) Late { Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) }
+            else if (!ready && active) {
+                // Over nothing it turns from the start. A picture that is there already, or a film that stalls, is left alone for a moment.
+                if (bare && film?.drawn != true) Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) else Late { Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) }
+            }
             // Out of sight there is nothing to press either.
             val seen by remember { derivedStateOf { shown.value > 0f } }
             if (seen) Box(Modifier.fillMaxSize().off(guard = false) { shown.targetValue == 0f }.graphicsLayer { alpha = shown.value }) {

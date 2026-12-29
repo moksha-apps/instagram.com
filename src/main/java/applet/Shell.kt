@@ -1,6 +1,7 @@
 package applet
 
 import computer.nirvana.moksha.runtime.MokshaSettings
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -180,8 +181,12 @@ private fun Cover(app: App, live: Live) = Box(Modifier.fillMaxSize().background(
     val visits = app.visits
     val page = visits.top
     val first = visits.stack.size == 1 && !page.bare
-    // Most checks are over before shapes would help. A page that showed only shapes keeps them, or it would be empty in between.
-    var long by remember { mutableStateOf(page.place?.let { live.feeds.blank(it.list) } == true) }
+    // A page that showed only shapes keeps them, or it would be empty in between. Over a list they come in softly from the start: a longer
+    // check is never blank, and in a short one, as most are, they hardly show.
+    val blank = remember { page.place?.let { live.feeds.blank(it.list) } == true }
+    val shapes = remember { Animatable(if (blank) 1f else 0f) }
+    LaunchedEffect(Unit) { shapes.animateTo(1f, Motion.flow()) }
+    var long by remember { mutableStateOf(blank) }
     LaunchedEffect(Unit) { delay(400); long = true }
     Headed({
         when {
@@ -193,7 +198,7 @@ private fun Cover(app: App, live: Live) = Box(Modifier.fillMaxSize().background(
             else -> BigBar("") { Still(Icons.Plus); Still(Icons.Menu) }
         }
     }, Modifier.graphicsLayer { if (first && visits.tab == Tab.HOME) translationY = -app.bars.level * app.bars.travel }) { above ->
-        if (first && long && !page.dark) Box(Modifier.padding(above.space()).clipToBounds()) {
+        if (first && !page.dark) Box(Modifier.padding(above.space()).clipToBounds().graphicsLayer { alpha = shapes.value }) {
             Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true)) {
                 when (visits.tab) {
                     Tab.HOME -> { TrayBones(); Bones() }
