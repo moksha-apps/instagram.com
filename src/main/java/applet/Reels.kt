@@ -62,7 +62,8 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 }.toMap()
             }
         }
-        films = remember(loaded, friends, linked) { if (friends) loaded.filter { it.id in linked } else loaded }
+        // Only a like that Instagram shows counts here. Following whoever posted a reel says nothing about a friend's like.
+        films = remember(loaded, friends, linked) { if (friends) loaded.filter { it.id in linked && it.followedLikers.isNotEmpty() && !app.hideCounts(it) } else loaded }
         val pager = pager ?: PagerState(films.indexOfFirst { it.id == start }.coerceAtLeast(0)) { films.size }.also {
             if (friends) social = it else regular = it
         }
@@ -104,7 +105,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 if (films.isEmpty()) {
                     val late = late(listing)
                     if (friends && listing.known && !listing.loading) Night {
-                        Blank("No friend activity in these reels", "This filter shows reels from people you follow and their visible likes.", Modifier.align(Alignment.Center),
+                        Blank("No friends’ likes in these reels", "This shows the loaded reels that Instagram says someone you follow liked.", Modifier.align(Alignment.Center),
                             if (listing.more) "Load more" else "Show all reels") {
                             if (listing.more) live.actions.more(listing, from) else friends = false
                         }
