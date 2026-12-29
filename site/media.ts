@@ -18,8 +18,10 @@ export function person(user: Json | null | undefined): Json | null {
   return {
     ...slim({
       id: pk, handle: text(user.username, 40), name: text(user.full_name, 80), pic: media(user.hd_profile_pic_url_info?.url) || media(user.profile_pic_url),
-      verified: user.is_verified === true, private: user.is_private === true, story: number(user.latest_reel_media),
+      verified: user.is_verified === true, story: number(user.latest_reel_media),
     }),
+    // Not every answer says whether the account is private, and silence is not a no.
+    ...(typeof user.is_private === "boolean" ? { private: user.is_private } : {}),
     ...(bond && typeof bond === "object" ? { bond: relation(bond) } : {}),
   };
 }

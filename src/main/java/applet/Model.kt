@@ -19,9 +19,9 @@ import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** [story] is when their newest story was posted, or 0. [note] is why Instagram shows them. */
+/** [locked] is null while Instagram has not said whether the account is private. [story] is when their newest story was posted, or 0. [note] is why Instagram shows them. */
 @Immutable
-class Author(val id: String, val handle: String, val name: String, val avatar: String, val verified: Boolean, val locked: Boolean, val story: Long, val note: String, val bond: JSONObject?)
+class Author(val id: String, val handle: String, val name: String, val avatar: String, val verified: Boolean, val locked: Boolean?, val story: Long, val note: String, val bond: JSONObject?)
 
 /**
  * What the reader changed just now, by name. A list or page asked for before Instagram knew of the change can still arrive
@@ -239,7 +239,7 @@ object Read {
                 .filter { it.width > 0 && it.url.isNotBlank() }
         }.orEmpty())
 
-    fun author(json: JSONObject) = Author(json.getString("id"), json.optString("handle"), json.optString("name"), json.optString("pic"), json.optBoolean("verified"), json.optBoolean("private"),
+    fun author(json: JSONObject) = Author(json.getString("id"), json.optString("handle"), json.optString("name"), json.optString("pic"), json.optBoolean("verified"), json.optBoolean("private").takeIf { json.has("private") },
         json.optLong("story"), json.optString("note"), json.optJSONObject("bond"))
 }
 

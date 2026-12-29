@@ -41,7 +41,7 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place, reel: B
     SheetRow("Add to collection", Icons.Folder) { app.collect(post) }
     if (post.offer == null && post.likers.isEmpty() && !app.hideCounts(post) && mark.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.likers(post) }
     if (app.visits.top.key != "post:${post.code}" && post.offer == null) SheetRow("Go to post", Icons.Photo) { app.hide(); app.post(post) }
-    if (!own && post.offer == null && !who.locked) SheetRow("Embed", Icons.Code) { app.show { EmbedSheet(app, post) } }
+    if (!own && post.offer == null && who.locked == false) SheetRow("Embed", Icons.Code) { app.show { EmbedSheet(app, post) } }
     if (!own) SheetRow(if (post.offer != null) "Report ad" else "Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(Site.post(post.code), "Report") }
     if (own) SheetRow("Delete", Icons.Trash, colors.danger) {
         app.ask("Delete this ${if (post.film) "reel" else "post"}?", "You can restore it from Recently deleted on Instagram for 30 days.", OPEN) { app.own(live, post, "Delete", Site.profile(post.author.handle)) }

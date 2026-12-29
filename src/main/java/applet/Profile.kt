@@ -99,7 +99,7 @@ class ProfileScreen(private val given: String = "") : Screen {
         val info = live.feeds.info("profile:$name")
         val profile = remember(info.value) { info.value?.let(::Profile) }
         val own = self != null && (profile?.who?.let { it.id == self.id } ?: self.handle.equals(handle, true))
-        val who = profile?.who ?: remember(live) { live.feeds.person(handle) } ?: self?.takeIf { own }?.let { Author(it.id, it.handle, it.name, it.avatar, false, false, 0, "", null) }
+        val who = profile?.who ?: remember(live) { live.feeds.person(handle) } ?: self?.takeIf { own }?.let { Author(it.id, it.handle, it.name, it.avatar, false, null, 0, "", null) }
         val bond = who?.let { remember(it.id, live) { live.feeds.bond(it) } }
         val first = live.feeds.follow(place(Part.POSTS).list)
         var late by remember { mutableStateOf(false) }
@@ -123,7 +123,7 @@ class ProfileScreen(private val given: String = "") : Screen {
                     blocked -> Closed(Icons.Block, "You blocked this account", "They can’t see your posts or write to you.")
                     shut && bond?.requested == true -> Closed(Icons.Clock, "Waiting for $handle", "You’ll see their posts here once they accept.")
                     shut -> Closed(Icons.Lock, "This account is private", "Follow to ask to see their posts.")
-                    else -> HorizontalPager(pager, Modifier.fillMaxSize(), verticalAlignment = Alignment.Top, key = { parts[it].name }) { page -> Shelf(app, live, parts[page], own) }
+                    else -> HorizontalPager(pager, Modifier.fillMaxSize(), verticalAlignment = Alignment.Top, key = { parts[it].name }) { page -> Shelf(app, live, parts[page], own, !own && profile?.who?.locked == null && bond?.following != true) }
                 }
             }
             if (missing) Spacer(Modifier) else ProfileHead(app, live, handle, who, bond, profile, own, open, drag)
@@ -154,11 +154,12 @@ class ProfileScreen(private val given: String = "") : Screen {
     }
 
     @Composable
-    private fun Shelf(app: App, live: Live, part: Part, own: Boolean) {
+    private fun Shelf(app: App, live: Live, part: Part, own: Boolean, unsure: Boolean) {
         val place = remember(part, handle) { place(part) }
         val listing = live.feeds.follow(place.list)
         val padding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
-        val empty = when (part) {
+        // Without knowing whether the account is private, an empty list may only mean that this reader can't see it.
+        val empty = if (unsure) "Nothing to see here" to "There may be none, or $handle shows them to followers only." else when (part) {
             Part.POSTS -> if (own) "Share your first picture" to "Pictures and reels you post show up here." else "No posts yet" to "When $handle posts, it shows up here."
             Part.REELS -> "No reels yet" to if (own) "Reels you post show up here." else "When $handle posts a reel, it shows up here."
             Part.REPOSTS -> "No reposts yet" to if (own) "Posts you repost show up here." else "Posts $handle reposts show up here."
@@ -186,7 +187,7 @@ class ProfileScreen(private val given: String = "") : Screen {
     private fun Strip(app: App, live: Live, who: Author?, own: Boolean, missing: Boolean) = Row(Modifier.fillMaxWidth().height(BarHeight).line().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (given.isNotEmpty()) Tap(Icons.Back, "Back") { app.back() } else Spacer(Modifier.width(12.dp))
         Row(Modifier.weight(1f).then(if (own) Modifier.clickable(role = Role.Button, onClickLabel = "Switch account") { app.accountsMenu() } else Modifier).heightIn(min = 44.dp).padding(horizontal = if (given.isNotEmpty()) 8.dp else 0.dp).semantics(mergeDescendants = true) { heading() }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-            if (own) Icon(if (live.account.self?.let { who?.locked } == true) Icons.Lock else Icons.Globe, colors.quiet, size = 16.dp, label = if (who?.locked == true) "Private" else "Public")
+            if (own) who?.locked?.let { Icon(if (it) Icons.Lock else Icons.Globe, colors.quiet, size = 16.dp, label = if (it) "Private" else "Public") }
             Label(if (missing) "Profile" else who?.handle ?: handle, Modifier.weight(1f, false), if (own) 19 else 18, colors.strong, FontWeight.Bold, 1)
             if (who?.verified == true) Icon(Icons.Seal, colors.action, size = 17.dp, label = "Verified")
             if (own) Icon(Icons.Down, colors.strong, size = 18.dp)

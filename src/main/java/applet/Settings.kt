@@ -76,7 +76,7 @@ private val INSIDE = Topic.entries.flatMap { topic -> topic.settings.map { one -
     Way("Sleep mode", Icons.Moon, "quiet hours notifications", "Notifications") { app -> app.open(OwnScreen("Notifications") { it, owner -> AlertPage(it, owner) }) },
     Way("Text size", Icons.Text, "large small font", "Accessibility") { it.open(SettingScreen(Topic.ACCESS)) },
     Way("Play videos by themselves", Icons.Play, "autoplay", "Accessibility") { it.open(SettingScreen(Topic.ACCESS)) },
-    Way("Your QR code", Icons.Qr, "share profile scan", "Profile") { app -> app.live?.account?.self?.let { me -> app.open(CodeScreen(Author(me.id, me.handle, me.name, me.avatar, false, false, 0, "", null), true)) } })
+    Way("Your QR code", Icons.Qr, "share profile scan", "Profile") { app -> app.live?.account?.self?.let { me -> app.open(CodeScreen(Author(me.id, me.handle, me.name, me.avatar, false, null, 0, "", null), true)) } })
 
 /** Every setting in one place, with a field that also finds what is inside the pages. */
 @Stable

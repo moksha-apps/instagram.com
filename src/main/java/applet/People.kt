@@ -28,8 +28,8 @@ fun App.follow(live: Live, who: Author, on: Boolean) {
     val actions = live.actions
     val show = { now: Boolean ->
         bond.known = true
-        bond.following = now && !who.locked
-        bond.requested = now && who.locked
+        bond.following = now && who.locked == false
+        bond.requested = now && who.locked == true
     }
     actions.wish("follow ${who.id}", true, { bond.recent.set(FOLLOWING, it) }, show, {
         live.web.at(place) {

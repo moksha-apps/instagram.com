@@ -426,7 +426,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             return
         }
         // The story says whose it is by number. The handle may be somebody else's by now.
-        val who = remember(reel) { val id = reel.place.list.substringAfter(':'); live.feeds.person(reel.handle)?.takeIf { it.id == id } ?: Author(id, reel.handle, reel.name, reel.face, false, false, 0, "", null) }
+        val who = remember(reel) { val id = reel.place.list.substringAfter(':'); live.feeds.person(reel.handle)?.takeIf { it.id == id } ?: Author(id, reel.handle, reel.name, reel.face, false, null, 0, "", null) }
         if (!reel.highlight) {
             val bond = remember(who.id, live) { live.feeds.bond(who) }
             // The row over Home only has people the reader follows, and only those can be muted.
