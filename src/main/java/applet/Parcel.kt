@@ -26,11 +26,13 @@ internal fun App.give(files: List<File>): Boolean {
     return try { context.startActivity(send); true } catch (_: ActivityNotFoundException) { false } catch (_: SecurityException) { false }
 }
 
-/** Both pages prove again that they belong to the person of [scope]. Null when either does not. */
-internal suspend fun Live.pair(scope: String?): OwnerProof? {
-    if (scope == null || !actions.same() || !desk.matchReader()) return null
-    return OwnerProof(account.proof.value, desk.proof.value).takeIf { holds(it, scope) }
+/** Both pages prove again that they belong to the person of [scope]. Null when either does not, or when they take too long to say. */
+internal suspend fun Live.pair(scope: String?): OwnerProof? = withTimeoutOrNull(PROOF) {
+    if (scope == null || !actions.same() || !desk.matchReader()) null
+    else OwnerProof(account.proof.value, desk.proof.value).takeIf { holds(it, scope) }
 }
+/** How long the reader waits for both pages to say whose they are, before they can try again. */
+private const val PROOF = 30_000L
 
 /** Whether [proof] still stands at this very moment. */
 internal fun Live.holds(proof: OwnerProof, scope: String?) =
@@ -190,8 +192,10 @@ class Outbox(private val app: App) {
         if (busy) return
         busy = true
         live.actions.scope.launch {
-            try { if (live.pair(now.scope) == null) app.tell("Couldn’t check whose draft this is. Try again.") else if (current === now) work(now, live) }
-            finally { busy = false }
+            try {
+                if (live.pair(now.scope) != null) { if (current === now) work(now, live) }
+                else app.tell("Couldn’t check whose draft this is. Nothing was sent.", AGAIN) { if (current === now) act(work) }
+            } finally { busy = false }
         }
     }
 

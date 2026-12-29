@@ -96,7 +96,10 @@ class ResultsScreen(private val words: String) : Screen {
         LaunchedEffect(listing, front, again) { if (front && (!listing.known || listing.problem.isNotEmpty())) { failed = false; failed = !live.propose(words) } }
         val rows = listing.rows.filter { it.kind == kind.proposed }
         when {
-            rows.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), scroll, padding) { items(rows, { it.key }) { Proposed(app, live, it, follow = true) } }
+            rows.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
+                if (failed || listing.problem.isNotEmpty()) item("old") { Banner("Couldn’t refresh. These results are from before.", action = AGAIN) { again++ } }
+                items(rows, { it.key }) { Proposed(app, live, it, follow = true) }
+            }
             failed || listing.problem.isNotEmpty() -> Blank("This didn’t load", "Check the connection, then try again.", Modifier.padding(padding), AGAIN, site = { app.reveal(posts, "Instagram") }) { again++ }
             listing.known -> Blank(none.first, none.second, Modifier.padding(padding))
             else -> Lines(face = 46.dp)

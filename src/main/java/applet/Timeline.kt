@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -126,8 +127,8 @@ fun LazyListScope.foot(live: Live, listing: Listing, place: Place, done: String 
 fun Foot(live: Live, listing: Listing, place: Place, done: String = "") = Box(Modifier.fillMaxWidth().heightIn(min = 96.dp), Alignment.Center) {
     when {
         listing.problem.isNotEmpty() -> Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Label(if (listing.problem == "limit") "Instagram is limiting how much you can read for now" else "The rest didn’t load", size = 15, color = colors.quiet, align = TextAlign.Center)
-            Button(AGAIN, Modifier.padding(top = 8.dp), Kind.LINE, small = true) { live.actions.more(listing, place) }
+            Label(if (listing.problem == "limit") "Instagram is limiting how much you can read for now" else if (listing.stale) "Couldn’t refresh. This is from before." else "The rest didn’t load", size = 15, color = colors.quiet, align = TextAlign.Center)
+            Button(AGAIN, Modifier.padding(top = 8.dp), Kind.LINE, small = true) { if (listing.stale) live.actions.scope.launch { live.actions.refresh(listing, place) } else live.actions.more(listing, place) }
         }
         listing.more -> Ring()
         done.isNotEmpty() -> Label(done, size = 14, color = colors.quiet)

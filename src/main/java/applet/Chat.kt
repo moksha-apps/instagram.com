@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -167,7 +168,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val scope = live.account.verifiedScope ?: return
         val self = live.account.self ?: return
         if (files.isEmpty() || packet(app)?.stage == Stage.PREPARING) return
-        app.ask("Send ${if (files.size == 1) "it" else "these ${files.size}"} in Instagram’s app?", "For the chat with ${talk?.title ?: "this person"}, from ${self.handle}. Choose that account and that chat there. " +
+        val chat = talk?.title.orEmpty().ifBlank { return app.tell("This chat hasn’t loaded yet, so there is no name to look for. Try again in a moment.") }
+        app.ask("Send ${if (files.size == 1) "it" else "these ${files.size}"} in Instagram’s app?", "For the chat with $chat, from ${self.handle}. Choose that account and that chat there. " +
             "Instagram’s app decides where ${if (files.size == 1) "it goes" else "they go"}.", "Open Instagram’s app", "Not now", danger = false) {
             if (app.live === live && live.account.verifiedScope == scope && staged.toList() == files) hand(app, live, Packet(files, scope)) else app.tell("Something changed. Try again.")
         }
@@ -201,8 +203,9 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         }
     }
 
-    internal fun gallery(app: App, live: Live, packet: Packet) = live.actions.scope.launch {
-        if (live.pair(packet.scope) != null && packet(app) === packet) app.toGallery(packet.made)
+    internal fun gallery(app: App, live: Live, packet: Packet): Job = live.actions.scope.launch {
+        if (live.pair(packet.scope) == null) return@launch app.tell("Couldn’t check whose files these are. Nothing was saved.", AGAIN) { if (packet(app) === packet) gallery(app, live, packet) }
+        if (packet(app) === packet) app.toGallery(packet.made)
     }
 
     /** GIFs, stickers and songs are chosen with Instagram's own tools, which its wide page has. */

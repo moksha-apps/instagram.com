@@ -36,6 +36,8 @@ class Listing(val key: String) {
     var loading by mutableStateOf(false)
     /** "", "limit", "changed", "failed" or "stopped". */
     var problem by mutableStateOf("")
+    /** The website started over and failed, so the rows are from before. */
+    var stale by mutableStateOf(false)
     /** The reader pulled to refresh, so new posts may go straight to the top. */
     internal var asked = false
     internal var run = ""
@@ -277,6 +279,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         // The website started over and has no answer yet, or only a failure. What is on screen stays until there is one.
         if (fresh && below.isEmpty() && !empty && listing.rows.isNotEmpty()) {
             listing.problem = meta.optString("problem")
+            listing.stale = listing.problem.isNotEmpty()
             return true
         }
         when {
@@ -293,6 +296,7 @@ class Feeds(private val session: Session, private val account: Account, private 
             below.isNotEmpty() -> listing.rows = join(listing.rows, below)
         }
         if (fresh && (below.isNotEmpty() || empty)) listing.asked = false
+        listing.stale = false
         listing.run = run
         listing.held = batches
         listing.more = meta.optBoolean("more")
