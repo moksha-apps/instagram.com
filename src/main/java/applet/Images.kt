@@ -67,8 +67,8 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
     private val shelf = Drawer(File(context.cacheDir, "pictures"))
-    private val fetching = Lane(6, 4, 2)
-    private val decoding = Lane(2, 2, 1)
+    private val fetching = Lane(6, 4, 2, 4)
+    private val decoding = Lane(2, 2, 1, 2)
 
     /** The work for one person. What it still brings after [forget] is thrown away. */
     private inner class Era {
@@ -277,13 +277,16 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
 /**
  * Lets [most] works run at once. Those for the screen go first, in order, and among them the small ones wait for the large.
  * At most [few] small ones run at once: a row of faces above the first post would otherwise take every place before the post
- * is asked for. Work that is not for the screen starts only when no such work is left, and never more than [spare], so a
+ * is asked for. After [turns] large ones went ahead of a small one that could have started, the oldest small one gets a turn,
+ * so faces also come while large pictures keep coming. Work that is not for the screen starts only when no such work is left, and never more than [spare], so a
  * reader who moves on finds room at once.
  */
-private class Lane(private val most: Int, private val few: Int, private val spare: Int) {
+private class Lane(private val most: Int, private val few: Int, private val spare: Int, private val turns: Int) {
     private class Turn(val work: Any, var seen: Boolean, val small: Boolean) { val come = CompletableDeferred<Unit>() }
     private val waiting = ArrayDeque<Turn>()
     private val running = ArrayList<Turn>(most)
+    /** How many large ones started in a row while a small one could have. */
+    private var passed = 0
 
     suspend fun <T> pass(work: Any, seen: Boolean, small: Boolean, run: suspend () -> T): T {
         val turn = Turn(work, seen, small)
@@ -295,8 +298,10 @@ private class Lane(private val most: Int, private val few: Int, private val spar
     private fun start() {
         while (true) {
             if (running.size >= most) return
-            val next = waiting.firstOrNull { it.seen && !it.small }
-                ?: waiting.firstOrNull { it.seen }?.takeIf { running.count(Turn::small) < few }
+            val large = waiting.firstOrNull { it.seen && !it.small }
+            val small = waiting.firstOrNull { it.seen && it.small }?.takeIf { running.count(Turn::small) < few }
+            passed = if (small == null || large == null || passed >= turns) 0 else passed + 1
+            val next = (if (passed > 0) large else small ?: large)
                 ?: waiting.firstOrNull()?.takeIf { !it.seen && running.size < spare && running.none(Turn::seen) } ?: return
             waiting.remove(next)
             running.add(next)
