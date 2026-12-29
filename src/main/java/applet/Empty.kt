@@ -16,7 +16,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 
 // What a page shows while it has nothing: its places while it loads, a small picture and a next step otherwise.
 
@@ -92,14 +91,9 @@ fun Lines(modifier: Modifier = Modifier, count: Int = 8, face: Dp = 44.dp) = Pla
     }
 }
 
+/** The shapes say that something is on its way, so no words lie over them. */
 @Composable
 fun Placeholders(modifier: Modifier, content: @Composable ColumnScope.(Color) -> Unit) {
-    var late by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(2_000); late = true }
     val fill = colors.fog
-    Box(modifier.fillMaxWidth()) {
-        Column(Modifier.clearAndSetSemantics { contentDescription = "Loading" }) { content(fill) }
-        if (late) Label("Waiting for Instagram", Modifier.align(Alignment.TopCenter).padding(top = 96.dp).clip(Control).background(colors.card).padding(horizontal = 14.dp, vertical = 8.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.quiet)
-    }
+    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" }) { content(fill) }
 }
