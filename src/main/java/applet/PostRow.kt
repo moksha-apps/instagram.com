@@ -177,7 +177,8 @@ private fun Slide(app: App, shot: Shot, hidden: Boolean, width: Int, touch: Modi
     Box(Modifier.fillMaxSize().then(touch)) {
         var again by remember(shot.id) { mutableIntStateOf(0) }
         var lost by remember(shot.id) { mutableStateOf(false) }
-        val url = remember(shot, width) { shot.url(if (fit) width else app.wide(width)) }
+        val wide = if (fit) width else app.wide(width)
+        val url = remember(shot, wide) { shot.url(wide) }
         Picture(url, width, Modifier.fillMaxSize().then(if (film) Modifier else Modifier.origin(app, "shot:${shot.id}")), label = what, fit = fit, again = again) { lost = !it }
         if (lost && !film) Button(AGAIN, Modifier.align(Alignment.Center), Kind.LINE, small = true) { lost = false; again++ }
         if (names && !film) {

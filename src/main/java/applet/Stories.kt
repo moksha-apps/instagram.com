@@ -317,7 +317,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val width = constraints.maxWidth
-            val url = shot.url(width)
+            val url = shot.url(app.wide(width))
             LaunchedEffect(slide.id, active, again) {
                 if (!active) return@LaunchedEffect
                 playback.owner = this@StoriesScreen
@@ -337,7 +337,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 }
                 // Only what the same person shows next. The next person's story would count as seen.
                 slides.getOrNull(slides.indexOf(slide) + 1)?.let { next ->
-                    app.images.soon(next.shot.url(width), width)
+                    app.images.soon(next.shot.url(app.wide(width)), width)
                     if (next.film) playback.prepare(next.shot.id, next.shot.video)
                 }
             }

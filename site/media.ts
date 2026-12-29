@@ -37,8 +37,17 @@ const picture = (item: Json): Json | null => {
   return url ? { u: url, w: number(item.width), h: number(item.height) } : null;
 };
 
+/** The smallest size that still fills a phone's screen well enough, for a slow or paid connection. A square cut of a tall picture is no size of it. */
+function light(sizes: Json[]): Json | undefined {
+  const widest = sizes[0];
+  return sizes.findLast(one => one.w >= 640 && Math.abs(one.w * widest!.h - widest!.w * one.h) <= widest!.w * one.h * 0.02);
+}
+
+/** The [most] widest sizes, and always a light one, so that a change of connection can change which is loaded. */
 function pictures(source: Json, most: number): Json[] {
-  return list(source.image_versions2?.candidates).map(picture).filter(item => item !== null).sort((a, b) => b.w - a.w).slice(0, most);
+  const all = list(source.image_versions2?.candidates).map(picture).filter(item => item !== null).sort((a, b) => b.w - a.w);
+  const small = light(all);
+  return all.filter((one, at) => at < most || one === small);
 }
 
 /** The progressive file nearest 720 wide. Instagram lists the same clip a few times. */
@@ -53,7 +62,7 @@ function clip(source: Json): Json | null {
 const tags = (source: Json) => list(source.usertags?.in).slice(0, 20)
   .map(tag => ({ handle: text(tag.user?.username, 40), x: number(tag.position?.[0]), y: number(tag.position?.[1]) })).filter(tag => tag.handle);
 
-/** One picture or film, with at most [most] sizes of the picture. */
+/** One picture or film, with the [most] widest sizes of the picture and a light one. */
 export function item(source: Json, most: number): Json {
   return slim({
     id: id(source.pk) || text(source.id, 40).split("_")[0], w: number(source.original_width), h: number(source.original_height), alt: text(source.accessibility_caption, 400),
@@ -112,7 +121,8 @@ function fitted(value: Json): Json {
   if (!large()) return value;
   for (const part of value.items) {
     if (part.video) delete part.video.other;
-    part.images = part.images?.slice(0, 1);
+    const small = part.images && light(part.images);
+    part.images = part.images?.filter((one: Json, at: number) => at === 0 || one === small);
   }
   const rest: Json[] = [];
   while (large() && value.items.length > 1) rest.unshift(value.items.pop());

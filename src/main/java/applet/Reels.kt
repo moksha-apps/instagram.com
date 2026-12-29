@@ -197,7 +197,8 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
                 onLongPress = { },
                 onTap = { toggle() })
         }.semantics { contentDescription = "Reel by ${post.author.handle}. " + mediaDescription(shot.alt, hidden); onClick("Play or pause") { toggle(); true } }) {
-            Picture(remember(shot, width) { shot.url(app.wide(width)) }, width, Modifier.fillMaxSize(), fit = !fill, back = Color.Black)
+            val wide = app.wide(width)
+            Picture(remember(shot, wide) { shot.url(wide) }, width, Modifier.fillMaxSize(), fit = !fill, back = Color.Black)
             if (slot != null) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill)
             Burst(burst)
         }
