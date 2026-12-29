@@ -1,5 +1,6 @@
 package applet
 
+import android.os.SystemClock
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -218,6 +219,7 @@ fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, 
  * Whatever the reader does before that ends the request, and nothing asks again. A cursor the reader put somewhere is never moved.
  *
  * When the pages are hidden while someone types, typing ends first, so what was typed until then is whole and the keyboard goes.
+ * The reader hears about it only when words may be missing: they were typing just then, or something they typed was refused.
  */
 @Stable
 class Keys {
@@ -230,6 +232,10 @@ class Keys {
     private var at: TextFieldState? = null
     /** The field in which typing was cut short, and what [moves] was then. */
     private var cut: Pair<TextFieldState, Int>? = null
+    /** When the reader last changed the words in the field with the cursor, or 0. */
+    private var wrote = 0L
+    /** What was typed may not all have reached the field that was [cut]. */
+    private var lost = false
 
     internal suspend fun begin(text: TextFieldState, visit: Any, wait: Long, on: Boolean) {
         if (begun.put(text, visit) == visit || !on) return
@@ -244,21 +250,31 @@ class Keys {
     internal fun take(text: TextFieldState) = wants(text).also { if (it) wanted = null }
     /** The reader did something else, or can't see the field anymore. */
     fun drop() { moves++; wanted = null }
-    internal fun moved(text: TextFieldState, here: Boolean) { if (here) at = text else if (at === text) at = null }
+    internal fun moved(text: TextFieldState, here: Boolean) {
+        if (here) { if (at !== text) wrote = 0; at = text } else if (at === text) at = null
+    }
+    /** The reader changed the words. [refused] when the field was out of reach and kept what it had. */
+    internal fun wrote(refused: Boolean) { if (!refused) wrote = SystemClock.uptimeMillis() else if (cut != null) lost = true }
 
     /** The pages are about to be hidden. [end] takes the cursor away while the field can still finish its last word. */
     internal fun cut(end: () -> Unit) {
         val field = at
+        val typing = wrote != 0L && SystemClock.uptimeMillis() - wrote < TYPING_MS
         end()
         drop()
-        if (field != null) cut = field to moves
+        if (field != null) { cut = field to moves; lost = typing }
     }
-    /** The pages are back. Says whether typing was cut short, and gives the cursor back unless the reader did something else meanwhile. */
+    /** The pages are back. Says whether words may be missing, and gives the cursor back unless the reader did something else meanwhile. */
     internal fun mend(): Boolean {
         val (field, then) = cut ?: return false
         cut = null
         if (moves == then) wanted = field
-        return true
+        return lost.also { lost = false }
+    }
+
+    private companion object {
+        /** Someone whose last letter is older than this was not typing any more. */
+        const val TYPING_MS = 1_500L
     }
 }
 
@@ -307,7 +323,15 @@ fun Modifier.typed(text: TextFieldState): Modifier {
 @Composable
 fun rememberShut(): InputTransformation {
     val gone = LocalGone.current
-    return remember(gone) { InputTransformation { if (gone()) revertAllChanges() } }
+    val keys = LocalKeys.current
+    return remember(gone, keys) {
+        InputTransformation {
+            if (originalText.contentEquals(asCharSequence())) return@InputTransformation
+            val shut = gone()
+            if (shut) revertAllChanges()
+            keys.wrote(shut)
+        }
+    }
 }
 
 /** A line, or a few, to type in. The words live in [text], so they stay when the page is left and seen again. */
