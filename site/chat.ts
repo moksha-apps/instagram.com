@@ -210,7 +210,8 @@ export const chat: Record<string, Command<any>> = {
     };
   },
 
-  /** Looks for someone to write to, on the page for a new chat. */
+  /** Looks for someone to write to, on the page for a new chat. The app does not ask for it: what holds this field has to be seen on that page
+   *  first, and then the field is looked for inside it. */
   findPeople: ({ document }: CommandContext, args: Call & { query: string }) => {
     const list = `recipients:${args.query}`;
     return { steps: [{ op: "fill", target: { css: SEARCH }, value: args.query }], guard: searchField(document, /^\/direct\/new\/?$/), until: () => replies(list) > 0, deadlineMs: 10_000 };

@@ -56,11 +56,20 @@ private val effects = Effect.entries.flatMap { effect -> effect.commands.map { i
 /** Whether the website may be asked for [command]. One that no effect names changes something nobody has looked at. */
 internal fun allowed(command: String) = effects[command]?.on == true
 
-/** The steps that change nothing on Instagram: moving through a list or a chat, searching, translating and unfolding. */
-private val READS = setOf("loadMore", "loadOlder", "deskMore", "openReplies", "deskReplies", "search", "findPeople", "showMessage", "translate", "translateMessage", "openNicknames")
+/**
+ * The steps that change nothing on Instagram: moving through a list or a chat, searching, translating and unfolding.
+ * `findPeople` is not among them. Nobody has yet seen what holds the field on the page for a new message, so words could end up in another one.
+ */
+private val READS = setOf("loadMore", "loadOlder", "deskMore", "openReplies", "deskReplies", "search", "showMessage", "translate", "translateMessage", "openNicknames")
 
 /** Whether [command] may run as a look. A step that opens the menu of a change is no look: it needs that change to be on. */
 internal fun readable(command: String) = command in READS || allowed(command)
+
+/** Whether people to write to can be looked for by name. Until then the names filter the people that Instagram offered by itself. */
+internal val SEEKS get() = readable("findPeople")
+
+/** Those among the loaded people whose name or handle holds [words]. */
+internal fun List<Entry>.named(words: String) = if (words.isEmpty()) this else filter { row -> row.person?.let { it.handle.contains(words, true) || it.name.contains(words, true) } == true }
 
 /** Puts what the reader wrote where Instagram's page can paste it. Marked, so that Android does not show it. */
 fun App.carry(text: String) {

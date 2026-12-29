@@ -248,6 +248,11 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
             snapshotFlow { words.text.trim().toString().take(100) }.collectLatest { text ->
                 failed = false
                 if (text.isEmpty()) { asked = ""; return@collectLatest }
+                if (!SEEKS) {
+                    asked = text
+                    failed = withTimeoutOrNull(6_000) { while (!first.known) delay(30) } == null
+                    return@collectLatest
+                }
                 delay(300)
                 val before = asked
                 asked = text
@@ -262,7 +267,7 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
                 if (before.isNotEmpty() && before != text) live.feeds.forget("recipients:$before")
             }
         }
-        val listing = if (asked.isEmpty()) first else live.feeds.follow("recipients:$asked")
+        val listing = if (asked.isEmpty() || !SEEKS) first else live.feeds.follow("recipients:$asked")
         var kept by remember { mutableStateOf<List<Entry>>(emptyList()) }
         LaunchedEffect(listing.rows, listing.known, failed) { if (listing.known) kept = listing.rows else if (failed) kept = emptyList() }
         LaunchedEffect(listing.known, asked) {
@@ -270,7 +275,7 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
         }
         val missing = failed && !listing.known
         // Whoever an earlier search found stays in sight while the next one runs, and nobody can choose them under other words.
-        val rows = if (listing.known) listing.rows else if (missing) emptyList() else kept
+        val rows = (if (listing.known) listing.rows else if (missing) emptyList() else kept).let { if (SEEKS) it else it.named(asked) }
         val current = listing.known && words.text.trim().take(100).toString() == asked
         val chats = live.feeds.live("inbox")
         val known = remember(chats.rows, asked) { if (asked.isEmpty()) emptyList() else chats.rows.map(::Talk).filter { talk -> talk.group && talk.title.contains(asked, true) } }
@@ -295,7 +300,8 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
                 if (missing || rows.isEmpty() && known.isEmpty()) item("blank") { when {
                     missing -> Blank(if (asked.isEmpty()) "The people didn’t load" else "Couldn’t search for “$asked”", "Check the connection, then try again.", action = AGAIN) { tries++ }
                     !listing.known -> Lines(count = 5)
-                    else -> Blank("Nobody found", "Try another name.", small = true)
+                    SEEKS -> Blank("Nobody found", "Try another name.", small = true)
+                    else -> Blank("Not among the people here", "This list holds the people Instagram suggests. You can search for everyone on Instagram’s own page.", action = OPEN, small = true) { app.reveal(place, "New message", "Search for $asked there, then tap Chat.") }
                 } }
             }
         }
