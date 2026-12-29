@@ -15,7 +15,7 @@ import kotlinx.coroutines.sync.withLock
  * A screen says where it wants the page with [want] and does not wait. An action borrows the page with [at],
  * and the page then returns to where the screen wants it. One lock keeps moves and actions from crossing.
  */
-class WebPage(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val net: Net, private val known: (String) -> Boolean) {
+class WebPage(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val net: Net, private val desk: Desk, private val known: (String) -> Boolean) {
     private val lane = Mutex()
     private val wanted = MutableStateFlow(Site.home)
     val wants: StateFlow<Place> get() = wanted
@@ -30,6 +30,14 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** The account proof that was current when the website was last known to be at [path]. 0 when that is in doubt. */
     private var stood = 0L
 
+    /** Who a visit to the website started with: the person and the proof's own name for them. */
+    private data class Reader(val id: String, val scope: String)
+    private fun reader(): Reader? { return Reader(account.self?.id ?: return null, account.verifiedScope ?: return null) }
+    /** Who opened the website that the reader is on, or has just closed. */
+    private var left: Reader? = null
+    /** The website was closed and nobody has been proven since, at an address that says nothing about anyone. */
+    private var unsettled = false
+
     /** The website was just brought somewhere, so what belongs there may not be drawn yet. */
     val filling: Boolean get() = SystemClock.elapsedRealtime() - moved < 5_000
 
@@ -38,7 +46,8 @@ class WebPage(private val session: Session, private val account: Account, privat
 
     fun start() {
         scope.launch {
-            combine(wanted, account.proof.map { it != 0L }.distinctUntilChanged()) { place, proven -> place to proven }.collect { (place, proven) ->
+            // A chat waits until both pages are the reader's. The screen that shows it asks for that.
+            combine(wanted, account.proof, desk.proof) { place, phone, second -> place to (phone != 0L && (second != 0L || !place.direct)) }.distinctUntilChanged().collect { (place, proven) ->
                 if (!proven) return@collect
                 lane.withLock { if (wanted.value == place && !account.visiting) go(place) }
                 check(place)
@@ -60,7 +69,7 @@ class WebPage(private val session: Session, private val account: Account, privat
 
     /** Loads [place] from the start, for a refresh or after a failure. */
     suspend fun again(place: Place): Boolean = lane.withLock { withContext(NonCancellable) {
-        moving { recover(place.path) && account.prove() }
+        cleared(place) && moving { recover(place.path) && account.prove() }
     } }
 
     /** The connection is back. A page that broke off, or never got its rows, is loaded again. */
@@ -127,7 +136,35 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** Nothing came from where the website should be, so its address is looked at again before the next step. */
     fun doubt() { stood = 0L }
 
+    /**
+     * Whether the website may be taken to [place]. After the reader was on it, it goes to its first page and proves there who is
+     * signed in. Only the person who left goes on to where they were. For anyone else that address is dropped unopened.
+     */
+    private suspend fun cleared(place: Place): Boolean {
+        if (account.visiting) return false
+        if (unsettled) {
+            if (!moving { recover(Site.home.path) } || account.visiting) return false
+            account.prove()
+            if (account.proof.value == 0L) return false
+            val same = left == null || left == reader()
+            left = null
+            unsettled = false
+            if (!same) { drop(); return false }
+            visit?.let { (seen, closed) -> stale += seen.path; closed.complete(Unit) }
+        }
+        return !place.direct || account.prove() && desk.matchReader() && account.proof.value != 0L
+    }
+
+    /** The person changed, so nothing that was wanted or being waited for goes on. */
+    fun drop() {
+        wanted.value = Site.home
+        left = null
+        visit?.second?.cancel()
+        visit = null
+    }
+
     private suspend fun go(place: Place): Boolean = withContext(NonCancellable) {
+        if (!cleared(place)) return@withContext false
         val there = if (trail.last() == place.path && place.path !in stale) account.prove() && (stands(place.path) || moving { recover(place.path) && account.prove() })
             else moving { move(place.path) && account.prove() }
         if (there) stood = account.proof.value
@@ -195,13 +232,19 @@ class WebPage(private val session: Session, private val account: Account, privat
 
     /** Shows the real website at [place] until the reader closes it. */
     suspend fun reveal(place: Place, sheet: WebsiteSheet): Boolean = lane.withLock {
+        if (!cleared(place)) return false
         if ((place.path != trail.last() || place.path in stale) && !move(place.path)) return false
+        departed()
         account.visiting = true
         val shown = try { session.showWebsite(PRIMARY, sheet) }
             catch (_: ClientFailure) { false }
         account.visiting = shown
+        if (!shown) left = null
         shown
     }
+
+    /** The website, or the second page, is about to be the reader's. Their way back is theirs alone. */
+    fun departed() { if (left == null) left = reader() }
 
     private var visit: Pair<Place, CompletableDeferred<Unit>>? = null
 
@@ -225,15 +268,11 @@ class WebPage(private val session: Session, private val account: Account, privat
         } catch (_: ClientFailure) { false }
     }
 
-    /** The reader may have gone anywhere on the website, so its place is taken as unknown. */
+    /** The reader may have gone anywhere on the website and signed in as anyone, so its place and its person are taken as unknown. */
     fun returned() {
-        visit?.let { (place, closed) -> stale += place.path; closed.complete(Unit) }
-        scope.launch {
-            lane.withLock {
-                trail.clear()
-                trail.addLast("")
-                go(wanted.value)
-            }
-        }
+        unsettled = true
+        trail.clear()
+        trail.addLast("")
+        scope.launch { lane.withLock { go(wanted.value) } }
     }
 }

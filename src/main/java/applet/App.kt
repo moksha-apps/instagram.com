@@ -68,7 +68,7 @@ class Live(val app: App, val session: Session, scope: CoroutineScope, floor: and
     internal val drafts = DraftStore(app.context, app.accounts.current, account)
     val desk = Desk(session, account, scope, app.net, floor)
     val feeds = Feeds(session, account, desk.proof, scope)
-    val web = WebPage(session, account, scope, app.net, feeds::known)
+    val web = WebPage(session, account, scope, app.net, desk, feeds::known)
     val journal = Journal(session, app.accounts.handle)
     val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.tell(text, action, run = run) }, { app.reveal(Site.post(it.code), "Post") }) { effect, place -> app.finish(effect, place) }
 }
@@ -151,7 +151,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         scope.launch {
             snapshotFlow { live.feeds.info("socket").value?.optLong("again") ?: 0L }.filter { it > began }.collect {
                 live.web.outdate(Site.inbox)
-                visits.top.place?.takeIf { !it.desk && it.path.startsWith("/direct/") }?.let { place -> live.web.again(place) }
+                visits.top.place?.takeIf { !it.desk && it.direct }?.let { place -> live.web.again(place) }
             }
         }
         return live
@@ -301,6 +301,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         outbox.clear()
         live?.actions?.stop()
         live?.feeds?.run { for (file in staged.values.flatten()) file.shot?.let(picker::drop); clear() }
+        live?.web?.drop()
         live?.desk?.retire()
         speaker.stop()
         playback.forget()

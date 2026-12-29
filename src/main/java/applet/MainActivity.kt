@@ -160,12 +160,12 @@ class MainActivity : ComponentActivity() {
                 if (!signal.visible && app.websiteContext != signal.context) return
                 app.websiteContext = signal.context.takeIf { signal.visible }
                 live.account.visiting = signal.visible
-                if (signal.visible) { app.speaker.pause(); app.playback.stop() }
+                if (signal.visible) { live.web.departed(); app.speaker.pause(); app.playback.stop() }
                 when (live.account.phase) {
                     Phase.READY -> {
                         live.account.cover()
-                        if (!signal.visible && signal.context == PRIMARY) live.web.returned()
-                        if (!signal.visible && signal.context == DESK) scope.launch { live.account.prove() }
+                        // Both pages share one sign-in, so a change made on either counts for both.
+                        if (!signal.visible) live.web.returned()
                     }
                     Phase.STUCK -> if (!signal.visible) live.account.retry()
                     Phase.SIGN_IN, Phase.STARTING -> if (!signal.visible) scope.launch { live.account.prove() }

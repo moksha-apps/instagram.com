@@ -8,7 +8,10 @@ const val PRIMARY = "main"
 const val ORIGIN = "https://www.instagram.com"
 
 /** Somewhere the hidden website can be: an address, and the list or record it brings. [desk] is for what only the second page has. */
-data class Place(val path: String, val list: String = "", val desk: Boolean = false)
+data class Place(val path: String, val list: String = "", val desk: Boolean = false) {
+    /** Private messages. Only a reader who is proven on both pages is taken there. */
+    val direct get() = path.startsWith("/direct/")
+}
 
 /** Addresses seen to work on the website. Nothing here is guessed. */
 object Site {

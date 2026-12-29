@@ -70,8 +70,9 @@ fun Shell(app: App, reconnect: () -> Unit) {
             }
         }
         if (live?.account?.covered != true) ToastHost(app)
-        // With one account to open links with, or no wish to be asked, a link opens at once.
-        val direct = app.incoming != null && (!app.accounts.asks || app.accounts.order.size == 1) && app.fronted && app.sheet == null && app.question == null && account?.phase == Phase.READY && !account.covered
+        // With one account to open links with, or no wish to be asked, a link opens at once. One to a chat always asks.
+        val private = app.incoming?.let(Site::inside)?.direct == true
+        val direct = app.incoming != null && !private && (!app.accounts.asks || app.accounts.order.size == 1) && app.fronted && app.sheet == null && app.question == null && account?.phase == Phase.READY && !account.covered
         LaunchedEffect(direct, app.incoming) { if (direct) app.incoming?.let { app.dismissLink(); app.link(it) } }
         val url = app.incoming.takeUnless { direct }
         if (url != null && !app.away && live?.account?.covered == false && app.sheet == null &&
@@ -79,7 +80,8 @@ fun Shell(app: App, reconnect: () -> Unit) {
             val me = account.self
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(SheetShape).background(colors.card).border(1.dp, colors.edge, SheetShape).navigationBarsPadding().padding(bottom = 14.dp)) {
                 Grip()
-                SheetTitle("Open this Instagram link")
+                SheetTitle(if (private) "Open this chat" else "Open this Instagram link")
+                if (private) Note("The link leads to a private chat. Choose whose messages to open.")
                 if (me != null) SheetRow("Open as ${me.handle}", Icons.Person) {
                     if (app.fronted && live.account.self?.id == me.id) {
                         app.dismissLink()
