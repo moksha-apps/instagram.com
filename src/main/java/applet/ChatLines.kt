@@ -19,6 +19,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -61,8 +63,12 @@ internal fun ChatScreen.Message(app: App, live: Live, talk: Talk?, spot: Held, r
                 if (marks.isNotEmpty()) Label(marks.joinToString(" · "), Modifier.padding(bottom = 3.dp), 12.5f, colors.quiet)
                 if (line.replyTo.isNotEmpty()) Quote(line.replyBy, line.replyText.ifEmpty { held(live)[line.replyTo]?.brief.orEmpty() }, talk) { jump(line.replyTo) }
                 val menu = { if (!request) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.show { Options(app, live, talk, line, answer) } } }
-                Bubble(app, line) { tap -> Modifier.noted(taps).combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Message options", onLongClick = menu,
-                    onDoubleClick = { if (!request && taps.twice()) { haptic.performHapticFeedback(HapticFeedbackType.Confirm); app.changeMessage(this@Message, line, "react to") } }) { if (taps.once()) tap?.invoke() ?: line.card?.to?.takeIf(String::isNotEmpty)?.let(app::link) ?: if (line.kind == "other") app.reveal(place, talk?.title ?: "Chat") else Unit } }
+                Bubble(app, line) { tap ->
+                    val act = { tap?.invoke() ?: line.card?.to?.takeIf(String::isNotEmpty)?.let(app::link) ?: if (line.kind == "other") app.reveal(place, talk?.title ?: "Chat") else Unit }
+                    // A screen reader presses without a touch and without a key, and that is always of now.
+                    Modifier.noted(taps).typed(taps).semantics { onClick { act(); true } }.combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Message options", onLongClick = menu,
+                    onDoubleClick = { if (!request && taps.twice()) { haptic.performHapticFeedback(HapticFeedbackType.Confirm); app.changeMessage(this@Message, line, "react to") } }) { if (taps.once()) act() }
+                }
                 Felt(app, talk, line)
                 val version = version(live, line)
                 Column(Modifier.animateContentSize(Motion.quick()), horizontalAlignment = if (line.mine) Alignment.End else Alignment.Start) {
