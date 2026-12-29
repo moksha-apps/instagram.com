@@ -146,12 +146,10 @@ class PostsScreen(private val title: String, private val list: String, private v
             moved = true
             hold.cancel()
         }
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
-        Box(Modifier.fillMaxSize()) {
+        Headed({ TopBar(app, title) }) { above ->
             filler.Fill(live, scroll) { listing.rows.getOrNull(scroll.firstVisibleItemIndex)?.post }
-            Timeline(app, live, listing, scroll, from, PaddingValues(top = top, bottom = bottom))
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, title) }
+            Timeline(app, live, listing, scroll, from, above.space(bottom))
         }
     }
 }

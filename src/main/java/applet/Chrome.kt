@@ -42,7 +42,8 @@ class Bars : NestedScrollConnection {
         private set
     /** Without anything left to press. */
     val gone by derivedStateOf { level * FADE >= 1f }
-    var travel = 1f
+    /** The height of Home's bar, which is how far it goes. */
+    var travel by mutableFloatStateOf(1f)
     /** The last bit of the way, which a new touch or [show] takes over. */
     private var settling: Job? = null
 

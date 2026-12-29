@@ -47,12 +47,15 @@ class ActivityScreen : Screen {
             listing.rows.filter { it.kind == "event" && (kinds.isEmpty() || eventType(it.data.optString("name")) in kinds) && (!near || known(live, it)) }.groupBy { band(it.data.optLong("at"), today, zone) }
         } }.value
         val requests = listing.rows.firstOrNull { it.kind == "requests" }?.takeIf { !near && kinds.isEmpty() || EventType.FOLLOWS in kinds }
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
-        val padding = PaddingValues(top = top, bottom = bottom)
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
-        Box(Modifier.fillMaxSize()) {
-            Pulled(pull, top) {
+        Headed({
+            TopBar(app, "Notifications") {
+                Tap(Icons.Filters, if (all) "Choose what shows" else "Choose what shows, some are hidden", tint = if (all) colors.strong else colors.action) { app.show { KindSheet(kinds, near) { some, close -> kinds = some; near = close; app.hide() } } }
+            }
+        }) { above ->
+            val padding = above.space(bottom)
+            Pulled(pull, above) {
                 Stated(live, listing, place, Modifier.padding(padding), "No activity yet" to "Likes, comments and new followers show up here.", { Lines(face = 44.dp) }) {
                     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
                         if (requests != null) item(requests.key, "requests") { Requests(app, requests, moving()) }
@@ -62,11 +65,6 @@ class ActivityScreen : Screen {
                             items(events, { it.key }, { it.kind }) { row -> Event(app, live, row, moving()) }
                         }
                     }
-                }
-            }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) {
-                TopBar(app, "Notifications") {
-                    Tap(Icons.Filters, if (all) "Choose what shows" else "Choose what shows, some are hidden", tint = if (all) colors.strong else colors.action) { app.show { KindSheet(kinds, near) { some, close -> kinds = some; near = close; app.hide() } } }
                 }
             }
         }
@@ -102,11 +100,10 @@ class RequestsScreen : Screen {
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(place.list)
         val more = live.feeds.follow(Site.people.list)
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
-        val padding = PaddingValues(top = top, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
-        Box(Modifier.fillMaxSize()) {
-            Pulled(pull, top) {
+        Headed({ TopBar(app, "Follow requests") }) { above ->
+            val padding = above.space(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
+            Pulled(pull, above) {
                 Stated(live, listing, place, Modifier.padding(padding), "No follow requests" to "When someone asks to follow you, they show up here.", { Lines(face = 44.dp) }) {
                     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
                         people(app, live, listing.rows) { who -> Button("Answer", kind = Kind.WINE, small = true) { app.reveal(place, "Follow requests", "Answer ${who.handle} in this list, then close to come back.") } }
@@ -116,7 +113,6 @@ class RequestsScreen : Screen {
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Follow requests") }
         }
     }
 }

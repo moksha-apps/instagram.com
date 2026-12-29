@@ -19,12 +19,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -76,6 +78,10 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         val viewer = rememberViewer(app.playback)
         SideEffect { this.viewer = viewer }
         val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+        val status = WindowInsets.statusBars.getTop(LocalDensity.current)
+        val tip = with(LocalDensity.current) { 10.dp.roundToPx() }
+        // Where the space under the bar begins.
+        var bar by remember { mutableIntStateOf(0) }
         val automatic = app.autoplay
         val quality = app.mediaSettings.quality
         LaunchedEffect(front, live, automatic, quality, pager, viewer) {
@@ -114,11 +120,11 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films[it].id },
                     flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], from, width, speed, linked[films[page].id], { app.show { Options(app, live, films[page]) } }) { pager.settledPage == page } }
                 if (friends && films.isNotEmpty() && pager.settledPage == films.lastIndex && listing.more) {
-                    Button(if (listing.loading) "Loading…" else "Load more", Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = BarHeight + 10.dp), enabled = !listing.loading, small = true) {
+                    Button(if (listing.loading) "Loading…" else "Load more", Modifier.align(Alignment.TopCenter).offset { IntOffset(0, bar) }, enabled = !listing.loading, small = true) {
                         live.actions.more(listing, from)
                     }
                 }
-                Night { Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Shade.copy(.7f), Shade.copy(.45f), Color.Transparent))).statusBarsPadding().padding(bottom = 24.dp).heightIn(min = BarHeight).padding(start = if (root) 8.dp else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Night { Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Shade.copy(.7f), Shade.copy(.45f), Color.Transparent))).statusBarsPadding().padding(bottom = 24.dp).onSizeChanged { bar = it.height + status + tip }.heightIn(min = BarHeight).padding(start = if (root) 8.dp else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (root) {
                         for ((name, filter) in listOf("Reels" to false, "Friends" to true)) {
                             val ink by animateColorAsState(if (friends == filter) OnPlate else OnPlate.copy(.7f), Motion.pick(), label = name)

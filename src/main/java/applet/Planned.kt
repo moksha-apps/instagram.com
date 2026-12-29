@@ -36,18 +36,17 @@ class PlannedScreen : Screen {
         // Posts leave this list by themselves when their time comes, so it is read again whenever it is opened.
         LaunchedEffect(live) { if (!fresh) { fresh = true; if (listing.known) live.actions.refresh(listing, place) } }
         Fetch(live, listing, place)
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
-        Box(Modifier.fillMaxSize()) {
-            Pulled(pull, top) {
-                Stated(live, listing, place, Modifier.padding(top = top), "Nothing scheduled" to "Choose “Schedule” when you make a post or a reel, and it waits here.", { Lines(count = 6, face = 44.dp) }) {
+        Headed({ TopBar(app, "Scheduled") }) { above ->
+            Pulled(pull, above) {
+                Stated(live, listing, place, Modifier.padding(above.space()), "Nothing scheduled" to "Choose “Schedule” when you make a post or a reel, and it waits here.", { Lines(count = 6, face = 44.dp) }) {
                     val plans = remember(listing.rows) { listing.rows.map { it.plan }.sortedBy { it.at } }
                     val days = remember(plans) { plans.mapTo(HashSet()) { dayOf(it.at) } }
                     val today = LocalDate.now()
                     val shown = chosen ?: days.minOrNull() ?: today
                     val last = maxOf(today.plusDays(30), days.maxOrNull() ?: today)
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top, bottom = bottom)) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = above.space(bottom)) {
                         item("month") { Month(shown, minOf(today, days.minOrNull() ?: today)..last, marked = days) { chosen = it } }
                         item("day") { Eyebrow(date("EEEEdMMMM", shown.atTime(12, 0).atZone(ZoneId.systemDefault()).toEpochSecond() * 1000), Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp)) }
                         val here = plans.filter { dayOf(it.at) == shown }
@@ -61,7 +60,6 @@ class PlannedScreen : Screen {
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Scheduled") }
         }
     }
 

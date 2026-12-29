@@ -19,7 +19,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,7 +34,6 @@ val LocalFront = compositionLocalOf { true }
 /** Everything on screen: the open pages, the bars and what floats over them. */
 @Composable
 fun Shell(app: App, reconnect: () -> Unit) {
-    app.bars.travel = with(LocalDensity.current) { BarHeight.toPx() }
     val live = app.live
     Box(Modifier.fillMaxSize()) {
         val account = live?.account
@@ -168,23 +166,25 @@ private fun Cover(app: App) = Box(Modifier.fillMaxSize().background(colors.page)
     // Most checks are over before shapes would help.
     var long by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(400); long = true }
-    if (first && long && !page.dark) Box(Modifier.statusBarsPadding().padding(top = if (visits.tab == Tab.DISCOVER) BarHeight + 4.dp else BarHeight).clipToBounds()) {
-        Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true)) {
-            when (visits.tab) {
-                Tab.HOME -> { TrayBones(); Bones() }
-                Tab.DISCOVER -> Tiles(ratio = TILE)
-                Tab.INBOX -> Lines()
-                else -> Unit
-            }
-        }
-    }
-    if (!page.tall || first && visits.tab == Tab.ME) Column(Modifier.fillMaxWidth().graphicsLayer { if (first && visits.tab == Tab.HOME) translationY = -app.bars.level * BarHeight.toPx() }.background(colors.page).statusBarsPadding()) {
+    Headed({
         when {
+            page.tall && !(first && visits.tab == Tab.ME) -> Unit
             !first -> Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { Still(if (page.rises) Icons.Close else Icons.Back) }
             visits.tab == Tab.HOME -> Box(Modifier.graphicsLayer { alpha = (1f - app.bars.level * Bars.FADE).coerceAtLeast(0f) }) { HomeBar(app, still = true) }
             visits.tab == Tab.DISCOVER -> Box(Modifier.fillMaxWidth().heightIn(min = BarHeight + 4.dp).padding(horizontal = 16.dp), Alignment.CenterStart) { SearchLink("Search", Modifier.fillMaxWidth(), null) }
             visits.tab == Tab.INBOX -> BigBar(visits.tab.label) { Still(Icons.Edit) }
             else -> BigBar("") { Still(Icons.Plus); Still(Icons.Menu) }
+        }
+    }, Modifier.graphicsLayer { if (first && visits.tab == Tab.HOME) translationY = -app.bars.level * app.bars.travel }) { above ->
+        if (first && long && !page.dark) Box(Modifier.padding(above.space()).clipToBounds()) {
+            Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true)) {
+                when (visits.tab) {
+                    Tab.HOME -> { TrayBones(); Bones() }
+                    Tab.DISCOVER -> Tiles(ratio = TILE)
+                    Tab.INBOX -> Lines()
+                    else -> Unit
+                }
+            }
         }
     }
     if (!page.bare) BottomBar(app, null, Modifier.align(Alignment.BottomCenter), still = true)

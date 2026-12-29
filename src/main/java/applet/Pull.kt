@@ -21,12 +21,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** Holds a list that can be pulled down to read it again. The ring shows [top] below the edge. */
+/** Holds a list that can be pulled down to read it again. The ring shows below what is [above] it. */
 @Composable
-fun Pulled(pull: Pull, top: Dp, content: @Composable BoxScope.() -> Unit) {
+fun Pulled(pull: Pull, above: Above? = null, content: @Composable BoxScope.() -> Unit) {
     val pulled by remember(pull) { derivedStateOf { pull.offset > 1f } }
     Box(Modifier.fillMaxSize().nestedScroll(pull)) {
-        Box(Modifier.fillMaxWidth().padding(top = top + 12.dp).graphicsLayer { val part = (pull.offset / 60.dp.toPx()).coerceIn(0f, 1f); alpha = part; scaleX = .6f + .4f * part; scaleY = scaleX }, Alignment.TopCenter) { if (pulled) Ring() }
+        Box(Modifier.fillMaxWidth().then(if (above == null) Modifier else Modifier.padding(above.space())).padding(top = 12.dp).graphicsLayer { val part = (pull.offset / 60.dp.toPx()).coerceIn(0f, 1f); alpha = part; scaleX = .6f + .4f * part; scaleY = scaleX }, Alignment.TopCenter) { if (pulled) Ring() }
         // An empty page has nothing that scrolls, so this passes its drags on to the pull.
         Box(Modifier.fillMaxSize().scrollable(rememberScrollableState { 0f }, Orientation.Vertical).graphicsLayer { translationY = pull.offset }, content = content)
     }

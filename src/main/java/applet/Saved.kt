@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
@@ -133,7 +132,7 @@ class ShelvesScreen(private val handle: String) : Screen {
         val rows = remember(listing.rows, term) { if (term.isEmpty()) listing.rows else listing.rows.filter { matchesCollection(it.data.optString("name"), term) } }
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             TopBar(app, "Saved") { Tap(Icons.Plus, "New collection") { app.named("New collection", "Choose posts") { app.gather(null, it) } } }
-            Pulled(pull, 0.dp) {
+            Pulled(pull) {
                 val nothing = listing.known && saved.known && listing.rows.isEmpty() && saved.rows.isEmpty() && app.library.sounds.isEmpty()
                 if (nothing) Blank("Save posts for later", "Tap the bookmark on any post. Only you can see what you save.")
                 else if (!listing.known && listing.rows.isEmpty() && listing.problem.isEmpty()) Bones()
@@ -202,23 +201,17 @@ abstract class Kept : Screen {
 
     @Composable
     protected fun Posts(app: App, live: Live, listing: Listing, title: String, sub: String, empty: Pair<String, String>, act: String = "", run: () -> Unit = {}, end: @Composable RowScope.() -> Unit) {
-        val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val full = listing.rows.isNotEmpty()
-        val density = LocalDensity.current
-        // The bar grows with the text, and the first row must not lie under it.
-        var head by remember { mutableIntStateOf(0) }
-        val top = maxOf(if (full) bar + 45.dp else bar, with(density) { head.toDp() })
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
-        Box(Modifier.fillMaxSize()) {
-            Pulled(pull, top) {
-                Stated(live, listing, place, Modifier.padding(top = top), empty, { Tiles() }, act, run) {
-                    Mosaic(app, live, listing, scroll, place, PaddingValues(top = top, bottom = bottom), title, reelsOnly = part == 1, find = finding)
+        Headed({
+            TopBar(app, title, sub, line = !full, end = end)
+            if (full) Tabs(listOf("All", "Reels"), part, fit = true) { part = it }
+        }) { above ->
+            Pulled(pull, above) {
+                Stated(live, listing, place, Modifier.padding(above.space()), empty, { Tiles() }, act, run) {
+                    Mosaic(app, live, listing, scroll, place, above.space(bottom), title, reelsOnly = part == 1, find = finding)
                 }
-            }
-            Column(Modifier.fillMaxWidth().onSizeChanged { head = it.height }.background(colors.page).statusBarsPadding()) {
-                TopBar(app, title, sub, line = !full, end = end)
-                if (full) Tabs(listOf("All", "Reels"), part, fit = true) { part = it }
             }
         }
     }

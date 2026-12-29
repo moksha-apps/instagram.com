@@ -58,15 +58,14 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight + 4.dp
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
-        val padding = PaddingValues(top = top, bottom = bottom)
-        Box(Modifier.fillMaxSize()) {
+        Headed({ Field(app) }) { above ->
+            val padding = above.space(bottom)
             // The pictures stay below the search, so leaving it shows them where they were.
             if (seed == null) Box(Modifier.off(guard = false) { typing }) {
                 val listing = live.feeds.follow(Site.explore.list)
                 val pull = rememberPull(listing) { live.actions.refresh(listing, Site.explore) }
-                Pulled(pull, top) {
+                Pulled(pull, above) {
                     Stated(live, listing, Site.explore, Modifier.padding(padding), "Nothing to show yet" to "Follow a few accounts, then come back.", { Tiles(ratio = TILE) },
                         broken = "Explore didn’t load" to "Search still works.") {
                         Mosaic(app, live, listing, scroll, Site.explore, padding, "Explore", TILE, films = true)
@@ -74,9 +73,8 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                 }
             }
             AnimatedVisibility(typing, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) {
-                Box(Modifier.fillMaxSize().off { !typing }.background(colors.page).padding(top = top).imePadding()) { Found(app, live, bottom) }
+                Box(Modifier.fillMaxSize().off { !typing }.background(colors.page).padding(above.space()).imePadding()) { Found(app, live, bottom) }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { Field(app) }
         }
     }
 

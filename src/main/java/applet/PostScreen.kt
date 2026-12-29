@@ -1,6 +1,5 @@
 package applet
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -51,9 +50,8 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
             }
             return
         }
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
-        Box(Modifier.fillMaxSize()) {
+        Headed({ TopBar(app, if (next == null) "Post" else "Posts", post?.author?.handle.orEmpty()) }) { above ->
             if (seed?.scant == true) LaunchedEffect(live) { if (live.feeds.now(seed).scant) live.feeds.fill(seed) }
             val author = post?.author
             val from = author?.handle?.takeIf { !post.scant && Site.isName(it) }?.let { Site.profile(it) }
@@ -82,7 +80,7 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
             val front = LocalFront.current
             var late by remember { mutableStateOf(false) }
             LaunchedEffect(post == null, front) { late = false; if (front && post == null) { delay(20_000); late = true } }
-            CompositionLocalProvider(LocalViewer provides viewer) { LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(top = top, bottom = bottom + 16.dp)) {
+            CompositionLocalProvider(LocalViewer provides viewer) { LazyColumn(Modifier.fillMaxSize(), scroll, above.space(bottom + 16.dp)) {
                 item("post") {
                     if (post != null) PostRow(app, live, post, here, true)
                     else if (late) Blank("This post isn’t here", "It was deleted, or the account is private and you don’t follow it.", action = "Back to Home", broken = true, site = { app.reveal(here, "Post") }) { app.choose(Tab.HOME) }
@@ -104,7 +102,6 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
                     else if (!open || !listing.known || listing.more) item("coming") { Coming(live, more, listing) }
                 }
             } }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, if (more == null) "Post" else "Posts", post?.author?.handle.orEmpty()) }
         }
     }
 }

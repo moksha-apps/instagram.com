@@ -43,13 +43,12 @@ class InboxScreen : Screen {
         val notes = live.feeds.live("notes")
         val asks = live.feeds.live("asks").rows.size
         val talks = remember(chats.rows) { chats.rows.map(::Talk) }
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
-        val padding = PaddingValues(top = top, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
         val late = late(listing)
         Ahead(live, listing, place) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
-        Box(Modifier.fillMaxSize()) {
-            Pulled(pull, top) {
+        Headed({ BigBar("Messages") { Tap(Icons.Edit, "New message") { app.newChat() } } }) { above ->
+            val padding = above.space(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
+            Pulled(pull, above) {
                 LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
                     item("find") { SearchLink("Search people and messages", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)) { app.open(ChatSearchScreen()) } }
                     item("notes") { Notes(app, live, notes.rows) }
@@ -63,7 +62,6 @@ class InboxScreen : Screen {
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { BigBar("Messages") { Tap(Icons.Edit, "New message") { app.newChat() } } }
         }
     }
 
@@ -174,8 +172,6 @@ class AsksScreen(private val closed: Boolean = false) : Screen {
         val listing = live.feeds.follow(place.list)
         val asks = live.feeds.live(if (closed) "hidden" else "asks")
         val aside = live.feeds.live("hidden").rows.size
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
-        val padding = PaddingValues(top = top, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
         val late = late(listing)
         val rules = app.library.words
@@ -185,8 +181,9 @@ class AsksScreen(private val closed: Boolean = false) : Screen {
         val rows = remember(loaded, rules, term) { loaded.filter { talk -> term.isEmpty() || matchesRequest(term,
             listOf(talk.title) + talk.mates.flatMap { listOf(it.name, it.who.handle) }, if (closed) null else rules.preview(talk.mine, talk.text)) } }
         Ahead(live, listing, place) { term.isEmpty() && scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
-        Box(Modifier.fillMaxSize()) {
-            Pulled(pull, top) {
+        Headed({ TopBar(app, if (closed) "Hidden requests" else "Requests") }) { above ->
+            val padding = above.space(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
+            Pulled(pull, above) {
                 LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
                     if (loaded.isNotEmpty()) item("about") { Label(if (closed) "Instagram moved these here because they may be spam or rude." else "They won’t know you’ve seen it until you accept.", Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp), 13.5f, colors.quiet) }
                     if (loaded.size > SEARCHED || term.isNotEmpty()) item("search") { SearchField(query, "Search requests", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
@@ -204,7 +201,6 @@ class AsksScreen(private val closed: Boolean = false) : Screen {
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, if (closed) "Hidden requests" else "Requests") }
         }
     }
 

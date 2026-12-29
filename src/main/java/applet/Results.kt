@@ -130,7 +130,7 @@ class HashtagScreen(private val name: String, private val posts: Long) : Screen 
                 Tap(Icons.Plane, "Share this tag") { app.send(place) }
                 Tap(Icons.Dots, "More about this tag") { app.show { Options(app) } }
             }
-            Pulled(pull, 0.dp) {
+            Pulled(pull) {
                 if (listing.rows.isEmpty()) Column { Follow(app); Stated(live, listing, place, Modifier, "No posts yet" to "Posts with this tag show here.", { Tiles(ratio = TILE) }) {} }
                 else Mosaic(app, live, listing, scroll, place, padding, "#$name", TILE, films = true) { item("follow") { Follow(app) } }
             }

@@ -15,11 +15,9 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import kotlinx.coroutines.launch
@@ -59,23 +57,25 @@ class HomeScreen : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         val shelf = shelf
         val listing = live.feeds.follow(shelf.place.list)
-        val density = LocalDensity.current
-        var strips by remember { mutableIntStateOf(0) }
-        val head = status + BarHeight + with(density) { strips.toDp() }
-        val padding = PaddingValues(top = head, bottom = bottom)
         val late = late(listing)
         val pull = rememberPull(live to shelf) { live.actions.refresh(listing, shelf.place) }
         val seen = remember(shelf) { Animatable(if (shelf === shelves[0]) 1f else 0f) }
         LaunchedEffect(shelf) { seen.animateTo(1f, Motion.tab()) }
         if (!app.alerts.offered && listing.rows.isNotEmpty()) OfferAlerts(app)
-        Box(Modifier.fillMaxSize()) {
+        // Under the clock the bar gives way to plain paper, so nothing is written over the time.
+        Headed({
+            Bar(app, live)
+            AnimatedVisibility(!app.net.on, enter = Motion.open, exit = Motion.shut) { Banner(stale(listing), Icons.Offline) }
+            Unread(app)
+            Departing(app)
+        }, Modifier.graphicsLayer { translationY = -app.bars.level * app.bars.travel }) { above ->
+            val padding = above.space(bottom)
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = seen.value }) {
                 key(shelf) {
-                    Pulled(pull, head) {
+                    Pulled(pull, above) {
                         when {
                             listing.rows.isNotEmpty() -> Timeline(app, live, listing, shelf.scroll, shelf.place, padding) {
                                 if (shelf === shelves[0]) {
@@ -89,21 +89,12 @@ class HomeScreen : Screen {
                     }
                 }
             }
-            // Under the clock the bar gives way to plain paper, so nothing is written over the time.
-            Column(Modifier.fillMaxWidth().graphicsLayer { translationY = -app.bars.level * BarHeight.toPx() }.background(colors.page).statusBarsPadding()) {
-                Bar(app, live)
-                Column(Modifier.onSizeChanged { strips = it.height }) {
-                    AnimatedVisibility(!app.net.on, enter = Motion.open, exit = Motion.shut) { Banner(stale(listing), Icons.Offline) }
-                    Unread(app)
-                    Departing(app)
-                }
-            }
-            Waiting(app, live, shelf.place, shelf.scroll, head)
+            Waiting(app, live, shelf.place, shelf.scroll, above)
         }
     }
 
     @Composable
-    private fun Bar(app: App, live: Live) = Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(end = 6.dp).off(guard = false) { app.bars.gone }.graphicsLayer { alpha = (1f - app.bars.level * Bars.FADE).coerceAtLeast(0f) }, verticalAlignment = Alignment.CenterVertically) {
+    private fun Bar(app: App, live: Live) = Row(Modifier.fillMaxWidth().onSizeChanged { app.bars.travel = it.height.toFloat() }.line().heightIn(min = BarHeight).padding(end = 6.dp).off(guard = false) { app.bars.gone }.graphicsLayer { alpha = (1f - app.bars.level * Bars.FADE).coerceAtLeast(0f) }, verticalAlignment = Alignment.CenterVertically) {
         val spot = remember { Spot() }
         Row(Modifier.weight(1f).padding(start = 8.dp)) {
             Row(Modifier.spot(spot).clip(Control).clickable(onClickLabel = "Choose a feed", role = Role.DropdownList) { app.menu(spot) { Feeds(app, live) } }.heightIn(min = 48.dp).padding(horizontal = 8.dp),
@@ -183,7 +174,7 @@ class FavoritePostsScreen : Screen {
         Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding()) {
             TopBar(app, "Favorites") { Tap(Icons.Edit, "Choose favorites", action = choose) }
             Box(Modifier.weight(1f).clipToBounds()) {
-                Pulled(pull, 0.dp) {
+                Pulled(pull) {
                     when {
                         listing.rows.isNotEmpty() -> Timeline(app, live, listing, scroll, place, padding) { item("why") { Context(Icons.Star, "From your favorites") } }
                         listing.problem.isNotEmpty() || late.value -> Failed(app, listing, place, Modifier.padding(padding)) { late.value = false; pull.run() }
@@ -191,7 +182,7 @@ class FavoritePostsScreen : Screen {
                         else -> Blank("No favorites yet", "Add people whose posts you never want to miss. They aren’t told.", Modifier.padding(padding), "Choose people", run = choose)
                     }
                 }
-                Waiting(app, live, place, scroll, 0.dp)
+                Waiting(app, live, place, scroll)
             }
         }
     }
@@ -199,7 +190,7 @@ class FavoritePostsScreen : Screen {
 
 /** New posts wait behind this button, so the page never moves by itself. */
 @Composable
-private fun BoxScope.Waiting(app: App, live: Live, place: Place, scroll: LazyListState, top: Dp) {
+private fun BoxScope.Waiting(app: App, live: Live, place: Place, scroll: LazyListState, above: Above? = null) {
     val listing = live.feeds.follow(place.list)
     val shown = remember { Animatable(0f) }
     val visible = listing.waiting.isNotEmpty()
@@ -207,8 +198,8 @@ private fun BoxScope.Waiting(app: App, live: Live, place: Place, scroll: LazyLis
     LaunchedEffect(visible) { if (away.value) shown.snapTo(if (visible) 1f else 0f) else if (visible || shown.value > 0f) shown.animateTo(if (visible) 1f else 0f, if (visible) Motion.rise() else Motion.fall()) }
     if (shown.value == 0f && !visible) return
     val scope = rememberCoroutineScope()
-    Button("New posts", Modifier.align(Alignment.TopCenter).padding(top = top + 4.dp).graphicsLayer {
-        translationY = -(1f - shown.value) * 40.dp.toPx() - app.bars.level * minOf(top, BarHeight).toPx()
+    Button("New posts", Modifier.align(Alignment.TopCenter).then(if (above == null) Modifier else Modifier.padding(above.space())).padding(top = 4.dp).graphicsLayer {
+        translationY = -(1f - shown.value) * 40.dp.toPx() - (if (above == null) 0f else app.bars.level * app.bars.travel)
         alpha = shown.value
     }, glyph = Icons.ArrowUp, small = true) { scope.launch { app.bars.show(); toNew(live, place, scroll) } }
 }

@@ -110,12 +110,11 @@ open class PeopleScreen(private val title: String, override val place: Place, pr
     @Composable
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(place.list)
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
-        val padding = PaddingValues(top = top, bottom = bottom)
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
-        Box(Modifier.fillMaxSize()) {
-            Pulled(pull, top) {
+        Headed({ TopBar(app, title) }) { above ->
+            val padding = above.space(bottom)
+            Pulled(pull, above) {
                 Stated(live, listing, place, Modifier.padding(padding), empty to detail, { Lines(face = 48.dp) }) {
                     val asked = words.text.toString()
                     val rows = remember(listing.rows, asked) { matching(listing.rows, asked) }
@@ -129,7 +128,6 @@ open class PeopleScreen(private val title: String, override val place: Place, pr
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, title) }
         }
     }
 }

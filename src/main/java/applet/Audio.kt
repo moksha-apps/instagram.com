@@ -1,13 +1,11 @@
 package applet
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -36,7 +34,6 @@ class SoundScreen(private val seed: Sound) : Screen {
             if (owner == null || saved == null) return@LaunchedEffect
             SavedSound.from(seed.id, about.optString("title").ifEmpty { seed.title }, about.optString("by").ifEmpty { seed.by })?.let { app.library.keepSound(owner, it, saved) }
         }
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
         val front = LocalFront.current && app.fronted
@@ -47,20 +44,20 @@ class SoundScreen(private val seed: Sound) : Screen {
         DisposableEffect(Images.name(file)) { onDispose { if (app.speaker.id == key) app.speaker.pause() } }
         // Scrolled away with its row, the button can't stop the sound any more.
         LaunchedEffect(scroll) { snapshotFlow { scroll.firstVisibleItemIndex > 0 }.collect { if (it && app.speaker.id == key) app.speaker.pause() } }
-        val bar = with(LocalDensity.current) { top.roundToPx() }
-        Box(Modifier.fillMaxSize()) {
-            Pulled(pull, top) {
-                if (listing.rows.isEmpty()) Column(Modifier.padding(top = top)) {
-                    Head(app, live, about, bar)
-                    Stated(live, listing, place, Modifier, "No reels yet" to "Reels made with this audio show here.", { Tiles(ratio = .5625f) }) {}
-                } else Mosaic(app, live, listing, scroll, place, PaddingValues(top = top, bottom = bottom), "Audio", .5625f, films = true) { item("about") { Head(app, live, about, bar) } }
-            }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Audio") {
+        Headed({
+            TopBar(app, "Audio") {
                 if (saved != null) Tap(if (saved) Icons.BookmarkFill else Icons.Bookmark, if (saved) "Remove from saved audio" else "Save audio", tint = if (saved) colors.action else colors.text) {
                     app.finish(Effect.AUDIO, place) { live.actions.again(place) }
                 }
                 Tap(Icons.Share, "Share audio") { app.send(place) }
-            } }
+            }
+        }) { above ->
+            Pulled(pull, above) {
+                if (listing.rows.isEmpty()) Column(Modifier.padding(above.space())) {
+                    Head(app, live, about, above.pixels)
+                    Stated(live, listing, place, Modifier, "No reels yet" to "Reels made with this audio show here.", { Tiles(ratio = .5625f) }) {}
+                } else Mosaic(app, live, listing, scroll, place, above.space(bottom), "Audio", .5625f, films = true) { item("about") { Head(app, live, about, above.pixels) } }
+            }
         }
     }
 

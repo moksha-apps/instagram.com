@@ -1,6 +1,5 @@
 package applet
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,12 +35,17 @@ class LocationScreen(private val id: String, private val name: String, start: Ar
         val listing = live.feeds.follow(here.list)
         val about = live.feeds.info(key).value
         val title = about?.optString("name").orEmpty().ifEmpty { name }
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
-        val padding = PaddingValues(top = top, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
         val pull = rememberPull(listing) { live.actions.refresh(listing, here) }
-        Box(Modifier.fillMaxSize()) {
-            Pulled(pull, top) {
-                if (listing.rows.isEmpty()) Column(Modifier.padding(top = top)) {
+        Headed({
+            TopBar(app, title.ifEmpty { "Place" }) {
+                val saved = id in app.library.places
+                Tap(if (saved) Icons.BookmarkFill else Icons.Bookmark, if (saved) "Remove from saved places" else "Save this place", tint = if (saved) colors.action else colors.strong) { app.placeSaved(id, title, !saved) }
+                Tap(Icons.Plane, "Share this place") { app.send(Site.location(id)) }
+            }
+        }) { above ->
+            val padding = above.space(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
+            Pulled(pull, above) {
+                if (listing.rows.isEmpty()) Column(Modifier.padding(above.space())) {
                     Head(app, about)
                     val near = part == Around.NEAR
                     Stated(live, listing, here, Modifier, if (near) "Nothing around here" to "Instagram knows no other places close by." else "No posts yet" to "Posts made at this place show here.", { if (near) Lines(count = 6, face = 48.dp) else Tiles(ratio = TILE) }) {}
@@ -50,11 +54,6 @@ class LocationScreen(private val id: String, private val name: String, start: Ar
                     items(listing.rows, { it.key }) { Near(app, it.data) }
                 } else Mosaic(app, live, listing, scroll, here, padding, title, TILE) { item("about") { Head(app, about, listing.rows.firstOrNull()?.post?.small.orEmpty()) } }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, title.ifEmpty { "Place" }) {
-                val saved = id in app.library.places
-                Tap(if (saved) Icons.BookmarkFill else Icons.Bookmark, if (saved) "Remove from saved places" else "Save this place", tint = if (saved) colors.action else colors.strong) { app.placeSaved(id, title, !saved) }
-                Tap(Icons.Plane, "Share this place") { app.send(Site.location(id)) }
-            } }
         }
     }
 

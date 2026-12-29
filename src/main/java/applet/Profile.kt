@@ -136,6 +136,7 @@ class ProfileScreen(private val given: String = "") : Screen {
         val blocked = bond?.blocking == true
         val open = !missing && !shut && !blocked
         val link = remember { FoldScroll(fold) }
+        var over by remember { mutableIntStateOf(0) }
         val pull = rememberPull(live) { place?.let { live.actions.refresh(live.feeds.follow(it.list), it) } }
         // A list can only be further down while the header is closed.
         LaunchedEffect(open) {
@@ -167,6 +168,7 @@ class ProfileScreen(private val given: String = "") : Screen {
             val head = found[1].measure(wide)
             val tabs = found[2].measure(wide)
             val strip = found[3].measure(wide)
+            over = strip.height
             fold.resize(head.height.toFloat())
             val body = found[0].measure(Constraints.fixed(limits.maxWidth, (limits.maxHeight - strip.height - tabs.height).coerceAtLeast(0)))
             layout(limits.maxWidth, limits.maxHeight) {
@@ -178,7 +180,7 @@ class ProfileScreen(private val given: String = "") : Screen {
             }
         }
         val pulled by remember(pull) { derivedStateOf { pull.offset > 1f } }
-        if (pulled) Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = BarHeight + 4.dp).graphicsLayer { alpha = (pull.offset / 60.dp.toPx()).coerceIn(0f, 1f) }, Alignment.TopCenter) { Ring(Modifier.background(colors.page, CircleShape).padding(6.dp)) }
+        if (pulled) Box(Modifier.fillMaxWidth().offset { IntOffset(0, over + 4.dp.roundToPx()) }.graphicsLayer { alpha = (pull.offset / 60.dp.toPx()).coerceIn(0f, 1f) }, Alignment.TopCenter) { Ring(Modifier.background(colors.page, CircleShape).padding(6.dp)) }
     }
 
     @Composable
@@ -226,7 +228,7 @@ class ProfileScreen(private val given: String = "") : Screen {
     }
 
     @Composable
-    private fun Strip(app: App, live: Live, who: Author?, own: Boolean, missing: Boolean) = Row(Modifier.fillMaxWidth().height(BarHeight).line().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    private fun Strip(app: App, live: Live, who: Author?, own: Boolean, missing: Boolean) = Row(Modifier.fillMaxWidth().heightIn(min = BarHeight).line().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (given.isNotEmpty()) Tap(Icons.Back, "Back") { app.back() } else Spacer(Modifier.width(12.dp))
         Row(Modifier.weight(1f).then(if (own) Modifier.clickable(role = Role.Button, onClickLabel = "Switch account") { app.accountsMenu() } else Modifier).heightIn(min = 44.dp).padding(horizontal = if (given.isNotEmpty()) 8.dp else 0.dp).semantics(mergeDescendants = true) { heading() }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
             if (own) who?.locked?.let { Icon(if (it) Icons.Lock else Icons.Globe, colors.quiet, size = 16.dp, label = if (it) "Private" else "Public") }

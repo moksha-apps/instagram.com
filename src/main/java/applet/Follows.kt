@@ -67,7 +67,7 @@ class FollowsScreen(private val handle: String, private val id: String, part: St
             else -> "Not following anyone yet" to ""
         }
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
-        Pulled(pull, 0.dp) {
+        Pulled(pull) {
             Stated(live, listing, place, Modifier.padding(padding), empty, { Lines(face = 46.dp) }, if (page == 1 && own) "People to follow" else "", { app.suggestions() }) {
                 val asked = words[page].text.toString()
                 val shared = remember(listing.rows, common) { derivedStateOf { if (common) listing.rows.filter { row -> row.person?.let { live.feeds.bond(it).following } == true } else listing.rows } }.value
