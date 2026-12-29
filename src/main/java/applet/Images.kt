@@ -80,8 +80,8 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
     }
     @Volatile private var era = Era()
 
-    /** A picture on its way. It is [seen] while a place on screen waits for it, and [places] counts those. A [small] one is a face or a sign. */
-    private class Work(@Volatile var seen: Boolean, val small: Boolean) { lateinit var picture: Deferred<ImageBitmap?>; var places = 0 }
+    /** A picture on its way. It is [seen] while a place on screen waits for it, and [places] counts those. A [small] one is a face or a sign. [url] is the newest address known for it. */
+    private class Work(@Volatile var url: String, @Volatile var seen: Boolean, val small: Boolean) { lateinit var picture: Deferred<ImageBitmap?>; var places = 0 }
 
     /** The places that hold a picture. Those on a page out of sight give theirs back when memory runs short. */
     internal val places = HashSet<PictureSpot>()
@@ -105,9 +105,10 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         val era = era
         // Rows leave the screen while their pictures arrive. The picture is kept, since the row often comes back.
         val work = era.loading.getOrPut(key) {
-            Work(seen, width < SMALL).also { work -> work.picture = era.scope.async { try { read(era, url, size(width), work)?.also { if (era.current) memory.put(key, it) } } finally { era.loading.remove(key, work) } } }
+            Work(url, seen, width < SMALL).also { work -> work.picture = era.scope.async { try { read(era, url, size(width), work)?.also { if (era.current) memory.put(key, it) } } finally { era.loading.remove(key, work) } } }
         }
         // The same picture can come with a new signature while it is on its way, so its turn goes by the work and not by the address.
+        if (url != work.url && until(url) >= until(work.url)) work.url = url
         if (seen && work.places++ == 0) move(work, true)
         return try { work.picture.await() } catch (cancelled: CancellationException) { currentCoroutineContext().ensureActive(); null }
         // Its last place left the screen before it came: the ones on screen go first.
@@ -203,7 +204,8 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
     }
 
     private suspend fun read(era: Era, url: String, width: Int, work: Work): ImageBitmap? = withContext(Dispatchers.IO) {
-        val file = file(era, url, work) ?: return@withContext null
+        // An address that ran out can have been replaced while it was asked, and the new one is asked once.
+        val file = file(era, url, work) ?: work.url.takeIf { it != url }?.let { file(era, it, work) } ?: return@withContext null
         decoding.pass(work, work.seen, work.small) { runCatching { decode(file, width).apply { prepareToDraw() }.asImageBitmap() }.onFailure { file.delete() }.getOrNull() }
     }
 
@@ -285,6 +287,8 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         const val BYTES_MAX = 12L shl 20
         /** No picture is drawn taller than this many pixels. */
         const val SIDE_MAX = 4_096
+        /** When the signature of an address runs out, or 0 when it doesn't say. */
+        private fun until(url: String) = Regex("[?&]oe=([0-9A-Fa-f]{1,15})(?:&|$)").find(url)?.groupValues?.get(1)?.toLong(16) ?: 0L
         /** An address without its signature, which changes with every answer. `stp` says which cut of the picture it is. */
         fun name(url: String): String = url.substringBefore('?').substringAfter("//").substringAfter('/') + " " + Regex("[?&]stp=([^&]*)").find(url)?.groupValues?.get(1).orEmpty()
     }
