@@ -59,8 +59,28 @@ private class FoldScroll(private val fold: Fold) : NestedScrollConnection {
     }
 }
 
-/** The account is private and this reader doesn't follow it. Its posts then stay away everywhere, also those read before. */
-internal fun shut(profile: Profile?, own: Boolean, bond: Bond?) = profile?.who?.locked == true && !own && bond?.following != true
+/** Whether this reader may see somebody's posts. [SHUT]: the account is private and not followed. [UNSURE]: Instagram has not said. */
+internal enum class Sight { OPEN, SHUT, UNSURE }
+
+/** Decides for [who], as their own profile tells it. Unless it is [Sight.OPEN], posts read before stay away until Instagram shows them again. */
+internal fun sight(who: Author?, own: Boolean, bond: Bond?) = when {
+    own || who != null && bond?.following == true || who?.locked == false -> Sight.OPEN
+    who?.locked == true -> Sight.SHUT
+    else -> Sight.UNSURE
+}
+
+/** Rows that are kept back until Instagram answers for [place] get one more visit by themselves, since the website may have drawn them from memory. */
+@Composable
+internal fun Asked(live: Live, place: Place?, kept: Boolean) {
+    val front = LocalFront.current
+    var done by remember(place) { mutableStateOf(false) }
+    LaunchedEffect(place, kept, front, live.account.covered) {
+        if (place == null || !kept || !front || done || live.account.covered) return@LaunchedEffect
+        delay(10_000)
+        done = true
+        live.actions.scope.launch { live.web.again(place) }
+    }
+}
 
 /** Anyone's profile. Without a [given] name it is the reader's own, as the first page of its tab. */
 @Stable
@@ -73,6 +93,7 @@ class ProfileScreen(private val given: String = "") : Screen {
     private val pager = PagerState { parts.size }
     private val lists = Part.entries.associateWith { LazyListState() }
     private val fold = Fold()
+    private val opened = System.currentTimeMillis()
     override val place get() = if (handle.isEmpty()) null else place(parts[pager.settledPage.coerceAtMost(parts.lastIndex)])
 
     private fun place(part: Part) = Site.profile(handle, part.path)
@@ -109,8 +130,9 @@ class ProfileScreen(private val given: String = "") : Screen {
         var late by remember { mutableStateOf(false) }
         val front = LocalFront.current
         LaunchedEffect(profile == null, front, late) { if (!front) late = false else if (profile == null && !late) { delay(20_000); late = true } }
-        val missing = profile == null && late && first.rows.isEmpty()
-        val shut = shut(profile, own, bond)
+        val missing = profile == null && late && (first.rows.isEmpty() || !own && !first.since(opened))
+        val sight = sight(profile?.who, own, bond)
+        val shut = sight == Sight.SHUT
         val blocked = bond?.blocking == true
         val open = !missing && !shut && !blocked
         val link = remember { FoldScroll(fold) }
@@ -123,13 +145,13 @@ class ProfileScreen(private val given: String = "") : Screen {
         Layout({
             Box {
                 when {
-                    missing && !app.net.on -> Blank("This profile didn’t load", "Check the connection and try again.", action = AGAIN, site = { app.reveal(place(Part.POSTS), handle) }) { late = false; scope.launch { live.web.again(place(Part.POSTS)) } }
+                    missing && (!app.net.on || first.rows.isNotEmpty()) -> Blank("This profile didn’t load", if (app.net.on) "Instagram hasn’t shown it again yet." else "Check the connection and try again.", action = AGAIN, site = { app.reveal(place(Part.POSTS), handle) }) { late = false; scope.launch { live.web.again(place(Part.POSTS)) } }
                     missing -> Blank("This page isn’t available", "The link may be wrong, or the account was removed.", action = "Search", site = { app.reveal(place(Part.POSTS), handle) }) { app.seek() }
                     blocked -> Closed(Icons.Block, "You blocked this account", "They can’t see your posts or write to you.")
                     shut && bond?.requested == true -> Closed(Icons.Clock, "Waiting for $handle", "You’ll see their posts here once they accept.")
                     shut && bond?.known != true -> Closed(Icons.Lock, "This account is private", "Instagram hasn’t said whether you follow them. The original page shows it.")
                     shut -> Closed(Icons.Lock, "This account is private", "Follow to ask to see their posts.")
-                    else -> HorizontalPager(pager, Modifier.fillMaxSize(), verticalAlignment = Alignment.Top, key = { parts[it].name }) { page -> Shelf(app, live, parts[page], own, !own && profile?.who?.locked == null && bond?.following != true) }
+                    else -> HorizontalPager(pager, Modifier.fillMaxSize(), verticalAlignment = Alignment.Top, key = { parts[it].name }) { page -> Shelf(app, live, parts[page], own, sight == Sight.UNSURE, page == pager.settledPage) }
                 }
             }
             if (missing) Spacer(Modifier) else ProfileHead(app, live, handle, who, bond, profile, own, open, drag)
@@ -160,10 +182,13 @@ class ProfileScreen(private val given: String = "") : Screen {
     }
 
     @Composable
-    private fun Shelf(app: App, live: Live, part: Part, own: Boolean, unsure: Boolean) {
+    private fun Shelf(app: App, live: Live, part: Part, own: Boolean, unsure: Boolean, shown: Boolean) {
         val place = remember(part, handle) { place(part) }
         val listing = live.feeds.follow(place.list)
         val padding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
+        val kept = unsure && listing.rows.isNotEmpty() && !listing.since(opened)
+        Asked(live, place, kept && shown)
+        if (kept) return Kept(app, live, place, part)
         // Without knowing whether the account is private, an empty list may only mean that this reader can't see it.
         val empty = if (unsure) "Nothing to see here" to "There may be none, or $handle shows them to followers only." else when (part) {
             Part.POSTS -> if (own) "Share your first picture" to "Pictures and reels you post show up here." else "No posts yet" to "When $handle posts, it shows up here."
@@ -179,6 +204,17 @@ class ProfileScreen(private val given: String = "") : Screen {
         Stated(live, listing, place, Modifier.verticalScroll(rememberScrollState()), empty, { Tiles(ratio = part.ratio) }) {
             Mosaic(app, live, listing, lists.getValue(part), place, padding, if (part == Part.REPOSTS) part.label else handle, part.ratio, part == Part.REELS, part == Part.POSTS, badge = part.badge)
         }
+    }
+
+    /** Posts read before are here, but not whether this reader may still see them. */
+    @Composable
+    private fun Kept(app: App, live: Live, place: Place, part: Part) {
+        var late by remember(place) { mutableStateOf(false) }
+        val front = LocalFront.current
+        LaunchedEffect(place, front, late) { if (!front) late = false else if (!late) { delay(25_000); late = true } }
+        val modifier = Modifier.verticalScroll(rememberScrollState())
+        if (late) Blank("This didn’t load", "Instagram hasn’t said whether you can see these posts.", modifier, AGAIN, site = { app.reveal(place, handle) }) { late = false; live.actions.scope.launch { live.web.again(place) } }
+        else Box(modifier) { Tiles(ratio = part.ratio) }
     }
 
     /** Why there is nothing to see here, under a header that still shows who it is. */

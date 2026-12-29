@@ -42,7 +42,10 @@ class Listing(val key: String) {
     var older by mutableStateOf(false)
     /** The reader pulled to refresh, so new posts may go straight to the top. */
     internal var asked = false
-    internal var run = ""
+    /** The website's name for its present reading of this list. It begins with when that reading began. */
+    internal var run by mutableStateOf("")
+    /** These rows, or their absence, are what Instagram answered after [moment], in milliseconds. */
+    fun since(moment: Long) = (run.substringBefore('-').toLongOrNull(36) ?: 0L) >= moment
     internal var held by mutableStateOf(0)
 }
 
@@ -150,8 +153,16 @@ class Feeds(private val session: Session, private val account: Account, private 
     /** Whether [key] has had its first answer. A list nobody follows counts as answered. */
     fun known(key: String): Boolean = if (key.startsWith("info ")) infos[key.drop(5)]?.let { it.value != null } ?: true else listings[key]?.known ?: true
 
-    /** The list [key] has rows to show, and nothing says that they are out of date. */
-    fun holds(key: String): Boolean = listings[key]?.run { known && !stale && !asked && problem.isEmpty() && rows.isNotEmpty() } == true
+    /** The list [key] has rows to show, and nothing says that they are out of date or that the reader may no longer see them. */
+    fun holds(key: String): Boolean = listings[key]?.run { known && !stale && !asked && problem.isEmpty() && rows.isNotEmpty() } == true && vouched(key)
+
+    /** What somebody shows on their profile is only good together with the record of that profile, and only if it says that the reader may see it. */
+    private fun vouched(key: String): Boolean {
+        if (key.substringBefore(':') !in PROFILE) return true
+        val handle = key.substringAfter(':')
+        val who = infos["profile:${handle.lowercase()}"]?.value?.optJSONObject("who")?.let(Read::author) ?: return false
+        return who.handle.equals(handle, true) && sight(who, who.id == account.self?.id, bond(who)) == Sight.OPEN
+    }
 
     fun forget(key: String) {
         watches.remove(key)?.cancel()
@@ -357,5 +368,5 @@ class Feeds(private val session: Session, private val account: Account, private 
         return first + second.filter { keys.add(it.key) }
     }
 
-    private companion object { const val CHANGES = "changes"; val WAITS = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L) }
+    private companion object { const val CHANGES = "changes"; val PROFILE = setOf("posts", "reels", "tagged", "reposts"); val WAITS = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L) }
 }

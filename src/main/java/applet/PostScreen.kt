@@ -20,6 +20,8 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
     private var next by mutableStateOf<Place?>(null)
     override val place get() = next ?: here
     private val scroll = postList()
+    /** When the reader asked for the other posts. */
+    private var asked = 0L
 
     override suspend fun top(app: App) = glide(scroll)
 
@@ -64,10 +66,13 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
             if (more != null) SideEffect { live.feeds.hold(more.list, this@PostScreen); live.feeds.hold(record(more), this@PostScreen) }
             val sure = author != null && profile != null && same(profile.who, author)
             val bond = profile?.who?.let { who -> remember(who.id, live) { live.feeds.bond(who) } }
-            val shut = shut(profile, profile?.who?.id == live.account.self?.id, bond)
+            val sight = sight(profile?.who, profile != null && profile.who.id == live.account.self?.id, bond)
+            val shut = sight == Sight.SHUT
             val blocked = bond?.blocking == true
             // Only their own posts and those they made with others, and only as far as their profile shows them.
-            val open = sure && !shut && !blocked
+            val fresh = sight == Sight.OPEN || listing?.since(asked) == true
+            val open = sure && !shut && !blocked && fresh
+            Asked(live, more, listing != null && listing.rows.isNotEmpty() && !shut && !blocked && (profile == null || !fresh))
             val rows = remember(listing, listing?.rows, post?.id, author, open) {
                 if (!open || author == null) emptyList() else listing?.rows.orEmpty().filter { row -> row.post?.let { other -> other.id != post.id && (same(other.author, author) || other.with.any { same(it, author) }) } == true }
             }
@@ -85,7 +90,7 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
                 }
                 // They need a visit to the person's profile, so nothing goes there before the reader asks.
                 if (more == null && from != null && author != null) item("more") {
-                    Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { Button("More posts from ${author.handle}", kind = Kind.LINE, small = true) { next = from } }
+                    Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { Button("More posts from ${author.handle}", kind = Kind.LINE, small = true) { asked = System.currentTimeMillis(); next = from } }
                 }
                 else if (listing != null && (shut || blocked)) item("closed") {
                     Label(if (blocked) "You blocked ${author?.handle}, so their other posts aren’t shown." else "This account is private. Follow it to see the other posts.", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), 15, colors.quiet)
