@@ -53,18 +53,17 @@ private fun File.whole(text: String) = outputStream().use { it.write(text.toByte
 private val revision = Regex("[a-f0-9-]{36}")
 private fun Context.drafts() = noBackupFilesDir.resolve("drafts")
 
-/** Everything one account on this phone has begun and not shared. */
-internal fun Context.draftFolder(profile: String): File = drafts().resolve(ownerKey(profile))
+/** Everything one person has begun and not shared in one account's place. */
+internal fun Context.draftFolder(profile: String, owner: String): File = draftRoot(drafts(), profile, owner)
 
-internal suspend fun Context.removeDrafts(profile: String) = withContext(Dispatchers.IO) {
-    draftLock.withLock { drafts().resolve(ownerKey(profile)).deleteRecursively() }
+internal suspend fun Context.removeDrafts(profile: String, owner: String) = withContext(Dispatchers.IO) {
+    draftLock.withLock { draftFolder(profile, owner).deleteRecursively() }
 }
 
-/** How many drafts everybody who used this account's place left there. Null when they could not be counted. */
-internal suspend fun Context.countDrafts(profile: String): Int? = withContext(Dispatchers.IO) {
-    val folder = draftFolder(profile)
-    if (!folder.exists()) return@withContext 0
-    (folder.listFiles() ?: return@withContext null).sumOf { owner -> (owner.listFiles() ?: return@withContext null).count { it.isDirectory } }
+/** How many drafts [owner] has in this account's place. Null when they could not be counted. */
+internal suspend fun Context.countDrafts(profile: String, owner: String): Int? = withContext(Dispatchers.IO) {
+    val folder = draftFolder(profile, owner)
+    if (!folder.exists()) 0 else folder.listFiles()?.count { it.isDirectory }
 }
 
 private fun Author.identity() = JSONObject().put("id", id).put("handle", handle)
@@ -341,7 +340,7 @@ class DraftsScreen(private val app: App) : Screen {
                         Spacer(Modifier.size(48.dp).clip(Control).drawBehind { drawRect(ground); row.picture?.let { picture -> drawIntoCanvas { picture.small(it.nativeCanvas, 1f, size.width, row.back) } } })
                     }) { Tap(Icons.Trash, "Delete this draft") { delete(live, row) } }
                 }
-                item { Note("Drafts are kept on this phone. Removing the account deletes them.") }
+                item { Note("Drafts are kept on this phone. If you remove this account from it, yours are deleted too.") }
             }
         }
     }

@@ -36,10 +36,10 @@ internal class MediaSettings(context: Context, profile: String) {
 
     fun bind(owner: String?) {
         key = owner?.let(::ownerKey).orEmpty()
-        autoplay = Autoplay.entries.firstOrNull { it.name == store.getString("$key.autoplay", null) } ?: Autoplay.ALWAYS
-        quality = Quality.entries.firstOrNull { it.name == store.getString("$key.quality", null) } ?: Quality.AUTO
-        textScale = store.getInt("$key.text", 100).coerceIn(100, 130)
-        cacheMiB = store.getInt("$key.pictures", 64).coerceIn(16, 128)
+        autoplay = Autoplay.entries.firstOrNull { it.name == kept(null) { store.getString("$key.autoplay", null) } } ?: Autoplay.ALWAYS
+        quality = Quality.entries.firstOrNull { it.name == kept(null) { store.getString("$key.quality", null) } } ?: Quality.AUTO
+        textScale = kept(100) { store.getInt("$key.text", 100) }.coerceIn(100, 130)
+        cacheMiB = kept(64) { store.getInt("$key.pictures", 64) }.coerceIn(16, 128)
     }
 
     fun choose(auto: Autoplay = autoplay, rate: Quality = quality, scale: Int = textScale, cache: Int = cacheMiB) {

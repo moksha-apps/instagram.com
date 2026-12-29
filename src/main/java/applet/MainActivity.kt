@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
+                app.accounts.load()
                 app.accounts.finish()
                 if (app.accounts.unsure != null) return@launch
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE, profile = app.accounts.handle)
@@ -96,6 +97,8 @@ class MainActivity : ComponentActivity() {
             // Opening the session moves this view. Its pages must survive that.
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
+                // Whose settings apply is not known before that.
+                if (!app.accounts.loaded) return@setContent
                 // Once ownership, recovery or an action needs the shell, Compose
                 // owns all later transitions, including a return to STARTING.
                 opening?.let { first ->

@@ -7,9 +7,12 @@ import androidx.compose.runtime.setValue
 
 enum class Look(val label: String) { MOKSHA("Moksha theme"), LIGHT("Classic Light"), DARK("Classic Dark") }
 
+/** A stored setting, or [other] when what is stored under its name is of another kind. That is left as it is until the reader chooses again. */
+internal inline fun <T> kept(other: T, read: () -> T): T = try { read() } catch (_: ClassCastException) { other }
+
 /** The chosen theme. It belongs to this phone, not to an account, so it is known before anyone signs in. */
 class Appearance(private val store: SharedPreferences, night: Boolean) {
-    private val saved = store.getString("look", null)
+    private val saved = kept(null) { store.getString("look", null) }
     var look by mutableStateOf(restoredLook(saved, night))
         private set
 

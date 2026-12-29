@@ -101,18 +101,19 @@ internal class Library(private val prefs: SharedPreferences) {
 
     fun bind(owner: String?) {
         scope = owner?.let(::ownerKey).orEmpty()
-        fun read(name: String) = if (scope.isEmpty()) emptySet() else prefs.getStringSet("$scope.$name", emptySet()).orEmpty().toSet()
+        fun on(name: String, usual: Boolean) = kept(usual) { prefs.getBoolean("$scope.$name", usual) }
+        fun read(name: String) = if (scope.isEmpty()) emptySet() else kept(null) { prefs.getStringSet("$scope.$name", emptySet()) }.orEmpty().toSet()
         words = if (scope.isEmpty()) PersonalWords() else PersonalWords(
             entries = read("words"),
-            comments = prefs.getBoolean("$scope.filterComments", true),
-            requests = prefs.getBoolean("$scope.filterRequests", true)
+            comments = on("filterComments", true),
+            requests = on("filterRequests", true)
         )
         counts = if (scope.isEmpty()) CountRules() else CountRules(
-            local = prefs.getBoolean("$scope.localCounts", false),
-            instagram = prefs.getBoolean("$scope.instagramCounts", false)
+            local = on("localCounts", false),
+            instagram = on("instagramCounts", false)
         )
-        pausedUntil = if (scope.isEmpty()) 0L else prefs.getLong("$scope.suggestions", 0L)
-        showSource = scope.isEmpty() || prefs.getBoolean("$scope.showSource", true)
+        pausedUntil = if (scope.isEmpty()) 0L else kept(0L) { prefs.getLong("$scope.suggestions", 0L) }
+        showSource = scope.isEmpty() || on("showSource", true)
         sounds = read("sounds").sortedBy { it.substringBefore(':').toIntOrNull() ?: Int.MAX_VALUE }
             .mapNotNull { SavedSound.decode(it.substringAfter(':', "")) }.distinctBy { it.id }.take(100)
         searched = read("searched").sortedBy { it.substringBefore(':').toIntOrNull() ?: Int.MAX_VALUE }.map { it.substringAfter(':') }.filter(String::isNotBlank).take(20)

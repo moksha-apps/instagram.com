@@ -75,7 +75,7 @@ class Live(val app: App, val session: Session, scope: CoroutineScope, floor: and
 
 @Stable
 class App(val context: Activity, val appearance: Appearance, val scope: CoroutineScope) {
-    val accounts = Accounts(context).also { it.proven = { live?.account?.run { phase == Phase.READY && self != null } == true } }
+    val accounts = Accounts(context).also { it.self = { live?.account?.run { self.takeIf { phase == Phase.READY } } } }
     val net by lazy(LazyThreadSafetyMode.NONE) { Net(context) }
     internal val alerts by lazy(LazyThreadSafetyMode.NONE) { Alerts(context, accounts.current) }
     internal val library by lazy(LazyThreadSafetyMode.NONE) { Library(context, accounts.current) }
@@ -323,7 +323,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         images.limit(mediaSettings.cacheMiB)
         val store = context.getSharedPreferences("media", Context.MODE_PRIVATE)
         val name = owner?.let(::ownerKey).orEmpty()
-        if (store.getString("owner", null) == name) return
+        if (kept(null) { store.getString("owner", null) } == name) return
         playback.forget()
         images.forget()
         store.edit().putString("owner", name).apply()

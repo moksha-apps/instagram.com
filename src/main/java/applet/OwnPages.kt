@@ -75,7 +75,7 @@ private fun App.leftovers() = listOf(context.cacheDir.resolve("camera"), context
 
 private suspend fun App.sizes(): Sizes = withContext(Dispatchers.IO) {
     fun File.total() = walkBottomUp().filter { it.isFile }.sumOf { it.length() }
-    Sizes(context.cacheDir.resolve("pictures").total() + context.cacheDir.resolve("clips").total(), context.draftFolder(accounts.current).total(), leftovers().sumOf { it.total() })
+    Sizes(context.cacheDir.resolve("pictures").total() + context.cacheDir.resolve("clips").total(), (live?.account?.verifiedScope?.let { context.draftFolder(accounts.current, it).total() } ?: 0), leftovers().sumOf { it.total() })
 }
 
 private fun megabytes(bytes: Long) = if (bytes in 1..<1_048_576) "Under 1 MB" else "${bytes / 1_048_576} MB"

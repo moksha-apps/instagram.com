@@ -39,7 +39,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
         LaunchedEffect(account?.phase, account?.self) {
             val me = account?.self
             when (account?.phase) {
-                Phase.READY -> if (me != null) { app.accounts.known(me); app.accounts.announce(app) }
+                Phase.READY -> if (me != null) { app.accounts.known(); app.accounts.announce(app) }
                 Phase.SIGN_IN -> { app.accounts.out(); app.accounts.announce(app) }
                 else -> Unit
             }

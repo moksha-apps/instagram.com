@@ -21,18 +21,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.Animatable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** The picture of who was last proven in this place, or a plain figure. */
+/** The picture of who is proven in this place, or a plain figure. */
 @Composable
 private fun Holding(app: App, id: String) {
     val who = app.accounts.who(id)
     if (who != null) Avatar(who.avatar, 42.dp) else Box(Modifier.size(42.dp).background(colors.fog, CircleShape), Alignment.Center) { Icon(Icons.Person, colors.quiet, size = 22.dp) }
 }
 
-/** Every account on this phone, over whatever was open. */
-fun App.accountsMenu() = show {
-    val app = this@accountsMenu
+/** Every account on this phone, over whatever was open, once the list of them is read. */
+fun App.accountsMenu() {
+    if (accounts.loaded) { if (accounts.unsure == null) accountSheet() }
+    else scope.launch { snapshotFlow { accounts.loaded }.first { it }; if (accounts.unsure == null) accountSheet() }
+}
+
+private fun App.accountSheet() = show {
+    val app = this@accountSheet
     SheetTitle("Accounts")
     for (id in accounts.order) key(id) {
         val active = id == accounts.current
@@ -42,8 +48,6 @@ fun App.accountsMenu() = show {
     }
     SheetRow("Add another account", Icons.Plus) { accounts.add(app) }
     if (live?.account?.phase == Phase.READY) SheetRow("Manage accounts", Icons.Settings) { open(AccountsScreen()) }
-    else for (id in accounts.order) if (id != ORIGINAL && accounts.from == null) SheetRow("Remove ${accounts.title(id)} from this phone", Icons.Trash, colors.danger) { accounts.remove(app, id) }
-    if (live?.account?.phase != Phase.READY) Removed(this@accountsMenu)
     Note("Each account keeps its own sign-in, drafts and settings inside the Instagram applet.")
 }
 
@@ -59,7 +63,6 @@ internal class AccountsScreen : Screen {
             Eyebrow("On this phone", Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp))
             Orderly(app)
             SheetRow("Add another account", Icons.Plus) { accounts.add(app) }
-            Removed(app)
             Eyebrow("When you switch", Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp))
             Toggle("Ask which account opens links", if (accounts.asks) "" else "Links open with the account you are using", accounts.asks) { accounts.ask(it) }
             Spacer(Modifier.height(DockHeight + 24.dp))
@@ -67,26 +70,19 @@ internal class AccountsScreen : Screen {
     }
 }
 
-/** Accounts that are off the list while something of theirs is still here. They can be deleted for good, and never opened. */
-@Composable
-private fun Removed(app: App) {
-    val accounts = app.accounts
-    if (accounts.removed.isEmpty()) return
-    Eyebrow("Removed, not deleted yet", Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp))
-    for (id in accounts.removed) key(id) { SheetRow("Finish removing ${accounts.former(id)}", Icons.Trash, colors.danger, note = "Its sign-in and drafts may still be on this phone") { accounts.remove(app, id) } }
-}
-
-/** It is not known which account to open, so the reader says. Nothing was opened, and nobody is named. */
+/** It is not known which account to open, so nothing was opened, and nobody is named. */
 @Composable
 internal fun Choosing(app: App) = Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
     val accounts = app.accounts
+    val unread = accounts.unsure == Unsure.LIST
     Column(Modifier.padding(horizontal = 24.dp).padding(top = 72.dp, bottom = 20.dp)) {
         Eyebrow("Accounts on this phone")
-        Label("Choose an account", Modifier.padding(top = 14.dp).semantics { heading() }, 32, colors.strong, FontWeight.Bold, height = 37f)
-        Label(if (accounts.unsure == Unsure.LIST) "The list of accounts on this phone couldn’t be read. Nothing was deleted, and the old list is kept. These are the accounts that could still be found."
+        Label(if (unread) "Couldn’t read your accounts" else "Choose an account", Modifier.padding(top = 14.dp).semantics { heading() }, 32, colors.strong, FontWeight.Bold, height = 37f)
+        Label(if (unread) "The list of accounts on this phone can’t be read. No account was opened, and nothing was changed or deleted."
             else "Nothing opens until you choose. You can change it later in Accounts.", Modifier.padding(top = 14.dp), 16, colors.soft, height = 24f)
+        if (unread) Button(AGAIN, Modifier.padding(top = 24.dp).fillMaxWidth(), wide = true) { app.context.recreate() }
     }
-    for (id in accounts.order) key(id) { ItemRow(accounts.title(id), Modifier.clickable(role = Role.Button) { accounts.choose(app, id) }, "Open to see who is signed in", lead = { Holding(app, id) }) { Icon(Icons.Right, colors.quiet, size = 20.dp) } }
+    if (!unread) for (id in accounts.order) key(id) { ItemRow(accounts.title(id), Modifier.clickable(role = Role.Button) { accounts.choose(app, id) }, "Open to see who is signed in", lead = { Holding(app, id) }) { Icon(Icons.Right, colors.quiet, size = 20.dp) } }
 }
 
 /** The rows with a handle each. A row changes places as soon as it is dragged over half of the next one. */
@@ -131,7 +127,8 @@ private fun AccountSheet(app: App, id: String) {
     if (active) {
         SheetRow("Notifications", Icons.Bell) { app.open(OwnScreen("Notifications") { host, owner -> AlertPage(host, owner) }) }
         SheetRow("Sign out here", Icons.Logout) { app.logOut() }
-    } else SheetRow(if (accounts.state(id) == "Resume sign-in") "Resume sign-in" else "Switch to this account", Icons.Swap, note = "Its notifications and sign-out are there") { accounts.switch(app, id) }
-    if (id != ORIGINAL) SheetRow("Remove from this phone", Icons.Trash, colors.danger) { accounts.remove(app, id) }
-    else Note("This is the applet’s first account. It can be signed out, and stays on the list.")
+    } else SheetRow(if (accounts.state(id) == Accounts.RESUME) Accounts.RESUME else "Switch to this account", Icons.Swap, note = "Its notifications and sign-out are there") { accounts.switch(app, id) }
+    if (active && accounts.removable(app)) SheetRow("Remove from this phone", Icons.Trash, colors.danger) { accounts.remove(app) }
+    else if (id != ORIGINAL) Note("Open this account to remove it from this phone.")
+    if (id == ORIGINAL) Note("This is the applet’s first account. It can be signed out, and stays on the list.")
 }

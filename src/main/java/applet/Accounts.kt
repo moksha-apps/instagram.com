@@ -22,103 +22,144 @@ internal fun newProfile(): String = ByteArray(16).also { SecureRandom().nextByte
 internal fun profileOrder(stored: String, removing: Set<String>): List<String> =
     (stored.split(',') + ORIGINAL).filter { it == ORIGINAL || handlePattern.matches(it) && it !in removing }.distinct()
 
-/** Whose sign-in a place on this phone holds, as Instagram last proved it. [out] means Instagram has asked that place to sign in since. */
-data class Holder(val id: String, val handle: String, val name: String, val avatar: String, val out: Boolean)
-
-/** Why it is not known which account to open. Nothing is opened, written or deleted until the reader has chosen. */
+/** Why it is not known which account to open. Nothing is opened, written or deleted until that is known. */
 enum class Unsure { CHOICE, LIST }
 
-/** What was read of the list of accounts. [removed] can be deleted for good, and never opened. */
-internal class Roll(val order: List<String>, val current: String?, val removed: List<String>, val unsure: Unsure?)
+/** What was read of the list of accounts. [closed] were taken off it and are never opened, named or offered again. */
+internal class Roll(val order: List<String>, val current: String?, val closed: Set<String>, val unsure: Unsure?)
 
-private val named = Regex("name=\"(?:who|number)\\.([0-9a-f]{32})\"")
-private val taken = Regex("<string>([0-9a-f]{32})</string>|name=\"gone\\.([0-9a-f]{32})\"")
+private val UNREAD = Roll(emptyList(), null, emptySet(), Unsure.LIST)
+private val nothing = Regex("""\s*(<\?xml[^>]*\?>)?\s*<map\s*(/>|>\s*</map>)\s*""")
+/** All that builds of this applet ever wrote, and as what. */
+private val kinds = mapOf("order" to String::class, "current" to String::class, "previous" to String::class, "next" to Int::class, "asks" to Boolean::class,
+    "flushFailed" to Boolean::class, "removing" to Set::class, "removed" to Set::class)
+private val parts = mapOf("number" to Int::class, "who" to String::class, "gone" to String::class, "from" to String::class, "unshown" to Boolean::class, "opened" to Boolean::class)
 
-/** [raw] is the text of a stored list that the phone could not make sense of. */
+/**
+ * Reads the whole list before anything of it is used. One entry that has the wrong type, that belongs to no listed account or that
+ * contradicts another makes all of it unreadable, and then no account is offered on the strength of what is left.
+ * [raw] is the text of a stored list in which the phone found nothing.
+ */
 internal fun roll(all: Map<String, *>, raw: String?): Roll {
-    if (raw != null) {
-        val removed = taken.findAll(raw).map { it.groupValues[1] + it.groupValues[2] }.distinct().toList()
-        return Roll((listOf(ORIGINAL) + named.findAll(raw).map { it.groupValues[1] }).distinct() - removed.toSet(), null, removed, Unsure.LIST)
+    fun account(id: Any?) = id == ORIGINAL || id is String && handlePattern.matches(id)
+    if (all.isEmpty()) return if (raw == null || nothing.matches(raw)) Roll(listOf(ORIGINAL), ORIGINAL, emptySet(), null) else UNREAD
+    val traces = mutableSetOf<String>()
+    val closed = mutableSetOf<String>()
+    for ((key, value) in all) {
+        val name = key.substringBefore('.')
+        val id = key.substringAfter('.', "")
+        val kind = (if (id.isEmpty()) kinds[key] else parts[name]) ?: return UNREAD
+        if (!kind.isInstance(value)) return UNREAD
+        when {
+            value is Set<*> -> for (one in value) { if (one !is String || !handlePattern.matches(one)) return UNREAD; closed += one }
+            id.isEmpty() -> Unit
+            !account(id) -> return UNREAD
+            name == "gone" -> { if (id == ORIGINAL) return UNREAD; closed += id }
+            // It may name an account that has been removed since, so only its form can be wrong.
+            name == "from" && !account(value) -> return UNREAD
+            else -> traces += id
+        }
     }
-    fun ids(key: String) = (all[key] as? Set<*>).orEmpty().filterIsInstance<String>().filter(handlePattern::matches)
-    // An earlier build kept its removals under "removing" and carried them out at a start. They are only ever listed now.
-    val removed = (ids("removing") + ids("removed")).distinct()
-    val seen = all.keys.map { it.removePrefix("who.").removePrefix("number.") }.filter { handlePattern.matches(it) }.distinct() - removed.toSet()
-    val stored = all["order"]
-    // One account that was never added to has no list, and nothing to choose from.
-    if (stored == null && seen.isEmpty() && removed.isEmpty() && "current" !in all && "next" !in all) return Roll(listOf(ORIGINAL), ORIGINAL, removed, null)
-    val order = profileOrder(stored as? String ?: "", removed.toSet())
-    if (stored !is String || stored.split(',').any { it != ORIGINAL && !handlePattern.matches(it) }) return Roll((order + seen).distinct(), null, removed, Unsure.LIST)
-    val current = (all["current"] as? String)?.takeIf { it in order }
-    return Roll(order, current, removed, Unsure.CHOICE.takeIf { current == null })
+    val stored = all["order"] as? String
+    // The one account of a phone that never had another needs no list.
+    if (stored == null) return if (all.keys.all { it == "asks" || it == "who.$ORIGINAL" || it == "number.$ORIGINAL" }) Roll(listOf(ORIGINAL), ORIGINAL, emptySet(), null) else UNREAD
+    val order = stored.split(',')
+    if (!order.all(::account) || order.distinct().size != order.size || ORIGINAL !in order || order.any { it in closed }) return UNREAD
+    if (traces.any { it !in order && it !in closed } || "previous" in all && !account(all["previous"])) return UNREAD
+    val current = all["current"] as? String ?: order.singleOrNull()
+    if (current != null && current !in order) return UNREAD
+    return Roll(order, current, closed, Unsure.CHOICE.takeIf { current == null })
 }
 
+/** Whose account is being removed: the place, the owner of its drafts and settings, and the person Instagram proved. */
+internal data class Leaving(val place: String, val owner: String, val person: String)
+
 /** Every account has its own browser profile, so its sign-in, drafts and settings are its own. The first one keeps the default profile.
- * A place is named after a person only while somebody is proven, and has a number until then. */
+ * A place is named only while its person is proven to be here. Every other one has a number. */
 class Accounts(private val context: Context) {
-    private val store: SharedPreferences = context.getSharedPreferences("accounts", Context.MODE_PRIVATE)
-    private val file = File(context.dataDir, "shared_prefs/accounts.xml")
-    // The phone reads a damaged file as an empty one, so an empty one is looked at again.
-    private val read = store.all.let { all -> roll(all, if (all.isEmpty() && file.exists()) runCatching { file.readText() }.getOrDefault("").takeUnless { "<map />" in it } else null) }
-    /** Set while the reader has to say which account to open. No session opens before that. */
-    val unsure = read.unsure
-    var order by mutableStateOf(read.order)
+    /** Reads again from the phone's storage when an earlier read found nothing in the file. Opened by [load], away from the screen's thread. */
+    @Suppress("DEPRECATION")
+    private val store: SharedPreferences by lazy { context.getSharedPreferences("accounts", Context.MODE_MULTI_PROCESS) }
+    /** The list was read, or is known to be unreadable. */
+    var loaded by mutableStateOf(false)
         private set
-    /** Taken off the list, with their sign-in and drafts still on this phone. */
-    var removed by mutableStateOf(read.removed)
+    /** Set while it is not known which account to open. No session opens before that. */
+    var unsure by mutableStateOf<Unsure?>(null)
         private set
-    val current = read.current ?: "nobody"
-    private val previous = text("previous")?.takeIf { it in order && it != current }
+    var order by mutableStateOf(emptyList<String>())
+        private set
+    private var closed = emptySet<String>()
+    var current = "nobody"
+        private set
+    private var previous: String? = null
     val handle get() = current.takeUnless { it == ORIGINAL }
     var switching by mutableStateOf(false)
         private set
     /** Links from other apps wait for the reader to say which account opens them. */
-    var asks by mutableStateOf(store.all["asks"] as? Boolean ?: true)
+    var asks by mutableStateOf(true)
         private set
-    /** Whether somebody is proven to be signed in here now. Only then is any place named after a person. */
-    internal var proven: () -> Boolean = { false }
-    /** What to say once about removals that ended while the applet was opening. */
-    private var news: List<String> = emptyList()
-    private val holders = mutableStateMapOf<String, Holder>().apply { for (id in order) holder(id)?.let { put(id, it) } }
-    private var erasing = false
+    /** Who is proven to be signed in here now. */
+    internal var self: () -> Self? = { null }
+    /** What to say once about a removal that ended while the applet was opening. */
+    private var news = ""
+    /** The places somebody signed in to, and whether Instagram has asked them to sign in since. */
+    private val signed = mutableStateMapOf<String, Boolean>()
+
+    /** Looks at the stored list without changing any of it. */
+    suspend fun load() {
+        val (read, all) = withContext(Dispatchers.IO) {
+            try {
+                val all = store.all
+                val file = File(context.dataDir, "shared_prefs/accounts.xml")
+                // The phone reads a damaged file as an empty one, so an empty one is looked at again.
+                roll(all, if (all.isEmpty() && file.exists()) file.readText() else null) to all
+            } catch (gone: CancellationException) { throw gone } catch (_: Exception) { UNREAD to emptyMap() }
+        }
+        order = read.order
+        closed = read.closed
+        current = read.current ?: "nobody"
+        unsure = read.unsure
+        if (unsure != Unsure.LIST) {
+            previous = text("previous")?.takeIf { it in order && it != current }
+            asks = all["asks"] as? Boolean ?: true
+            for (id in order) text("who.$id")?.let { signed[id] = try { JSONObject(it).optBoolean("out") } catch (_: org.json.JSONException) { true } }
+        }
+        loaded = true
+    }
 
     private fun text(key: String) = store.all[key] as? String
     private fun flag(key: String) = store.all[key] == true
     private fun number(id: String) = store.all["number.$id"] as? Int ?: if (id == ORIGINAL) 1 else null
 
-    private fun holder(id: String): Holder? = text("who.$id")?.let {
-        try { JSONObject(it).run { Holder(getString("id"), getString("handle"), getString("name"), getString("pic"), optBoolean("out")) } } catch (_: org.json.JSONException) { null }
-    }
-
-    /** Who used this place last. Nobody while no one is proven, or once Instagram asked that place to sign in. */
-    fun who(id: String): Holder? = holders[id]?.takeIf { !it.out && proven() }
+    /** The person in this place, as Instagram proves them now. What it knew of any other place is not theirs to see. */
+    fun who(id: String): Self? = if (id == current) self() else null
     fun title(id: String) = who(id)?.handle ?: "Account ${number(id) ?: (order.indexOf(id) + 1)}"
-    fun former(id: String) = text("gone.$id")?.takeIf { proven() } ?: number(id)?.let { "Account $it" } ?: "Removed account"
     fun state(id: String) = when {
-        id == current -> if (proven()) "In use" else "Not signed in"
-        who(id) != null -> "Last used here"
-        !proven() -> "On this phone"
-        holders[id] != null -> "Signed out"
+        id == current -> if (self() != null) "In use" else "Not signed in"
+        self() == null || signed[id] == false -> "On this phone"
+        signed[id] == true -> "Signed out"
         flag("unshown.$id") -> "Not signed in yet"
-        else -> "Resume sign-in"
+        else -> RESUME
     }
 
     /** The account this place was added from, while nobody has signed in here yet. */
-    val from: String? get() = text("from.$current")?.takeIf { it in order && it != current }
+    val from: String? get() = if (!loaded || unsure == Unsure.LIST) null else text("from.$current")?.takeIf { it in order && it != current }
 
     /** Said while another account signs in beside the one the reader came from. */
     val staying get() = "Sign in with the other account. The one you came from stays as it is."
 
-    /** Instagram proved who is signed in here. */
-    fun known(self: Self) = keep(Holder(self.id, self.handle, self.name, self.avatar, false)) { remove("from.$current").remove("unshown.$current") }
+    /** Instagram proved that somebody is signed in here. */
+    fun known() = keep(false) { remove("from.$current").remove("unshown.$current") }
 
-    /** Instagram asks this place to sign in, so its name goes until somebody is proven here again. */
-    fun out() { holders[current]?.let { keep(it.copy(out = true)) } }
+    /** Instagram asks this place to sign in. */
+    fun out() { if (current in signed) keep(true) }
 
-    private fun keep(who: Holder, also: SharedPreferences.Editor.() -> Unit = {}) {
-        if (holders[current] == who && !store.contains("from.$current")) return
-        holders[current] = who
-        store.edit().putString("who.$current", JSONObject().put("id", who.id).put("handle", who.handle).put("name", who.name).put("pic", who.avatar).put("out", who.out).toString()).apply { also() }.apply()
+    /** Only that somebody signed in here is kept, and not who. */
+    private fun keep(out: Boolean, also: SharedPreferences.Editor.() -> Unit = {}) {
+        signed[current] = out
+        val record = JSONObject().put("out", out).toString()
+        if (text("who.$current") == record && !store.contains("from.$current")) return
+        store.edit().putString("who.$current", record).apply { also() }.apply()
     }
 
     fun ask(on: Boolean) { asks = on; store.edit().putBoolean("asks", on).apply() }
@@ -131,40 +172,22 @@ class Accounts(private val context: Context) {
         return true
     }
 
-    /** Opens the account the reader chose when it was not known which. A list that could not be read is kept beside the new one. */
+    /** Opens the account the reader chose when the list does not say which. The list itself stays as it was. */
     fun choose(app: App, id: String) {
-        if (unsure == null || id !in order || switching) return
+        if (unsure != Unsure.CHOICE || id !in order || switching) return
         switching = true
-        app.scope.launch {
-            val written = (unsure != Unsure.LIST || aside()) && stored {
-                var next = order.mapNotNull(::number).maxOrNull()?.plus(1) ?: 2
-                for (one in order) if (number(one) == null) putInt("number.$one", next++)
-                putInt("next", maxOf(next, store.all["next"] as? Int ?: 2))
-                putString("order", order.joinToString(",")).putString("current", id).putStringSet("removed", removed.toSet())
-            }
-            if (written) app.context.recreate() else { switching = false; app.tell(UNSTORED) }
-        }
-    }
-
-    private suspend fun aside() = withContext(Dispatchers.IO + NonCancellable) {
-        try {
-            if (!file.exists()) return@withContext true
-            val copy = File(context.noBackupFilesDir, "accounts.${System.currentTimeMillis()}.xml")
-            val bytes = file.readBytes()
-            copy.outputStream().use { it.write(bytes); it.fd.sync() }
-            copy.readBytes().contentEquals(bytes)
-        } catch (_: java.io.IOException) { false }
+        app.scope.launch { if (stored { putString("current", id) }) app.context.recreate() else { switching = false; app.tell(UNSTORED) } }
     }
 
     fun add(app: App) {
-        if (switching || unsure != null) return
+        if (switching || !loaded || unsure != null) return
         app.hide()
         if (app.outbox.current != null) return app.tell("Finish your upload before adding an account")
         switching = true
         app.playback.stop()
         app.scope.launch {
             // Only a place whose sign-in page was certainly never shown is used again.
-            val spare = order.find { it != current && it != ORIGINAL && holders[it] == null && flag("unshown.$it") }
+            val spare = order.find { it != current && it != ORIGINAL && it !in signed && flag("unshown.$it") }
             val id = spare ?: newProfile()
             val number = store.all["next"] as? Int ?: 2
             val written = stored {
@@ -185,44 +208,40 @@ class Accounts(private val context: Context) {
     suspend fun shows(): Boolean = !flag("unshown.$current") || stored { remove("unshown.$current") }
 
     /**
-     * Back to the account the reader came from. The new place goes only when its sign-in page was never opened. Once it was,
+     * Back to the account the reader came from. The new place goes off the list only when its sign-in page was never opened. Once it was,
      * somebody may have signed in without the applet having heard of it, so it stays on the list, where it can be removed.
      */
     fun cancel(app: App) {
         val back = from ?: return
-        go(app, back, drop = opening() && holders[current] == null, tell = false)
+        go(app, back, detach = opening() && current !in signed)
     }
 
-    /** Asks before everything kept for [id] is deleted, also when an earlier removal did not end. */
-    fun remove(app: App, id: String) {
-        val again = id in removed
-        if (id == ORIGINAL || !again && id !in order || switching || erasing) return
-        val name = if (again) former(id) else title(id)
+    /** Whose place this is, while Instagram proves it. Only they may remove it. */
+    internal fun leaving(app: App): Leaving? = app.live?.account?.run {
+        val person = self ?: return null
+        val owner = verifiedScope ?: return null
+        if (phase != Phase.READY || covered || proof.value == 0L) null else Leaving(current, owner, person.id)
+    }
+
+    /** Whether the open account can be taken off this phone by the person looking at it. */
+    fun removable(app: App) = current != ORIGINAL && current in order && !switching && app.present && leaving(app) != null
+
+    /** Asks before what the proven person keeps in the open account is deleted. */
+    fun remove(app: App) {
+        val asked = leaving(app).takeIf { removable(app) } ?: return
+        val name = title(current)
         app.scope.launch {
-            val drafts = app.context.countDrafts(id)
-            app.ask(if (again) "Finish removing $name?" else "Remove $name?", "Everything the applet keeps for it on this phone is deleted: the sign-in, its settings and " + when (drafts) {
+            val drafts = app.context.countDrafts(asked.place, asked.owner)
+            if (leaving(app) != asked) return@launch
+            app.ask("Remove $name?", "What the applet keeps for $name on this phone is deleted: the sign-in, the settings and " + when (drafts) {
                 null -> "any drafts. They couldn’t be counted, so there may be some."
-                0 -> "its history here. It has no drafts."
+                0 -> "the history here. There are no drafts."
                 1 -> "1 draft."
                 else -> "$drafts drafts."
-            } + " The Instagram account itself stays as it is.", "Remove") {
-                if (id == current) go(app, order.singleOrNull { it != id }, drop = true) else app.scope.launch { end(app, id, name) }
+            } + " If anyone else used this account’s place here, their drafts stay on this phone. The Instagram account itself stays as it is.", "Remove") {
+                if (removable(app) && leaving(app) == asked) go(app, order.singleOrNull { it != current }, asked) else app.tell(CHANGED)
             }
         }
-    }
-
-    private suspend fun end(app: App, id: String, name: String) {
-        if (erasing || switching) return
-        erasing = true
-        try {
-            if (id !in removed) {
-                if (!stored { drop(id) }) return app.tell(UNSTORED)
-                dropped(id)
-            }
-            app.images.forget()
-            app.playback.forget()
-            app.tell(if (erase(id)) "$name is removed from this phone" else "$name is off the list, but not everything could be deleted. You can finish that in Accounts.")
-        } finally { erasing = false }
     }
 
     private val lock = Mutex()
@@ -249,55 +268,52 @@ class Accounts(private val context: Context) {
         }
     }
 
-    /** Takes [id] off the list. That alone deletes nothing. See [erase]. */
+    /** Takes [id] off the list and notes that for good. That alone deletes nothing. See [erase]. */
     private fun SharedPreferences.Editor.drop(id: String) {
-        holders[id]?.let { putString("gone.$id", it.handle) }
-        putStringSet("removed", removed.toSet() + id).remove("who.$id").remove("from.$id").remove("unshown.$id").putString("order", (order - id).joinToString(","))
+        for (part in listOf("who", "from", "unshown", "opened", "number")) remove("$part.$id")
+        putStringSet("removed", closed + id).putString("order", (order - id).joinToString(","))
     }
 
-    private fun dropped(id: String) {
-        order = order - id
-        removed = removed + id
-        holders.remove(id)
-    }
-
-    /** Deletes what a removed account kept. Its place in the list of removed ones goes last, so a removal that stops halfway stays there. */
-    private suspend fun erase(id: String): Boolean {
-        if (!handlePattern.matches(id) || id == current || id in order || id !in removed) return false
-        val gone = try { Session.removeProfile(context.applicationContext, Bindings.CONFIG, Bindings.MODULE, id) } catch (_: ClientFailure) { false }
-        if (!gone || !context.removeDrafts(id) || !withContext(Dispatchers.IO) { context.deleteSharedPreferences(mediaFile(id)) }) return false
-        val left = removed - id
-        if (!stored { putStringSet("removed", left.toSet()).remove("removing"); for (key in listOf("gone", "number", "who", "from", "opened", "unshown")) remove("$key.$id") }) return false
-        removed = left
-        return true
+    /** Deletes the sign-in of a removed account and what its [owner] kept there. Nobody else's drafts or settings are touched. */
+    private suspend fun erase(id: String, owner: String): Boolean {
+        if (!loaded || unsure == Unsure.LIST || !handlePattern.matches(id) || id == current || id in order || id !in closed) return false
+        val browser = try { Session.removeProfile(context.applicationContext, Bindings.CONFIG, Bindings.MODULE, id) } catch (_: ClientFailure) { false }
+        val drafts = context.removeDrafts(id, owner)
+        val settings = withContext(Dispatchers.IO) {
+            val kept = context.getSharedPreferences(mediaFile(id), Context.MODE_PRIVATE)
+            val edit = kept.edit()
+            for (key in kept.all.keys) if (key.startsWith(ownerKey(owner) + ".")) edit.remove(key)
+            edit.commit()
+        }
+        return browser && drafts && settings
     }
 
     /**
-     * Ends the removals the reader confirmed in this very process, for an account that was open until now. A start never
-     * deletes on the strength of a stored record, whichever build wrote it. Those wait in the list of removed accounts.
+     * Ends the removal the reader confirmed in this very process, for the account that was open until now. A start never
+     * deletes on the strength of a stored record, whichever build wrote it.
      */
     suspend fun finish() {
-        for ((id, tell) in confirmed.toMap()) {
+        for ((id, owner) in confirmed.toMap()) {
             confirmed -= id
-            val name = former(id)
-            val done = erase(id)
-            if (tell || !done) news = news + if (done) "$name is removed from this phone" else "$name is off the list, but not everything could be deleted. You can finish that in Accounts."
+            news = if (erase(id, owner)) "The account is removed from this phone" else "The account is off the list. Some of its data is still on this phone."
         }
     }
 
-    fun switch(app: App, id: String) { if (id != current && id in order) go(app, id, false) }
+    fun switch(app: App, id: String) { if (id != current && id in order) go(app, id) }
 
     /** Leaves this account for [id], or for the reader's choice when there is none. */
-    private fun go(app: App, id: String?, drop: Boolean, tell: Boolean = true) {
-        if (switching || erasing || unsure != null) return
+    private fun go(app: App, id: String?, whose: Leaving? = null, detach: Boolean = false) {
+        if (switching || !loaded || unsure != null) return
         app.hide()
         if (app.outbox.current != null) return app.tell("Finish your upload or reopen the draft before switching")
         switching = true
         app.playback.stop()
-        app.scope.launch { leave(app, id, drop, tell) }
+        app.scope.launch { leave(app, id, whose, detach) }
     }
 
-    private suspend fun leave(app: App, id: String?, drop: Boolean = false, tell: Boolean = true) {
+    /** With [whose] the open account is removed, and with [detach] a place nobody used goes off the list with nothing deleted. */
+    private suspend fun leave(app: App, id: String?, whose: Leaving? = null, detach: Boolean = false) {
+        val drop = whose != null || detach
         val live = app.live
         val idle = withTimeoutOrNull(4_000) {
             while (live?.actions?.busy == true) delay(100)
@@ -310,6 +326,7 @@ class Accounts(private val context: Context) {
         val flushed = drop || live == null || withTimeoutOrNull(2_000) {
             try { live.session.flushProfile() } catch (_: ClientFailure) { false }
         } == true
+        if (whose != null && leaving(app) != whose) { switching = false; return app.tell(CHANGED) }
         val written = stored {
             if (id == null) remove("current") else putString("current", id)
             putBoolean("flushFailed", !flushed)
@@ -317,8 +334,12 @@ class Accounts(private val context: Context) {
         }
         if (!written) { switching = false; return app.tell(UNSTORED) }
         if (drop) {
-            dropped(current)
-            confirmed[current] = tell
+            closed = closed + current
+            order = order - current
+            signed.remove(current)
+        }
+        if (whose != null) {
+            confirmed[whose.place] = whose.owner
             app.images.forget()
             app.playback.forget()
         }
@@ -329,19 +350,21 @@ class Accounts(private val context: Context) {
 
     /** Says what changed, once the account that is open now has been proven or has to sign in. */
     fun announce(app: App) {
-        if (news.isNotEmpty()) app.tell(news.joinToString(". "))
-        news = emptyList()
+        if (news.isNotEmpty()) app.tell(news)
+        news = ""
         // A place nobody signed in to yet has its own screen, with its own way back.
         if (from != null) return
         val before = previous ?: return
         if (!store.contains("previous")) return
         val warning = if (flag("flushFailed")) " ${title(before)} may have to sign in again." else ""
         store.edit().remove("previous").remove("flushFailed").apply()
-        app.tell("${if (proven()) "Now using" else "Now at"} ${title(current)}.$warning".let { if (warning.isEmpty()) it.dropLast(1) else it }, "Undo") { switch(app, before) }
+        app.tell("${if (self() != null) "Now using" else "Now at"} ${title(current)}.$warning".let { if (warning.isEmpty()) it.dropLast(1) else it }, "Undo") { switch(app, before) }
     }
 
-    private companion object {
-        /** What the reader confirmed, and whether to say how it ended. Lives as long as the process that got the tap, and no longer. */
-        val confirmed = mutableMapOf<String, Boolean>()
+    internal companion object {
+        const val RESUME = "Resume sign-in"
+        private const val CHANGED = "Instagram couldn’t confirm the account. Nothing was removed."
+        /** What the reader confirmed removing, with the owner of what is deleted. Lives as long as the process that got the tap, and no longer. */
+        private val confirmed = mutableMapOf<String, String>()
     }
 }

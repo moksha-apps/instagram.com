@@ -52,12 +52,12 @@ internal class Alerts(private val store: SharedPreferences) {
 
     fun bind(owner: String?) {
         key = owner?.let(::ownerKey).orEmpty()
-        offered = key.isEmpty() || store.getBoolean("$key.offered", false)
-        val choices = store.getStringSet("$key.alerts", emptySet()).orEmpty()
+        offered = key.isEmpty() || kept(false) { store.getBoolean("$key.offered", false) }
+        val choices = kept(null) { store.getStringSet("$key.alerts", emptySet()) }.orEmpty()
         rules = if (key.isEmpty()) AlertRules() else AlertRules(
             Alert.entries.filterTo(mutableSetOf()) { it.name in choices },
-            store.getBoolean("$key.quiet", false), store.getLong("$key.paused", 0),
-            store.getInt("$key.quietStart", 22 * 60), store.getInt("$key.quietEnd", 8 * 60)
+            kept(false) { store.getBoolean("$key.quiet", false) }, kept(0L) { store.getLong("$key.paused", 0) },
+            kept(22 * 60) { store.getInt("$key.quietStart", 22 * 60) }, kept(8 * 60) { store.getInt("$key.quietEnd", 8 * 60) }
         ).let { if (it.validWindow()) it else it.copy(start = 22 * 60, end = 8 * 60) }
     }
 
