@@ -16,11 +16,21 @@ class Appearance internal constructor(internal val store: Store, private val nig
 
     private fun saved() = store.read(null) { getString("look", null) }
 
-    /** Replaces the old automatic setting by the theme it stood for. */
-    internal fun settle() { if (saved() == "SYSTEM") keep(look) }
+    /** An account was chosen, so what is stored may be changed. */
+    private var begun = false
+
+    /** Replaces the old automatic setting by the theme it stood for. A setting that can't be read yet is replaced by [reread]. */
+    internal fun settle() {
+        begun = true
+        if (saved() == "SYSTEM") keep(look)
+    }
 
     /** Tries once more to read the stored theme, and says whether that worked. */
-    internal fun reread(): Boolean = store.look().also { if (it) look = restoredLook(saved(), night) }
+    internal fun reread(): Boolean = store.look().also {
+        if (!it) return@also
+        look = restoredLook(saved(), night)
+        if (begun) settle()
+    }
 
     fun choose(next: Look) {
         if (!store.free()) return
