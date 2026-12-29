@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.media3.common.PlaybackException
@@ -21,7 +22,10 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
 /** One film or recording in one player, from when it is loaded until it is replaced, stopped or tried again. Sound is given to this and never to a player. */
-class Run internal constructor(internal val player: ExoPlayer)
+class Run internal constructor(internal val player: ExoPlayer) {
+    /** Where the button is that turns its sound off. */
+    internal var button: () -> Rect by mutableStateOf({ Rect.Zero })
+}
 
 /**
  * The only place where sound begins. One [Run] at a time has it, because the reader pressed a button for that one.
@@ -39,6 +43,8 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
         private set
     /** Which press [asked] came from. Each has its own number, also when it is for the same film again. */
     private var request = 0
+    /** Where a message lies over the page, or null without one. Nothing under it can be pressed. */
+    var over by mutableStateOf<Rect?>(null)
     private var asking: Job? = null
     private var ended: (Boolean) -> Unit = {}
     private var focus: AudioFocusRequest? = null
@@ -101,6 +107,9 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
         addListener(listener)
         try { done.await() } finally { removeListener(listener) }
     }
+
+    /** Whether a message at [place] would cover the button of what is heard or on its way. */
+    fun needs(place: Rect) = asked?.button?.invoke()?.overlaps(place) == true
 
     /** The request that [run] is heard by or waits with, or 0 when it has none. */
     fun request(run: Run?) = if (run != null && run === asked) request else 0

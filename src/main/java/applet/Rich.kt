@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -88,6 +89,10 @@ class Speaker(playback: () -> Playback) {
     private var file = ""
     /** The button that stops it can be pressed where it is now. */
     internal var seen by mutableStateOf(false)
+    /** Where that button is. */
+    internal var at by mutableStateOf(Rect.Zero)
+    /** A message lies over it. */
+    internal val under get() = playback.voice.over?.overlaps(at) == true
 
     /** [what] plays, or will as soon as it can. A press stops either. */
     fun on(what: String) = id == what && wanted
@@ -120,10 +125,10 @@ class Speaker(playback: () -> Playback) {
             next.setMediaSource(playback.sound(Uri.parse(url)))
             next.prepare()
         }
-        val fresh = Run(next)
+        val fresh = Run(next).also { it.button = { at } }
         run = fresh
         wanted = true
-        playback.voice.give(fresh, { !closed && run === fresh && playback.awake && seen }, { next.playWhenReady = true }) { if (run === fresh) wanted = false; next.playWhenReady = false }
+        playback.voice.give(fresh, { !closed && run === fresh && playback.awake && seen && !under }, { next.playWhenReady = true }) { if (run === fresh) wanted = false; next.playWhenReady = false }
     }
 
     /** How far [what] is, from 0 to 1. */
@@ -154,17 +159,19 @@ private fun progress(speaker: Speaker, what: String): State<Float> {
 }
 
 /**
- * Put on the button that stops [what]. The sound ends when less than half of the button can still be pressed, or when it is gone, since
+ * Put on the button that stops [what]. The sound ends when a message covers the button, when less than half of it can still be pressed, or when it is gone, since
  * nothing would be left to stop it with. A bar covers everything above [under]. A page that builds the button again elsewhere sees to its
  * end itself and says so with [moves].
  */
 @Composable
 fun Modifier.heard(speaker: Speaker, what: String, under: Int = 0, moves: Boolean = false): Modifier {
     if (speaker.id != what) return this
+    LaunchedEffect(speaker, what) { snapshotFlow { speaker.under && speaker.on(what) }.collect { if (it) speaker.pause() } }
     if (!moves) DisposableEffect(speaker, what) { onDispose { if (speaker.on(what)) speaker.pause() } }
     return onGloballyPositioned {
         val part = it.boundsInWindow()
         val seen = part.width >= it.size.width / 2f && part.bottom - maxOf(part.top, under.toFloat()) >= it.size.height / 2f
+        speaker.at = part
         speaker.seen = seen
         if (!seen && speaker.on(what)) speaker.pause()
     }

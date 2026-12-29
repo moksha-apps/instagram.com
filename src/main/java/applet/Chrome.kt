@@ -15,12 +15,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +32,7 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 val BarHeight = 56.dp
@@ -167,33 +172,71 @@ fun Ringed(url: String, size: Dp, fresh: Boolean, modifier: Modifier = Modifier)
     }, Alignment.Center) { Avatar(url, size - 8.dp) }
 }
 
-/** The short message above the tabs, with at most one next step. It can be pushed down and away. */
+/**
+ * The short message above the tabs, with at most one next step. It can be pushed down and away. One that would lie over the button of
+ * something that is heard waits until it no longer would. If that button comes under one that is there already, the sound ends.
+ */
 @Composable
 fun ToastHost(app: App) {
+    val voice = app.playback.voice
+    var next by remember { mutableStateOf<Toast?>(null) }
+    var place by remember { mutableStateOf<Rect?>(null) }
     var last by remember { mutableStateOf<Toast?>(null) }
     val shown = remember { Animatable(0f) }
     val current = app.toast
+    suspend fun fall() {
+        shown.animateTo(0f, Motion.fall())
+        last = null
+        voice.over = null
+    }
+    DisposableEffect(voice) { onDispose { voice.over = null } }
     LaunchedEffect(current) {
-        if (current != null) {
-            last = current
-            shown.animateTo(1f, Motion.rise())
-            // One that ends in an ellipsis is replaced by its result.
-            delay(when { current.action != null -> 8_000; current.text.endsWith("…") -> 30_000; else -> 3_000 })
-            app.quiet(current)
-        } else if (last != null) {
-            shown.animateTo(0f, Motion.fall())
-            last = null
+        next = null
+        if (current == null) { if (last != null) fall(); return@LaunchedEffect }
+        // It is measured before it is seen, since its words decide how high it is.
+        place = null
+        next = current
+        val free = { place?.let { !voice.needs(it) } }
+        if (!snapshotFlow(free).first { it != null }!!) {
+            if (last != null) fall()
+            snapshotFlow(free).first { it == true }
+        }
+        voice.over = place
+        last = current
+        next = null
+        shown.animateTo(1f, Motion.rise())
+        // One that ends in an ellipsis is replaced by its result.
+        delay(when { current.action != null -> 8_000; current.text.endsWith("…") -> 30_000; else -> 3_000 })
+        app.quiet(current)
+    }
+    next?.let { toast -> key(toast) { Floating(app, { place = it }, false) { Message(app, toast, Modifier) } } }
+    last?.let { toast ->
+        Floating(app, { voice.over = it }, true) {
+            Message(app, toast, Modifier.graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * Sink.toPx() }
+                .off { app.toast !== toast }.clip(Control).background(colors.toast).draggable(rememberDraggableState { if (it > 6f) app.quiet(toast) }, Orientation.Vertical).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
-    val toast = last ?: return
+}
+
+/** How far a message rises when it comes. */
+private val Sink = 28.dp
+
+/** Holds a message at its place above the tabs and tells [at] what it covers there, with the way it rises. Until it is [drawn] it only takes its size. */
+@Composable
+private fun Floating(app: App, at: (Rect) -> Unit, drawn: Boolean, message: @Composable () -> Unit) {
     val lift = if (app.live?.account?.phase == Phase.READY && !app.visits.top.bare) DockHeight + 12.dp else 84.dp
+    val sink = with(LocalDensity.current) { Sink.toPx() }
     Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, bottom = lift), Alignment.BottomCenter) {
-        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 28.dp.toPx() }
-            .off { app.toast !== toast }.clip(Control).background(colors.toast).draggable(rememberDraggableState { if (it > 6f) app.quiet(toast) }, Orientation.Vertical).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite }
-            .heightIn(min = 48.dp).padding(start = 16.dp, end = if (toast.action == null) 16.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            toast.glyph?.let { Icon(it, colors.onToast, Modifier.padding(end = 10.dp), 19.dp) }
-            Label(toast.text, Modifier.weight(1f).padding(vertical = 12.dp), 14.5f, colors.onToast)
-            toast.action?.let { action -> Word(action, 14.5f, color = colors.toastAction) { app.take(toast) } }
+        // The place is only told for something that is itself placed, so what isn't drawn stays one step further in.
+        Box(Modifier.widthIn(max = 560.dp).fillMaxWidth().onGloballyPositioned { it.boundsInWindow().run { at(copy(bottom = bottom + sink)) } }) {
+            Box(Modifier.layout { content, limits -> content.measure(limits).run { layout(width, height) { if (drawn) place(0, 0) } } }) { message() }
         }
     }
+}
+
+@Composable
+private fun Message(app: App, toast: Toast, modifier: Modifier) = Row(modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = if (toast.action == null) 16.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    toast.glyph?.let { Icon(it, colors.onToast, Modifier.padding(end = 10.dp), 19.dp) }
+    Label(toast.text, Modifier.weight(1f).padding(vertical = 12.dp), 14.5f, colors.onToast)
+    toast.action?.let { action -> Word(action, 14.5f, color = colors.toastAction) { app.take(toast) } }
 }

@@ -77,7 +77,7 @@ class HomeScreen : Screen {
                 key(shelf) {
                     Pulled(pull, above) {
                         when {
-                            listing.rows.isNotEmpty() -> Timeline(app, live, listing, shelf.scroll, shelf.place, padding) {
+                            listing.rows.isNotEmpty() -> Timeline(app, live, listing, shelf.scroll, shelf.place, padding, gone = { app.bars.level * app.bars.travel }) {
                                 if (shelf === shelves[0]) {
                                     item("tray", "tray") { Tray(app, live) }
                                 }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -239,7 +240,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         /** Whether the bars of the page leave the button of the film on screen free. */
         internal var free: () -> Boolean = { true }
         /** The reader can press the button of [run] now, and it stands still. */
-        internal fun held(run: Run) = has && run === this.run && awake && Hold.PANEL !in holds && grip?.let { it.run === run && it.ready } == true && free()
+        internal fun held(run: Run) = has && run === this.run && awake && Hold.PANEL !in holds && grip?.let { it.run === run && it.ready && voice.over?.overlaps(it.at) != true } == true && free()
         internal fun mute(run: Run) = voice.end(run)
 
         fun slot(id: String): Slot? = if (has) this@Playback.slot(id) else null
@@ -438,17 +439,20 @@ val LocalViewer = staticCompositionLocalOf<Playback.Viewer> { error("No viewer")
 internal class Grip(val run: Run, private val moving: () -> Boolean) {
     /** At least half of it can be seen, across and down. */
     private var seen by mutableStateOf(false)
+    var at by mutableStateOf(Rect.Zero)
+        private set
     val ready get() = seen && !moving()
 
     fun placed(at: LayoutCoordinates) {
         val part = at.boundsInWindow()
+        this.at = part
         seen = part.width >= at.size.width / 2f && part.height >= at.size.height / 2f
     }
 }
 
 /**
  * Put on the button of [run]. The sound ends when the button is gone, when less than half of it is left to press, and as soon as what it
- * stands on is [moving]. Pressed while that moves, the sound waits until it stands still.
+ * stands on is [moving], or lies under a message. Pressed while that moves, the sound waits until it stands still.
  */
 @Composable
 private fun Modifier.grip(viewer: Playback.Viewer, run: Run, moving: () -> Boolean): Modifier {
@@ -456,6 +460,7 @@ private fun Modifier.grip(viewer: Playback.Viewer, run: Run, moving: () -> Boole
     val grip = remember(viewer, run) { Grip(run) { now() } }
     DisposableEffect(viewer, grip) {
         viewer.grip = grip
+        run.button = { grip.at }
         onDispose { if (viewer.grip === grip) { viewer.grip = null; viewer.mute(run) } }
     }
     LaunchedEffect(viewer, grip) {

@@ -26,7 +26,7 @@ private const val AHEAD = 8
 
 /** A list of posts that asks the website for more as the reader nears the end. */
 @Composable
-fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, all: List<Entry> = listing.rows, head: LazyListScope.() -> Unit = {}) {
+fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, all: List<Entry> = listing.rows, gone: () -> Float = { 0f }, head: LazyListScope.() -> Unit = {}) {
     val chronological = place == Site.following || place == Site.favorites
     val hidden = if (chronological || place == Site.home) app.library.hidden else emptySet()
     val until = if (place == Site.home) app.library.pausedUntil else 0L
@@ -57,7 +57,7 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
     Ahead(live, listing, place) { !cut && rows.isNotEmpty() && rows.size - scroll.firstVisibleItemIndex < AHEAD }
     // Looked up for every frame of a fling, so never by walking the list.
     val places = remember(all) { HashMap<Any, Int>(all.size * 2).apply { all.forEachIndexed { at, row -> put(row.key, at) } } }
-    val viewer = autoPlay(app, live, scroll) { key -> places[key]?.let(all::getOrNull)?.post?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
+    val viewer = autoPlay(app, live, scroll, gone) { key -> places[key]?.let(all::getOrNull)?.post?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
     Coming(app, scroll, all, places)
     CompositionLocalProvider(LocalViewer provides viewer) { LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
@@ -170,9 +170,9 @@ fun Foot(live: Live, listing: Listing, place: Place, done: String = "") = Box(Mo
     }
 }
 
-/** Plays the film that is mostly on screen. It starts at 65% and stops below 45%, so it never flickers at an edge. When the list goes, its film goes too. */
+/** Plays the film that is mostly on screen. It starts at 65% and stops below 45%, so it never flickers at an edge. When the list goes, its film goes too. [gone] is how much of the top bar has slid away. */
 @Composable
-fun autoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?): Playback.Viewer {
+fun autoPlay(app: App, live: Live, scroll: LazyListState, gone: () -> Float = { 0f }, post: (Any) -> Post?): Playback.Viewer {
     val viewer = rememberViewer(app.playback)
     val find by rememberUpdatedState(post)
     val front by rememberUpdatedState(LocalFront.current && app.fronted)
@@ -188,7 +188,7 @@ fun autoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?):
                 val frame = found?.let { viewer.frames[it.id] }
                 if (found == null || frame == null || found.shots.none { it.id == viewer.film }) return@any false
                 val low = item.offset + frame.last
-                low - plate / 2 <= layout.viewportEndOffset - layout.afterContentPadding && low - plate / 2 >= layout.viewportStartOffset + layout.beforeContentPadding
+                low - plate / 2 <= layout.viewportEndOffset - layout.afterContentPadding && low - plate / 2 >= layout.viewportStartOffset + layout.beforeContentPadding - gone()
             }
         }
         onDispose { viewer.free = { true } }
