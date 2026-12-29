@@ -170,6 +170,7 @@ fun Departing(app: App) {
                     now.ready?.takeIf { now.refused }?.let { files -> Button("Save ${items(files.size)} to gallery", enabled = able, small = true) { app.outbox.save(now, files) } }
                 }
                 else -> {
+                    if (draft.dues(app).isNotEmpty()) Button("What to set there", enabled = able, small = true, kind = Kind.LINE) { app.show { DueSheet(app, now) } }
                     Button("Yes, remove the draft", enabled = able, small = true) { app.outbox.shared() }
                     now.ready?.takeIf { now.refused }?.let { files -> Button("Save ${items(files.size)} to gallery", kind = Kind.LINE, enabled = able, small = true) { app.outbox.save(now, files) } }
                     Button("No, keep it", kind = Kind.LINE, enabled = able, small = true) { app.outbox.keep(sure = true) }
@@ -188,6 +189,7 @@ private fun ParcelSheet(app: App) {
     val owners = LocalOwners.current
     if (!owners.matched) return Checking(owners)
     if (now.stage == Stage.GIVEN) SheetRow("Open Instagram’s app again", Icons.Share) { app.outbox.give() }
+    if (draft.dues(app).isNotEmpty()) SheetRow("What to set there", Icons.Menu) { app.show { DueSheet(app, now) } }
     now.ready?.let { files -> SheetRow("Save ${items(files.size)} to gallery", Icons.Download) { app.hide(); app.outbox.save(now, files) } }
     now.cover?.let { cover -> SheetRow("Save the cover to gallery", Icons.Photo) { app.hide(); app.outbox.save(now, listOf(cover)) } }
     SheetRow("Go on editing", Icons.Edit) { app.hide(); app.outbox.reopen() }
@@ -195,6 +197,18 @@ private fun ParcelSheet(app: App) {
     SheetRow("Delete it", Icons.Trash, colors.danger) {
         app.ask("Delete this ${draft.name}?", "Its pictures, your edits and what you wrote are only kept here.", "Delete", no = "Keep it") { app.outbox.discard() }
     }
+}
+
+/** What the reader still sets on Instagram, within reach while they go back and forth. */
+@Composable
+private fun DueSheet(app: App, now: Parcel) {
+    val owners = LocalOwners.current
+    SheetTitle("What to set there")
+    if (!owners.matched) return Checking(owners)
+    if (app.outbox.current !== now) return Note("You decided about this one already.")
+    val words = now.draft.words.text.trim().toString()
+    Dues(app, listOfNotNull(Due("Caption", words, words).takeIf { words.isNotEmpty() }) + now.draft.dues(app))
+    Note("Copy each one, then go back to Instagram’s app.")
 }
 
 /** What the reader agrees to before anything leaves: whose it is, what goes along, and what they do there themselves. */
@@ -208,6 +222,12 @@ internal fun GiveSheet(app: App, now: Parcel, files: List<File>) {
     if (now.ready !== files) return Note("These files were replaced. Close this and try again.")
     ItemRow("Share it as ${self.handle}", sub = "Instagram’s app can be signed in as someone else. Look there first.", subLines = 3, lead = { Avatar(self.avatar, 40.dp) })
     ItemRow("Your ${draft.name}, ${items(files.size)}", sub = if (draft.words.text.isBlank()) "" else "The caption is copied when it opens, ready to paste.", subLines = 3, lead = { Icon(Icons.Photo, colors.quiet, size = 22.dp) })
+    val dues = draft.dues(app)
+    if (dues.isNotEmpty()) {
+        Eyebrow("Set these there", Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp))
+        Dues(app, dues)
+        Note("They don’t travel with your files. This list stays on Home until you say it was shared.")
+    }
     now.cover?.let { cover -> SheetRow("Save the cover to gallery", Icons.Download, note = "To choose there") { app.outbox.save(now, listOf(cover)) } }
     Note("Instagram’s app decides where it goes. Nothing here can see or undo what you do there.")
     Button("Open Instagram’s app", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), enabled = !app.outbox.busy, wide = true) { app.hide(); app.outbox.give(now, files) }

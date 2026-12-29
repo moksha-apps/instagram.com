@@ -149,7 +149,7 @@ internal class DraftStore(private val context: Context, private val profile: Str
         val inputs = draft.items.map { it.uri }
         val poster = draft.items[0].poster?.uri
         val record = draft.record().toString()
-        if (inputs.size !in 1..20 || record.toByteArray().size > 32_768) return null
+        if (inputs.size !in 1..20 || record.toByteArray().size > 262_144) return null
         return try {
             val folder = withContext(Dispatchers.IO) {
                 draftLock.withLock {
