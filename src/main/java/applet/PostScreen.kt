@@ -62,19 +62,17 @@ class PostScreen(private val code: String, private val seed: Post?, override val
             LaunchedEffect(from) { next?.takeIf { it != from }?.let { leave(live, it); next = null } }
             val more = next?.takeIf { it == from }
             val listing = more?.let { live.feeds.follow(it.list) }
-            val about = more?.let { live.feeds.info(record(it).drop(5)) }?.value
-            val profile = remember(about) { about?.let(::Profile) }
             if (more != null) SideEffect { live.feeds.hold(more.list, this@PostScreen); live.feeds.hold(record(more), this@PostScreen) }
-            val wrong = author != null && profile != null && !same(profile.who, author)
-            val access = remember(more, asked, live) { more?.let { Access(live.feeds, it.list.substringAfter(':'), asked) } }
+            // The post itself says whose the others have to be, and whatever is opened from them asks the same.
+            val access = remember(more, asked, live) { more?.let { Access(live.feeds, it.list.substringAfter(':'), asked) { (seed ?: live.feeds.info("whole:$code").value?.let(Read::post))?.let(live.feeds::now)?.author } } }
             SideEffect { pass = { other -> if (access == null || listing == null) null else Grant(access, other.id) { listOf(listing) } } }
             val shut = access?.shut == true
             val blocked = access?.bond?.blocking == true
             // Only their own posts and those they made with others, and only as far as their profile shows them.
             val fresh = access?.sight == Sight.OPEN || listing?.since(asked) == true
             // What Instagram sent for them after the reader asked is enough. Their record can come later, and then the rest may join.
-            val open = author != null && !wrong && !shut && fresh
-            Asked(live, more, listing != null && listing.rows.isNotEmpty() && !wrong && !shut && !fresh)
+            val open = author != null && !shut && fresh
+            Asked(live, more, listing != null && listing.rows.isNotEmpty() && !shut && !fresh)
             val seen = listing?.let { access.rows(it) }.orEmpty()
             val rows = remember(seen, post?.id, author, open) {
                 if (!open || author == null) emptyList() else seen.filter { row -> row.post?.let { other -> other.id != post.id && (same(other.author, author) || other.with.any { same(it, author) }) } == true }
@@ -96,10 +94,7 @@ class PostScreen(private val code: String, private val seed: Post?, override val
                     Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { Button("More posts from ${author.handle}", kind = Kind.LINE, small = true) { asked = System.currentTimeMillis(); next = from } }
                 }
                 else if (listing != null && shut) item("closed") {
-                    Label(if (blocked) "You blocked ${author?.handle}, so their other posts aren’t shown." else "This account is private. Follow it to see the other posts.", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), 15, colors.quiet)
-                }
-                else if (listing != null && wrong) item("other") {
-                    Label("The other posts can’t be shown, because Instagram answered with another account.", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), 15, colors.quiet)
+                    Label(if (access?.wrong == true) "The other posts can’t be shown, because Instagram answered with another account." else if (blocked) "You blocked ${author?.handle}, so their other posts aren’t shown." else "This account is private. Follow it to see the other posts.", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), 15, colors.quiet)
                 }
                 else if (listing != null) {
                     posts(app, live, rows, more)
@@ -110,9 +105,6 @@ class PostScreen(private val code: String, private val seed: Post?, override val
         }
     }
 }
-
-/** The number decides who it is. A name can go to somebody else, so it counts only where one of them has no number. */
-private fun same(one: Author, other: Author) = if (one.id.isNotEmpty() && other.id.isNotEmpty()) one.id == other.id else one.handle.isNotEmpty() && one.handle.equals(other.handle, true)
 
 /** Stands in for the other posts until the first of them comes. They may never come, and the post above is whole without them. */
 @Composable

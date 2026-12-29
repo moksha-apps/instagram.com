@@ -73,10 +73,13 @@ internal fun sight(who: Author?, own: Boolean, bond: Bond?) = when {
 /**
  * What the reader may see of the posts under the name [handle] now. The profile and every page opened from it ask the same one, and it
  * decides anew whenever Instagram says something, also while the page that made it is not drawn. [opened] is when the reader came.
+ * [whose] is who the name was when the reader asked, for what is only about that person.
  */
 @Stable
-class Access internal constructor(private val feeds: Feeds, internal val handle: String, private val opened: Long) {
-    internal val sight by derivedStateOf { feeds.sight(handle) }
+class Access internal constructor(private val feeds: Feeds, internal val handle: String, private val opened: Long, private val whose: (() -> Author?)? = null) {
+    /** The name turned out to be somebody else's, so nothing under it belongs here. */
+    internal val wrong by derivedStateOf { whose?.invoke()?.let { one -> feeds.named(handle)?.let { !same(it, one) } } == true }
+    internal val sight by derivedStateOf { if (wrong) Sight.SHUT else feeds.sight(handle) }
     val shut get() = sight == Sight.SHUT
     val bond get() = feeds.tie(handle)
 
@@ -105,9 +108,12 @@ internal fun closed(bond: Bond?, handle: String) = when {
     else -> Triple(Icons.Lock, "This account is private", "Follow to ask to see their posts.")
 }
 
+/** The number decides who it is. A name can go to somebody else, so it counts only where one of them has no number. */
+internal fun same(one: Author, other: Author) = if (one.id.isNotEmpty() && other.id.isNotEmpty()) one.id == other.id else one.handle.isNotEmpty() && one.handle.equals(other.handle, true)
+
 /** Takes the place of posts that were open when it turned out that the reader may not see them. */
 @Composable
-internal fun Closed(access: Access, modifier: Modifier = Modifier) = closed(access.bond, access.handle).let { (_, title, detail) -> Blank(title, detail, modifier) }
+internal fun Closed(access: Access, modifier: Modifier = Modifier) = (if (access.wrong) Triple(Icons.Lock, "This can’t be shown", "Instagram answered with another account.") else closed(access.bond, access.handle)).let { (_, title, detail) -> Blank(title, detail, modifier) }
 
 /** Takes the place of a page whose post the reader may not see any more. The page keeps what was typed there. */
 @Composable

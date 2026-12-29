@@ -196,7 +196,7 @@ class Feeds(private val session: Session, private val account: Account, private 
     /** What is known between this reader and [handle], once anything said who that is. */
     internal fun tie(handle: String) = (named(handle) ?: person(handle))?.let(::bond)
 
-    private fun named(handle: String) = info("profile:${handle.lowercase()}").value?.optJSONObject("who")?.let(Read::author)
+    internal fun named(handle: String) = info("profile:${handle.lowercase()}").value?.optJSONObject("who")?.let(Read::author)
 
     fun forget(key: String) {
         watches.remove(key)?.cancel()
