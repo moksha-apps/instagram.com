@@ -100,7 +100,7 @@ fun Modifier.off(guard: Boolean = true, gone: () -> Boolean): Modifier {
 
 /** Counts what is drawn above the pages, until it has left. */
 @Composable
-private fun Over(app: App) = DisposableEffect(app) { app.over++; onDispose { app.over-- } }
+private fun Over(app: App, layer: Any) = DisposableEffect(app, layer) { app.over++; onDispose { app.over--; app.left(layer) } }
 
 /** The card at the bottom for menus and choices. It keeps its content while it slides away. */
 @Composable
@@ -112,10 +112,10 @@ fun SheetHost(app: App) {
     LaunchedEffect(current) {
         lift.leaving = current == null
         if (current != null) { last = current; lift.open.animateTo(1f, Motion.rise()) }
-        else if (last != null) try { lift.open.animateTo(0f, Motion.fall()) } finally { if (app.sheet == null) last = null }
+        else if (last != null) try { lift.open.animateTo(0f, Motion.fall()) } finally { if (app.sheet == null) { app.settled(last); last = null } }
     }
-    val content = last ?: return
-    Over(app)
+    val content = last?.takeIf { it !in app.lapsed } ?: return
+    Over(app, content)
     Box(Modifier.fillMaxSize().off { app.sheet !== content }) {
         Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Scrim, alpha = lift.open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } })
         val edge = colors.edge
@@ -151,10 +151,10 @@ fun AskHost(app: App) {
     val current = app.question
     LaunchedEffect(current) {
         if (current != null) { last = current; open.animateTo(1f, Motion.quick()) }
-        else if (last != null) try { open.animateTo(0f, Motion.leave()) } finally { if (app.question == null) last = null }
+        else if (last != null) try { open.animateTo(0f, Motion.leave()) } finally { if (app.question == null) { app.settled(last); last = null } }
     }
-    val question = last ?: return
-    Over(app)
+    val question = last?.takeIf { it !in app.lapsed } ?: return
+    Over(app, question)
     // Only the question that is being asked takes an answer, and only one. The second half of a double tap never says yes.
     val answer = { run: () -> Unit -> if (app.question === question) { app.answered(); run() } }
     val agree = { run: () -> Unit -> if (question.settled) answer(run) }
@@ -191,10 +191,10 @@ fun MenuHost(app: App) {
     val current = app.menu
     LaunchedEffect(current) {
         if (current != null) { last = current; open.snapTo(0f); open.animateTo(1f, if (current.peek) Motion.page() else Motion.quick()) }
-        else if (last != null) try { open.animateTo(0f, if (last?.peek == true) Motion.back() else Motion.leave()) } finally { if (app.menu == null) last = null }
+        else if (last != null) try { open.animateTo(0f, if (last?.peek == true) Motion.back() else Motion.leave()) } finally { if (app.menu == null) { app.settled(last); last = null } }
     }
-    val menu = last ?: return
-    Over(app)
+    val menu = last?.takeIf { it !in app.lapsed } ?: return
+    Over(app, menu)
     val small = if (menu.peek) .5f else Motion.SMALL
     var origin by remember { mutableStateOf(TransformOrigin(0f, 0f)) }
     Box(Modifier.fillMaxSize().off { app.menu !== menu }.drawBehind { drawRect(Scrim, alpha = open.value) }.pointerInput(Unit) { detectTapGestures { app.shut() } }) {

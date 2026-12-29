@@ -290,12 +290,20 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** How many sheets, questions and menus are drawn, also those on their way out. Until they are gone the pages stay out of reach. */
     internal var over by mutableIntStateOf(0)
 
+    /** The page a sheet, question or menu was opened over. It ends with that, and never comes back by itself. */
+    private var under: Screen? = null
     /**
-     * What a sheet, question or menu was opened over, and whether it needs both of the reader's pages, as everything in Direct does.
-     * It ends with either, and never comes back by itself.
+     * The sheets, questions and menus that need both of the reader's pages, as everything in Direct does. Each stays here until
+     * nothing of it is drawn any more, because one on its way out still shows what is in it.
      */
-    private class Under(val page: Screen, val paired: Boolean)
-    private var under: Under? = null
+    private val pairs: MutableSet<Any> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+    /** Those of [pairs] that lost a page. Nothing more of them is drawn. */
+    internal var lapsed by mutableStateOf<Set<Any>>(emptySet())
+        private set
+    /** Nothing of [layer] is drawn any more. */
+    internal fun left(layer: Any) { if (layer !== sheet && layer !== question && layer !== menu) pairs.remove(layer) }
+    /** No host holds [layer] any more, or it opens anew. */
+    internal fun settled(layer: Any?) { if (layer != null && layer in lapsed) lapsed = lapsed.minus(layer) }
     /** Goes up when what was open had to go at once, so that nothing of it is drawn on its way out. */
     internal var cast by mutableIntStateOf(0)
         private set
@@ -303,12 +311,18 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** Which of [typed] belongs to what is open now. */
     private var typing: String? = null
 
-    /** Nothing opens over a page that may not be shown just now. What asked for it was started before that. */
-    private fun opens(paired: Boolean = false): Boolean {
+    /** Nothing opens over a page that may not be shown just now, and nothing [paired] while one of the reader's pages is unknown. What asked for it was started before that. */
+    private fun opens(layer: Any, paired: Boolean = false, again: () -> Unit = {}): Boolean {
         if (hidden) return false
         val page = visits.top
-        if (page.direct && !page.checks && live?.desk?.proof?.value == 0L) return false
-        under = Under(page, paired || page.direct)
+        if ((paired || page.direct && !page.checks) && live?.desk?.proof?.value == 0L) {
+            if (paired && !page.direct) tell("Still checking whose this is", AGAIN, run = again)
+            return false
+        }
+        if (over == 0) pairs.retainAll { it === sheet || it === question || it === menu }
+        if (paired || page.direct) pairs.add(layer) else pairs.remove(layer)
+        settled(layer)
+        under = page
         typing = null
         return true
     }
@@ -318,32 +332,45 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     internal fun keeps(id: String) { if (sheet != null || question != null) typing = id }
     private fun done() { typing?.let(typed::remove); typing = null }
 
-    /** Whose pages these are is not proven any more, for Direct alone when [direct] is set. What was open over them is gone for good. */
+    /**
+     * Whose pages these are is not proven any more, for Direct alone when [direct] is set. What was open over them is gone for good,
+     * and so is what was just closing. What needs only the first page goes on when the second is lost.
+     */
     internal fun unproven(direct: Boolean = false) {
-        if (sheet == null && question == null && menu == null || direct && under?.paired != true) return
-        dismiss()
-        cast++
+        if (!direct) {
+            if (sheet == null && question == null && menu == null && over == 0) return
+            dismiss()
+            cast++
+        } else if (pairs.isNotEmpty()) {
+            lapsed = lapsed + pairs
+            fun lost(layer: Any?) = layer != null && layer in pairs
+            if (lost(sheet) || lost(question)) typing = null
+            if (lost(sheet)) sheet = null
+            if (lost(question)) question = null
+            if (lost(menu)) menu = null
+        }
     }
 
     private fun dismiss() { typing = null; under = null; sheet = null; question = null; menu = null }
 
-    init { visits.moved = { if (under != null && under?.page !== visits.top) dismiss() } }
+    init { visits.moved = { if (under != null && under !== visits.top) dismiss() } }
 
     /** [paired] is for what belongs to the reader's drafts, wherever it opens. */
-    fun show(paired: Boolean = false, content: @Composable ColumnScope.() -> Unit) { rest(); if (opens(paired)) sheet = content }
+    fun show(paired: Boolean = false, content: @Composable ColumnScope.() -> Unit) { rest(); if (opens(content, paired) { show(paired, content) }) sheet = content }
     fun hide() { done(); sheet = null }
-    fun menu(from: Spot, content: @Composable ColumnScope.() -> Unit) { rest(); if (opens()) menu = Popover(from.bounds, content = content) }
+    fun menu(from: Spot, content: @Composable ColumnScope.() -> Unit) { rest(); Popover(from.bounds, content = content).let { if (opens(it)) menu = it } }
     /** A closer look at the picture named [id] while it is held. See [Modifier.origin]. */
-    fun peek(id: String, content: @Composable ColumnScope.() -> Unit) { rest(); if (opens()) menu = Popover(where(id) ?: androidx.compose.ui.geometry.Rect.Zero, true, content) }
+    fun peek(id: String, content: @Composable ColumnScope.() -> Unit) { rest(); Popover(where(id) ?: androidx.compose.ui.geometry.Rect.Zero, true, content).let { if (opens(it)) menu = it } }
     fun shut() { menu = null }
     /** [danger] marks an answer that destroys something. [no] can say it in kinder words than Cancel, and [other] offers a middle way, which destroys something when [loss] is set. */
     fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = true, other: String = "", also: () -> Unit = {}, refuse: () -> Unit = {}, loss: Boolean = false, ready: () -> Boolean = { true },
             paired: Boolean = false, body: (@Composable ColumnScope.() -> Unit)? = null, run: () -> Unit) {
         rest()
-        if (!opens(paired)) return
+        val asked = Question(title, text, yes, run, no, danger, other, also, refuse, loss, ready, body)
+        if (!opens(asked, paired) { ask(title, text, yes, no, danger, other, also, refuse, loss, ready, paired, body, run) }) return
         sheet = null
         menu = null
-        question = Question(title, text, yes, run, no, danger, other, also, refuse, loss, ready, body)
+        question = asked
     }
     /** Something to know, with nothing to decide. */
     fun note(title: String, text: String) = ask(title, text, "OK", "", false) { }
