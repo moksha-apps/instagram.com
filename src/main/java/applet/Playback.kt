@@ -482,8 +482,9 @@ fun SoundTap(viewer: Playback.Viewer, id: String, modifier: Modifier = Modifier,
         val on = viewer.loud
         val name = soundName(on, viewer.pending)
         val meant = rememberMeant { viewer.request(run) }
+        val press = { ends: Int -> if (run != null) viewer.press(run, ends, pressed) }
         // It stays the same button while it waits, so a finger that is on it when that ends still counts.
-        Tap(if (on) Icons.SoundOn else Icons.SoundOff, name, modifier.meant(meant), enabled = run != null, busy = waits(viewer.pending)) { if (run != null) viewer.press(run, meant.take(), pressed) }
+        Tap(if (on) Icons.SoundOn else Icons.SoundOff, name, modifier.meant(meant, run != null, press), enabled = run != null, busy = waits(viewer.pending)) { press(meant.take()) }
     }
 }
 
@@ -505,7 +506,8 @@ fun SoundPlate(viewer: Playback.Viewer, run: Run, modifier: Modifier, moving: ()
     val pending = mine && viewer.pending
     val name = soundName(on, pending)
     val meant = rememberMeant { viewer.request(run) }
-    Box(modifier.grip(viewer, run, moving).meant(meant).size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { viewer.press(run, meant.take(), pressed) }, Alignment.Center) {
+    val press = { ends: Int -> viewer.press(run, ends, pressed) }
+    Box(modifier.grip(viewer, run, moving).meant(meant, act = press).size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { press(meant.take()) }, Alignment.Center) {
         if (waits(pending)) Box(Modifier.background(Plate, Control).padding(6.dp).clearAndSetSemantics { contentDescription = name }) { Ring(size = 16.dp, color = OnPlate) }
         else Icon(if (on) Icons.SoundOn else Icons.SoundOff, OnPlate, Modifier.background(Plate, Control).padding(6.dp), 16.dp, name)
     }

@@ -65,8 +65,8 @@ internal fun ChatScreen.Message(app: App, live: Live, talk: Talk?, spot: Held, r
                 val menu = { if (!request) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.show { Options(app, live, talk, line, answer) } } }
                 Bubble(app, line) { tap ->
                     val act = { tap?.invoke() ?: line.card?.to?.takeIf(String::isNotEmpty)?.let(app::link) ?: if (line.kind == "other") app.reveal(place, talk?.title ?: "Chat") else Unit }
-                    // A screen reader presses without a touch and without a key, and that is always of now.
-                    Modifier.noted(taps).typed(taps).semantics { onClick { act(); true } }.combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Message options", onLongClick = menu,
+                    // A touch waits here for a second one. A key doesn’t, and a screen reader is always of now.
+                    Modifier.noted(taps).semantics { onClick { act(); true } }.keyed({ app.gestures.count }, { if (it == app.gestures.count) menu() }) { if (it == app.gestures.count) act() }.combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Message options", onLongClick = menu,
                     onDoubleClick = { if (!request && taps.twice()) { haptic.performHapticFeedback(HapticFeedbackType.Confirm); app.changeMessage(this@Message, line, "react to") } }) { if (taps.once()) act() }
                 }
                 Felt(app, talk, line)

@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -180,7 +182,7 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
 }
 
 /**
- * What a press on a sound button is for: to end the request that was there when the finger went down, or to ask for sound. The sound can
+ * What a touch on a sound button is for: to end the request that was there when the finger went down, or to ask for sound. The sound can
  * come, go or be given up before the finger leaves, and a press never turns into the other one. [going] is the request there is now, or 0.
  */
 @Stable
@@ -188,7 +190,7 @@ internal class Meant {
     var going: () -> Int = { 0 }
     private var at: Int? = null
 
-    /** The request to end, or 0 to ask for sound. A keyboard and a screen reader have no finger, so for them it is as it is now. */
+    /** The request to end, or 0 to ask for sound. */
     fun take() = at ?: going()
     fun down() { at = going() }
     fun up() { at = null }
@@ -198,11 +200,12 @@ internal class Meant {
 @Composable
 internal fun rememberMeant(going: () -> Int) = remember { Meant() }.also { it.going = going }
 
-internal fun Modifier.meant(meant: Meant) = pointerInput(meant) {
+/** Notes for [meant] when a finger goes down. What answers that calls [Meant.take]. Keys and a screen reader give [act] the request of their own press, whatever a finger does meanwhile. */
+internal fun Modifier.meant(meant: Meant, on: Boolean = true, act: (Int) -> Unit) = pointerInput(meant) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         meant.down()
         // The press has been answered when the last pass comes.
         try { do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed }) } finally { meant.up() }
     }
-}
+}.then(if (on) Modifier.semantics { onClick { act(meant.going()); true } }.keyed({ meant.going() }, act = act) else Modifier)

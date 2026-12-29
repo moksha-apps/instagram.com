@@ -6,14 +6,18 @@ import android.view.MotionEvent
 import android.widget.FrameLayout
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalViewConfiguration
 
 /**
  * What the fingers of the reader have begun. All of it ends when the pages are hidden. What answers only later, such as a tap that
@@ -51,8 +55,6 @@ class Taps(private val gestures: Gestures) {
     /** A press begins at [at]. The one before may still wait for its answer when it was let go [within] this time. */
     internal fun began(at: Long, within: Long) { before = last?.takeIf { at - up <= within }; last = gestures.count }
     internal fun ended(at: Long) { up = at }
-    /** A key was pressed. That is a press of its own, and no finger comes into it. */
-    internal fun typed() { before = null; last = gestures.count }
 }
 
 /** Notes for [taps] when each touch here begins. */
@@ -68,8 +70,39 @@ fun Modifier.noted(taps: Taps) = pointerInput(taps) {
     }
 }
 
-/** Notes for [taps] when a key is pressed here. Put it outside of what answers the key. */
-fun Modifier.typed(taps: Taps) = onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) taps.typed(); false }
+/** The keys that press a button. */
+private val PRESSING = setOf(Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar)
+
+/** One key that is held on a button, with what the press meant when it went down. */
+private class KeyPress(val key: Key, val since: Long, val meant: Int)
+
+/**
+ * Answers the keys that press the button this is put around, apart from any touch. A press means what [note] says when the key goes down
+ * and tells that to [act] once, when the same key is let go. While the key repeats nothing is pressed again. Held for long it asks for [long] instead,
+ * also only when let go, so that what opens never gets the rest of the same press.
+ * A press that was called off, or that lost the button, does nothing. Other keys, and those for a button further in, are left alone.
+ */
+internal fun Modifier.keyed(note: () -> Int, long: ((Int) -> Unit)? = null, act: (Int) -> Unit) = composed {
+    val noted by rememberUpdatedState(note)
+    val slow by rememberUpdatedState(long)
+    val done by rememberUpdatedState(act)
+    val patience = LocalViewConfiguration.current.longPressTimeoutMillis
+    val held = remember { arrayOfNulls<KeyPress>(1) }
+    val own = remember { booleanArrayOf(false) }
+    onFocusChanged { own[0] = it.isFocused; if (!it.isFocused) held[0] = null }.onPreviewKeyEvent { event ->
+        if (!own[0] || event.key !in PRESSING) return@onPreviewKeyEvent false
+        val raw = event.nativeKeyEvent
+        val now = held[0]
+        when (event.type) {
+            KeyEventType.KeyDown -> if (raw.repeatCount == 0 && (now == null || now.key == event.key)) held[0] = KeyPress(event.key, raw.downTime, noted())
+            KeyEventType.KeyUp -> if (now?.key == event.key) {
+                held[0] = null
+                if (!raw.isCanceled && raw.downTime == now.since) (slow?.takeIf { raw.eventTime - now.since >= patience } ?: done)(now.meant)
+            }
+        }
+        true
+    }
+}
 
 /** Holds everything the applet draws. A touch that is [cut] is over for all of it, and the rest of it is not taken for a new one. */
 class Touches(context: Context) : FrameLayout(context) {
