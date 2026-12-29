@@ -60,8 +60,11 @@ class Desk(private val session: Session, private val account: Account, private v
     }
 
     private var generation = 0L
+    /** Called as soon as the page's proof ends, while what depends on it can still be used. */
+    internal var ending: () -> Unit = {}
     internal fun lost() {
         generation++
+        if (proven.value != 0L) ending()
         proven.value = 0
     }
     private var worn = false

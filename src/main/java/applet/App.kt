@@ -270,8 +270,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         accounts.switching -> true
         incoming != null && sheet == null && question == null -> { dismissLink(); true }
         menu != null -> { menu = null; true }
-        question != null -> { question = null; true }
-        sheet != null -> { sheet = null; true }
+        question != null -> { answered(); true }
+        sheet != null -> { hide(); true }
         visits.top.back() -> true
         visits.pop() -> { bars.show(); visits.leaving?.let(::closed); true }
         visits.tab != Tab.HOME -> { choose(Tab.HOME); true }
@@ -290,18 +290,64 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** How many sheets, questions and menus are drawn, also those on their way out. Until they are gone the pages stay out of reach. */
     internal var over by mutableIntStateOf(0)
 
-    fun show(content: @Composable ColumnScope.() -> Unit) { rest(); sheet = content }
-    fun hide() { sheet = null }
-    fun menu(from: Spot, content: @Composable ColumnScope.() -> Unit) { rest(); menu = Popover(from.bounds, content = content) }
+    /**
+     * What a sheet, question or menu was opened over, and whether it needs both of the reader's pages, as everything in Direct does.
+     * It ends with either, and never comes back by itself.
+     */
+    private class Under(val page: Screen, val paired: Boolean)
+    private var under: Under? = null
+    /** Goes up when what was open had to go at once, so that nothing of it is drawn on its way out. */
+    internal var cast by mutableIntStateOf(0)
+        private set
+    private val typed = HashMap<String, androidx.compose.foundation.text.input.TextFieldState>()
+    /** Which of [typed] belongs to what is open now. */
+    private var typing: String? = null
+
+    /** Nothing opens over a page that may not be shown just now. What asked for it was started before that. */
+    private fun opens(paired: Boolean = false): Boolean {
+        if (hidden) return false
+        val page = visits.top
+        if (page.direct && !page.checks && live?.desk?.proof?.value == 0L) return false
+        under = Under(page, paired || page.direct)
+        typing = null
+        return true
+    }
+
+    /** The words typed into the sheet or question that is about to open. They outlive it when it was taken away, and go when the reader closes it. */
+    internal fun words(id: String, start: String = ""): androidx.compose.foundation.text.input.TextFieldState = typed.getOrPut(id) { androidx.compose.foundation.text.input.TextFieldState(start) }
+    internal fun keeps(id: String) { if (sheet != null || question != null) typing = id }
+    private fun done() { typing?.let(typed::remove); typing = null }
+
+    /** Whose pages these are is not proven any more, for Direct alone when [direct] is set. What was open over them is gone for good. */
+    internal fun unproven(direct: Boolean = false) {
+        if (sheet == null && question == null && menu == null || direct && under?.paired != true) return
+        dismiss()
+        cast++
+    }
+
+    private fun dismiss() { typing = null; under = null; sheet = null; question = null; menu = null }
+
+    init { visits.moved = { if (under != null && under?.page !== visits.top) dismiss() } }
+
+    /** [paired] is for what belongs to the reader's drafts, wherever it opens. */
+    fun show(paired: Boolean = false, content: @Composable ColumnScope.() -> Unit) { rest(); if (opens(paired)) sheet = content }
+    fun hide() { done(); sheet = null }
+    fun menu(from: Spot, content: @Composable ColumnScope.() -> Unit) { rest(); if (opens()) menu = Popover(from.bounds, content = content) }
     /** A closer look at the picture named [id] while it is held. See [Modifier.origin]. */
-    fun peek(id: String, content: @Composable ColumnScope.() -> Unit) { rest(); menu = Popover(where(id) ?: androidx.compose.ui.geometry.Rect.Zero, true, content) }
+    fun peek(id: String, content: @Composable ColumnScope.() -> Unit) { rest(); if (opens()) menu = Popover(where(id) ?: androidx.compose.ui.geometry.Rect.Zero, true, content) }
     fun shut() { menu = null }
     /** [danger] marks an answer that destroys something. [no] can say it in kinder words than Cancel, and [other] offers a middle way, which destroys something when [loss] is set. */
     fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = true, other: String = "", also: () -> Unit = {}, refuse: () -> Unit = {}, loss: Boolean = false, ready: () -> Boolean = { true },
-            body: (@Composable ColumnScope.() -> Unit)? = null, run: () -> Unit) { rest(); sheet = null; menu = null; question = Question(title, text, yes, run, no, danger, other, also, refuse, loss, ready, body) }
+            paired: Boolean = false, body: (@Composable ColumnScope.() -> Unit)? = null, run: () -> Unit) {
+        rest()
+        if (!opens(paired)) return
+        sheet = null
+        menu = null
+        question = Question(title, text, yes, run, no, danger, other, also, refuse, loss, ready, body)
+    }
     /** Something to know, with nothing to decide. */
     fun note(title: String, text: String) = ask(title, text, "OK", "", false) { }
-    fun answered() { question = null }
+    fun answered() { done(); question = null }
 
     fun tell(text: String, action: String? = null, glyph: Glyph? = null, run: () -> Unit = {}) { toast = Toast(text, action, glyph, run) }
     fun quiet(which: Toast) { if (toast === which) toast = null }
@@ -373,9 +419,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         speaker = Speaker { playback }
         playback.forget()
         images.forget()
-        sheet = null
-        menu = null
-        question = null
+        dismiss()
+        typed.clear()
         toast = null
         // A Back gesture that was halfway has no page to come back to.
         pulled = null
@@ -413,9 +458,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     fun end() {
         outbox.clear()
-        sheet = null
-        menu = null
-        question = null
+        dismiss()
+        typed.clear()
         toast = null
         live = null
         websiteContext = null
@@ -456,6 +500,8 @@ class Visits(private val scope: CoroutineScope) {
     var way = 1f
         private set
     private var motion: Job? = null
+    /** Another page is on top now. */
+    internal var moved: () -> Unit = {}
     /** Every page is in its place. */
     val still get() = leaving == null && past == null && cover.value == 1f && turn.value == 1f
     /** The open pages of the other tabs. They stay built, out of sight and out of reach, so a tab that was visited only has to move. */
@@ -467,13 +513,14 @@ class Visits(private val scope: CoroutineScope) {
             turn.snapTo(1f)
             cover.snapTo(0f)
             stack.add(screen)
+            moved()
             built()
             cover.animateTo(1f, if (screen.rises) Motion.rise() else Motion.page())
         }
     }
 
     /** Puts [screen] where the top page is, which only led to it. */
-    fun swap(screen: Screen) { if (stack.isNotEmpty()) stack[stack.lastIndex] = screen }
+    fun swap(screen: Screen) { if (stack.isNotEmpty()) { stack[stack.lastIndex] = screen; moved() } }
 
     fun pop(): Boolean {
         if (stack.size < 2) return false
@@ -482,6 +529,7 @@ class Visits(private val scope: CoroutineScope) {
         settle()
         val page = stack.removeAt(stack.lastIndex)
         leaving = page
+        moved()
         motion = scope.launch {
             turn.snapTo(1f)
             cover.snapTo(from)
@@ -512,6 +560,7 @@ class Visits(private val scope: CoroutineScope) {
             stacks.getOrPut(next) { start(next) }
             past = top
             tab = next
+            moved()
             built()
             turn.animateTo(1f, Motion.tab())
             past = null
@@ -533,6 +582,7 @@ class Visits(private val scope: CoroutineScope) {
         tab = Tab.HOME
         stacks.clear()
         stacks[Tab.HOME] = start(Tab.HOME)
+        moved()
         motion = scope.launch { cover.snapTo(1f); turn.snapTo(1f) }
     }
 }

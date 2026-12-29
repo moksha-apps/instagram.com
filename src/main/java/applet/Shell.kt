@@ -111,7 +111,8 @@ private fun Signed(app: App, live: Live) {
     val direct = pages.any { it.direct }
     // The post on its way out is a draft too, but only its own bar waits for that.
     val owners = if (direct || app.outbox.current != null) rememberOwners(app, live) else remember { Owners() }
-    val known = !direct || owners.matched
+    // Only the top page can have something open over it, and only a private one needs both for that.
+    val known = !visits.top.direct || visits.top.checks || owners.matched
     key(live.account.self?.id) {
         WatchAlerts(app, live)
         val keys = androidx.compose.ui.platform.LocalFocusManager.current
@@ -120,8 +121,9 @@ private fun Signed(app: App, live: Live) {
         val stuck = live.account.phase == Phase.STUCK
         val covered = live.account.covered || stuck
         DisposableEffect(typing) {
-            live.account.hiding = { app.gestures.end(); typing.cut { keys.clearFocus() } }
-            onDispose { live.account.hiding = {} }
+            live.account.hiding = { app.gestures.end(); typing.cut { keys.clearFocus() }; app.unproven() }
+            live.desk.ending = { app.unproven(direct = true) }
+            onDispose { live.account.hiding = {}; live.desk.ending = {} }
         }
         // Whoever left, or had to ask again, puts the cursor back themselves.
         val left = !app.shown || app.away || stuck
@@ -144,7 +146,7 @@ private fun Signed(app: App, live: Live) {
             if (pending != null) Doubt(app, pending, low) else if (live.actions.unavailable) Unopened(live, low) else if (live.actions.damaged) Damaged(live, low)
         }
         }
-        if (known) { MenuHost(app); SheetHost(app); AskHost(app) }
+        if (known) key(app.cast) { MenuHost(app); SheetHost(app); AskHost(app) }
         } } }
         if (covered) Box(Modifier.fillMaxSize().background(colors.page)) {
             if (!stuck) Themed(if (visits.top.dark) colors.night else colors) { Cover(app) }
@@ -220,7 +222,7 @@ fun Departing(app: App) {
                 if (now.stage == Stage.PREPARING) Progress(Modifier.padding(top = 8.dp, end = 12.dp)) { part.value }
                 else if (more.isNotEmpty()) Label(more, size = 13, color = colors.quiet)
             }
-            Tap(Icons.More, "More about this ${draft.name}", enabled = owners.matched) { app.show { ParcelSheet(app) } }
+            Tap(Icons.More, "More about this ${draft.name}", enabled = owners.matched) { app.show(paired = true) { ParcelSheet(app) } }
         }
         if (owners.failed) Button(AGAIN, Modifier.padding(top = 8.dp), small = true) { owners.tries++ }
         else if (now.stage != Stage.PREPARING) { val able = owners.matched && !app.outbox.busy; FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
@@ -231,7 +233,7 @@ fun Departing(app: App) {
                     now.ready?.takeIf { now.refused }?.let { files -> Button("Save ${items(files.size)} to gallery", enabled = able, small = true) { app.outbox.save(now, files) } }
                 }
                 else -> {
-                    if (draft.dues(app).isNotEmpty()) Button("What to set there", enabled = able, small = true, kind = Kind.LINE) { app.show { DueSheet(app, now) } }
+                    if (draft.dues(app).isNotEmpty()) Button("What to set there", enabled = able, small = true, kind = Kind.LINE) { app.show(paired = true) { DueSheet(app, now) } }
                     Button("Yes, remove the draft", enabled = able, small = true) { app.outbox.shared() }
                     now.ready?.takeIf { now.refused }?.let { files -> Button("Save ${items(files.size)} to gallery", kind = Kind.LINE, enabled = able, small = true) { app.outbox.save(now, files) } }
                     Button("No, keep it", kind = Kind.LINE, enabled = able, small = true) { app.outbox.keep(sure = true) }
@@ -250,7 +252,7 @@ private fun ParcelSheet(app: App) {
     val owners = LocalOwners.current
     if (!owners.matched) return Checking(owners)
     if (now.stage == Stage.GIVEN) SheetRow("Open Instagram’s app again", Icons.Share) { app.outbox.give() }
-    if (draft.dues(app).isNotEmpty()) SheetRow("What to set there", Icons.Menu) { app.show { DueSheet(app, now) } }
+    if (draft.dues(app).isNotEmpty()) SheetRow("What to set there", Icons.Menu) { app.show(paired = true) { DueSheet(app, now) } }
     now.ready?.let { files -> SheetRow("Save ${items(files.size)} to gallery", Icons.Download) { app.hide(); app.outbox.save(now, files) } }
     now.cover?.let { cover -> SheetRow("Save the cover to gallery", Icons.Photo) { app.hide(); app.outbox.save(now, listOf(cover)) } }
     SheetRow("Go on editing", Icons.Edit) { app.hide(); app.outbox.reopen() }

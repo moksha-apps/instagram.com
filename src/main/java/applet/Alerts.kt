@@ -184,11 +184,12 @@ private fun QuietTimes(app: App, owner: String, rules: AlertRules) {
     val start = changingStart ?: return
     val selected = if (start) rules.start else rules.end
     DisposableEffect(owner, start, rules) {
+        val proof = app.live?.account?.proof?.value
         val picker = TimePickerDialog(app.context, { _, hour, minute ->
             val time = hour * 60 + minute
             val next = if (start) rules.copy(start = time) else rules.copy(end = time)
             invalid = !next.validWindow()
-            if (!invalid && app.fronted && app.live?.account?.verifiedScope == owner) app.alerts.save(owner, next)
+            if (!invalid && app.fronted && proof != 0L && app.live?.account?.run { verifiedScope == owner && this.proof.value == proof } == true) app.alerts.save(owner, next)
         }, selected / 60, selected % 60, use24)
         picker.setOnDismissListener { changingStart = null }
         picker.show()

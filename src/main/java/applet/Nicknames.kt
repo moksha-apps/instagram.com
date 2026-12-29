@@ -67,12 +67,15 @@ class NicknamesScreen(private val chat: String) : Screen {
     }
 
     private fun name(app: App, live: Live, who: Author, old: String) {
-        val words = TextFieldState(old)
+        val id = "nickname:$chat:${who.id}"
+        val words = app.words(id, old)
+        val visit = Any()
         fun save(now: String) = leave(app, live, now, "Open the details at the top of this chat, then Nicknames and ${who.handle}. " + if (now.isEmpty()) "Clear the name there." else "Your nickname is copied.")
         app.ask("Nickname for ${who.handle}", "Only people in this chat see it. What you type is copied, and the chat opens on Instagram to set it.", "Continue", danger = false, other = if (old.isEmpty()) "" else "Clear", also = { save("") },
             ready = { words.text.trim().let { it.isNotEmpty() && it.length <= LONGEST && it.toString() != old } }, body = {
-                Begin(words, 150)
+                Begin(words, 150, visit)
                 Field(words, "Nickname", hint = who.name.ifEmpty { who.handle }, most = LONGEST)
             }) { save(words.text.trim().toString()) }
+        app.keeps(id)
     }
 }

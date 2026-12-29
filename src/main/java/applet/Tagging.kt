@@ -158,9 +158,11 @@ class TagScreen(private val app: App, private val draft: Draft) : Screen {
     private fun ask(live: Live, at: Offset) {
         if (draft.items.sumOf { it.people.size } >= TAGS) return app.tell("You can tag $TAGS people in one post")
         val photo = item
-        val words = TextFieldState()
+        val id = "tag:${photo.key}"
+        val words = app.words(id)
+        val visit = Any()
         app.show {
-            Begin(words)
+            Begin(words, visit = visit)
             SheetTitle("Who is this?")
             SearchField(words, "Search people", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))
             Box(Modifier.heightIn(min = 240.dp)) { People(rememberPeople(live) { words.text.toString() }, 8) { who ->
@@ -169,6 +171,7 @@ class TagScreen(private val app: App, private val draft: Draft) : Screen {
                 app.hide()
             } }
         }
+        app.keeps(id)
     }
 
     @Composable

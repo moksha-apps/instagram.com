@@ -98,13 +98,16 @@ internal fun matchesCollection(name: String, query: String) = name.contains(quer
 
 /** Asks for the name of a collection. */
 internal fun App.named(title: String, yes: String, old: String = "", detail: String = "", done: (String) -> Unit) {
-    val words = TextFieldState(old)
+    val id = "$title:$old"
+    val words = words(id, old)
+    val visit = Any()
     fun name() = words.text.trim().toString()
     fun good() = name().let { it.isNotEmpty() && it.length <= NAME && it != old }
     ask(title, detail, yes, danger = false, ready = ::good, body = {
-        Begin(words, 150)
+        Begin(words, 150, visit)
         Field(words, "Name", hint = "", action = ImeAction.Done) { if (good()) { val name = name(); answered(); done(name) } }
     }) { done(name()) }
+    keeps(id)
 }
 
 /** Everything saved and all the reader's collections. */

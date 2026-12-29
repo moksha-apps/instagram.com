@@ -206,7 +206,7 @@ class Outbox(private val app: App) {
     fun give() {
         val now = current ?: return
         val files = now.ready ?: return
-        app.show { GiveSheet(app, now, files) }
+        app.show(paired = true) { GiveSheet(app, now, files) }
     }
 
     internal fun give(which: Parcel, files: List<File>): Unit = act("It wasn’t handed to Instagram’s app.", ::give) { now, _ -> if (now === which) now.give(files) }
@@ -214,7 +214,7 @@ class Outbox(private val app: App) {
     internal fun save(which: Parcel, files: List<File>) = act("${items(files.size).replaceFirstChar(Char::uppercase)} not saved to the gallery.") { now, _ -> if (now === which) app.toGallery(files) }
 
     /** The reader saw it on Instagram, so the copy has done its work. */
-    fun shared(): Unit = act("The draft wasn’t removed.", { current?.let { app.ask("Remove this ${it.draft.name} from the phone?", "Do this only if you see it on Instagram. The pictures, your edits and what you wrote are only kept here.", "Remove", no = "Keep it") { shared() } } }) { now, live ->
+    fun shared(): Unit = act("The draft wasn’t removed.", { current?.let { app.ask("Remove this ${it.draft.name} from the phone?", "Do this only if you see it on Instagram. The pictures, your edits and what you wrote are only kept here.", "Remove", no = "Keep it", paired = true) { shared() } } }) { now, live ->
         val gone = now.folder?.let { live.drafts.remove(it) } != false
         end(now)
         if (gone) app.tell("Draft removed", glyph = Icons.Check) else app.tell("Couldn’t remove the draft. It is still in Drafts.")
@@ -235,7 +235,7 @@ class Outbox(private val app: App) {
     fun reopen() = keep(stopped = "The editor wasn’t opened.") { app.edit(it) }
 
     /** Asks first, also when it is tried again. */
-    fun discard() { current?.let { app.ask("Delete this ${it.draft.name}?", "Its pictures, your edits and what you wrote are only kept here.", "Delete", no = "Keep it") { remove() } } }
+    fun discard() { current?.let { app.ask("Delete this ${it.draft.name}?", "Its pictures, your edits and what you wrote are only kept here.", "Delete", no = "Keep it", paired = true) { remove() } } }
 
     private fun remove(): Unit = act("It wasn’t deleted.", ::discard) { now, live ->
         if (now.folder?.let { live.drafts.remove(it) } == false) return@act app.tell("Couldn’t delete the draft")
