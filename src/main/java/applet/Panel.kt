@@ -41,6 +41,9 @@ class Panel : NestedScrollConnection {
         private set
     internal var scope: CoroutineScope? = null
     internal var leave: () -> Unit = {}
+    internal var gestures = Gestures()
+    /** What [Gestures.count] was when the finger last moved it. */
+    private var by = 0
     private var motion: Job? = null
 
     internal fun size(height: Float) {
@@ -51,6 +54,7 @@ class Panel : NestedScrollConnection {
     }
 
     fun move(by: Float): Float {
+        this.by = gestures.count
         motion?.cancel()
         val to = (shift + by).coerceAtLeast(0f)
         return (to - shift).also { shift = to }
@@ -66,6 +70,7 @@ class Panel : NestedScrollConnection {
     /** The finger let go with this [speed], down being more than 0. */
     fun settle(speed: Float) {
         when {
+            by != gestures.count -> go(if (shift < rest * .5f) 0f else rest, 0f)
             shift > rest && (speed > 700f || shift > rest * 1.5f) -> leave()
             speed < -700f || shift < rest * .5f && speed < 700f -> go(0f, speed)
             else -> go(rest, speed)
@@ -90,6 +95,7 @@ class Panel : NestedScrollConnection {
 fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composable () -> Unit = {}, end: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     val scope = rememberCoroutineScope()
     panel.scope = scope
+    panel.gestures = app.gestures
     val visits = app.visits
     // On its way out it closes nothing more, or the page below would go too.
     val leave = { if (visits.top === screen) app.back() }

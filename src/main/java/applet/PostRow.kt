@@ -147,7 +147,8 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
     val scope = rememberCoroutineScope()
     val hidden = app.hideCounts(post)
     val like = { at: Offset -> if (mark.liked) { scope.launch { burst.play(at) }; mark.burst++ } else app.offerLike(live, post) }
-    val touch = Modifier.pointerInput(post.id, whole) { detectTapGestures(onDoubleTap = { like(it) }, onLongPress = { app.options(post, from) }, onTap = { if (whole) app.media(post, mark.slide) else app.post(post) }) }
+    val taps = remember(post.id) { Taps(app.gestures) }
+    val touch = Modifier.noted(taps).pointerInput(post.id, whole) { detectTapGestures(onDoubleTap = { if (taps.twice()) like(it) }, onLongPress = { app.options(post, from) }, onTap = { if (taps.once()) { if (whole) app.media(post, mark.slide) else app.post(post) } }) }
         .semantics { onClick("Open") { if (whole) app.media(post, mark.slide) else app.post(post); true } }
     var names by remember(post.id) { mutableStateOf(false) }
     // On a screen wider than high, a picture is as high as what is free between the bars, so all of it can be seen.

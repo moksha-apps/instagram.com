@@ -47,6 +47,8 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
     override fun Draw(app: App, live: Live) {
         val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
         val pull = remember { Animatable(0f) }
+        // What the count of gestures was when the finger last pulled.
+        var began by remember { mutableIntStateOf(0) }
         val scope = rememberCoroutineScope()
         var bars by remember { mutableStateOf(true) }
         var names by remember { mutableStateOf(false) }
@@ -73,10 +75,10 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
                 }, key = { post.shots[it].id }, pageSpacing = 16.dp) { page ->
                     val shot = post.shots[page]
                     Close(app, viewer, shot, app.hideCounts(post), keep, width, if (post.shots.size > 1) "${page + 1} of ${post.shots.size}" else "", names, { pager.settledPage == page },
-                        { by -> scope.launch { pull.snapTo(pull.value + by) } },
+                        { by -> began = app.gestures.count; scope.launch { pull.snapTo(pull.value + by) } },
                         { speed, height ->
                             // The page then shrinks into its place in the post, so what was pulled comes back to the middle meanwhile.
-                            val away = abs(pull.value) > height * .14f || abs(speed) > 1600f && speed * pull.value > 0
+                            val away = began == app.gestures.count && (abs(pull.value) > height * .14f || abs(speed) > 1600f && speed * pull.value > 0)
                             if (away) app.back()
                             scope.launch { if (away) pull.animateTo(0f, Motion.back()) else pull.animateTo(0f, Motion.settle(), speed) }
                         }) {
@@ -177,8 +179,9 @@ private fun Close(app: App, viewer: Playback.Viewer, shot: Shot, hidden: Boolean
     BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
         val screen = constraints.maxWidth.toFloat() / constraints.maxHeight
         val part = if (shot.ratio > screen) Size(1f, screen / shot.ratio) else Size(shot.ratio / screen, 1f)
-        Box(Modifier.fillMaxSize()
-            .pointerInput(shot.id) { detectTapGestures(onDoubleTap = { if (!film) zoom.turn(it, size, part) }, onTap = { tap() }) }
+        val taps = remember(shot.id) { Taps(app.gestures) }
+        Box(Modifier.fillMaxSize().noted(taps)
+            .pointerInput(shot.id) { detectTapGestures(onDoubleTap = { if (!film && taps.twice()) zoom.turn(it, size, part) }, onTap = { if (taps.once()) tap() }) }
             .pointerInput(shot.id, part) { look(zoom, part, !film, pull, let) }
             .semantics {
                 onClick(if (film) "Play or pause" else "Show or hide the buttons") { tap(); true }

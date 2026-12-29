@@ -188,12 +188,13 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
     val low = LocalConfiguration.current.screenHeightDp < 480
     val fill = shot.ratio < .7f && !low
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().pointerInput(post.id, viewer) {
+        val taps = remember(post.id) { Taps(app.gestures) }
+        Box(Modifier.fillMaxSize().noted(taps).pointerInput(post.id, viewer) {
             detectTapGestures(
                 onPress = { val held = scope.launch { delay(250); if (settled() && viewer.film == shot.id) viewer.hold(true) }; tryAwaitRelease(); held.cancel(); if (viewer.film == shot.id) viewer.hold(false) },
-                onDoubleTap = { if (mark.liked) { scope.launch { burst.play(it) }; mark.burst++ } else app.offerLike(live, post) },
+                onDoubleTap = { if (!taps.twice()) Unit else if (mark.liked) { scope.launch { burst.play(it) }; mark.burst++ } else app.offerLike(live, post) },
                 onLongPress = { },
-                onTap = { toggle() })
+                onTap = { if (taps.once()) toggle() })
         }.semantics { contentDescription = "Reel by ${post.author.handle}. " + mediaDescription(shot.alt, hidden); onClick("Play or pause") { toggle(); true } }) {
             val wide = app.wide(width)
             Picture(remember(shot, wide) { shot.url(wide) }, width, Modifier.fillMaxSize(), fit = !fill, back = Color.Black)

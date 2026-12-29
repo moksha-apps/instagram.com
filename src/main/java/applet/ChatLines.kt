@@ -40,6 +40,7 @@ internal fun ChatScreen.Message(app: App, live: Live, talk: Talk?, spot: Held, r
         val haptic = LocalHapticFeedback.current
         val scope = rememberCoroutineScope()
         val slide = remember { Animatable(0f) }
+        val taps = remember(line.id) { Taps(app.gestures) }
         val by = if (line.mine) null else talk?.mates?.find { it.fbid == line.by }
         val glow = colors.cream
         val shine = animateFloatAsState(if (lit == line.id) 1f else 0f, Motion.page(), label = "found")
@@ -60,8 +61,8 @@ internal fun ChatScreen.Message(app: App, live: Live, talk: Talk?, spot: Held, r
                 if (marks.isNotEmpty()) Label(marks.joinToString(" · "), Modifier.padding(bottom = 3.dp), 12.5f, colors.quiet)
                 if (line.replyTo.isNotEmpty()) Quote(line.replyBy, line.replyText.ifEmpty { held(live)[line.replyTo]?.brief.orEmpty() }, talk) { jump(line.replyTo) }
                 val menu = { if (!request) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.show { Options(app, live, talk, line, answer) } } }
-                Bubble(app, line) { tap -> Modifier.combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Message options", onLongClick = menu,
-                    onDoubleClick = { if (!request) { haptic.performHapticFeedback(HapticFeedbackType.Confirm); app.changeMessage(this@Message, line, "react to") } }) { tap?.invoke() ?: line.card?.to?.takeIf(String::isNotEmpty)?.let(app::link) ?: if (line.kind == "other") app.reveal(place, talk?.title ?: "Chat") else Unit } }
+                Bubble(app, line) { tap -> Modifier.noted(taps).combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Message options", onLongClick = menu,
+                    onDoubleClick = { if (!request && taps.twice()) { haptic.performHapticFeedback(HapticFeedbackType.Confirm); app.changeMessage(this@Message, line, "react to") } }) { if (taps.once()) tap?.invoke() ?: line.card?.to?.takeIf(String::isNotEmpty)?.let(app::link) ?: if (line.kind == "other") app.reveal(place, talk?.title ?: "Chat") else Unit } }
                 Felt(app, talk, line)
                 val version = version(live, line)
                 Column(Modifier.animateContentSize(Motion.quick()), horizontalAlignment = if (line.mine) Alignment.End else Alignment.Start) {

@@ -56,7 +56,8 @@ class MainActivity : ComponentActivity() {
         setContentView(FrameLayout(this).apply { addView(floor); addView(root) })
         // The foreground stays mounted through the handoff. No account data is
         // needed for the first draw or for any of its three actions.
-        val screen = FrameLayout(this)
+        val screen = Touches(this)
+        app.gestures.cancel = screen::cut
         screen.setBackgroundColor(app.palette.page.argb())
         screen.addView(FirstHome(app))
         // Let Android submit the native frame before loading Compose. Its
@@ -66,10 +67,18 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(screen)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackStarted(backEvent: BackEventCompat) = app.peek(0f, backEvent.swipeEdge == BackEventCompat.EDGE_LEFT)
+            /** What [Gestures.count] was when the finger began, or null for a press on the button. */
+            private var began: Int? = null
+            override fun handleOnBackStarted(backEvent: BackEventCompat) { began = app.gestures.count; app.peek(0f, backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) }
             override fun handleOnBackProgressed(backEvent: BackEventCompat) = app.peek(backEvent.progress, backEvent.swipeEdge == BackEventCompat.EDGE_LEFT)
-            override fun handleOnBackCancelled() = app.unpeek(false)
-            override fun handleOnBackPressed() { if (!app.back()) finish(); app.unpeek(true) }
+            override fun handleOnBackCancelled() { began = null; app.unpeek(false) }
+            override fun handleOnBackPressed() {
+                val stale = began.let { it != null && it != app.gestures.count }
+                began = null
+                if (stale) return app.unpeek(false)
+                if (!app.back()) finish()
+                app.unpeek(true)
+            }
         })
         // A session that ends takes this view out of the window, so the screen that offers to start again needs it back.
         fun ended() {

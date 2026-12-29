@@ -180,6 +180,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         return live
     }
 
+    val gestures = Gestures()
     /** Ends typing. The page below a new one stays composed, so its cursor would otherwise show through. */
     var rest: () -> Unit = {}
 
@@ -262,7 +263,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     internal val waiting get() = !ended && accounts.unsure == null && live?.account?.phase.let { it == null || it == Phase.STARTING || it == Phase.STUCK }
 
     /** The pages of a known person are kept under a cover, because it is not proven that they are still the one signed in. */
-    private val hidden get() = live?.account?.run { self != null && (covered || phase == Phase.STUCK) } == true
+    internal val hidden get() = live?.account?.run { self != null && (covered || phase == Phase.STUCK) } == true
 
     /** Back closes the nearest layer first. False when nothing is left to close. */
     fun back(): Boolean = if (hidden) waits() else rest().let { when {

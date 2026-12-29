@@ -41,18 +41,20 @@ val SheetShape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
 
 /** Moves something that came up from the bottom with the finger. A list inside it hands over what it cannot scroll itself. */
 @Stable
-class Lift(private val scope: CoroutineScope, private val gone: () -> Unit) : NestedScrollConnection {
+class Lift(private val scope: CoroutineScope, private val gestures: Gestures, private val gone: () -> Unit) : NestedScrollConnection {
     /** 0 is away and 1 is in place. Read it only while drawing. */
     val open = Animatable(0f)
     var height by mutableIntStateOf(1)
     /** It is on its way out, and only that moves it. A finger that is still down has no say anymore. */
     var leaving = false
+    /** What [Gestures.count] was when the finger last moved it. */
+    private var by = 0
 
-    fun drag(delta: Float) { scope.launch { if (!leaving) open.snapTo((open.value - delta / height).coerceIn(0f, 1f)) } }
+    fun drag(delta: Float) { by = gestures.count; scope.launch { if (!leaving) open.snapTo((open.value - delta / height).coerceIn(0f, 1f)) } }
 
     suspend fun rest(speed: Float) {
         if (leaving) return
-        if (speed > 1200f || open.value < .6f && speed > -600f) gone() else open.animateTo(1f, Motion.settle(), -speed / height)
+        if (by == gestures.count && (speed > 1200f || open.value < .6f && speed > -600f)) gone() else open.animateTo(1f, Motion.settle(), -speed / height)
     }
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -105,7 +107,7 @@ private fun Over(app: App) = DisposableEffect(app) { app.over++; onDispose { app
 fun SheetHost(app: App) {
     var last by remember { mutableStateOf<(@Composable ColumnScope.() -> Unit)?>(null) }
     val scope = rememberCoroutineScope()
-    val lift = remember { Lift(scope, app::hide) }
+    val lift = remember { Lift(scope, app.gestures, app::hide) }
     val current = app.sheet
     LaunchedEffect(current) {
         lift.leaving = current == null

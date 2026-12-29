@@ -37,15 +37,18 @@ fun rememberPull(key: Any, refresh: suspend () -> Unit): Pull {
     val scope = rememberCoroutineScope()
     val touch = LocalHapticFeedback.current
     val far = with(LocalDensity.current) { 64.dp.toPx() }
-    return remember(key) { Pull(scope, far, { touch.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }, refresh) }
+    val gestures = LocalGestures.current
+    return remember(key) { Pull(scope, gestures, far, { touch.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }, refresh) }
 }
 
 /** Pull down at the top of a list by [far] to run [refresh]. */
 @Stable
-class Pull(private val scope: CoroutineScope, private val far: Float, private val reached: () -> Unit, private val refresh: suspend () -> Unit) : NestedScrollConnection {
+class Pull(private val scope: CoroutineScope, private val gestures: Gestures, private val far: Float, private val reached: () -> Unit, private val refresh: suspend () -> Unit) : NestedScrollConnection {
     var offset by mutableFloatStateOf(0f)
         private set
     private var running = false
+    /** What [Gestures.count] was when the finger last moved it. */
+    private var by = 0
     private var motion: Job? = null
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -63,7 +66,7 @@ class Pull(private val scope: CoroutineScope, private val far: Float, private va
 
     override suspend fun onPreFling(available: Velocity): Velocity {
         if (running || offset <= 0f) return Velocity.Zero
-        if (offset > far) run() else glide(0f, available.y)
+        if (offset > far && by == gestures.count) run() else glide(0f, available.y)
         return available
     }
 
@@ -82,6 +85,7 @@ class Pull(private val scope: CoroutineScope, private val far: Float, private va
     }
 
     private fun move(by: Float) {
+        this.by = gestures.count
         motion?.cancel()
         val before = offset
         // The further it is pulled, the less it gives.
