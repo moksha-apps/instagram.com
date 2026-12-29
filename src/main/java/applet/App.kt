@@ -198,7 +198,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         rest()
         when {
             tab.make == null -> reveal(tab.place, tab.label)
-            tab != visits.tab -> { bars.show(); playback.leave(); visits.select(tab) }
+            tab != visits.tab -> { bars.show(); playback.leave(); images.settle(); visits.select(tab) }
             visits.stack.size > 1 -> { bars.show(); visits.reset().forEach(::closed) }
             else -> scope.launch { bars.show(); visits.top.top(this@App) }
         }

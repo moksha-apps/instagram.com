@@ -83,6 +83,12 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
     /** A picture on its way. It is [seen] while a place on screen waits for it, and [places] counts those. A [small] one is a face or a sign. */
     private class Work(@Volatile var seen: Boolean, val small: Boolean) { lateinit var picture: Deferred<ImageBitmap?>; var places = 0 }
 
+    /** The places that hold a picture. Those on a page out of sight give theirs back when memory runs short. */
+    internal val places = HashSet<PictureSpot>()
+    /** Goes up when memory ran short. */
+    var shortage by mutableIntStateOf(0)
+        private set
+
     /** Deletes the folders an earlier run left behind. What is stored for the open account is only trimmed once its limit is known. */
     fun begin() { scope.launch(Dispatchers.IO) { shelf.sweep() } }
 
@@ -99,7 +105,7 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         val era = era
         // Rows leave the screen while their pictures arrive. The picture is kept, since the row often comes back.
         val work = era.loading.getOrPut(key) {
-            Work(seen, width < SMALL).also { work -> work.picture = era.scope.async { try { read(era, url, size(width), work)?.also { if (era.current) memory.put(key, it) } } finally { era.loading.remove(key) } } }
+            Work(seen, width < SMALL).also { work -> work.picture = era.scope.async { try { read(era, url, size(width), work)?.also { if (era.current) memory.put(key, it) } } finally { era.loading.remove(key, work) } } }
         }
         // The same picture can come with a new signature while it is on its way, so its turn goes by the work and not by the address.
         if (seen && work.places++ == 0) move(work, true)
@@ -118,7 +124,15 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         }
     }
 
-    fun trim() { memory.evictAll(); flicks.evictAll() }
+    /** Ends the work for a picture that nothing on screen waits for any more. */
+    fun leave(url: String, width: Int) { val key = key(url, width); era.loading[key]?.takeIf { it.places == 0 }?.let { drop(key, it) } }
+
+    /** Ends all work that was only meant to be ready early, since the reader went to another page. */
+    fun settle() { era.loading.filterValues { it.places == 0 }.forEach(::drop) }
+
+    private fun drop(key: String, work: Work) { era.loading.remove(key, work); work.picture.cancel() }
+
+    fun trim() { memory.evictAll(); flicks.evictAll(); shortage++; places.toList().forEach(PictureSpot::give) }
 
     /** Nothing that one account saw may stay for the next. */
     fun forget() {
@@ -321,6 +335,33 @@ private class Lane(private val most: Int, private val few: Int, private val spar
 val LocalImages = staticCompositionLocalOf<Images> { error("No image loader") }
 
 /**
+ * Whether the page belongs to a tab that is out of sight. It is read while something runs and not while the page is built, so changing
+ * tabs builds nothing again.
+ */
+val LocalAway = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(false) }
+
+/** Runs [work] while the page is not out of sight. Null when it was left before the end. */
+internal suspend fun <T> State<Boolean>.near(work: suspend () -> T): T? = coroutineScope {
+    val job = async { work() }
+    val leave = launch { snapshotFlow { value }.first { it }; job.cancel() }
+    try { job.await() } catch (left: CancellationException) { currentCoroutineContext().ensureActive(); null } finally { leave.cancel() }
+}
+
+/** The picture that one place shows. */
+@Stable
+internal class PictureSpot(private val images: Images, private val away: State<Boolean>, first: ImageBitmap?) : RememberObserver {
+    var picture by mutableStateOf(first)
+    /** How often it was given back. */
+    var lost by mutableIntStateOf(0)
+        private set
+    /** Memory is short. What is out of sight reads its picture again when it is shown. */
+    fun give() { if (away.value && picture != null) { picture = null; lost++ } }
+    override fun onRemembered() { images.places += this }
+    override fun onForgotten() { images.places -= this }
+    override fun onAbandoned() = Unit
+}
+
+/**
  * Draws a picture [width] pixels wide, cropped to fill its place or whole when [fit]. Only drawing runs again when it arrives.
  * Until then it shows [before], when a list already loaded that at [beforeWidth]. A new number in [again] tries once more,
  * and [done] hears each time whether the picture came. One that did not come is asked for again by a tap on its empty place,
@@ -330,27 +371,34 @@ val LocalImages = staticCompositionLocalOf<Images> { error("No image loader") }
 fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape = RectangleShape, label: String? = null, back: Color = colors.field, fit: Boolean = false,
             before: String = "", beforeWidth: Int = 0, again: Int = 0, done: ((Boolean) -> Unit)? = null) {
     val images = LocalImages.current
-    val picture = remember(url, width) { mutableStateOf(images.ready(url, width)) }
-    val small = remember(url) { if (before.isNotEmpty() && picture.value == null) images.ready(before, beforeWidth) else null }
-    val shown = remember(url) { androidx.compose.animation.core.Animatable(if (picture.value == null) 0f else 1f) }
+    val away = LocalAway.current
+    val held = remember(url, width) { PictureSpot(images, away, images.ready(url, width)) }
+    val small = remember(url) { if (before.isNotEmpty() && held.picture == null) images.ready(before, beforeWidth) else null }
+    val shown = remember(url) { androidx.compose.animation.core.Animatable(if (held.picture == null) 0f else 1f) }
     var failed by remember(url, width) { mutableStateOf(false) }
     var tries by remember(url, width) { mutableIntStateOf(0) }
-    LaunchedEffect(url, width, again, tries, images.round) {
+    LaunchedEffect(url, width, again, tries, images.round, held.lost) {
         failed = false
-        if (picture.value == null && url.isNotEmpty()) { picture.value = images.load(url, width); failed = picture.value == null }
-        done?.invoke(picture.value != null)
+        // A page out of sight loads nothing. It goes on when it is shown again.
+        while (held.picture == null && url.isNotEmpty() && !failed) {
+            if (away.value) snapshotFlow { away.value }.first { !it }
+            held.picture = away.near { images.load(url, width) }
+            if (held.picture == null) if (away.value) images.leave(url, width) else failed = true
+        }
+        done?.invoke(held.picture != null)
     }
     // It fades in whenever there is a picture, also when the reason to load it changed on the way.
-    LaunchedEffect(picture, shown) {
+    LaunchedEffect(held, shown) {
         if (shown.value == 1f) return@LaunchedEffect
-        snapshotFlow { picture.value != null }.first { it }
-        shown.animateTo(1f, Motion.pick())
+        snapshotFlow { held.picture != null }.first { it }
+        away.near { shown.animateTo(1f, Motion.pick()) }
+        shown.snapTo(1f)
     }
     Canvas(modifier.then(if (failed) Modifier.retry(width >= SMALL) { tries++ } else Modifier).then(if (label.isNullOrEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape)) {
         // A picture that hides all of its bed is drawn without one.
-        if (fit || shown.value < 1f || picture.value?.asAndroidBitmap()?.hasAlpha() != false) drawRect(back)
+        if (fit || shown.value < 1f || held.picture?.asAndroidBitmap()?.hasAlpha() != false) drawRect(back)
         small?.let { if (shown.value < 1f) place(it, 1f, fit) }
-        picture.value?.let { place(it, shown.value, fit) }
+        held.picture?.let { place(it, shown.value, fit) }
     }
 }
 

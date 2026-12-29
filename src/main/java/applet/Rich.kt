@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.PlaybackException
+import kotlinx.coroutines.flow.first
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import java.nio.ByteBuffer
@@ -178,14 +179,23 @@ fun SongRow(speaker: Speaker, id: String, song: Song, modifier: Modifier = Modif
 fun MovingPicture(url: String, width: Int, modifier: Modifier, shape: Shape, label: String) {
     val images = LocalImages.current
     var moving by remember(url) { mutableStateOf<Drawable?>(null) }
-    if (Build.VERSION.SDK_INT >= 28 && ValueAnimator.areAnimatorsEnabled()) LaunchedEffect(url, width, images.round) { if (moving == null) moving = images.moving(url, width) }
+    val away = LocalAway.current
+    if (Build.VERSION.SDK_INT >= 28 && ValueAnimator.areAnimatorsEnabled()) LaunchedEffect(url, width, images.round, images.shortage) {
+        // Out of sight it loads nothing, and gives its frames back when memory runs short.
+        if (away.value) moving = null
+        while (moving == null) {
+            snapshotFlow { away.value }.first { !it }
+            moving = away.near { images.moving(url, width) }
+            if (!away.value) break
+        }
+    }
     Box(modifier.clip(shape).semantics { contentDescription = label }) {
         val now = moving
         if (now == null) Picture(url, width, Modifier.fillMaxSize(), back = Color.Transparent, fit = true)
         else AndroidView({ ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } }, Modifier.fillMaxSize(), onRelease = { it.setImageDrawable(null) }) { view ->
-            if (view.drawable !== now) { view.setImageDrawable(now); if (Build.VERSION.SDK_INT >= 28) (now as? AnimatedImageDrawable)?.start() }
+            if (view.drawable !== now) view.setImageDrawable(now)
         }
-        if (now != null) DisposableEffect(now) { onDispose { if (Build.VERSION.SDK_INT >= 28) (now as? AnimatedImageDrawable)?.stop() } }
+        if (now != null) DisposableEffect(now, away.value) { if (Build.VERSION.SDK_INT >= 28 && !away.value) (now as? AnimatedImageDrawable)?.start(); onDispose { if (Build.VERSION.SDK_INT >= 28) (now as? AnimatedImageDrawable)?.stop() } }
     }
 }
 

@@ -157,10 +157,11 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
             if (post.shots.size == 1) Slide(app, post.shots[0], hidden, width, touch, false, frame, names) { names = !names }
             else if (post.shots.size > 1) {
                 val pager = rememberPagerState(first) { post.shots.size }
+                val away = LocalAway.current
                 LaunchedEffect(pager) {
                     // The slide may have been changed on another page, such as the full screen one.
                     launch { snapshotFlow { mark.slide }.collect { if (it in post.shots.indices && it != pager.currentPage && !pager.isScrollInProgress) pager.scrollToPage(it) } }
-                    post.shots.getOrNull(first + 1)?.let { next -> app.images.soon(next.url(app.wide(width)), width) }
+                    if (!away.value) post.shots.getOrNull(first + 1)?.let { next -> app.images.soon(next.url(app.wide(width)), width) }
                     snapshotFlow { pager.settledPage }.drop(1).collect { mark.slide = it; post.shots.getOrNull(it + 1)?.let { next -> app.images.soon(next.url(app.wide(width)), width) } }
                 }
                 LaunchedEffect(pager, viewer) {

@@ -95,9 +95,10 @@ fun Ahead(live: Live, listing: Listing, place: Place, near: () -> Boolean) {
 @Composable
 private fun Coming(app: App, scroll: LazyListState, listing: Listing, places: Map<Any, Int>) {
     val width = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+    val away = LocalAway.current
     LaunchedEffect(scroll, listing.rows, width) {
-        snapshotFlow { scroll.layoutInfo.visibleItemsInfo.run { if (isEmpty()) null else lastOrNull { it.key in places }?.key ?: Unit } }.collectLatest { last ->
-            // Before the first layout nothing says what is on screen, and that goes first.
+        snapshotFlow { if (away.value) null else scroll.layoutInfo.visibleItemsInfo.run { if (isEmpty()) null else lastOrNull { it.key in places }?.key ?: Unit } }.collectLatest { last ->
+            // Before the first layout nothing says what is on screen, and that goes first. On a page out of sight nothing is to come.
             if (last == null) return@collectLatest
             // Without a post on screen the reader is above the first one, or at the end, where nothing is to come.
             if (last == Unit && scroll.firstVisibleItemIndex > 0) return@collectLatest

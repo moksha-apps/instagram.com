@@ -70,6 +70,7 @@ fun Pages(app: App, live: Live) {
     (resting + drawn).forEach { page ->
         key(page) {
             val rests = page in resting
+            val away = rememberUpdatedState(rests)
             val upper = page === drawn.last() && drawn.size > 1 && past == null
             val old = page === past
             val under = !rests && !old && page !== drawn.last()
@@ -110,7 +111,7 @@ fun Pages(app: App, live: Live) {
             }.drawWithContent { if (!rests && (!covered || moving.clear || app.peeked(Layer.PAGE) > 0f)) drawContent() }
                 .then(if (rests || covered || old || page === leaving || under && visits.top is SourcePostScreen) Modifier.clearAndSetSemantics { } else Modifier)
                 .drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f || app.peeked(Layer.PAGE) > 0f)) drawRect(paper) }) {
-                CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === behind)) {
+                CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === behind), LocalAway provides away) {
                     Reach({ visits.top !== page }) {
                         when {
                             !page.direct || page.checks -> page.Draw(app, live)

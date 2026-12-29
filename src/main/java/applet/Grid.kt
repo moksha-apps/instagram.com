@@ -49,9 +49,11 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
     val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() } / 3
     val filtered = term.isNotEmpty() || reelsOnly
     Ahead(live, listing, place) { !filtered && scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
+    val away = LocalAway.current
     LaunchedEffect(scroll, lines, width) {
         val places = HashMap<Any, Int>(lines.size * 2).apply { lines.forEachIndexed { at, line -> put(line.key, at) } }
-        snapshotFlow { scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.key }.collectLatest { last ->
+        snapshotFlow { if (away.value) Unit else scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.key }.collectLatest { last ->
+            if (last == Unit) return@collectLatest
             val at = (last?.let(places::get) ?: -1) + 1
             for (line in lines.subList(at, minOf(at + 4, lines.size))) for (tile in line.tiles) tile.post?.cover?.let { app.images.soon(it.url(width), width) }
         }
