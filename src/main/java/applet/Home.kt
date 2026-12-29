@@ -203,7 +203,8 @@ private fun BoxScope.Waiting(app: App, live: Live, place: Place, scroll: LazyLis
     val listing = live.feeds.follow(place.list)
     val shown = remember { Animatable(0f) }
     val visible = listing.waiting.isNotEmpty()
-    LaunchedEffect(visible) { if (visible || shown.value > 0f) shown.animateTo(if (visible) 1f else 0f, if (visible) Motion.rise() else Motion.fall()) }
+    val away = LocalAway.current
+    LaunchedEffect(visible) { if (away.value) shown.snapTo(if (visible) 1f else 0f) else if (visible || shown.value > 0f) shown.animateTo(if (visible) 1f else 0f, if (visible) Motion.rise() else Motion.fall()) }
     if (shown.value == 0f && !visible) return
     val scope = rememberCoroutineScope()
     Button("New posts", Modifier.align(Alignment.TopCenter).padding(top = top + 4.dp).graphicsLayer {

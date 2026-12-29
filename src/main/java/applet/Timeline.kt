@@ -105,7 +105,8 @@ fun postList(first: Int = 0) = LazyListState(LazyLayoutCacheWindow(aheadFraction
 private fun Coming(app: App, scroll: LazyListState, listing: Listing, places: Map<Any, Int>) {
     val width = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
     val away = LocalAway.current
-    val soon = { row: Entry -> row.post?.let { post -> post.shots.getOrNull(post.start)?.let { app.images.soon(it.url(app.wide(width)), width) } } }
+    val early = rememberEarly(app)
+    val soon = { row: Entry -> row.post?.let { post -> post.shots.getOrNull(post.start)?.let { early.soon(it.url(app.wide(width)), width) } } }
     LaunchedEffect(scroll, listing.rows, width) {
         snapshotFlow { if (away.value) null else scroll.layoutInfo.visibleItemsInfo.run { if (isEmpty()) null else lastOrNull { it.key in places }?.key ?: Unit } }.collectLatest { last ->
             // Before the first layout nothing says what is on screen, and that goes first. On a page out of sight nothing is to come.

@@ -166,11 +166,13 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
             else if (post.shots.size > 1) {
                 val pager = rememberPagerState(first) { post.shots.size }
                 val away = LocalAway.current
+                val early = rememberEarly(app)
                 LaunchedEffect(pager) {
+                    val next = { at: Int -> if (!away.value) post.shots.getOrNull(at + 1)?.let { early.soon(it.url(app.wide(width)), width) } }
                     // The slide may have been changed on another page, such as the full screen one.
                     launch { snapshotFlow { mark.slide }.collect { if (it in post.shots.indices && it != pager.currentPage && !pager.isScrollInProgress) pager.scrollToPage(it) } }
-                    if (!away.value) post.shots.getOrNull(first + 1)?.let { next -> app.images.soon(next.url(app.wide(width)), width) }
-                    snapshotFlow { pager.settledPage }.drop(1).collect { mark.slide = it; post.shots.getOrNull(it + 1)?.let { next -> app.images.soon(next.url(app.wide(width)), width) } }
+                    next(first)
+                    snapshotFlow { pager.settledPage }.drop(1).collect { mark.slide = it; next(it) }
                 }
                 HorizontalPager(pager, Modifier.fillMaxSize(), key = { post.shots[it].id }) { page -> Slide(app, post.shots[page], hidden, width, touch, whole, frame, names, "${page + 1} of ${post.shots.size}", { pager.isScrollInProgress }) { names = !names } }
                 Plated("${pager.currentPage + 1}/${post.shots.size}", Modifier.align(Alignment.BottomStart).padding(10.dp).clearAndSetSemantics { })

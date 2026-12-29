@@ -432,3 +432,25 @@ fun DrawScope.place(image: ImageBitmap, alpha: Float, fit: Boolean) {
     drawImage(image, IntOffset((image.width - seen.width) / 2, (image.height - seen.height) / 2), seen, IntOffset.Zero,
         IntSize(size.width.roundToInt(), size.height.roundToInt()), alpha = alpha, filterQuality = FilterQuality.Low)
 }
+
+/** What a list or an album asks for before it is seen. When its page goes out of sight, what has not come yet is not fetched any more. */
+class Early(private val images: Images) {
+    private val asked = ArrayDeque<Pair<String, Int>>()
+
+    fun soon(url: String, width: Int) {
+        if (images.ready(url, width) != null) return
+        if (asked.size == 16) asked.removeFirst()
+        asked.addLast(url to width)
+        images.soon(url, width)
+    }
+
+    fun drop() { asked.forEach { (url, width) -> images.leave(url, width) }; asked.clear() }
+}
+
+@Composable
+fun rememberEarly(app: App): Early {
+    val away = LocalAway.current
+    val early = remember(app) { Early(app.images) }
+    LaunchedEffect(early, away) { snapshotFlow { away.value }.collect { if (it) early.drop() } }
+    return early
+}
