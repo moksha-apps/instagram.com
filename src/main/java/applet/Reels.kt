@@ -211,7 +211,12 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
             if (slot != null) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill)
             Burst(burst)
         }
-        if (active && slot?.waiting == true && !viewer.stopped) Night { Late { Ring(Modifier.align(Alignment.Center), 36.dp) } }
+        // It turns until the first frame is drawn. Over a still picture it waits a moment first, and over nothing it is there at once.
+        val bare = remember(shot.id) { app.images.ready(shot.url(app.wide(width)), width) == null }
+        val coming = app.autoplay && LocalFront.current && shot.video.isNotEmpty() && slot?.drawn != true
+        if (active && !viewer.stopped && slot?.failed != true && (coming || slot?.waiting == true)) Night {
+            if (bare && slot?.drawn != true) Ring(Modifier.align(Alignment.Center), 32.dp) else Late { Ring(Modifier.align(Alignment.Center), 32.dp) }
+        }
         val failed = active && slot?.failed == true
         AnimatedVisibility(!failed && (active && viewer.stopped || !active && !app.autoplay), Modifier.align(Alignment.Center), Motion.show, Motion.hide) { PlayTile(size = 76.dp) }
         if (failed) Night { Column(Modifier.fillMaxSize().background(colors.page).padding(horizontal = 32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
