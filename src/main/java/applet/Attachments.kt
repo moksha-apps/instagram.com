@@ -190,8 +190,10 @@ class Draft(val make: Make, items: List<Item>) {
     internal val private get() = held || saved != null
     /** What its stored copy holds, as it was opened. Null while there is none. */
     internal var kept: String? = null
-    /** Nothing was changed since it was opened, so its stored copy is still all of it. */
-    internal val unchanged get() = saved != null && kept == content()
+    /** What it held when it was first opened to be edited. */
+    internal var fresh: String? = null
+    /** Nothing was changed since it was opened, so its stored copy, if there is one, is still all of it. */
+    internal val unchanged get() = (if (saved != null) kept else fresh) == content()
     val items = mutableStateListOf<Item>().apply { addAll(items) }
     var current by mutableIntStateOf(0)
     var shape by mutableStateOf(Format.ORIGINAL)

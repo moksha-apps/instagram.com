@@ -53,6 +53,8 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
     override val tall = true
     private val item = draft.items[0]
     private val art = item.art
+    // A draft that is opened again was made before, so only its first page says what it began with.
+    init { if (draft.fresh == null) draft.fresh = draft.content() }
     private var drawing by mutableStateOf(false)
     private var typing by mutableStateOf(false)
     /** How often the words were opened here. */
@@ -67,8 +69,8 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
             sending -> Unit
             typing -> place()
             drawing -> drawing = false
-            draft.unchanged || art.empty && item.zoom == 1f && draft.saved == null -> return false
-            else -> app.ask("Discard this story?", if (draft.saved == null) "Your text and drawing will be lost." else "What you changed will be lost. The saved draft stays.", "Discard", no = "Keep editing") { discard() }
+            draft.unchanged -> return false
+            else -> app.ask("Discard this story?", if (draft.saved == null) "What you changed will be lost." else "What you changed will be lost. The saved draft stays.", "Discard", no = "Keep editing") { discard() }
         }
         return true
     }
