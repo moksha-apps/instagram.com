@@ -61,14 +61,14 @@ fun PinRow(app: App, live: Live, talk: Talk) =
 /** [leave] runs when the reader agreed. */
 @Composable
 fun DeleteRow(app: App, live: Live, talk: Talk, leave: () -> Unit) = SheetRow("Delete chat", Icons.Trash, colors.danger) {
-    if (!Effect.CHAT.on) return@SheetRow app.alter(live, talk, Alter.DELETE)
     val alone = talk.mates.singleOrNull()?.who?.id == live.account.self?.id
     val others = when {
         talk.group -> " The others still have it."
         alone -> ""
         else -> " ${talk.title} still has it."
     }
-    app.ask("Delete this chat?", "It’s removed from your inbox.$others", "Delete") {
+    app.ask("Delete this chat?", "It’s removed from your inbox.$others" + if (Effect.CHAT.on) "" else " You confirm it on Instagram.", "Delete") {
+        if (!Effect.CHAT.on) return@ask app.alter(live, talk, Alter.DELETE)
         leave()
         live.actions.alter(talk, Alter.DELETE)
     }
