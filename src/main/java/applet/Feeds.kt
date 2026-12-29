@@ -232,7 +232,8 @@ class Feeds(private val session: Session, private val account: Account, private 
     private suspend fun watch(info: Info) = reopen("info", info.key) { value ->
         // Each new proof brings the same record again, and what the reader changed since then is newer.
         val last = info.value
-        if (last?.toString() != value.toString()) {
+        // Some of these grow with everyone seen, so they are not compared between two frames.
+        if (withContext(Dispatchers.Default) { last?.toString() != value.toString() }) {
             value.optJSONObject("who")?.let { who -> meet(Read.author(who)) }
             if (info.key == "bonds") value.optJSONObject("people")?.let { found ->
                 val old = last?.optJSONObject("people")

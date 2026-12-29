@@ -202,6 +202,15 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         (slots.find { it.id.isEmpty() } ?: slots.first { it.id != current }).load(id, url, keep)
     }
 
+    /** Builds the first player while the phone has nothing else to do, not in the frame where the first film comes up. */
+    fun warm() {
+        if (slots.isEmpty() && !warming) {
+            warming = true
+            android.os.Looper.myQueue().addIdleHandler { if (warming && slots.isEmpty()) slots = listOf(Slot()); warming = false; false }
+        }
+    }
+    private var warming = false
+
     fun play(id: String, url: String, keep: Boolean = false) {
         if (id == current && slot(id)?.failed == false) return
         slot(current)?.player?.run { playWhenReady = false; volume = 0f }
@@ -253,6 +262,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
     }
 
     fun release() {
+        warming = false
         slots.forEach { it.clear(); it.player.release() }
         slots = emptyList()
         synchronized(this) { cache?.release(); cache = null }

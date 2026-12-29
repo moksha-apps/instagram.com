@@ -156,6 +156,7 @@ fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) 
     val front by rememberUpdatedState(LocalFront.current && app.fronted)
     val head = with(LocalDensity.current) { HeadHeight.roundToPx() }
     val reason = with(LocalDensity.current) { ContextHeight.roundToPx() }
+    LaunchedEffect(front) { if (front) app.playback.warm() }
     LaunchedEffect(scroll, live) {
         snapshotFlow<Any?> {
             if (!front) return@snapshotFlow Unit
@@ -184,7 +185,14 @@ fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) 
             app.playback.owner = scroll
             val shot = found as? Shot
             if (shot == null) return@collectLatest app.playback.stop()
-            if (shot.id != app.playback.current) { delay(150); app.playback.play(shot.id, shot.video, true) }
+            if (shot.id != app.playback.current) {
+                // Loading a decoder and handing it a surface can hold up a frame, so nothing starts while the list runs.
+                do {
+                    val at = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset
+                    delay(150)
+                } while (at != scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset)
+                app.playback.play(shot.id, shot.video, true)
+            }
         }
     }
 }
