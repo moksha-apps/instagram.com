@@ -280,7 +280,7 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = step }) ?: throw java.io.IOException("Not a picture")
     }
 
-    private companion object {
+    internal companion object {
         const val FLICKS = 6
         const val BYTES_MAX = 12L shl 20
         /** No picture is drawn taller than this many pixels. */

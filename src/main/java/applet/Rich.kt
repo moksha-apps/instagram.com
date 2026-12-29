@@ -84,6 +84,8 @@ class Speaker(playback: () -> Playback) {
     /** The reader wants to hear it, also while its sound is being arranged. */
     private var wanted by mutableStateOf(false)
     private var closed = false
+    /** Which file is loaded. The same one can come at another address. */
+    private var file = ""
     /** The button that stops it can be pressed where it is now. */
     internal var seen by mutableStateOf(false)
 
@@ -94,7 +96,7 @@ class Speaker(playback: () -> Playback) {
         if (closed || !playback.awake) return
         failed = false
         val now = player
-        val same = id == what && now != null && now.playerError == null
+        val same = id == what && file == Images.name(url) && now != null && now.playerError == null
         if (same && wanted) return pause()
         playback.leave()
         val next = now ?: playback.sounds().also { fresh ->
@@ -108,6 +110,7 @@ class Speaker(playback: () -> Playback) {
         if (!same) {
             if (id != what) seen = false
             id = what
+            file = Images.name(url)
             next.playWhenReady = false
             next.setMediaSource(playback.sound(Uri.parse(url)))
             next.prepare()

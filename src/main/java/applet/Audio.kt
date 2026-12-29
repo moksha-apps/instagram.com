@@ -42,6 +42,9 @@ class SoundScreen(private val seed: Sound) : Screen {
         val front = LocalFront.current && app.fronted
         LaunchedEffect(front) { if (!front && app.speaker.id == key) app.speaker.pause() }
         DisposableEffect(Unit) { onDispose { if (app.speaker.id == key) app.speaker.pause() } }
+        // Once the file is gone or another one has come, no button on this page belongs to what plays.
+        val file = about?.optString("u").orEmpty()
+        DisposableEffect(Images.name(file)) { onDispose { if (app.speaker.id == key) app.speaker.pause() } }
         // Scrolled away with its row, the button can't stop the sound any more.
         LaunchedEffect(scroll) { snapshotFlow { scroll.firstVisibleItemIndex > 0 }.collect { if (it && app.speaker.id == key) app.speaker.pause() } }
         val bar = with(LocalDensity.current) { top.roundToPx() }
