@@ -75,9 +75,12 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 }.toMap()
             }
         }
+        // The list may have changed since the tap. Another film never takes the place of the one that was asked for.
+        val lost = pager == null && start.isNotEmpty() && loaded.none { it.id == start }
         // Only a like that Instagram shows counts here. Following whoever posted a reel says nothing about a friend's like.
-        films = remember(loaded, friends, linked) { if (friends) loaded.filter { it.id in linked && it.followedLikers.isNotEmpty() && !app.hideCounts(it) } else loaded }
-        val pager = pager ?: PagerState(films.indexOfFirst { it.id == start }.coerceAtLeast(0)) { films.size }.also {
+        films = remember(loaded, friends, linked, lost) { if (lost) emptyList() else if (friends) loaded.filter { it.id in linked && it.followedLikers.isNotEmpty() && !app.hideCounts(it) } else loaded }
+        val none = remember { PagerState { 0 } }
+        val pager = pager ?: if (lost) none else PagerState(if (start.isEmpty()) 0 else films.indexOfFirst { it.id == start }) { films.size }.also {
             if (friends) social = it else regular = it
         }
         val front = LocalFront.current && app.fronted
@@ -108,7 +111,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         }
         LaunchedEffect(pager, viewer) { snapshotFlow { pager.currentPage != pager.settledPage }.collect { if (it) viewer.hush() } }
         // Lists that mix photos with videos may have to be read far for the next video.
-        Ahead(live, listing, from) { access?.shut != true && !friends && films.size - pager.currentPage < 4 }
+        Ahead(live, listing, from) { access?.shut != true && !lost && !friends && films.size - pager.currentPage < 4 }
         filler.Fill(live, pager) { films.getOrNull(pager.currentPage) }
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         CompositionLocalProvider(LocalOverscrollFactory provides null, LocalViewer provides viewer) {
@@ -116,6 +119,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 if (films.isEmpty()) {
                     val late = late(listing)
                     if (access?.shut == true) Night { Closed(access, Modifier.statusBarsPadding().padding(top = BarHeight)) }
+                    else if (lost && listing.known && listing.problem.isEmpty()) Night { Blank("This reel isn’t here any more", "The list changed since you opened it. Go back to see what is in it now.", Modifier.align(Alignment.Center)) }
                     else if (friends && listing.known && !listing.loading) Night {
                         Blank("No friends’ likes in these reels", "This shows the loaded reels that Instagram says someone you follow liked.", Modifier.align(Alignment.Center),
                             if (listing.more) "Load more" else "Show all reels") {

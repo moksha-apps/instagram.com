@@ -61,6 +61,8 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
         }
     }
     val open = { post: Post -> if ((films || post.kind == "reel") && post.film) app.open(ReelsScreen(listing.key, place, title, post.id, access = access)) else app.open(PostsScreen(title, listing.key, place, post.id, access)) }
+    // The list can change while one of its posts is held.
+    val there = { post: Post -> access.rows(listing).any { it.post?.id == post.id } }
     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
         if (find) item("find") {
@@ -69,7 +71,7 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
         if (filtered && lines.isEmpty()) item("empty-filter") {
             Label(if (term.isEmpty()) "No reels loaded yet." else "No matches in what has loaded.", Modifier.padding(16.dp), 15, colors.quiet)
         }
-        items(lines, { it.key }, { "line" }) { line -> Line(app, live, line, place, width, ratio, pins, badge, open) }
+        items(lines, { it.key }, { "line" }) { line -> Line(app, live, line, place, width, ratio, pins, badge, there, open) }
         if (filtered) loadMatches(live, listing, place) else foot(live, listing, place)
     }
 }
@@ -83,19 +85,19 @@ fun LazyListScope.loadMatches(live: Live, listing: Listing, place: Place) {
 private val Gap = 2.dp
 
 @Composable
-private fun Line(app: App, live: Live, line: Block, place: Place, width: Int, ratio: Float, pins: Boolean, badge: Glyph?, open: (Post) -> Unit) = Row(Modifier.fillMaxWidth().padding(bottom = Gap), Arrangement.spacedBy(Gap)) {
-    for (tile in line.tiles) tile.post?.let { Tile(app, live, it, place, width, Modifier.weight(1f).aspectRatio(ratio), pins, badge, open) }
+private fun Line(app: App, live: Live, line: Block, place: Place, width: Int, ratio: Float, pins: Boolean, badge: Glyph?, there: (Post) -> Boolean, open: (Post) -> Unit) = Row(Modifier.fillMaxWidth().padding(bottom = Gap), Arrangement.spacedBy(Gap)) {
+    for (tile in line.tiles) tile.post?.let { Tile(app, live, it, place, width, Modifier.weight(1f).aspectRatio(ratio), pins, badge, there, open) }
     repeat(3 - line.tiles.size) { Spacer(Modifier.weight(1f)) }
 }
 
 @Composable
-private fun Tile(app: App, live: Live, post: Post, place: Place, width: Int, modifier: Modifier, pins: Boolean, badge: Glyph?, open: (Post) -> Unit) {
+private fun Tile(app: App, live: Live, post: Post, place: Place, width: Int, modifier: Modifier, pins: Boolean, badge: Glyph?, there: (Post) -> Boolean, open: (Post) -> Unit) {
     val cover = post.cover ?: return
     val hidden = app.hideCounts(post)
     val alt = remember(cover.alt, hidden) { mediaDescription(cover.alt, hidden) }
     val label = remember(post, alt) { (if (post.moving) "Video" else if (post.shots.size > 1) "Album" else "Photo") + " by " + post.author.handle + if (alt.isNotEmpty()) ". " + alt else "" }
     val source = remember { MutableInteractionSource() }
-    val preview = { app.peek("shot:${cover.id}", post) { Peek(app, live, post, cover, place, label, open) } }
+    val preview = { app.peek("shot:${cover.id}", post, { there(post) }) { Peek(app, live, post, cover, place, label, open) } }
     Box(modifier.origin(app, "shot:${cover.id}").combinedClickable(source, LocalIndication.current, role = Role.Button, onLongClickLabel = "Preview post", onLongClick = preview) { open(post) }
         .clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { open(post); true }; onLongClick("Preview post") { preview(); true } }) {
         Picture(cover.url(width), width, Modifier.fillMaxSize())
@@ -142,16 +144,22 @@ class PostsScreen(private val title: String, private val list: String, private v
         val listing = live.feeds.follow(list)
         SideEffect { pass = { post -> access?.let { Grant(it, post.id) { listOf(listing) } } } }
         val rows by remember(listing) { derivedStateOf { access.rows(listing) } }
-        val scroll = scroll ?: postList(rows.indexOfFirst { it.key == start }.coerceAtLeast(0)).also { scroll = it }
+        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
+        // The list may have changed since the tap. Another post never takes the place of the one that was asked for.
+        val scroll = scroll ?: rows.indexOfFirst { it.post?.id == start }.takeIf { it >= 0 }?.let { postList(it) }?.also { scroll = it }
+        if (scroll == null) return Headed({ TopBar(app, title) }) { above ->
+            val room = Modifier.padding(above.space(bottom))
+            val gone = "This post isn’t here any more" to "The list changed since you opened it. Go back to see what is in it now."
+            if (access?.shut == true) Closed(access, room) else Stated(live, listing, from, room, gone, { Bones() }) { Blank(gone.first, gone.second, room) }
+        }
         // Fresh rows can replace the stored ones a few at a time. The tapped post stays in place until the reader scrolls.
         LaunchedEffect(listing) {
             if (moved) return@LaunchedEffect
-            val hold = launch { snapshotFlow { rows.indexOfFirst { it.key == start } }.drop(1).collect { if (it >= 0) scroll.requestScrollToItem(it) } }
+            val hold = launch { snapshotFlow { rows.indexOfFirst { it.post?.id == start } }.drop(1).collect { if (it >= 0) scroll.requestScrollToItem(it) } }
             snapshotFlow { scroll.isScrollInProgress }.first { it }
             moved = true
             hold.cancel()
         }
-        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         Headed({ TopBar(app, title) }) { above ->
             filler.Fill(live, scroll) { rows.getOrNull(scroll.firstVisibleItemIndex)?.post }
             if (access?.shut == true) Closed(access, Modifier.padding(above.space(bottom)))

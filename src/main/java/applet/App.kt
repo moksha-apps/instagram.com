@@ -402,8 +402,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun show(paired: Boolean = false, about: Post? = null, still: (() -> Boolean)? = null, content: @Composable ColumnScope.() -> Unit) { rest(); if (opens(content, paired, about, still) { show(paired, about, still, content) }) sheet = content }
     fun hide() { done(); sheet = null }
     fun menu(from: Spot, content: @Composable ColumnScope.() -> Unit) { rest(); Popover(from.bounds, content = content).let { if (opens(it)) menu = it } }
-    /** A closer look at the picture named [id] while it is held. See [Modifier.origin]. */
-    fun peek(id: String, about: Post? = null, content: @Composable ColumnScope.() -> Unit) { rest(); Popover(where(id) ?: androidx.compose.ui.geometry.Rect.Zero, true, content).let { if (opens(it, about = about)) menu = it } }
+    /** A closer look at the picture named [id] while it is held. It goes as soon as it is not so [still]. See [Modifier.origin]. */
+    fun peek(id: String, about: Post? = null, still: (() -> Boolean)? = null, content: @Composable ColumnScope.() -> Unit) { rest(); Popover(where(id) ?: androidx.compose.ui.geometry.Rect.Zero, true, content).let { if (opens(it, about = about, still = still)) menu = it } }
     fun shut() { menu = null }
     /** [danger] marks an answer that destroys something. [no] can say it in kinder words than Cancel, and [other] offers a middle way, which destroys something when [loss] is set. */
     fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = true, other: String = "", also: () -> Unit = {}, refuse: () -> Unit = {}, loss: Boolean = false, ready: () -> Boolean = { true },
