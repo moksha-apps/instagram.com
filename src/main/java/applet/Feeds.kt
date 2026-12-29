@@ -168,8 +168,20 @@ class Feeds(private val session: Session, private val account: Account, private 
         if (key.substringBefore(':') !in PROFILE) return true
         val handle = key.substringAfter(':')
         val who = infos["profile:${handle.lowercase()}"]?.value?.optJSONObject("who")?.let(Read::author) ?: return false
-        return who.handle.equals(handle, true) && sight(who, who.id == account.self?.id, bond(who)) == Sight.OPEN
+        return who.handle.equals(handle, true) && sight(handle) == Sight.OPEN
     }
+
+    /** Whether this reader may see what [handle] posts, from everything Instagram has said by now. */
+    internal fun sight(handle: String): Sight {
+        val who = named(handle)
+        val self = account.self
+        return sight(who, self != null && (who?.let { it.id == self.id } ?: self.handle.equals(handle, true)), tie(handle))
+    }
+
+    /** What is known between this reader and [handle], once anything said who that is. */
+    internal fun tie(handle: String) = (named(handle) ?: person(handle))?.let(::bond)
+
+    private fun named(handle: String) = info("profile:${handle.lowercase()}").value?.optJSONObject("who")?.let(Read::author)
 
     fun forget(key: String) {
         watches.remove(key)?.cancel()

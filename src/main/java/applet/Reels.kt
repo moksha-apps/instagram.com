@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 
 /** One video at a time, filling the screen. Without arguments it is the Reels tab. */
 @Stable
-class ReelsScreen(private val list: String = Site.reels.list, private val from: Place = Site.reels, private val title: String = "", private val start: String = "", private val first: Post? = null, private val sees: (Listing) -> List<Entry> = Listing::rows) : Screen {
+class ReelsScreen(private val list: String = Site.reels.list, private val from: Place = Site.reels, private val title: String = "", private val start: String = "", private val first: Post? = null, private val access: Access? = null) : Screen {
     override val key = "reels:$list:$start"
     private val filler = Filler(from)
     override val place get() = filler.place
@@ -54,7 +54,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
     @Composable
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(list)
-        val seen by remember(listing) { derivedStateOf { sees(listing) } }
+        val seen by remember(listing) { derivedStateOf { access.rows(listing) } }
         val loaded = remember(seen, first) {
             (listOfNotNull(first) + seen.mapNotNull { it.post?.takeIf { post -> post.film } }).distinctBy { it.id }
         }.let { all ->
@@ -103,14 +103,15 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         }
         LaunchedEffect(pager, viewer) { snapshotFlow { pager.currentPage != pager.settledPage }.collect { if (it) viewer.hush() } }
         // Lists that mix photos with videos may have to be read far for the next video.
-        Ahead(live, listing, from) { !friends && films.size - pager.currentPage < 4 }
+        Ahead(live, listing, from) { access?.shut != true && !friends && films.size - pager.currentPage < 4 }
         filler.Fill(live, pager) { films.getOrNull(pager.currentPage) }
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         CompositionLocalProvider(LocalOverscrollFactory provides null, LocalViewer provides viewer) {
             Box(Modifier.fillMaxSize().background(colors.night.page).padding(bottom = bottom)) {
                 if (films.isEmpty()) {
                     val late = late(listing)
-                    if (friends && listing.known && !listing.loading) Night {
+                    if (access?.shut == true) Night { Closed(access, Modifier.statusBarsPadding().padding(top = BarHeight)) }
+                    else if (friends && listing.known && !listing.loading) Night {
                         Blank("No friends’ likes in these reels", "This shows the loaded reels that Instagram says someone you follow liked.", Modifier.align(Alignment.Center),
                             if (listing.more) "Load more" else "Show all reels") {
                             if (listing.more) live.actions.more(listing, from) else friends = false
