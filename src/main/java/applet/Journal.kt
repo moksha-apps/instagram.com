@@ -91,21 +91,44 @@ class Journal(private val session: Session, private val profile: String?) {
         Notes(found, broken, stored.unavailable)
     }
 
-    private suspend fun read(collection: String, owner: String): Notes<JSONObject?> = try { Notes(session.get(collection, key(owner), Json)?.value, false, false) }
+    private suspend fun read(collection: String, owner: String): Notes<JSONObject?> = try { page(collection, owner).let { Notes(it.value, it.broken, it.key.isEmpty()) } }
         catch (_: ClientFailure) { Notes(null, false, true) }
-        catch (_: JSONException) { Notes(null, true, false) }
 
     private suspend fun change(collection: String, owner: String, edit: (JSONObject) -> Unit): Boolean = lock.withLock {
         try {
-            val stored = session.get(collection, key(owner), Json)
-            val value = stored?.value ?: JSONObject()
-            edit(value)
-            session.put(collection, key(owner), value, stored?.revision, Json)
+            val page = page(collection, owner)
+            // A look changes nothing on Instagram, so it may go on without its note.
+            if (page.key.isEmpty()) return@withLock collection == VIEWS
+            edit(page.value)
+            session.put(collection, page.key, page.value, page.revision, Json)
             true
         } catch (_: ClientFailure) { false }
-        // A record that can't be read is never written over. A look changes nothing on Instagram, so it may go on without its note.
-        catch (_: JSONException) { collection == VIEWS }
     }
+
+    /** What can be changed now, and where it goes. [broken] when an earlier document holds something that can't be read. */
+    private class Page(val key: String, val value: JSONObject, val revision: String?, val broken: Boolean)
+
+    /**
+     * A document with anything unreadable in it is never written again, so it keeps its exact bytes. Everything that can be read
+     * moves on to the next document, which then holds what counts. An empty key says that too many were damaged to go on.
+     */
+    private suspend fun page(collection: String, owner: String): Page {
+        val base = key(owner)
+        var sound = JSONObject()
+        for (number in 0 until PAGES) {
+            val at = if (number == 0) base else "$base-$number"
+            val stored = try { session.get(collection, at, Json) } catch (_: JSONException) { sound = JSONObject(); continue }
+            if (stored == null) return Page(at, sound, null, number > 0)
+            val kept = JSONObject()
+            for (id in stored.value.keys()) stored.value.opt(id).let { if (readable(collection, id, it)) kept.put(id, it) }
+            if (kept.length() == stored.value.length()) return Page(at, stored.value, stored.revision, number > 0)
+            sound = kept
+        }
+        return Page("", sound, null, true)
+    }
+
+    private fun readable(collection: String, id: String, value: Any?) =
+        if (collection == PLEDGES) (value as? String)?.removePrefix(HIDDEN)?.isNotBlank() == true else entry(id, value, false) != null
 
     private companion object {
         const val OPERATIONS = "operations"
@@ -113,5 +136,7 @@ class Journal(private val session: Session, private val profile: String?) {
         const val VIEWS = "views"
         const val PLEDGES = "publications"
         const val HIDDEN = "hidden:"
+        /** How many damaged documents are kept before the phone counts as unable to take notes. */
+        const val PAGES = 8
     }
 }
