@@ -100,7 +100,7 @@ class Accounts(private val context: Context) {
         !proven() -> "On this phone"
         holders[id] != null -> "Signed out"
         flag("unshown.$id") -> "Not signed in yet"
-        else -> "Sign-in not finished. Tap to resume."
+        else -> "Resume sign-in"
     }
 
     /** The account this place was added from, while nobody has signed in here yet. */

@@ -159,12 +159,12 @@ fun Modifier.line(top: Boolean = false, color: Color = colors.divider): Modifier
 @Composable
 fun Tap(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint: Color = colors.strong, size: Dp = 22.dp, enabled: Boolean = true, action: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    Box(modifier.size(44.dp, 48.dp).clip(Control).clickable(source, LocalIndication.current, enabled, role = Role.Button, onClick = action), Alignment.Center) { Icon(glyph, if (enabled) tint else tint.copy(tint.alpha * .4f), Modifier.give(source), size, label) }
+    Box(modifier.size(48.dp).clip(Control).clickable(source, LocalIndication.current, enabled, role = Role.Button, onClick = action), Alignment.Center) { Icon(glyph, if (enabled) tint else tint.copy(tint.alpha * .4f), Modifier.give(source), size, label) }
 }
 
 enum class Kind { WINE, LINE, GOLD, TEXT, DANGER, DARK }
 
-/** A button with words: 46 dp high, 36 inside a row, or 44 across a profile when [tall]. Its touch target is never smaller than 44. */
+/** A button with words: 46 dp high, 36 inside a row, or 44 across a profile when [tall]. Its touch target is never lower than 48. */
 @Composable
 fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, glyph: Glyph? = null, enabled: Boolean = true, small: Boolean = false, wide: Boolean = false, tall: Boolean = false, action: () -> Unit) {
     val ink = when (kind) {
@@ -176,7 +176,7 @@ fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, 
         Kind.DARK -> OnPlate
     }.let { if (enabled) it else colors.quiet }
     val source = remember { MutableInteractionSource() }
-    Box(modifier.heightIn(min = 44.dp).clickable(source, null, enabled, role = Role.Button, onClick = action), Alignment.Center) {
+    Box(modifier.heightIn(min = 48.dp).clickable(source, null, enabled, role = Role.Button, onClick = action), Alignment.Center) {
         Row(Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).give(source, .03f).heightIn(min = if (tall) 44.dp else if (small) 36.dp else 46.dp).clip(Control).then(when {
             !enabled && kind != Kind.TEXT -> Modifier.background(colors.fog)
             kind == Kind.WINE -> Modifier.background(colors.action)

@@ -29,7 +29,7 @@ internal fun AnswerBar(app: App, live: Live, reel: Reel, slide: Slide, place: Pl
     Column(Modifier.fillMaxWidth().background(colors.page).navigationBarsPadding()) {
         if (lead != null) Button(lead.label, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), kind = Kind.GOLD, glyph = lead.glyph, wide = true) { app.go(lead) }
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 12.dp, end = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-            if (slide.reply) Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(Control).border(1.dp, colors.rim, Control).clickable(role = Role.Button, onClick = write).padding(horizontal = 14.dp, vertical = 10.dp), Alignment.CenterStart) {
+            if (slide.reply) Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(Control).border(1.dp, colors.rim, Control).clickable(role = Role.Button, onClick = write).padding(horizontal = 14.dp, vertical = 10.dp), Alignment.CenterStart) {
                 Label("Reply to ${reel.handle}", size = 15, color = colors.text, lines = 1)
             } else Label("${reel.handle} doesn’t take replies", Modifier.weight(1f), 13.5f, colors.quiet)
             // A later slide of a highlight has no address, so its heart cannot be named.

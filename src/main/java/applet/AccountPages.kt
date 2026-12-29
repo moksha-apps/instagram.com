@@ -131,7 +131,7 @@ private fun AccountSheet(app: App, id: String) {
     if (active) {
         SheetRow("Notifications", Icons.Bell) { app.open(OwnScreen("Notifications") { host, owner -> AlertPage(host, owner) }) }
         SheetRow("Sign out here", Icons.Logout) { app.logOut() }
-    } else SheetRow(if (accounts.state(id).startsWith("Sign-in not")) "Resume sign-in" else "Switch to this account", Icons.Swap, note = "Its notifications and sign-out are there") { accounts.switch(app, id) }
+    } else SheetRow(if (accounts.state(id) == "Resume sign-in") "Resume sign-in" else "Switch to this account", Icons.Swap, note = "Its notifications and sign-out are there") { accounts.switch(app, id) }
     if (id != ORIGINAL) SheetRow("Remove from this phone", Icons.Trash, colors.danger) { accounts.remove(app, id) }
     else Note("This is the applet’s first account. It can be signed out, and stays on the list.")
 }

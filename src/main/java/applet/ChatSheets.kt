@@ -7,10 +7,12 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.*
@@ -79,7 +81,7 @@ private fun ChatScreen.Tray(app: App, live: Live, talk: Talk?) = Column(Modifier
             Box(Modifier.size(84.dp).clip(Control)) {
                 Image(remember(file) { file.item.thumb.asImageBitmap() }, "${if (file.item.film) "Video" else "Photo"} ${at + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 if (file.item.film) PlayTile(size = 28.dp)
-                Tap(Icons.Close, "Remove ${if (file.item.film) "video" else "photo"} ${at + 1}", Modifier.align(Alignment.TopEnd), Color.White, 18.dp) { remove(app, file) }
+                Tap(Icons.Close, "Remove ${if (file.item.film) "video" else "photo"} ${at + 1}", Modifier.align(Alignment.TopEnd).drawBehind { val side = 28.dp.toPx(); drawRect(Plate.copy(.72f), Offset((size.width - side) / 2, (size.height - side) / 2), Size(side, side)) }, OnPlate, 18.dp) { remove(app, file) }
             }
         } }
     }

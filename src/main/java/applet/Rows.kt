@@ -121,14 +121,14 @@ fun Heading(text: String, modifier: Modifier = Modifier, action: String = "", ru
 /** One tappable word without a plate. */
 @Composable
 fun Word(text: String, size: Float = 14f, modifier: Modifier = Modifier, color: Color = colors.action, enabled: Boolean = true, action: () -> Unit) =
-    Box(modifier.heightIn(min = 44.dp).clip(Control).clickable(enabled = enabled, role = Role.Button, onClick = action).padding(horizontal = 10.dp), Alignment.Center) { Label(text, size = size, color = if (enabled) color else colors.quiet, weight = FontWeight.Bold, lines = 1) }
+    Box(modifier.heightIn(min = 48.dp).clip(Control).clickable(enabled = enabled, role = Role.Button, onClick = action).padding(horizontal = 10.dp), Alignment.Center) { Label(text, size = size, color = if (enabled) color else colors.quiet, weight = FontWeight.Bold, lines = 1) }
 
 @Composable
 fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, glyph: Glyph? = null, drop: Boolean = false, cross: Boolean = false, action: () -> Unit) {
     val fill by animateColorAsState(if (on) colors.action else if (colors.dark) Color.Transparent else colors.card, Motion.quick(), label = "chip")
     val ink by animateColorAsState(if (on) colors.onAction else if (colors.dark) colors.text else colors.soft, Motion.quick(), label = "chip")
     val source = remember { MutableInteractionSource() }
-    Box(modifier.heightIn(min = 44.dp).clickable(source, null, role = Role.Button, onClick = action).semantics { selected = on }, Alignment.Center) {
+    Box(modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClick = action).semantics { selected = on }, Alignment.Center) {
         Row(Modifier.heightIn(min = 36.dp).clip(Control).drawBehind { drawRect(fill) }.border(1.dp, if (on) Color.Transparent else colors.edge, Control).indication(source, LocalIndication.current).padding(horizontal = 13.dp, vertical = 6.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
             if (glyph != null) Icon(glyph, ink, size = 16.dp)
             Label(text, size = 14f, color = ink, weight = if (on) FontWeight.Bold else FontWeight.Medium, lines = 1)
