@@ -169,6 +169,9 @@ class Feeds(private val session: Session, private val account: Account, private 
     /** Whether [key] has had its first answer. A list nobody follows counts as answered. */
     fun known(key: String): Boolean = if (key.startsWith("info ")) infos[key.drop(5)]?.let { it.value != null } ?: true else listings[key]?.known ?: true
 
+    /** Nothing was read of the list [key] yet, so its page shows shapes at most. */
+    fun blank(key: String) = key.isNotEmpty() && if (key.startsWith("info ")) infos[key.drop(5)]?.value == null else listings[key]?.known != true
+
     /** The list [key] has rows, and Instagram answered with them after [moment]. */
     fun since(key: String, moment: Long) = listings[key]?.run { rows.isNotEmpty() && since(moment) } == true
 

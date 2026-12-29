@@ -161,7 +161,7 @@ private fun Signed(app: App, live: Live) {
         if (known) key(app.cast) { MenuHost(app); SheetHost(app); AskHost(app) }
         } } }
         if (covered) Box(Modifier.fillMaxSize().background(colors.page)) {
-            if (!stuck) Themed(if (visits.top.dark) colors.night else colors) { Cover(app) }
+            if (!stuck) Themed(if (visits.top.dark) colors.night else colors) { Cover(app, live) }
             Spacer(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }.clearAndSetSemantics { if (!stuck) contentDescription = "Checking your account" })
             if (stuck) Stuck(app, live)
         }
@@ -173,12 +173,12 @@ private fun Signed(app: App, live: Live) {
  * Nothing here says who is signed in, what they were reading or whether something is new, and nothing here can be pressed.
  */
 @Composable
-private fun Cover(app: App) = Box(Modifier.fillMaxSize().background(colors.page).clearAndSetSemantics { }) {
+private fun Cover(app: App, live: Live) = Box(Modifier.fillMaxSize().background(colors.page).clearAndSetSemantics { }) {
     val visits = app.visits
     val page = visits.top
     val first = visits.stack.size == 1 && !page.bare
-    // Most checks are over before shapes would help.
-    var long by remember { mutableStateOf(false) }
+    // Most checks are over before shapes would help. A page that showed only shapes keeps them, or it would be empty in between.
+    var long by remember { mutableStateOf(page.place?.let { live.feeds.blank(it.list) } == true) }
     LaunchedEffect(Unit) { delay(400); long = true }
     Headed({
         when {
@@ -201,6 +201,7 @@ private fun Cover(app: App) = Box(Modifier.fillMaxSize().background(colors.page)
             }
         }
     }
+    if (long && page.dark) Ring(Modifier.padding(bottom = if (page.bare) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight).align(Alignment.Center), 32.dp)
     if (!page.bare) BottomBar(app, null, Modifier.align(Alignment.BottomCenter), still = true)
 }
 
