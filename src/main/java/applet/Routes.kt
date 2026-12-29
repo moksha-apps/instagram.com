@@ -36,14 +36,17 @@ fun App.location(id: String, name: String, part: Around = Around.TOP) { if (Site
 /** Instagram sends other people's stories only. One's own, and those of a highlight, which have no address each, go out as a link. */
 fun App.share(slide: String, reel: Reel, place: Place) {
     hide()
-    if (reel.highlight || reel.handle == live?.account?.self?.handle) send(place) else open(ShareScreen(Shared(slide, slide, place, true)))
+    if (reel.highlight || reel.place.list.substringAfter(':') == live?.account?.self?.id) send(place) else open(ShareScreen(Shared(slide, slide, place, true)))
 }
-/** Opens one story of the tray. The others follow in the tray's order, but the reader's own stands alone. */
+/** Opens one story of the tray. The others follow in the tray's order, but the reader's own stands alone. When the one that was tapped has gone from the tray, nobody else's opens in its place. */
 fun App.story(tray: Listing, row: Entry) {
     val self = live?.account?.self?.id
+    val who = row.person?.id ?: return
+    if (tray.rows.none { it.key == row.key && it.person?.id == who }) return
     val rows = if (row.key == self) listOf(row) else tray.rows.filter { it.key != self }
     val reels = rows.mapNotNull { one -> one.person?.let { Reel(it.handle, it.avatar, it.handle, Site.story(it.handle, it.id), one.data.optLong("seen"), false) } }
-    open(StoriesScreen(reels, reels.indexOfFirst { it.handle == row.person?.handle }.coerceAtLeast(0)))
+    val first = reels.indexOfFirst { it.place.list == "story:$who" }
+    if (first >= 0) open(StoriesScreen(reels, first))
 }
 fun App.stories(who: Author) = open(StoriesScreen(listOf(Reel(who.handle, who.avatar, who.handle, Site.story(who.handle, who.id), 0, false)), 0))
 fun App.highlight(shelf: Listing, row: Entry, handle: String) {

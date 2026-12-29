@@ -193,10 +193,11 @@ fun CreateSheet(app: App) {
     for (make in Make.entries) SheetRow(make.label, make.glyph) { app.make(make) }
     live.account.self?.let { self -> SheetRow("Highlight", Icons.Star, note = OPENS) { app.reveal(Site.profile(self.handle), "Instagram") } }
     SheetRow("Note", Icons.Chat) { app.hide(); app.note() }
-    // Counted only for the person who is proven to be signed in, the same way the page itself lists them.
-    val proof by live.account.proof.collectAsState()
-    val kept by produceState(0, live, proof) { value = if (proof == 0L) 0 else live.drafts.list()?.mapNotNull { live.drafts.glance(it) }?.size ?: 0 }
-    SheetRow("Drafts", Icons.Draft, value = if (kept == 0) "" else "$kept") { app.hide(); app.open(DraftsScreen(app)) }
+    // How many there are says something about the reader too, so it waits for both pages, as the drafts themselves do.
+    val owners = rememberOwners(app, live)
+    var kept by remember(live, owners.matched) { mutableStateOf<Int?>(0) }
+    LaunchedEffect(live, owners.matched) { if (owners.matched) kept = live.drafts.count() }
+    SheetRow("Drafts", Icons.Draft, value = kept?.takeIf { it > 0 }?.toString().orEmpty(), note = if (kept == null) "Couldn’t read how many there are" else "") { app.hide(); app.open(DraftsScreen(app)) }
 }
 
 /** Reads the chosen files, a few at a time. When one cannot be posted, it says why and offers to choose again. */
@@ -290,28 +291,25 @@ private suspend fun App.storyCopy(shot: Shot): File? {
     return file.takeIf { images.copy(url, it) }
 }
 
-/** Puts a picture of the reader's own story in the gallery. */
-internal fun App.keepStory(shot: Shot) {
-    val actions = live?.actions ?: return
-    hide()
-    actions.scope.launch {
-        val file = storyCopy(shot) ?: return@launch tell("Couldn’t load the picture. Nothing was saved.")
-        try { if (actions.same()) toGallery(listOf(file)) } finally { withContext(NonCancellable + Dispatchers.IO) { file.delete() } }
-    }
+private const val COPY_MS = 60_000L
+
+/** Puts a picture of the reader's own story in the gallery, while [chosen] still holds. */
+internal suspend fun App.keepStory(shot: Shot, chosen: suspend () -> Boolean) {
+    val file = withTimeoutOrNull(COPY_MS) { storyCopy(shot) } ?: return tell("Couldn’t load the picture. Nothing was saved.")
+    try { if (chosen()) toGallery(listOf(file)) else tell("Nothing was saved. The story changed meanwhile.") }
+    finally { withContext(NonCancellable + Dispatchers.IO) { file.delete() } }
 }
 
-/** Begins a post with a picture of the reader's own story. */
-internal fun App.repeatStory(shot: Shot) {
-    val actions = live?.actions ?: return
-    hide()
-    outbox.current?.let { last -> return tell("Decide about your last ${last.draft.name} first. It is at the top of Home.") }
-    actions.scope.launch {
-        val file = storyCopy(shot) ?: return@launch tell("Couldn’t load the picture. Try again.")
-        val item = readItem(context, Uri.fromFile(file), false)
-        if (item != null && actions.same()) return@launch edit(Draft(Make.POST, listOf(item)).also { it.shot = file })
-        picker.drop(file)
-        if (item == null) tell("That picture couldn’t be read")
-    }
+/** Begins a post with a picture of the reader's own story. The editor opens only while [chosen] still holds, and never over another page. */
+internal suspend fun App.repeatStory(shot: Shot, chosen: suspend () -> Boolean) {
+    val file = withTimeoutOrNull(COPY_MS) { storyCopy(shot) } ?: return tell("Couldn’t load the picture. Try again.")
+    var given = false
+    try {
+        val item = readItem(context, Uri.fromFile(file), false) ?: return tell("That picture couldn’t be read")
+        if (!chosen()) return
+        given = true
+        edit(Draft(Make.POST, listOf(item)).also { it.shot = file })
+    } finally { if (!given) picker.drop(file) }
 }
 
 /** An empty picture, so that a story of words alone goes the same way as one with a photo. */

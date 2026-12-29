@@ -63,10 +63,11 @@ internal suspend fun Context.removeDrafts(profile: String, owner: String) = with
 /** Whether [owner] has camera pictures in this account's place that were neither sent nor discarded. */
 internal suspend fun Context.hasShots(profile: String, owner: String): Boolean = withContext(Dispatchers.IO) { shotFolder(profile, owner).walk().any { it.isFile } }
 
-/** How many drafts [owner] has in this account's place. Null when they could not be counted. */
+/** How many drafts [owner] has in this account's place, counted by name alone. One whose save was cut off counts too. Null when they could not be counted. */
 internal suspend fun Context.countDrafts(profile: String, owner: String): Int? = withContext(Dispatchers.IO) {
     val folder = draftFolder(profile, owner)
-    if (!folder.exists()) 0 else folder.listFiles()?.count { it.isDirectory }
+    // While one is saved its new revision stands beside the old one.
+    draftLock.withLock { if (!folder.exists()) 0 else folder.listFiles()?.count { it.isDirectory && revision.matches(it.name.removePrefix(".")) } }
 }
 
 private fun Author.identity() = JSONObject().put("id", id).put("handle", handle)
@@ -141,6 +142,13 @@ internal class DraftStore(private val context: Context, private val profile: Str
 
     /** The draft on its way to Instagram. Nothing opens, replaces or deletes it from elsewhere. */
     var reserved by mutableStateOf<File?>(null)
+
+    /** Null when they could not be counted, or while it is not known whose to count. */
+    suspend fun count(): Int? {
+        val parent = root() ?: return null
+        val owner = account.verifiedScope ?: return null
+        return context.countDrafts(profile, owner).takeIf { parent == root() }
+    }
 
     /** The new revision, opened again from its own files. Only then does the one before it go. */
     suspend fun save(draft: Draft): Draft? {

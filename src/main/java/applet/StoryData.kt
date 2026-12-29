@@ -41,6 +41,17 @@ internal class Slide(json: JSONObject) {
 class Reel(val name: String, val face: String, val handle: String, val place: Place, val seen: Long, val highlight: Boolean) {
     /** Which slide is shown. Below zero until the slides are known. */
     var spot by mutableIntStateOf(-1)
+    /** The website was asked for this story, or it was shown. It is asked again only when the reader says so. */
+    internal var asked = false
+    /** How often the reader asked. Each time starts the wait for an answer again. */
+    internal var tries by mutableIntStateOf(0)
+}
+
+/** Whether this is [self]'s own, by the number Instagram gives for the owner. A name can belong to somebody else by now, so without the number it is not. */
+internal fun Reel.mine(rows: List<Entry>, self: String?): Boolean {
+    if (self.isNullOrEmpty()) return false
+    val owner = rows.find { it.kind == "reel" }?.data?.optJSONObject("who")?.optString("id")
+    return owner == self && (highlight || place.list.substringAfter(':') == self)
 }
 
 /** What the reader did with stories, shown everywhere at once and kept when a story is opened again. */

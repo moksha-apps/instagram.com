@@ -67,7 +67,8 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** Instagram draws some pages from what it already holds and asks nothing. What is then still missing is loaded once. */
     private fun check(place: Place) {
         checking?.cancel()
-        if (place.list.isEmpty() || retried == place) return
+        // A story is only gone to when the reader opens it, since being there counts.
+        if (place.list.isEmpty() || retried == place || place.path.startsWith("/stories/")) return
         checking = scope.launch {
             delay(10_000)
             if (wanted.value == place && !known(place.list) && !account.visiting && net.on) { retried = place; again(place) }
@@ -253,9 +254,11 @@ class WebPage(private val session: Session, private val account: Account, privat
             stale += path
             return false
         }
-        trail.clear()
-        trail.addLast(path)
         val before = document()
+        trail.clear()
+        // Somebody else may be signed in since. Where the website is then is not known, and it is not taken anywhere for them.
+        if (path != Site.home.path && !holds(claim)) { trail.addLast(""); return false }
+        trail.addLast(path)
         val asked = try { session.loadPath(PRIMARY, path) } catch (_: ClientFailure) { false }
         return asked && (before.isEmpty() || replaced(before))
     }
