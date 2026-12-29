@@ -12,6 +12,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 /** One film or recording in one player, from when it is loaded until it is replaced, stopped or tried again. Sound is given to this and never to a player. */
 class Run internal constructor(internal val player: ExoPlayer)
@@ -47,15 +48,19 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
     }
 
     /**
-     * Lets [run] be heard once everything else is silent. [granted] is called when it is. [ended] is called when the sound goes again,
-     * with true when the phone took it, for another app or because the headphones were pulled out.
+     * Lets [run] be heard once everything else is silent and [ready] says that the reader can stop it again. [granted] is called when
+     * it is. [ended] is called when the sound goes again, with true when the phone took it, for another app or because the headphones
+     * were pulled out.
      */
-    fun give(run: Run, granted: () -> Unit = {}, ended: (Boolean) -> Unit) {
+    fun give(run: Run, ready: () -> Boolean, granted: () -> Unit = {}, ended: (Boolean) -> Unit) {
         end()
         asked = run
         this.ended = ended
         asking = scope.launch {
-            if (!hushed() || !take(run)) {
+            val silent = hushed()
+            // Nothing is heard before its button stands still where it can be pressed.
+            if (silent) snapshotFlow(ready).first { it }
+            if (!silent || !take(run)) {
                 end()
                 return@launch refused(stuck)
             }

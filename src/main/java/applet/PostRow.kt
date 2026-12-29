@@ -172,11 +172,7 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
                     if (!away.value) post.shots.getOrNull(first + 1)?.let { next -> app.images.soon(next.url(app.wide(width)), width) }
                     snapshotFlow { pager.settledPage }.drop(1).collect { mark.slide = it; post.shots.getOrNull(it + 1)?.let { next -> app.images.soon(next.url(app.wide(width)), width) } }
                 }
-                LaunchedEffect(pager, viewer) {
-                    // The button of a film goes with its slide.
-                    snapshotFlow { pager.currentPage != pager.settledPage }.collect { if (it && post.shots.getOrNull(pager.settledPage)?.id == viewer.film) viewer.hush() }
-                }
-                HorizontalPager(pager, Modifier.fillMaxSize(), key = { post.shots[it].id }) { page -> Slide(app, post.shots[page], hidden, width, touch, whole, frame, names, "${page + 1} of ${post.shots.size}") { names = !names } }
+                HorizontalPager(pager, Modifier.fillMaxSize(), key = { post.shots[it].id }) { page -> Slide(app, post.shots[page], hidden, width, touch, whole, frame, names, "${page + 1} of ${post.shots.size}", { pager.isScrollInProgress }) { names = !names } }
                 Plated("${pager.currentPage + 1}/${post.shots.size}", Modifier.align(Alignment.BottomStart).padding(10.dp).clearAndSetSemantics { })
                 Dots(pager, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
             }
@@ -186,7 +182,7 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
 }
 
 @Composable
-private fun Slide(app: App, shot: Shot, hidden: Boolean, width: Int, touch: Modifier, fit: Boolean, frame: Float, names: Boolean, count: String = "", name: () -> Unit) {
+private fun Slide(app: App, shot: Shot, hidden: Boolean, width: Int, touch: Modifier, fit: Boolean, frame: Float, names: Boolean, count: String = "", moving: () -> Boolean = { false }, name: () -> Unit) {
     val viewer = LocalViewer.current
     val film = shot.video.isNotEmpty()
     val what = mediaDescription(shot.alt, hidden).ifEmpty { if (film) "Video" else "Photo" } + if (count.isEmpty()) "" else ", $count"
@@ -212,7 +208,7 @@ private fun Slide(app: App, shot: Shot, hidden: Boolean, width: Int, touch: Modi
         if (active) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot?.drawn == true) 1f else 0f }, !fit)
         when {
             slot?.failed == true && active -> Button(AGAIN, Modifier.align(Alignment.Center), Kind.DARK, small = true) { viewer.play(shot.id, shot.video, true) }
-            active -> if (!shot.silent && run != null) SoundPlate(viewer, run, Modifier.align(Alignment.BottomEnd))
+            active -> if (!shot.silent && run != null) SoundPlate(viewer, run, Modifier.align(Alignment.BottomEnd), moving)
             !app.autoplay -> PlayMark(Modifier.align(Alignment.Center).clickable(role = Role.Button, onClickLabel = "Play video") { if (app.fronted) viewer.play(shot.id, shot.video, true) })
             else -> PlayMark(Modifier.align(Alignment.Center))
         }

@@ -209,7 +209,6 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val viewer = rememberViewer(app.playback)
         SideEffect { this.viewer = viewer }
         LaunchedEffect(pager, viewer) { snapshotFlow { pager.settledPage }.collect { viewer.hush(); bubble = null; paused = false; typing = false; rested = null } }
-        LaunchedEffect(pager, viewer) { snapshotFlow { pager.currentPage != pager.settledPage }.collect { if (it) viewer.hush() } }
         val front = LocalFront.current && app.fronted
         LaunchedEffect(front, viewer) { if (!front) viewer.left() }
         // Whatever the reader does instead of watching ends the sound. A finger that only holds the film does not.
@@ -492,7 +491,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 }
                 Tap(Icons.Close, "Close") { app.back() }
             }
-            if (slide != null && slide.film && !slide.shot.silent) SoundTap(LocalViewer.current, slide.shot.id, Modifier.align(Alignment.End).padding(end = 2.dp)) { paused = false; typing = false; bubble = null }
+            if (slide != null && slide.film && !slide.shot.silent) SoundTap(LocalViewer.current, slide.shot.id, Modifier.align(Alignment.End).padding(end = 2.dp), { moving || pager.isScrollInProgress }) { paused = false; typing = false; bubble = null }
         }
         }
     }

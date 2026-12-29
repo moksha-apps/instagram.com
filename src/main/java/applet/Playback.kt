@@ -13,6 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -231,6 +234,13 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         val pending get() = !loud && run.let { it != null && it === voice.asked }
         /** Where the pictures of each post are drawn, from the top of its row. Only this page's rows, since another page can draw the same post higher. */
         internal val frames = mutableStateMapOf<String, IntRange>()
+        /** The button that turns the sound off again. Without one nothing is heard. */
+        internal var grip by mutableStateOf<Grip?>(null)
+        /** Whether the bars of the page leave the button of the film on screen free. */
+        internal var free: () -> Boolean = { true }
+        /** The reader can press the button of [run] now, and it stands still. */
+        internal fun held(run: Run) = has && run === this.run && awake && Hold.PANEL !in holds && grip?.let { it.run === run && it.ready } == true && free()
+        internal fun mute(run: Run) = voice.end(run)
 
         fun slot(id: String): Slot? = if (has) this@Playback.slot(id) else null
 
@@ -286,7 +296,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         fun press(run: Run) {
             if (!has || run !== this.run || !awake || Hold.PANEL in holds) return
             if (loud || pending) return voice.end()
-            voice.give(run) { taken ->
+            voice.give(run, { held(run) }) { taken ->
                 if (!taken) return@give
                 if (run === own) lost() else if (run === this.run) { this@Playback.stopped = true; drive() }
             }
@@ -416,11 +426,47 @@ fun rememberViewer(playback: Playback): Playback.Viewer {
 /** What plays the films below this. */
 val LocalViewer = staticCompositionLocalOf<Playback.Viewer> { error("No viewer") }
 
-/** Turns the sound of film [id] on and off. A touch that began on one film never turns on the next. */
+/** A sound button as it is on the screen now. */
+@Stable
+internal class Grip(val run: Run, private val moving: () -> Boolean) {
+    /** At least half of it can be seen, across and down. */
+    private var seen by mutableStateOf(false)
+    val ready get() = seen && !moving()
+
+    fun placed(at: LayoutCoordinates) {
+        val part = at.boundsInWindow()
+        seen = part.width >= at.size.width / 2f && part.height >= at.size.height / 2f
+    }
+}
+
+/**
+ * Put on the button of [run]. The sound ends when the button is gone, when less than half of it is left to press, and as soon as what it
+ * stands on is [moving]. Pressed while that moves, the sound waits until it stands still.
+ */
 @Composable
-fun SoundTap(viewer: Playback.Viewer, id: String, modifier: Modifier = Modifier, pressed: () -> Unit = {}) {
+private fun Modifier.grip(viewer: Playback.Viewer, run: Run, moving: () -> Boolean): Modifier {
+    val now by rememberUpdatedState(moving)
+    val grip = remember(viewer, run) { Grip(run) { now() } }
+    DisposableEffect(viewer, grip) {
+        viewer.grip = grip
+        onDispose { if (viewer.grip === grip) { viewer.grip = null; viewer.mute(run) } }
+    }
+    LaunchedEffect(viewer, grip) {
+        var ready = false
+        snapshotFlow { if (viewer.loud) viewer.held(run) to true else if (viewer.pending) viewer.held(run) to false else null }.collect { now ->
+            if (now != null && !now.first && (now.second || ready)) viewer.mute(run)
+            ready = now?.first == true
+        }
+    }
+    return onGloballyPositioned(grip::placed)
+}
+
+/** Turns the sound of film [id] on and off. A touch that began on one film never turns on the next. [moving] says that the button doesn't stand still. */
+@Composable
+fun SoundTap(viewer: Playback.Viewer, id: String, modifier: Modifier = Modifier, moving: () -> Boolean = { false }, pressed: () -> Unit = {}) {
     val run = viewer.run.takeIf { viewer.film == id }
     key(run) {
+        val modifier = if (run == null) modifier else modifier.grip(viewer, run, moving)
         val on = viewer.loud
         val name = soundName(on, viewer.pending)
         if (waits(viewer.pending)) Box(modifier.size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { if (run != null) viewer.press(run) }.semantics { contentDescription = name }, Alignment.Center) { Ring(Modifier.clearAndSetSemantics { }, 20.dp, colors.strong) }
@@ -440,12 +486,12 @@ private fun waits(pending: Boolean): Boolean {
 
 /** The same on the picture itself. */
 @Composable
-fun SoundPlate(viewer: Playback.Viewer, run: Run, modifier: Modifier, pressed: () -> Unit = {}) = key(run) {
+fun SoundPlate(viewer: Playback.Viewer, run: Run, modifier: Modifier, moving: () -> Boolean = { false }, pressed: () -> Unit = {}) = key(run) {
     val mine = viewer.run === run
     val on = mine && viewer.loud
     val pending = mine && viewer.pending
     val name = soundName(on, pending)
-    Box(modifier.size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { pressed(); viewer.press(run) }, Alignment.Center) {
+    Box(modifier.grip(viewer, run, moving).size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { pressed(); viewer.press(run) }, Alignment.Center) {
         if (waits(pending)) Box(Modifier.background(Plate, Control).padding(6.dp).clearAndSetSemantics { contentDescription = name }) { Ring(size = 16.dp, color = OnPlate) }
         else Icon(if (on) Icons.SoundOn else Icons.SoundOff, OnPlate, Modifier.background(Plate, Control).padding(6.dp), 16.dp, name)
     }

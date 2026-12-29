@@ -90,7 +90,6 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
                 val seen by remember { derivedStateOf { shown > 0f && abs(pull.value) < FAR } }
                 // Without the bars there is no button to turn the sound off.
                 LaunchedEffect(seen, viewer) { if (!seen) viewer.hush() }
-                LaunchedEffect(pager, viewer) { snapshotFlow { pager.currentPage != pager.settledPage }.collect { if (it) viewer.hush() } }
                 val shot = post.shots.getOrNull(pager.currentPage)
                 if (seen) {
                     val fade = Modifier.graphicsLayer { alpha = shown * (1f - abs(pull.value) / FAR).coerceIn(0f, 1f) }
@@ -98,7 +97,7 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
                         Tap(Icons.Close, "Close") { app.back() }
                         Label(if (post.shots.size > 1) "${pager.currentPage + 1} of ${post.shots.size}" else "", Modifier.weight(1f).padding(start = 8.dp), 13, weight = FontWeight.Bold, lines = 1, mono = true)
                         if (shot != null && shot.tags.isNotEmpty()) Tap(Icons.PersonTab, if (names) "Hide who is tagged" else "Show who is tagged") { if (shot.video.isEmpty()) names = !names else app.tagged(shot) }
-                        if (shot != null && shot.video.isNotEmpty() && !shot.silent) SoundTap(viewer, shot.id)
+                        if (shot != null && shot.video.isNotEmpty() && !shot.silent) SoundTap(viewer, shot.id, moving = { pager.isScrollInProgress || pull.value != 0f })
                         Tap(Icons.More, "More options") { app.options(post, app.visits.stack.getOrNull(app.visits.stack.lastIndex - 1)?.place?.takeIf { !it.desk } ?: Site.post(post.code)) }
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(fade).background(Brush.verticalGradient(listOf(Color.Transparent, back.copy(.85f)))).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 16.dp)) {

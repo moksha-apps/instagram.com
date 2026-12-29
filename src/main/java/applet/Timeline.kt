@@ -178,10 +178,9 @@ fun autoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?):
     val head = with(LocalDensity.current) { HeadHeight.roundToPx() }
     val reason = with(LocalDensity.current) { ContextHeight.roundToPx() }
     val plate = with(LocalDensity.current) { 48.dp.roundToPx() }
-    // The sound ends as soon as less than half of its button is left to press, also while the list still runs.
-    LaunchedEffect(scroll, viewer) {
-        snapshotFlow {
-            if (!viewer.loud && !viewer.pending) return@snapshotFlow true
+    // The bars lie over the list, so a button under one of them can't be pressed although the list still draws it.
+    DisposableEffect(scroll, viewer) {
+        viewer.free = {
             val layout = scroll.layoutInfo
             layout.visibleItemsInfo.any { item ->
                 val found = find(item.key)
@@ -190,7 +189,8 @@ fun autoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?):
                 val low = item.offset + frame.last
                 low - plate / 2 <= layout.viewportEndOffset - layout.afterContentPadding && low - plate / 2 >= layout.viewportStartOffset + layout.beforeContentPadding
             }
-        }.collect { reachable -> if (!reachable) viewer.hush() }
+        }
+        onDispose { viewer.free = { true } }
     }
     LaunchedEffect(front) { if (front) app.playback.warm() }
     LaunchedEffect(scroll, live, viewer) {

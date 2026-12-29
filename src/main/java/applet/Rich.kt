@@ -84,6 +84,8 @@ class Speaker(playback: () -> Playback) {
     /** The reader wants to hear it, also while its sound is being arranged. */
     private var wanted by mutableStateOf(false)
     private var closed = false
+    /** The button that stops it can be pressed where it is now. */
+    internal var seen by mutableStateOf(false)
 
     /** [what] plays, or will as soon as it can. A press stops either. */
     fun on(what: String) = id == what && wanted
@@ -104,6 +106,7 @@ class Speaker(playback: () -> Playback) {
             })
         }
         if (!same) {
+            if (id != what) seen = false
             id = what
             next.playWhenReady = false
             next.setMediaSource(playback.sound(Uri.parse(url)))
@@ -112,7 +115,7 @@ class Speaker(playback: () -> Playback) {
         val fresh = Run(next)
         run = fresh
         wanted = true
-        playback.voice.give(fresh, { next.playWhenReady = true }) { if (run === fresh) wanted = false; next.playWhenReady = false }
+        playback.voice.give(fresh, { !closed && run === fresh && playback.awake && seen }, { next.playWhenReady = true }) { if (run === fresh) wanted = false; next.playWhenReady = false }
     }
 
     /** How far [what] is, from 0 to 1. */
@@ -152,8 +155,10 @@ fun Modifier.heard(speaker: Speaker, what: String, under: Int = 0, moves: Boolea
     if (speaker.id != what) return this
     if (!moves) DisposableEffect(speaker, what) { onDispose { if (speaker.on(what)) speaker.pause() } }
     return onGloballyPositioned {
-        val seen = it.boundsInWindow()
-        if (speaker.on(what) && (seen.isEmpty || seen.bottom - maxOf(seen.top, under.toFloat()) < it.size.height / 2f)) speaker.pause()
+        val part = it.boundsInWindow()
+        val seen = part.width >= it.size.width / 2f && part.bottom - maxOf(part.top, under.toFloat()) >= it.size.height / 2f
+        speaker.seen = seen
+        if (!seen && speaker.on(what)) speaker.pause()
     }
 }
 
