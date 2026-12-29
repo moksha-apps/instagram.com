@@ -193,19 +193,21 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         decoding.pass(work, work.seen, work.small) { runCatching { decode(file, width).apply { prepareToDraw() }.asImageBitmap() }.onFailure { file.delete() }.getOrNull() }
     }
 
-    @Volatile private var diskMax = DISK_MAX
+    /** How much may be kept, or null while that is not known. Then no picture is deleted to make room. */
+    @Volatile private var diskMax: Long? = null
     private val added = java.util.concurrent.atomic.AtomicLong()
 
-    fun limit(mebibytes: Int) {
-        diskMax = mebibytes.toLong() shl 20
-        scope.launch(Dispatchers.IO) { tidy() }
+    fun limit(mebibytes: Int?) {
+        diskMax = mebibytes?.let { it.toLong() shl 20 }
+        if (mebibytes != null) scope.launch(Dispatchers.IO) { tidy() }
     }
 
     private fun tidy() {
+        val most = diskMax ?: return
         // A picture that is shown meanwhile gets a new time, and a sort fails when the times change under it. So each is read once.
         val files = shelf.folder.listFiles()?.filterNot { it.name.startsWith("part") }?.map { it to it.lastModified() }?.sortedByDescending { it.second } ?: return
         var held = 0L
-        for ((file) in files) { held += file.length(); if (held > diskMax) file.delete() }
+        for ((file) in files) { held += file.length(); if (held > most) file.delete() }
     }
 
     /** Writes the picture to [file] as it comes. One that turns out too large is given up on the way. */
@@ -238,7 +240,8 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
                         @Suppress("UNREACHABLE_CODE") false
                     } }
                     val committed = whole && era.current && room.renameTo(file)
-                    if (committed && added.addAndGet(file.length()) >= diskMax / 8 && added.getAndSet(0) > 0) {
+                    val most = diskMax
+                    if (committed && added.addAndGet(file.length()) >= (most ?: Long.MAX_VALUE) / 8 && added.getAndSet(0) > 0) {
                         era.scope.launch(Dispatchers.IO) { tidy() }
                     }
                     return committed
@@ -265,7 +268,6 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
 
     private companion object {
         const val FLICKS = 6
-        const val DISK_MAX = 64L shl 20
         const val BYTES_MAX = 12L shl 20
         /** No picture is drawn taller than this many pixels. */
         const val SIDE_MAX = 4_096

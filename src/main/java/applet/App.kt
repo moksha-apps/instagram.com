@@ -381,7 +381,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         library.bind(owner)
         mediaSettings.bind(owner)
         // Only a limit the reader set may delete pictures.
-        if (owner != null && store.sound) images.limit(mediaSettings.cacheMiB)
+        images.limit(mediaSettings.cacheMiB.takeIf { owner != null && store.sound })
     }
 
     /** Tries once more to read what this phone keeps for the open account. */

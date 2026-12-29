@@ -50,8 +50,9 @@ internal class MediaSettings(private val store: Store) {
         calm = store.read(false) { getBoolean("$key.calm", false) }
     }
 
-    fun choose(auto: Autoplay = autoplay, rate: Quality = quality, scale: Int = textScale, cache: Int = cacheMiB, wifi: Boolean = fullOnWifi, still: Boolean = calm) {
-        if (key.isEmpty() || !store.free()) return
+    /** Says whether the choice was kept. Nothing changes when it can't be. */
+    fun choose(auto: Autoplay = autoplay, rate: Quality = quality, scale: Int = textScale, cache: Int = cacheMiB, wifi: Boolean = fullOnWifi, still: Boolean = calm): Boolean {
+        if (key.isEmpty() || !store.free()) return false
         autoplay = auto
         quality = rate
         textScale = scale
@@ -66,5 +67,6 @@ internal class MediaSettings(private val store: Store) {
             putBoolean("$key.wifiPictures", wifi)
             putBoolean("$key.calm", still)
         }
+        return true
     }
 }

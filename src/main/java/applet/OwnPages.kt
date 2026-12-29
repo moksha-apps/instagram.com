@@ -130,7 +130,7 @@ internal fun StoragePage(app: App) {
     Section("Limits")
     Go("Keep pictures up to", "${settings.cacheMiB} MB") { app.show {
         SheetTitle("Keep pictures up to")
-        for (limit in listOf(16, 64, 128)) ChoiceRow("$limit MB", settings.cacheMiB == limit) { settings.choose(cache = limit); app.images.limit(limit); app.hide() }
+        for (limit in listOf(16, 64, 128)) ChoiceRow("$limit MB", settings.cacheMiB == limit) { if (settings.choose(cache = limit)) app.images.limit(limit); app.hide() }
         Note("The oldest pictures go first. Video has its own limit of 48 MB.")
     } }
     Toggle("Full-size pictures on Wi-Fi only", "On mobile data, posts and reels load smaller ones", settings.fullOnWifi) { settings.choose(wifi = it) }
