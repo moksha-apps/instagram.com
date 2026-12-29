@@ -129,8 +129,12 @@ class ProfileScreen(private val given: String = "") : Screen {
         SideEffect { live.feeds.hold(first.key, this); live.feeds.hold("info profile:$name", this) }
         var late by remember { mutableStateOf(false) }
         val front = LocalFront.current
-        LaunchedEffect(profile == null, front, late) { if (!front) late = false else if (profile == null && !late) { delay(20_000); late = true } }
-        val missing = profile == null && late && (first.rows.isEmpty() || !own && !first.since(opened))
+        // The header and each of the lists come by themselves. One list this visit brought is enough to keep the page, whichever is chosen.
+        val chosen = parts[pager.settledPage]
+        live.feeds.follow(place(chosen).list)
+        LaunchedEffect(profile == null, front, late, chosen) { if (!front) late = false else if (profile == null && !late) { delay(20_000); late = true } }
+        val missing = profile == null && late && parts.none { live.feeds.since(place(it).list, if (own) 0 else opened) }
+        val again = { late = false; scope.launch { live.web.again(place(chosen)) }; Unit }
         val sight = sight(profile?.who, own, bond)
         val shut = sight == Sight.SHUT
         val blocked = bond?.blocking == true
@@ -146,7 +150,7 @@ class ProfileScreen(private val given: String = "") : Screen {
         Layout({
             Box {
                 when {
-                    missing && (!app.net.on || first.rows.isNotEmpty()) -> Blank("This profile didn’t load", if (app.net.on) "Instagram hasn’t shown it again yet." else "Check the connection and try again.", action = AGAIN, site = { app.reveal(place(Part.POSTS), handle) }) { late = false; scope.launch { live.web.again(place(Part.POSTS)) } }
+                    missing && (!app.net.on || parts.any { live.feeds.since(place(it).list, 0) }) -> Blank("This profile didn’t load", if (app.net.on) "Instagram hasn’t shown it again yet." else "Check the connection and try again.", action = AGAIN, site = { app.reveal(place(chosen), handle) }, run = again)
                     missing -> Blank("This page isn’t available", "The link may be wrong, or the account was removed.", action = "Search", site = { app.reveal(place(Part.POSTS), handle) }) { app.seek() }
                     blocked -> Closed(Icons.Block, "You blocked this account", "They can’t see your posts or write to you.")
                     shut && bond?.requested == true -> Closed(Icons.Clock, "Waiting for $handle", "You’ll see their posts here once they accept.")

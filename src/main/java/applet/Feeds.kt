@@ -153,6 +153,9 @@ class Feeds(private val session: Session, private val account: Account, private 
     /** Whether [key] has had its first answer. A list nobody follows counts as answered. */
     fun known(key: String): Boolean = if (key.startsWith("info ")) infos[key.drop(5)]?.let { it.value != null } ?: true else listings[key]?.known ?: true
 
+    /** The list [key] has rows, and Instagram answered with them after [moment]. */
+    fun since(key: String, moment: Long) = listings[key]?.run { rows.isNotEmpty() && since(moment) } == true
+
     /** The list [key] has rows to show, and nothing says that they are out of date or that the reader may no longer see them. */
     fun holds(key: String): Boolean = listings[key]?.run { known && !stale && !asked && problem.isEmpty() && rows.isNotEmpty() } == true && vouched(key)
 
