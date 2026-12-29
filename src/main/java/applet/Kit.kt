@@ -224,7 +224,8 @@ fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, 
  * was refused. How long ago they wrote says nothing, since the next letter can come just as the pages are hidden.
  *
  * A field can also be out of reach because something opened over it or another page came. What it refuses then is noted with the field,
- * and the reader hears about it when they see that field again.
+ * and the reader hears about it when they see that field again. If the field closes for good, they hear about it at once, in words that
+ * don't say where it was.
  */
 @Stable
 class Keys {
@@ -250,6 +251,8 @@ class Keys {
     private var late by mutableStateOf<Set<TextFieldState>>(emptySet())
     /** Tells the reader that the field they look at now left something out. */
     internal var told: () -> Unit = {}
+    /** Tells the reader that a field which is gone had left something out. */
+    internal var gone: () -> Unit = {}
 
     internal suspend fun begin(text: TextFieldState, visit: Any, wait: Long, on: Boolean) {
         if (begun.put(text, visit) == visit || !on) return
@@ -273,6 +276,13 @@ class Keys {
     internal fun owes(text: TextFieldState) = text in late
     /** The reader can see [text]. */
     internal fun seen(text: TextFieldState) { if (owes(text)) { late = late - text; told() } }
+
+    /** [text] is not drawn any more and nothing here holds on to it. What it refused is told in general, as nobody will look at it again. */
+    internal fun closed(text: TextFieldState) {
+        if (wants(text)) drop()
+        if (at === text) { at = null; wrote = false }
+        if (owes(text)) { late = late - text; gone() }
+    }
 
     /** The pages are about to be hidden. [end] takes the cursor away while the field can still finish its last word. Whoever [left] by themselves had stopped typing. */
     internal fun cut(left: Boolean, end: () -> Unit) {
@@ -324,7 +334,7 @@ fun Modifier.typed(text: TextFieldState): Modifier {
     var placed by remember { mutableStateOf(false) }
     val due = placed && keys.wants(text) && window.isWindowFocused && !gone()
     LaunchedEffect(keys, text, due) { if (due && keys.take(text) && !here) focus.requestFocus() }
-    DisposableEffect(keys, text) { onDispose { if (keys.wants(text)) keys.drop() } }
+    DisposableEffect(keys, text) { onDispose { keys.closed(text) } }
     return onPlaced { placed = true }.focusRequester(focus).onFocusChanged {
         // A field that loses the cursor because something came over it says nothing about what the reader wants there.
         if (it.isFocused != here && (it.isFocused || !gone())) keys.drop()

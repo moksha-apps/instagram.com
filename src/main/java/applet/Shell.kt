@@ -113,7 +113,8 @@ private fun Signed(app: App, live: Live) {
     val owners = if (direct || app.outbox.current != null) rememberOwners(app, live) else remember { Owners() }
     // Only the top page can have something open over it, and only a private one needs both for that.
     val known = !visits.top.direct || visits.top.checks || owners.matched
-    key(live.account.self?.id) {
+    val owner = live.account.self?.id
+    key(owner) {
         WatchAlerts(app, live)
         val keys = androidx.compose.ui.platform.LocalFocusManager.current
         val typing = remember { Keys() }
@@ -139,6 +140,8 @@ private fun Signed(app: App, live: Live) {
         androidx.compose.runtime.SideEffect {
             typing.shut = { live.account.covered || shut }
             typing.told = { app.warn("Your last typing came too late and was left out. Look at your last words.") }
+            // Whoever is here now may not be the one who typed.
+            typing.gone = { if (app.live === live && live.account.self?.id == owner) app.warn("Some of your last typing came too late and was left out.") }
         }
         LaunchedEffect(waits, typing.cuts) { if (!waits && !live.account.covered && typing.mend()) app.warn("Typing stopped while your account was checked. Look at your last words.") }
         // Covered, none of it can be seen or reached, and a screen reader does not find it either.
