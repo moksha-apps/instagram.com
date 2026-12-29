@@ -102,6 +102,14 @@ fun Modifier.off(guard: Boolean = true, gone: () -> Boolean): Modifier {
 @Composable
 private fun Over(app: App, layer: Any) = DisposableEffect(app, layer) { app.over++; onDispose { app.over--; app.left(layer) } }
 
+/** [layer] as long as it may be drawn. Once it may not, it is taken away and stays away. */
+@Composable
+private fun <T : Any> App.lawful(layer: T?): T? {
+    if (layer == null || !barred(layer)) return layer
+    SideEffect { bar(layer) }
+    return null
+}
+
 /** The card at the bottom for menus and choices. It keeps its content while it slides away. */
 @Composable
 fun SheetHost(app: App) {
@@ -114,7 +122,7 @@ fun SheetHost(app: App) {
         if (current != null) { last = current; lift.open.animateTo(1f, Motion.rise()) }
         else if (last != null) try { lift.open.animateTo(0f, Motion.fall()) } finally { if (app.sheet == null) { app.settled(last); last = null } }
     }
-    val content = last?.takeIf { it !in app.lapsed } ?: return
+    val content = app.lawful(last) ?: return
     Over(app, content)
     Box(Modifier.fillMaxSize().off { app.sheet !== content }) {
         Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Scrim, alpha = lift.open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } })
@@ -153,7 +161,7 @@ fun AskHost(app: App) {
         if (current != null) { last = current; open.animateTo(1f, Motion.quick()) }
         else if (last != null) try { open.animateTo(0f, Motion.leave()) } finally { if (app.question == null) { app.settled(last); last = null } }
     }
-    val question = last?.takeIf { it !in app.lapsed } ?: return
+    val question = app.lawful(last) ?: return
     Over(app, question)
     // Only the question that is being asked takes an answer, and only one. The second half of a double tap never says yes.
     val answer = { run: () -> Unit -> if (app.question === question) { app.answered(); run() } }
@@ -193,7 +201,7 @@ fun MenuHost(app: App) {
         if (current != null) { last = current; open.snapTo(0f); open.animateTo(1f, if (current.peek) Motion.page() else Motion.quick()) }
         else if (last != null) try { open.animateTo(0f, if (last?.peek == true) Motion.back() else Motion.leave()) } finally { if (app.menu == null) { app.settled(last); last = null } }
     }
-    val menu = last?.takeIf { it !in app.lapsed } ?: return
+    val menu = app.lawful(last) ?: return
     Over(app, menu)
     val small = if (menu.peek) .5f else Motion.SMALL
     var origin by remember { mutableStateOf(TransformOrigin(0f, 0f)) }

@@ -34,7 +34,7 @@ import kotlin.math.abs
 
 /** The pictures of a post, or of a message when [direct] is set, over the whole screen. Two fingers or a double tap look closer, a drag up or down puts it away. */
 @Stable
-class MediaScreen(private val post: Post, start: Int, private val keep: Boolean = false, override val direct: Boolean = false) : Screen {
+class MediaScreen(private val post: Post, start: Int, private val keep: Boolean = false, override val direct: Boolean = false, override val grant: Grant? = null) : Screen {
     override val key = "media:${post.code}"
     override val bare = true
     override val clear = true

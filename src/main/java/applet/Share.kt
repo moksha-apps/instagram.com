@@ -47,7 +47,7 @@ class Shared(val id: String, val code: String, val page: Place, val story: Boole
  * and sent on Instagram's own page, where the same people are chosen again.
  */
 @Stable
-class ShareScreen(private val item: Shared) : Screen {
+class ShareScreen(private val item: Shared, override val grant: Grant? = null) : Screen {
     /** The link needs nobody's chats, so Instagram's page for a new message opens only once the reader goes to choose people. */
     private var people by mutableStateOf(false)
     override val direct get() = people

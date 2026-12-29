@@ -101,7 +101,7 @@ fun LazyListScope.people(app: App, live: Live, rows: List<Entry>, end: @Composab
 
 /** Any list of people: followers, who liked a post, or suggestions. */
 @Stable
-open class PeopleScreen(private val title: String, override val place: Place, private val empty: String, private val detail: String = "", private val total: String = "", private val search: Boolean = false) : Screen {
+open class PeopleScreen(private val title: String, override val place: Place, private val empty: String, private val detail: String = "", private val total: String = "", private val search: Boolean = false, override val grant: Grant? = null) : Screen {
     override val key = "people:${place.list}"
     private val words = TextFieldState()
     private val scroll = LazyListState()

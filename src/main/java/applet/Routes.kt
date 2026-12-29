@@ -13,18 +13,18 @@ fun App.person(handle: String) { if (Site.isName(handle)) open(ProfileScreen(han
 fun App.suggestions() = open(PeopleScreen("People to follow", Site.people, "No suggestions right now"))
 fun App.follows(handle: String, id: String, part: String) = open(FollowsScreen(handle, id, part, live?.account?.self?.id == id))
 fun App.requests() = open(RequestsScreen())
-fun App.likers(post: Post) = open(PeopleScreen("Likes", Site.likers(post.code, post.id), "No likes yet", total = if (hideCounts(post)) "" else live?.feeds?.mark(post)?.likes?.takeIf { it > 0 }?.let { if (it == 1L) "1 like" else "%,d likes".format(it) }.orEmpty(), search = true))
-fun App.hearts(post: Post, comment: Said) = open(PeopleScreen("Likes", Site.hearts(post.code, comment.id), "No likes yet"))
+fun App.likers(post: Post) = open(PeopleScreen("Likes", Site.likers(post.code, post.id), "No likes yet", total = if (hideCounts(post)) "" else live?.feeds?.mark(post)?.likes?.takeIf { it > 0 }?.let { if (it == 1L) "1 like" else "%,d likes".format(it) }.orEmpty(), search = true, grant = visits.top.grants(post)))
+fun App.hearts(post: Post, comment: Said) = open(PeopleScreen("Likes", Site.hearts(post.code, comment.id), "No likes yet", grant = visits.top.grants(post)))
 fun App.message(who: Author) = write(who)
 fun App.editProfile() = open(EditProfileScreen(this))
 fun App.settings() = open(SettingsScreen())
 
 // Posts
-fun App.post(post: Post) = open(PostScreen(post.code, post))
-fun App.options(post: Post, from: Place) { val live = live ?: return; show { PostSheet(this@options, live, live.feeds.now(post), from) } }
-fun App.media(post: Post, index: Int) = open(MediaScreen(post, index, keep = true))
-fun App.comments(post: Post, over: Boolean = false) = open(CommentsScreen(live?.feeds?.now(post) ?: post, over))
-fun App.share(post: Post) = open(ShareScreen(Shared(post)))
+fun App.post(post: Post) = open(PostScreen(post.code, post, visits.top.grants(post)))
+fun App.options(post: Post, from: Place) { val live = live ?: return; show(about = post) { PostSheet(this@options, live, live.feeds.now(post), from) } }
+fun App.media(post: Post, index: Int) = open(MediaScreen(post, index, keep = true, grant = visits.top.grants(post)))
+fun App.comments(post: Post, over: Boolean = false) = open(CommentsScreen(live?.feeds?.now(post) ?: post, over, visits.top.grants(post)))
+fun App.share(post: Post) = open(ShareScreen(Shared(post), visits.top.grants(post)))
 
 /** The reels made with a sound. A sound without a number has no page. */
 fun App.sound(sound: Sound) { if (Site.hasSound(sound.id)) open(SoundScreen(sound)) }

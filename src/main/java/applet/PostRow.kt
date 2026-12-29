@@ -112,7 +112,7 @@ private fun Head(app: App, live: Live, post: Post, from: Place) = Row(Modifier.f
         if (under.isNotEmpty() || made) Row(verticalAlignment = Alignment.CenterVertically) {
             if (under.isNotEmpty()) Label(under, Modifier.weight(1f, false).then(if (spot != null) Modifier.clickable(onClickLabel = "See posts from here", role = Role.Button) { app.location(spot, post.place) } else if (heard == null) Modifier else Modifier.clickable(onClickLabel = "See reels with this audio", role = Role.Button) { app.sound(heard) }),
                 12.5f, colors.quiet, lines = 1, height = 17f)
-            if (made) Label(if (under.isEmpty()) post.ai else " · ${post.ai}", Modifier.clickable(onClickLabel = "What this means", role = Role.Button) { app.show { MadeWith(app, post) } }, 12.5f, colors.quiet, lines = 1, height = 17f)
+            if (made) Label(if (under.isEmpty()) post.ai else " · ${post.ai}", Modifier.clickable(onClickLabel = "What this means", role = Role.Button) { app.show(about = post) { MadeWith(app, post) } }, 12.5f, colors.quiet, lines = 1, height = 17f)
         }
     }
     if (post.pinned && from.list.startsWith("posts:")) Icon(Icons.Pin, colors.quiet, Modifier.padding(horizontal = 6.dp), 16.dp, "Pinned")

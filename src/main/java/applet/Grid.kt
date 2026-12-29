@@ -95,7 +95,7 @@ private fun Tile(app: App, live: Live, post: Post, place: Place, width: Int, mod
     val alt = remember(cover.alt, hidden) { mediaDescription(cover.alt, hidden) }
     val label = remember(post, alt) { (if (post.moving) "Video" else if (post.shots.size > 1) "Album" else "Photo") + " by " + post.author.handle + if (alt.isNotEmpty()) ". " + alt else "" }
     val source = remember { MutableInteractionSource() }
-    val preview = { app.peek("shot:${cover.id}") { Peek(app, live, post, cover, place, label, open) } }
+    val preview = { app.peek("shot:${cover.id}", post) { Peek(app, live, post, cover, place, label, open) } }
     Box(modifier.origin(app, "shot:${cover.id}").combinedClickable(source, LocalIndication.current, role = Role.Button, onLongClickLabel = "Preview post", onLongClick = preview) { open(post) }
         .clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { open(post); true }; onLongClick("Preview post") { preview(); true } }) {
         Picture(cover.url(width), width, Modifier.fillMaxSize())
@@ -132,12 +132,15 @@ class PostsScreen(private val title: String, private val list: String, private v
     override val place get() = filler.place
     private var scroll: LazyListState? = null
     private var moved = false
+    private var pass: (Post) -> Grant? = { null }
+    override fun grants(post: Post) = pass(post)
 
     override suspend fun top(app: App) { scroll?.let { glide(it) } }
 
     @Composable
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(list)
+        SideEffect { pass = { post -> access?.let { Grant(it, post.id) { listOf(listing) } } } }
         val rows by remember(listing) { derivedStateOf { access.rows(listing) } }
         val scroll = scroll ?: postList(rows.indexOfFirst { it.key == start }.coerceAtLeast(0)).also { scroll = it }
         // Fresh rows can replace the stored ones a few at a time. The tapped post stays in place until the reader scrolls.

@@ -56,7 +56,7 @@ internal fun commentNotice(off: Boolean, limited: Boolean, disabled: Boolean, no
 
 /** The comments of a post: a page of their own, or a panel [over] a reel that stays in view. */
 @Stable
-class CommentsScreen(internal val post: Post, private val over: Boolean = false) : Screen {
+class CommentsScreen(internal val post: Post, private val over: Boolean = false, override val grant: Grant? = null) : Screen {
     override val key = "comments:${post.id}"
     override val place = Site.comments(post.code, post.id)
     override val bare = true

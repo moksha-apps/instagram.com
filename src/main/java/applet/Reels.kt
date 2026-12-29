@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 
 /** One video at a time, filling the screen. Without arguments it is the Reels tab. */
 @Stable
-class ReelsScreen(private val list: String = Site.reels.list, private val from: Place = Site.reels, private val title: String = "", private val start: String = "", private val first: Post? = null, private val access: Access? = null) : Screen {
+class ReelsScreen(private val list: String = Site.reels.list, private val from: Place = Site.reels, private val title: String = "", private val start: String = "", private val first: Post? = null, private val access: Access? = null, override val grant: Grant? = null) : Screen {
     override val key = "reels:$list:$start"
     private val filler = Filler(from)
     override val place get() = filler.place
@@ -48,12 +48,15 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
     private val pager get() = if (friends) social else regular
     private var speed by mutableFloatStateOf(1f)
     private var viewer: Playback.Viewer? = null
+    private var pass: (Post) -> Grant? = { null }
+    override fun grants(post: Post) = pass(post) ?: grant
 
     override suspend fun top(app: App) { pager?.let { if (it.currentPage > 3) it.scrollToPage(3); it.animateScrollToPage(0) } }
 
     @Composable
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(list)
+        SideEffect { pass = { post -> access?.let { Grant(it, post.id) { listOf(listing) } } } }
         val seen by remember(listing) { derivedStateOf { access.rows(listing) } }
         val loaded = remember(seen, first) {
             val listed = seen.mapNotNull { it.post?.takeIf { post -> post.film } }
@@ -122,7 +125,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                     else if (listing.problem.isNotEmpty() || late.value || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(from) } } }
                     else Night { Ring(Modifier.align(Alignment.Center), 32.dp) }
                 } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films[it].id },
-                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], from, width, speed, linked[films[page].id], { app.show { Options(app, live, films[page]) } }) { pager.settledPage == page } }
+                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], from, width, speed, linked[films[page].id], { app.show(about = films[page]) { Options(app, live, films[page]) } }) { pager.settledPage == page } }
                 if (friends && films.isNotEmpty() && pager.settledPage == films.lastIndex && listing.more) {
                     Button(if (listing.loading) "Loading…" else "Load more", Modifier.align(Alignment.TopCenter).offset { IntOffset(0, bar) }, enabled = !listing.loading, small = true) {
                         live.actions.more(listing, from)

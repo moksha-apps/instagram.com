@@ -12,7 +12,10 @@ import kotlinx.coroutines.launch
 
 /** One post, and under it the other posts of the same person. [seed] is the row it was opened from, so it is drawn at once. A post from a link is read first. */
 @Stable
-class PostScreen(private val code: String, private val seed: Post?) : Screen {
+class PostScreen(private val code: String, private val seed: Post?, override val grant: Grant? = null) : Screen {
+    /** The other posts are here because of the person's profile, whatever this one needed. */
+    private var pass: (Post) -> Grant? = { null }
+    override fun grants(post: Post) = if (post.code == code) grant else pass(post)
     override val key = "post:$code"
     private val here = Site.post(code, seed == null || seed.scant)
     /** Where the person's other posts are, once the reader has asked for them. The website stays with this post until then. */
@@ -44,7 +47,7 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
         if (post?.kind == "reel" && post.film) {
             LaunchedEffect(post.id, app.visits.top) {
                 if (app.visits.top === this@PostScreen) {
-                    app.visits.swap(ReelsScreen(title = "Reels", start = post.id, first = post))
+                    app.visits.swap(ReelsScreen(title = "Reels", start = post.id, first = post, grant = grant))
                     close(live)
                 }
             }
@@ -64,6 +67,7 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
             if (more != null) SideEffect { live.feeds.hold(more.list, this@PostScreen); live.feeds.hold(record(more), this@PostScreen) }
             val wrong = author != null && profile != null && !same(profile.who, author)
             val access = remember(more, asked, live) { more?.let { Access(live.feeds, it.list.substringAfter(':'), asked) } }
+            SideEffect { pass = { other -> if (access == null || listing == null) null else Grant(access, other.id) { listOf(listing) } } }
             val shut = access?.shut == true
             val blocked = access?.bond?.blocking == true
             // Only their own posts and those they made with others, and only as far as their profile shows them.

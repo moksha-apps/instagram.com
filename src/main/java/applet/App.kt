@@ -44,6 +44,10 @@ interface Screen {
     val inner: Boolean get() = false
     /** The page itself draws [Checking] until both pages are known to be the reader's. */
     val checks: Boolean get() = false
+    /** The leave this whole page needs, when it came from a post that not everybody may see. Without it nothing of the page is drawn. */
+    val grant: Grant? get() = null
+    /** The leave [post] needs on this page. Whatever is opened from the post takes it along. */
+    fun grants(post: Post): Grant? = grant
     /** What the page grows out of and goes back into, as named by [origin]. Null for a page that slides in. */
     val grows: String? get() = null
     /** The page is dark in every theme, so the clock above it is white. */
@@ -280,7 +284,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         menu != null -> { menu = null; true }
         question != null -> { answered(); true }
         sheet != null -> { hide(); true }
-        visits.top.back() -> true
+        visits.top.run { grant?.allowed != false && back() } -> true
         visits.pop() -> { bars.show(); visits.leaving?.let(::closed); true }
         visits.tab != Tab.HOME -> { choose(Tab.HOME); true }
         accounts.from != null && live?.account?.self == null -> { accounts.cancel(this); true }
@@ -309,7 +313,20 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     internal var lapsed by mutableStateOf<Set<Any>>(emptySet())
         private set
     /** Nothing of [layer] is drawn any more. */
-    internal fun left(layer: Any) { if (layer !== sheet && layer !== question && layer !== menu) pairs.remove(layer) }
+    internal fun left(layer: Any) { if (!holds(layer)) { pairs.remove(layer); terms.remove(layer) } }
+    private fun holds(layer: Any) = layer === sheet || layer === question || layer === menu
+    /** What has to stay true for each of them, such as the leave to see the post it is about. One that opens from another needs all that the other needs. */
+    private val terms: MutableMap<Any, List<() -> Boolean>> = java.util.IdentityHashMap()
+    /** The one place that says whether anything of a sheet, question or menu may be drawn, also while it is on its way out. */
+    internal fun barred(layer: Any) = layer in lapsed || terms[layer]?.any { !it() } == true
+    /** What was [barred] is gone for good, so it doesn't come back when the leave does. Words typed there are kept. */
+    internal fun bar(layer: Any) {
+        if (layer !in lapsed) lapsed = lapsed + layer
+        if (layer === sheet || layer === question) typing = null
+        if (layer === sheet) sheet = null
+        if (layer === question) question = null
+        if (layer === menu) menu = null
+    }
     /** No host holds [layer] any more, or it opens anew. */
     internal fun settled(layer: Any?) { if (layer != null && layer in lapsed) lapsed = lapsed.minus(layer) }
     /** Goes up when what was open had to go at once, so that nothing of it is drawn on its way out. */
@@ -320,14 +337,17 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     private var typing: String? = null
 
     /** Nothing opens over a page that may not be shown just now, and nothing [paired] while one of the reader's pages is unknown. What asked for it was started before that. */
-    private fun opens(layer: Any, paired: Boolean = false, again: () -> Unit = {}): Boolean {
+    private fun opens(layer: Any, paired: Boolean = false, about: Post? = null, still: (() -> Boolean)? = null, again: () -> Unit = {}): Boolean {
         if (hidden) return false
         val page = visits.top
         if ((paired || page.direct && !page.checks) && live?.desk?.proof?.value == 0L) {
             if (paired && !page.direct) warn("Still checking whose this is", AGAIN, run = again)
             return false
         }
-        if (over == 0) pairs.retainAll { it === sheet || it === question || it === menu }
+        if (over == 0) { pairs.retainAll(::holds); terms.keys.retainAll(::holds) }
+        val needs = (terms.values.flatten() + listOfNotNull(page.grant, about?.let(page::grants)).map { it.stands } + listOfNotNull(still)).distinct()
+        if (needs.any { !it() }) return false
+        if (needs.isEmpty()) terms.remove(layer) else terms[layer] = needs
         if (paired || page.direct) pairs.add(layer) else pairs.remove(layer)
         settled(layer)
         under = page
@@ -363,12 +383,12 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     init { visits.moved = { if (under != null && under !== visits.top) dismiss() } }
 
-    /** [paired] is for what belongs to the reader's drafts, wherever it opens. */
-    fun show(paired: Boolean = false, content: @Composable ColumnScope.() -> Unit) { rest(); if (opens(content, paired) { show(paired, content) }) sheet = content }
+    /** [paired] is for what belongs to the reader's drafts, wherever it opens. It goes when the leave to see the post it is [about] does, or as soon as it is not so [still]. */
+    fun show(paired: Boolean = false, about: Post? = null, still: (() -> Boolean)? = null, content: @Composable ColumnScope.() -> Unit) { rest(); if (opens(content, paired, about, still) { show(paired, about, still, content) }) sheet = content }
     fun hide() { done(); sheet = null }
     fun menu(from: Spot, content: @Composable ColumnScope.() -> Unit) { rest(); Popover(from.bounds, content = content).let { if (opens(it)) menu = it } }
     /** A closer look at the picture named [id] while it is held. See [Modifier.origin]. */
-    fun peek(id: String, content: @Composable ColumnScope.() -> Unit) { rest(); Popover(where(id) ?: androidx.compose.ui.geometry.Rect.Zero, true, content).let { if (opens(it)) menu = it } }
+    fun peek(id: String, about: Post? = null, content: @Composable ColumnScope.() -> Unit) { rest(); Popover(where(id) ?: androidx.compose.ui.geometry.Rect.Zero, true, content).let { if (opens(it, about = about)) menu = it } }
     fun shut() { menu = null }
     /** [danger] marks an answer that destroys something. [no] can say it in kinder words than Cancel, and [other] offers a middle way, which destroys something when [loss] is set. */
     fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = true, other: String = "", also: () -> Unit = {}, refuse: () -> Unit = {}, loss: Boolean = false, ready: () -> Boolean = { true },

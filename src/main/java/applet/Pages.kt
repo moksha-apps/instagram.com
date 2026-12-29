@@ -114,6 +114,7 @@ fun Pages(app: App, live: Live) {
                 CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === behind), LocalAway provides away) {
                     Reach({ visits.top !== page }) {
                         when {
+                            page.grant?.allowed == false -> ClosedPage(app, page)
                             !page.direct || page.checks -> page.Draw(app, live)
                             page.rests -> Resting(app, live, page, rests)
                             LocalOwners.current.matched -> page.Draw(app, live)

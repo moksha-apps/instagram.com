@@ -34,7 +34,7 @@ internal fun App.postLink(address: String, post: Post, from: Place) {
     if (Site.inside(address) != null) return link(address)
     val host = outsideHost(address) ?: return warn("This link can’t be opened")
     val owner = live?.account?.verifiedScope ?: return
-    if (fronted) open(SourcePostScreen(post, from, address, host, owner))
+    if (fronted) open(SourcePostScreen(post, from, address, host, owner, visits.top.grants(post)))
 }
 
 /** Recomposition, Back from comments and a new account proof must never reopen a link. */
@@ -66,7 +66,8 @@ internal class SourcePostScreen(
     override val place: Place,
     private val address: String,
     private val host: String,
-    private val owner: String
+    private val owner: String,
+    override val grant: Grant? = null
 ) : Screen {
     override val key = "source:${seed.id}"
     override val bare = true

@@ -84,6 +84,16 @@ class Access internal constructor(private val feeds: Feeds, internal val handle:
     internal fun of(listing: Listing) = if (shut) emptyList() else listing.shown(sight == Sight.OPEN, opened)
 }
 
+/**
+ * The leave to see one post, for whatever was opened from it: a page, a sheet, a menu or a closer look. It is decided anew whenever
+ * [access] is, and lasts while the reader may see all of the person's posts, or this [post] is among the ones they may see in [lists].
+ */
+@Stable
+class Grant internal constructor(internal val access: Access, private val post: String, private val lists: () -> List<Listing>) {
+    val allowed by derivedStateOf { access.sight == Sight.OPEN || !access.shut && lists().any { list -> access.of(list).any { it.post?.id == post } } }
+    internal val stands = { allowed }
+}
+
 /** The rows the reader may see now. Those of a list that belongs to nobody in particular are all theirs to see. */
 internal fun Access?.rows(listing: Listing) = if (this == null) listing.rows else of(listing)
 
@@ -98,6 +108,16 @@ internal fun closed(bond: Bond?, handle: String) = when {
 /** Takes the place of posts that were open when it turned out that the reader may not see them. */
 @Composable
 internal fun Closed(access: Access, modifier: Modifier = Modifier) = closed(access.bond, access.handle).let { (_, title, detail) -> Blank(title, detail, modifier) }
+
+/** Takes the place of a page whose post the reader may not see any more. The page keeps what was typed there. */
+@Composable
+internal fun ClosedPage(app: App, page: Screen) = Themed(if (page.dark) colors.night else colors) {
+    // A page that lets the one below through covers it here.
+    Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding()) {
+        TopBar(app, "", close = page.rises)
+        page.grant?.let { Closed(it.access) }
+    }
+}
 
 /** Rows that are kept back until Instagram answers for [place] get one more visit by themselves, since the website may have drawn them from memory. */
 @Composable
@@ -124,6 +144,8 @@ class ProfileScreen(private val given: String = "") : Screen {
     private val lists = Part.entries.associateWith { LazyListState() }
     private val fold = Fold()
     private val opened = System.currentTimeMillis()
+    private var pass: (Post) -> Grant? = { null }
+    override fun grants(post: Post) = pass(post)
     override val place get() = if (handle.isEmpty()) null else place(parts[pager.settledPage.coerceAtMost(parts.lastIndex)])
 
     private fun place(part: Part) = Site.profile(handle, part.path)
@@ -166,6 +188,7 @@ class ProfileScreen(private val given: String = "") : Screen {
         val missing = profile == null && late && parts.none { live.feeds.since(place(it).list, if (own) 0 else opened) }
         val again = { late = false; scope.launch { live.web.again(place(chosen)) }; Unit }
         val access = remember(live, handle) { Access(live.feeds, handle, opened) }
+        SideEffect { pass = { post -> Grant(access, post.id) { parts.map { live.feeds.follow(place(it).list) } } } }
         val sight = access.sight
         val shut = sight == Sight.SHUT
         val blocked = bond?.blocking == true
