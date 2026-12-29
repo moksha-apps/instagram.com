@@ -119,15 +119,17 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         if (current.value != 0L) return true
         // A person who was proven before is worth a longer wait than an error page over what they were reading.
         val verified = withTimeoutOrNull(if (self == null) 8_000 else 20_000) {
+            var round = 0
             while (!visiting && !stopped) {
                 val began = epoch
-                val proven = try { session.verifyAccount(PRIMARY) } catch (_: ClientFailure) { false }
-                val token = if (proven) try { session.accountScope(PRIMARY) } catch (_: ClientFailure) { null } else null
+                // This is the whole check, and it also names the account. Without proof it answers nothing.
+                val token = try { session.accountScope(PRIMARY) } catch (_: ClientFailure) { null }
                 val person = if (token != null) read() else null
                 if (person != null && token != null && began == epoch) {
                     return@withTimeoutOrNull person to token
                 }
-                delay(120)
+                // A page that only just moved mostly answers a moment later.
+                delay(if (round++ < 5) 40 else 120)
             }
             null
         }

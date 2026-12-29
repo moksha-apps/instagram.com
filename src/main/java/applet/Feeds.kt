@@ -150,6 +150,9 @@ class Feeds(private val session: Session, private val account: Account, private 
     /** Whether [key] has had its first answer. A list nobody follows counts as answered. */
     fun known(key: String): Boolean = if (key.startsWith("info ")) infos[key.drop(5)]?.let { it.value != null } ?: true else listings[key]?.known ?: true
 
+    /** The list [key] has rows to show, and nothing says that they are out of date. */
+    fun holds(key: String): Boolean = listings[key]?.run { known && !stale && !asked && problem.isEmpty() && rows.isNotEmpty() } == true
+
     fun forget(key: String) {
         watches.remove(key)?.cancel()
         listings.remove(key)

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.animation.core.animateFloatAsState
 import java.io.File
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /** The page is the top one, or lies under a panel. Films play only there. */
@@ -61,8 +62,11 @@ fun Shell(app: App, reconnect: () -> Unit) {
             else -> Signed(app, live)
         }
         if (!app.away && (live?.account?.phase != Phase.READY || live.account.covered)) {
-            // While the applet waits, these are in the menu of accounts.
-            if (!app.waiting) Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 6.dp, end = 4.dp)) {
+            // While the applet waits, these are in the menu of accounts. A short check of the same person leaves the bar as it was.
+            val checking = live?.account?.run { self != null && phase == Phase.READY } == true
+            var long by remember(checking) { mutableStateOf(!checking) }
+            LaunchedEffect(checking) { if (checking) { delay(3_000); long = true } }
+            if (!app.waiting && long) Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().background(if (checking) colors.page else Color.Transparent).padding(top = 6.dp, end = 4.dp)) {
                 if (live?.account?.self == null) {
                     if (app.accounts.unsure == null) Tap(Icons.People, "Accounts") { app.accountsMenu() }
                     Tap(Icons.Moon, "Appearance") { app.show { LookSheet(app) } }
@@ -143,16 +147,46 @@ private fun Signed(app: App, live: Live) {
         }
         if (known) { MenuHost(app); SheetHost(app); AskHost(app) }
         } } }
-        // The tabs keep their place while the account is proven again, so coming back to the applet does not flash.
-        if (covered) Box(Modifier.fillMaxSize().background(colors.page), Alignment.Center) {
-            if (!stuck) {
-                Ring()
-                if (!visits.top.bare) BottomBar(app, null, Modifier.align(Alignment.BottomCenter))
-            }
+        if (covered) Box(Modifier.fillMaxSize().background(colors.page)) {
+            if (!stuck) Themed(if (visits.top.dark) colors.night else colors) { Cover(app) }
             Spacer(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }.clearAndSetSemantics { if (!stuck) contentDescription = "Checking your account" })
             if (stuck) Stuck(app, live)
         }
     }
+}
+
+/**
+ * Over the pages while the account is proven again. The bars stand where they stood, so only what is private goes and comes back.
+ * Nothing here says who is signed in or what they were reading.
+ */
+@Composable
+private fun Cover(app: App) = Box(Modifier.fillMaxSize().background(colors.page).clearAndSetSemantics { }) {
+    val visits = app.visits
+    val page = visits.top
+    val first = visits.stack.size == 1 && !page.bare
+    // Most checks are over before shapes would help.
+    var long by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(400); long = true }
+    if (first && long && !page.dark) Box(Modifier.statusBarsPadding().padding(top = if (visits.tab == Tab.DISCOVER) BarHeight + 4.dp else BarHeight).clipToBounds()) {
+        Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true)) {
+            when (visits.tab) {
+                Tab.HOME -> { TrayBones(); Bones() }
+                Tab.DISCOVER -> Tiles(ratio = TILE)
+                Tab.INBOX -> Lines()
+                else -> Unit
+            }
+        }
+    }
+    if (!page.tall || first && visits.tab == Tab.ME) Column(Modifier.fillMaxWidth().graphicsLayer { if (first && visits.tab == Tab.HOME) translationY = -app.bars.level * BarHeight.toPx() }.background(colors.page).statusBarsPadding()) {
+        when {
+            !first -> TopBar(app, "", close = page.rises)
+            visits.tab == Tab.HOME -> Box(Modifier.graphicsLayer { alpha = (1f - app.bars.level * Bars.FADE).coerceAtLeast(0f) }) { HomeBar(app, checking = true) }
+            visits.tab == Tab.DISCOVER -> Box(Modifier.fillMaxWidth().heightIn(min = BarHeight + 4.dp).padding(horizontal = 16.dp), Alignment.CenterStart) { SearchLink("Search", Modifier.fillMaxWidth()) { } }
+            visits.tab == Tab.INBOX -> BigBar(visits.tab.label) { Tap(Icons.Edit, "New message") { } }
+            else -> BigBar("") { Tap(Icons.Plus, "New") { }; Tap(Icons.Menu, "Menu") { } }
+        }
+    }
+    if (!page.bare) BottomBar(app, null, Modifier.align(Alignment.BottomCenter))
 }
 
 /** The pages and the tabs. While something asks for an answer above them, and until it has left, a screen reader and the cursor stay with that. Its own shade takes the touches. */
@@ -269,15 +303,15 @@ private fun Opening(app: App) = Box(Modifier.fillMaxSize()) {
     BottomBar(app, null, Modifier.align(Alignment.BottomCenter), enabled = false)
 }
 
-/** The bar of Home before anybody is proven. What needs a person keeps its place and is disabled. For somebody [known] the account can't be changed under the cover, so Moksha's settings stand there. */
+/** The bar of Home before anybody is proven. What needs a person keeps its place and is disabled, but does not turn pale during a short check of the same person. For somebody [known] the account can't be changed under the cover, so Moksha's settings stand there. */
 @Composable
-private fun HomeBar(app: App, known: Boolean = false) = Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun HomeBar(app: App, known: Boolean = false, checking: Boolean = false) = Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
     Row(Modifier.weight(1f), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
         Label("Instagram", Modifier.weight(1f, false).semantics { heading() }, 24, colors.strong, FontWeight.Bold, 1, height = 28f, tracking = (-.02).em)
-        Icon(Icons.Down, colors.quiet.copy(alpha = OFF), size = 18.dp)
+        Icon(Icons.Down, if (checking) colors.quiet else colors.quiet.copy(alpha = OFF), size = 18.dp)
     }
-    Tap(Icons.Plus, "New", enabled = false) { }
-    Tap(Icons.Heart, "Notifications", enabled = false) { }
+    Tap(Icons.Plus, "New", enabled = checking) { }
+    Tap(Icons.Heart, "Notifications", enabled = checking) { }
     if (known) Tap(Icons.Settings, "Moksha Settings") { MokshaSettings.show(app.context) }
     else Tap(Icons.Person, "Accounts", size = 24.dp) { app.accountsMenu() }
 }

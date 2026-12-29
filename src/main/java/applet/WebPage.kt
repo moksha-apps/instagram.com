@@ -40,7 +40,7 @@ class Opening(val list: String) {
  * A screen says where it wants the page with [want] and does not wait. An action borrows the page with [at],
  * and the page then returns to where the screen wants it. One lock keeps moves and actions from crossing.
  */
-class WebPage(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val net: Net, private val desk: Desk, private val known: (String) -> Boolean) {
+class WebPage(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val net: Net, private val desk: Desk, private val known: (String) -> Boolean, private val holds: (String) -> Boolean) {
     private val lane = Mutex()
     private val wanted = MutableStateFlow(Site.home)
     val wants: StateFlow<Place> get() = wanted
@@ -83,13 +83,20 @@ class WebPage(private val session: Session, private val account: Account, privat
         scope.launch {
             // A chat waits until both pages are the reader's. The screen that shows it asks for that.
             combine(wanted, account.proof, desk.proof) { place, phone, second -> place to (phone != 0L && (second != 0L || !place.direct)) }.distinctUntilChanged().collect { (place, proven) ->
-                if (!proven) return@collect
+                if (!proven || rests(place)) return@collect
                 val claim = claim()
                 lane.withLock { if (wanted.value == place && !account.visiting) go(place, claim) }
                 check(place)
             }
         }
     }
+
+    /**
+     * The rows of [place] are here already, so the website may stay where it is until more of them are asked for. Every move ends the
+     * account proof and covers the page for a moment. The website never stays behind in a chat, a story or the reels, which go on by themselves.
+     */
+    private fun rests(place: Place) = !place.direct && holds(place.list) && place.path !in stale && !unsettled &&
+        trail.last().let { at -> at.startsWith("/") && QUICK.none(at::startsWith) }
 
     /** A story is never wanted. It is only borrowed with [story], so nothing that loads the wanted place again can open one. */
     fun want(place: Place) { if (place.story) return; if (place != wanted.value) retried = null; wanted.value = place }
@@ -220,7 +227,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     private fun resume() {
         val claim = claim()
         // The next story goes there straight from this one.
-        scope.launch { lane.withLock { if (!account.visiting && stories == 0) go(wanted.value, claim) } }
+        scope.launch { lane.withLock { if (!account.visiting && stories == 0 && !rests(wanted.value)) go(wanted.value, claim) } }
     }
 
     /** Like [at], but only while the screen wants the website at [place]. Reading on is not worth a move, or a wait. */
@@ -412,4 +419,6 @@ class WebPage(private val session: Session, private val account: Account, privat
         trail.addLast("")
         resume()
     }
+
+    private companion object { val QUICK = listOf("/direct/", "/stories/", "/reels/") }
 }

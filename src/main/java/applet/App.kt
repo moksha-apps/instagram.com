@@ -76,7 +76,7 @@ class Live(val app: App, val session: Session, scope: CoroutineScope, floor: and
     internal val drafts = DraftStore(app.context, app.accounts.current, account)
     val desk = Desk(session, account, scope, app.net, floor)
     val feeds = Feeds(session, account, desk.proof, scope)
-    val web = WebPage(session, account, scope, app.net, desk, feeds::known)
+    val web = WebPage(session, account, scope, app.net, desk, feeds::known, feeds::holds)
     val journal = Journal(session, app.accounts.handle)
     val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.tell(text, action, run = run) }, { app.reveal(Site.post(it.code), "Post") }) { effect, place -> app.finish(effect, place) }
 }
