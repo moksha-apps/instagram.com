@@ -51,6 +51,8 @@ abstract class Making(protected val app: App, val draft: Draft, private val firs
 
     override fun back(): Boolean {
         if (!first) return false
+        // What is kept on this phone is still the same, so there is nothing to ask and nothing to write.
+        if (!saving && draft.unchanged) return false
         if (!saving) app.ask("Keep this as a draft?", "Drafts stay on this phone only.", "Save draft", no = "", danger = false, other = "Discard", also = { discard() }, loss = true) { save() }
         return true
     }

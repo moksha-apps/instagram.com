@@ -188,6 +188,10 @@ class Draft(val make: Make, items: List<Item>) {
     /** It comes from what this phone kept, so it shows only once both pages are proven. */
     internal var held = false
     internal val private get() = held || saved != null
+    /** What its stored copy holds, as it was opened. Null while there is none. */
+    internal var kept: String? = null
+    /** Nothing was changed since it was opened, so its stored copy is still all of it. */
+    internal val unchanged get() = saved != null && kept == content()
     val items = mutableStateListOf<Item>().apply { addAll(items) }
     var current by mutableIntStateOf(0)
     var shape by mutableStateOf(Format.ORIGINAL)

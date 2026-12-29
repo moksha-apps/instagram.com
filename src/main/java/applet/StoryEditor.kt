@@ -67,7 +67,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
             sending -> Unit
             typing -> place()
             drawing -> drawing = false
-            art.empty && item.zoom == 1f && draft.saved == null -> return false
+            draft.unchanged || art.empty && item.zoom == 1f && draft.saved == null -> return false
             else -> app.ask("Discard this story?", if (draft.saved == null) "Your text and drawing will be lost." else "What you changed will be lost. The saved draft stays.", "Discard", no = "Keep editing") { discard() }
         }
         return true
@@ -202,7 +202,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
         SheetRow(if (draft.ai) "Remove AI label" else "Add AI label", Icons.Robot) { draft.ai = !draft.ai; app.hide(); app.tell(if (draft.ai) "Noted. You switch the AI label on there." else "AI label removed") }
         SheetRow("Rotate the picture", Icons.Turn) { item.turn(); item.move(draft.ratio, 0f, 0f, 1f, .4f) }
         SheetRow("Story settings", Icons.Settings, note = OPENS) { app.reveal(Place("/accounts/hide_story_and_live/"), "Story settings", "Choose who can’t see your stories, then close this page.") }
-        SheetRow("Save draft", Icons.Draft) { app.hide(); save() }
+        SheetRow("Save draft", Icons.Draft) { app.hide(); if (draft.unchanged) { leave(); app.tell("It is in your drafts", glyph = Icons.Check) } else save() }
         Label("Color behind the picture", Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), 15, colors.strong, FontWeight.Medium)
         Swatches(BACKS, draft.back) { draft.back = it }
     }

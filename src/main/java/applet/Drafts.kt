@@ -88,6 +88,9 @@ private fun Item.record() = JSONObject().apply {
     put("people", JSONArray(people.map { it.who.identity().put("x", it.x.toDouble()).put("y", it.y.toDouble()) }))
 }
 
+/** All that a reader can change in it. Which picture was looked at last, and whether it was handed over, is no change. */
+internal fun Draft.content(): String = record().apply { remove("current"); remove("submitting") }.toString() + items.map { it.uri } + items[0].poster?.uri
+
 private fun Draft.record() = JSONObject().apply {
     put("make", make.name)
     put("items", JSONArray(items.map { it.record() }))
@@ -298,6 +301,7 @@ internal class DraftStore(private val context: Context, private val profile: Str
                 at = data.optLong("at").takeIf { it > 0 }
                 place = data.optJSONObject("place")?.let { Venue(it.getString("id"), it.getString("name"), it.getString("note"), it.getString("words")) }
                 mates.addAll(data.getJSONArray("mates").items(Read::author))
+                kept = content()
             }
             if (folder.parentFile == root()) draft to data.getBoolean("submitting") else null
         } catch (gone: CancellationException) { throw gone }
