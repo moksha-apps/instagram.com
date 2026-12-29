@@ -161,13 +161,8 @@ class MainActivity : ComponentActivity() {
     private fun react(live: Live, signal: SessionSignal) {
         if (app.live !== live) return
         when (signal) {
-            is SessionSignal.Account -> if (signal.context == DESK && !signal.verified) {
-                live.desk.lost()
-                if (app.visits.stack.any { it.direct }) {
-                    app.speaker.pause()
-                    if (app.visits.top.direct) app.playback.leave()
-                }
-            } else if (signal.context == PRIMARY && !signal.verified) {
+            is SessionSignal.Account -> if (signal.context == DESK && !signal.verified) live.desk.lost()
+            else if (signal.context == PRIMARY && !signal.verified) {
                 app.speaker.pause()
                 app.playback.leave()
                 live.account.lost()

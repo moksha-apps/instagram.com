@@ -258,11 +258,13 @@ class Keys {
 
     /** The pages are about to be hidden. [end] takes the cursor away while the field can still finish its last word. */
     internal fun cut(end: () -> Unit) {
-        val field = at
         val typing = wrote != 0L && SystemClock.uptimeMillis() - wrote < TYPING_MS
+        // Messages can lose one of their two pages just before the other. The field that was cut first still gets its cursor back.
+        val earlier = cut?.takeIf { it.second == moves }?.first
+        val field = at
         end()
         drop()
-        if (field != null) { cut = field to moves; lost = typing }
+        if (field != null) { cut = field to moves; lost = typing } else if (earlier != null) cut = earlier to moves
     }
     /** The pages are back. Says whether words may be missing, and gives the cursor back unless the reader did something else meanwhile. */
     internal fun mend(): Boolean {

@@ -122,13 +122,19 @@ private fun Signed(app: App, live: Live) {
         val covered = live.account.covered || stuck
         DisposableEffect(typing) {
             live.account.hiding = { app.gestures.end(); typing.cut { keys.clearFocus() }; app.unproven() }
-            live.desk.ending = { app.unproven(direct = true) }
+            live.desk.ending = {
+                if (visits.stack.any { it.direct }) app.speaker.pause()
+                // Only messages need this page too. Whatever else is open goes on undisturbed.
+                if (visits.top.direct) { app.gestures.end(); typing.cut { keys.clearFocus() }; app.playback.leave() }
+                app.unproven(direct = true)
+            }
             onDispose { live.account.hiding = {}; live.desk.ending = {} }
         }
         // Whoever left, or had to ask again, puts the cursor back themselves.
         val left = !app.shown || app.away || stuck
         LaunchedEffect(left) { if (left) { keys.clearFocus(); typing.drop() } }
-        LaunchedEffect(covered || left) { if (!covered && !left && typing.mend()) app.tell("Typing stopped while your account was checked. Look at your last words.") }
+        val waits = covered || left || visits.top.direct && !owners.matched
+        LaunchedEffect(waits) { if (!waits && typing.mend()) app.tell("Typing stopped while your account was checked. Look at your last words.") }
         // Covered, none of it can be seen or reached, and a screen reader does not find it either.
         CompositionLocalProvider(LocalOwners provides owners, LocalKeys provides typing, LocalGestures provides app.gestures) { Reach({ live.account.covered || live.account.phase == Phase.STUCK || !app.shown || app.away }) { Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)
             .focusProperties { onEnter = { if (app.hidden) cancelFocusChange() } }.focusGroup()) {
