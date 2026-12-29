@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -121,8 +120,7 @@ class ChatSearchScreen : Screen {
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(place.list)
         val chats = live.feeds.live("inbox")
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { if (query.text.isEmpty()) { delay(250); runCatching { focus.requestFocus() } } }
+        Begin(query, 250, on = query.text.isEmpty())
         val term = query.text.trim().toString()
         val rules = app.library.words
         val all = remember(chats.rows) { chats.rows.map(::Talk) }
@@ -136,7 +134,7 @@ class ChatSearchScreen : Screen {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(start = 4.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Back, "Back") { app.back() }
-                SearchField(query, "Search loaded chats", Modifier.weight(1f).padding(vertical = 6.dp), focus)
+                SearchField(query, "Search loaded chats", Modifier.weight(1f).padding(vertical = 6.dp))
             }
             LazyColumn(Modifier.weight(1f).imePadding(), scroll, PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                 if (term.isEmpty()) item("scope") { Note("This looks through the chats loaded on this phone: names, and the latest message of each. It doesn’t search older messages.") }
@@ -246,8 +244,7 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
     @Composable
     override fun Draw(app: App, live: Live) {
         val first = live.feeds.follow("recipients")
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { if (to == null) { delay(250); runCatching { focus.requestFocus() } } }
+        Begin(words, 250, on = to == null)
         LaunchedEffect(live, tries) {
             snapshotFlow { words.text.trim().toString().take(100) }.collectLatest { text ->
                 failed = false
@@ -285,7 +282,7 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
                 return@Column
             }
             TopBar(app, "New message", close = true) { Button("Chat", Modifier.padding(end = 10.dp), enabled = chosen != null, small = true) { chosen?.let { open(app, live, it, true) } } }
-            SearchField(words, "Search people", Modifier.padding(horizontal = 16.dp, vertical = 10.dp), focus)
+            SearchField(words, "Search people", Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             LazyColumn(Modifier.weight(1f).imePadding(), scroll, PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                 if (asked.isEmpty()) {
                     item("group") { Go("Create a group chat", note = OPENS, glyph = Icons.People) { app.reveal(place, "New group", "Choose everyone who should be in the group, then Chat.") } }

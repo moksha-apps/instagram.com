@@ -7,7 +7,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -72,9 +71,8 @@ class NicknamesScreen(private val chat: String) : Screen {
         fun save(now: String) = leave(app, live, now, "Open the details at the top of this chat, then Nicknames and ${who.handle}. " + if (now.isEmpty()) "Clear the name there." else "Your nickname is copied.")
         app.ask("Nickname for ${who.handle}", "Only people in this chat see it. What you type is copied, and the chat opens on Instagram to set it.", "Continue", danger = false, other = if (old.isEmpty()) "" else "Clear", also = { save("") },
             ready = { words.text.trim().let { it.isNotEmpty() && it.length <= LONGEST && it.toString() != old } }, body = {
-                val focus = remember { FocusRequester() }
-                LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
-                Field(words, "Nickname", hint = who.name.ifEmpty { who.handle }, most = LONGEST, focus = focus)
+                Begin(words, 150)
+                Field(words, "Nickname", hint = who.name.ifEmpty { who.handle }, most = LONGEST)
             }) { save(words.text.trim().toString()) }
     }
 }

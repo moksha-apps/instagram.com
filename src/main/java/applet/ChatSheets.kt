@@ -11,14 +11,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 
 /** What can be done with one message. */
 @Composable
@@ -116,9 +114,9 @@ private fun ChatScreen.Tray(app: App, live: Live, talk: Talk?) = Column(Modifier
 
 /** The message box, with what is being answered or edited above it. */
 @Composable
-internal fun ChatScreen.Composer(app: App, live: Live, talk: Talk?, focus: FocusRequester, begun: Boolean) {
+internal fun ChatScreen.Composer(app: App, live: Live, talk: Talk?, begun: Boolean) {
     val size by remember { derivedStateOf { draft.text.trim().length } }
-    LaunchedEffect(editing) { if (editing != null) { delay(220); runCatching { focus.requestFocus() } } }
+    Begin(draft, 220, editing, editing != null)
     Column(Modifier.fillMaxWidth().background(colors.card).line(true).navigationBarsPadding().imePadding()) {
         if (talk != null && talk.refused != 0) Label(if (talk.refused == 1545121 || talk.refused == 1545037) "They have to accept your earlier message before you can send more." else "Instagram didn’t take your last message.", Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), 13.5f, colors.quiet)
         val strip = editing?.let { "Editing message" to "" } ?: to?.let { (if (it.mine) "Replying to yourself" else "Replying to " + (talk?.mates?.find { mate -> mate.fbid == it.by }?.name ?: "them")) to it.brief }
@@ -140,7 +138,7 @@ internal fun ChatScreen.Composer(app: App, live: Live, talk: Talk?, focus: Focus
         if (editing == null) Copying(Effect.MESSAGE, size > 0, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         Row(Modifier.padding(start = if (rich) 4.dp else 14.dp, end = 4.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
             if (rich) Tap(Icons.Plus, "Send something else", tint = colors.action) { app.show { Extras(app, live) } }
-            WriteField(draft, "Message", Modifier.weight(1f), focus, 5)
+            WriteField(draft, "Message", Modifier.weight(1f), 5)
             val ready = size in 1..MESSAGE_MOST
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (size > MESSAGE_MOST - 100) Label((MESSAGE_MOST - size).toString(), size = 12, color = if (size > MESSAGE_MOST) colors.danger else colors.quiet, mono = true)

@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
@@ -230,10 +229,10 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false)
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(place.list)
         live.feeds.info("said")
-        val focus = remember { FocusRequester() }
+        val typing = LocalKeys.current
         val keys = LocalFocusManager.current
         val reason = notice(live)
-        val reply = { comment: Said -> if (notice(live) == null) { answer(comment); focus.requestFocus() }; Unit }
+        val reply = { comment: Said -> if (notice(live) == null) { answer(comment); typing.at = field }; Unit }
         val ordered by remember(listing.rows, order) {
             val comments = listing.rows.map { said(it, "") }
             val bonds = if (order == CommentOrder.FOLLOWING)
@@ -249,7 +248,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false)
             }
         }
         val foot: @Composable () -> Unit = {
-            if (reason == null) CommentBar(app, live, focus) { keys.clearFocus(); send(live) }
+            if (reason == null) CommentBar(app, live) { keys.clearFocus(); send(live) }
             else Label(reason, Modifier.fillMaxWidth().line(top = true).padding(horizontal = 24.dp, vertical = 22.dp), 14, colors.quiet, align = TextAlign.Center)
         }
         val sort: @Composable () -> Unit = {

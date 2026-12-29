@@ -6,10 +6,8 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -33,15 +31,14 @@ class NoteScreen : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        val focus = remember { FocusRequester() }
         val size by remember { derivedStateOf { words.text.trim().length } }
         val old = live.feeds.live("notes").rows.firstOrNull { it.data.optBoolean("mine") }?.key.orEmpty()
-        LaunchedEffect(Unit) { delay(250); runCatching { focus.requestFocus() } }
+        Begin(words, 250)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             TopBar(app, "New note", close = true) { Button("Continue", Modifier.padding(end = 10.dp), enabled = size in 1..LONGEST, small = true) { share(app, live) } }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 24.dp)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    WriteField(words, "Share a thought", Modifier.widthIn(max = 300.dp).fillMaxWidth(), focus, 4)
+                    WriteField(words, "Share a thought", Modifier.widthIn(max = 300.dp).fillMaxWidth(), 4)
                     Label("$size/$LONGEST", Modifier.padding(top = 8.dp), 13, if (size > LONGEST) colors.danger else colors.quiet)
                     Avatar(live.account.self?.avatar.orEmpty(), 80.dp, Modifier.padding(vertical = 14.dp))
                 }

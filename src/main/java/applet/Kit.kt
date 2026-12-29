@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // Words, buttons and fields. Colours come from Theme.kt and movement from Motion.kt.
@@ -192,15 +193,54 @@ fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, 
     }
 }
 
+/**
+ * Which field the reader types in, known by its words. [covered] says whether the applet is hidden while it proves the account.
+ *
+ * Every move of the website hides the applet for a moment, and a field can lose the cursor or leave the page then.
+ * The field named here takes the cursor when it is drawn, and again after such a moment.
+ */
+@Stable
+class Keys(val covered: () -> Boolean = { false }) {
+    var at by mutableStateOf<TextFieldState?>(null)
+}
+
+val LocalKeys = staticCompositionLocalOf { Keys() }
+
+/** Puts the cursor in [text] by itself after [wait], which lets a page arrive before the keyboard does. It happens again for another [reason]. */
+@Composable
+fun Begin(text: TextFieldState, wait: Long = 0, reason: Any? = Unit, on: Boolean = true) {
+    val keys = LocalKeys.current
+    LaunchedEffect(text, reason) { if (on) { delay(wait); keys.at = text } }
+}
+
+/** Takes the cursor while [Keys.at] names [text], and says so when the reader puts it here or takes it away. */
+@Composable
+fun Modifier.typed(text: TextFieldState): Modifier {
+    val keys = LocalKeys.current
+    val focus = remember { FocusRequester() }
+    var here by remember { mutableStateOf(false) }
+    val covered = keys.covered()
+    LaunchedEffect(keys, text, keys.at === text && !covered) {
+        // The field may not be placed yet, or the window may still be on its way back from the website.
+        if (keys.at === text && !covered) for (frame in 1..60) { if (here || focus.requestFocus()) break; withFrameNanos { } }
+    }
+    DisposableEffect(keys, text) { onDispose { if (keys.at === text && !keys.covered()) keys.at = null } }
+    return focusRequester(focus).onFocusChanged {
+        if (it.isFocused) keys.at = text else if (here && keys.at === text && !keys.covered()) keys.at = null
+        here = it.isFocused
+    }
+}
+
 /** A line, or a few, to type in. The words live in [text], so they stay when the page is left and seen again. */
 @Composable
-fun Typing(text: TextFieldState, hint: String, modifier: Modifier = Modifier, lines: Int = 1, action: ImeAction = ImeAction.Default, focus: FocusRequester? = null, enabled: Boolean = true, size: Int = 15, top: Boolean = false, ink: Color = colors.text, faint: Color = colors.quiet, send: () -> Unit = {}) {
+fun Typing(text: TextFieldState, hint: String, modifier: Modifier = Modifier, lines: Int = 1, action: ImeAction = ImeAction.Default, enabled: Boolean = true, size: Int = 15, top: Boolean = false, ink: Color = colors.text, faint: Color = colors.quiet, send: () -> Unit = {}) {
     val empty by remember(text) { derivedStateOf { text.text.isEmpty() } }
-    BasicTextField(text, modifier.then(if (focus == null) Modifier else Modifier.focusRequester(focus)).semantics { contentDescription = hint }, enabled,
+    val keys = LocalKeys.current
+    BasicTextField(text, modifier.typed(text).semantics { contentDescription = hint }, enabled,
         textStyle = style(size.toFloat(), ink, height = size * 1.45f), cursorBrush = SolidColor(colors.action),
         lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(1, lines),
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences.takeIf { lines > 1 } ?: KeyboardCapitalization.None, imeAction = action),
-        onKeyboardAction = if (action == ImeAction.Default) null else KeyboardActionHandler { send() },
+        onKeyboardAction = if (action == ImeAction.Default) null else KeyboardActionHandler { if (!keys.covered()) send() },
         decorator = { field -> Box(contentAlignment = if (top) Alignment.TopStart else Alignment.CenterStart) { if (empty) Label(hint, size = size, color = faint, lines = 1, height = size * 1.45f); field() } })
 }
 
@@ -218,7 +258,7 @@ private fun Modifier.outlined(focused: Boolean, wrong: Boolean, fill: Color, rin
 /** A named field with room for a count, a hint or what is wrong with it. */
 @Composable
 fun Field(text: TextFieldState, name: String, modifier: Modifier = Modifier, hint: String = "", most: Int = 0, lines: Int = 1, help: String = "", wrong: String = "", enabled: Boolean = true,
-          action: ImeAction = ImeAction.Default, focus: FocusRequester? = null, send: () -> Unit = {}) {
+          action: ImeAction = ImeAction.Default, send: () -> Unit = {}) {
     var focused by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         val length by remember(text) { derivedStateOf { text.text.codePoints().count().toInt() } }
@@ -229,7 +269,7 @@ fun Field(text: TextFieldState, name: String, modifier: Modifier = Modifier, hin
         }
         Box(Modifier.fillMaxWidth().outlined(focused, over || wrong.isNotEmpty(), if (colors.dark) colors.field else colors.page).heightIn(min = if (lines > 1) (24 * lines.coerceAtMost(5) + 22).dp else 46.dp)
             .padding(horizontal = 13.dp, vertical = 11.dp), if (lines > 1) Alignment.TopStart else Alignment.CenterStart) {
-            Typing(text, hint.ifEmpty { name }, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }, lines, action, focus, enabled, top = lines > 1, send = send)
+            Typing(text, hint.ifEmpty { name }, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }, lines, action, enabled, top = lines > 1, send = send)
         }
         AnimatedVisibility(wrong.isNotEmpty(), enter = Motion.open, exit = Motion.shut) {
             val last = remember { mutableStateOf(wrong) }.also { if (wrong.isNotEmpty()) it.value = wrong }.value
@@ -241,21 +281,21 @@ fun Field(text: TextFieldState, name: String, modifier: Modifier = Modifier, hin
 
 /** Where a comment or a message is written. It grows with the words, up to [lines]. */
 @Composable
-fun WriteField(text: TextFieldState, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, lines: Int = 5, enabled: Boolean = true, action: ImeAction = ImeAction.Default, send: () -> Unit = {}) {
+fun WriteField(text: TextFieldState, hint: String, modifier: Modifier = Modifier, lines: Int = 5, enabled: Boolean = true, action: ImeAction = ImeAction.Default, send: () -> Unit = {}) {
     var focused by remember { mutableStateOf(false) }
     Box(modifier.outlined(focused, false, if (colors.dark) colors.field else colors.page).heightIn(min = 44.dp).padding(horizontal = 13.dp, vertical = 10.dp), Alignment.CenterStart) {
-        Typing(text, hint, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }, lines, action, focus, enabled, send = send)
+        Typing(text, hint, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }, lines, action, enabled, send = send)
     }
 }
 
 /** Where words are searched for, with a way to empty it. */
 @Composable
-fun SearchField(text: TextFieldState, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, action: ImeAction = ImeAction.Search, send: () -> Unit = {}) {
+fun SearchField(text: TextFieldState, hint: String, modifier: Modifier = Modifier, action: ImeAction = ImeAction.Search, send: () -> Unit = {}) {
     var focused by remember { mutableStateOf(false) }
     val filled by remember(text) { derivedStateOf { text.text.isNotEmpty() } }
     Row(modifier.outlined(focused, false, colors.card, false).heightIn(min = 44.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Search, colors.quiet, Modifier.padding(end = 9.dp), 19.dp)
-        Typing(text, hint, Modifier.weight(1f).padding(end = 12.dp).onFocusChanged { focused = it.isFocused }, action = action, focus = focus, send = send)
+        Typing(text, hint, Modifier.weight(1f).padding(end = 12.dp).onFocusChanged { focused = it.isFocused }, action = action, send = send)
         AnimatedVisibility(filled, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) { Tap(Icons.Close, "Clear search", tint = colors.quiet) { text.clearText() } }
     }
 }

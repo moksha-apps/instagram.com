@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -23,7 +22,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -95,9 +93,8 @@ internal fun App.named(title: String, yes: String, old: String = "", detail: Str
     fun name() = words.text.trim().toString()
     fun good() = name().let { it.isNotEmpty() && it.length <= NAME && it != old }
     ask(title, detail, yes, danger = false, ready = ::good, body = {
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
-        Field(words, "Name", hint = "", action = ImeAction.Done, focus = focus) { if (good()) { val name = name(); answered(); done(name) } }
+        Begin(words, 150)
+        Field(words, "Name", hint = "", action = ImeAction.Done) { if (good()) { val name = name(); answered(); done(name) } }
     }) { done(name()) }
 }
 

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -126,9 +125,9 @@ internal fun CommentsScreen.Waiting(live: Live, item: Sending, inside: Boolean, 
 }
 
 @Composable
-internal fun CommentsScreen.CommentBar(app: App, live: Live, focus: FocusRequester, send: () -> Unit) {
+internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
     val ready by remember { derivedStateOf { field.text.isNotBlank() && field.text.trim().toString() != to?.let { "@${it.by.handle}" } } }
-    LaunchedEffect(to) { if (to != null) runCatching { focus.requestFocus() } }
+    Begin(field, reason = to, on = to != null)
     Column(Modifier.fillMaxWidth().line(top = true)) {
         to?.let { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Label("Replying to ${it.by.handle}", Modifier.weight(1f), 13.5f, colors.quiet, lines = 1)
@@ -137,7 +136,7 @@ internal fun CommentsScreen.CommentBar(app: App, live: Live, focus: FocusRequest
         Copying(Effect.COMMENT, ready, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), "post")
         Row(Modifier.padding(start = 16.dp, end = if (ready) 16.dp else 8.dp, top = if (to == null) 12.dp else 0.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Avatar(live.account.self?.avatar.orEmpty(), 32.dp)
-            WriteField(field, "Add a comment", Modifier.weight(1f), focus)
+            WriteField(field, "Add a comment", Modifier.weight(1f))
             if (ready) Button("Post", action = send)
             else if (tools(live)?.optBoolean("gif") == true) Tap(Icons.Gif, "Comment with a GIF", tint = colors.action) {
                 app.show {

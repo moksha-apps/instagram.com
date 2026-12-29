@@ -12,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
 
 internal class SettingSearch(label: String, words: String) {
@@ -122,11 +121,10 @@ class SettingsScreen : Screen {
 
     @Composable
     private fun Search(app: App) = Column {
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.requestFocus() }
+        Begin(words)
         Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(start = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Tap(Icons.Back, "Back") { app.back() }
-            SearchField(words, "Search settings", Modifier.weight(1f), focus)
+            SearchField(words, "Search settings", Modifier.weight(1f))
         }
         val asked = words.text.trim().toString().lowercase()
         val found = remember(asked) { if (asked.isEmpty()) emptyList() else GROUPS.flatMap { (title, ways) -> ways.filter { it.found(asked) }.map { it to title } } + INSIDE.filter { it.found(asked) }.map { it to it.note } }

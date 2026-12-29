@@ -10,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
@@ -217,10 +216,9 @@ class SpotScreen(private val app: App, private val now: Venue?, override val dir
 
     @Composable
     override fun Draw(app: App, live: Live) = Page(app, "Add a place", { if (now != null) Button("Remove", Modifier.padding(end = 8.dp), Kind.LINE, small = true) { use(null) } }, close = true) {
-        val focus = remember { FocusRequester() }
         val keys = LocalFocusManager.current
         val text by remember { derivedStateOf { words.text.trim().toString().take(80) } }
-        LaunchedEffect(Unit) { withFrameNanos { }; runCatching { focus.requestFocus() } }
+        Begin(words)
         LaunchedEffect(live) {
             snapshotFlow { text to tries }.collectLatest { (want) ->
                 if (want.isEmpty()) { found = emptyList(); asked = ""; return@collectLatest }
@@ -231,7 +229,7 @@ class SpotScreen(private val app: App, private val now: Venue?, override val dir
                 live.feeds.forget("search:$want")
             }
         }
-        SearchField(words, "Search places", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), focus)
+        SearchField(words, "Search places", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))
         val rows = found
         LazyColumn(Modifier.weight(1f)) {
             if (text.isEmpty()) item("now") { now?.let { ItemRow(it.name, sub = it.note, lead = { Pin() }) { Icon(Icons.Check, colors.action, label = "Chosen") } } }

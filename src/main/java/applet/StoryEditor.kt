@@ -21,8 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -173,8 +171,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
     /** The words while they are written, as they will look, over the dimmed picture. */
     @Composable
     private fun Words() = Column(Modifier.fillMaxSize().background(Color(0x99140a0c)).statusBarsPadding().imePadding()) {
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        Begin(field)
         Row(Modifier.fillMaxWidth().padding(12.dp), Arrangement.End) { Button("Done", kind = Kind.GOLD, small = true) { place() } }
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), Alignment.Center) {
             val ink = Color(art.textColor)
@@ -182,7 +179,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
             val weight = when (art.hand) { Hand.MONO -> FontWeight.Normal; Hand.HEAVY -> FontWeight.Black; else -> FontWeight.Bold }
             val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 1.5.dp.toPx() }
             val plate = if (deep(art.textColor) && art.hand != Hand.OUTLINE) Modifier.clip(Control).background(Color(0xf2fbf7ef)) else Modifier
-            BasicTextField(field, plate.padding(horizontal = 12.dp, vertical = 6.dp).widthIn(min = 40.dp).focusRequester(focus).semantics { contentDescription = "Text on the story" },
+            BasicTextField(field, plate.padding(horizontal = 12.dp, vertical = 6.dp).widthIn(min = 40.dp).typed(field).semantics { contentDescription = "Text on the story" },
                 inputTransformation = InputTransformation.maxLength(MAX_TEXT),
                 textStyle = TextStyle(ink, 28.sp, weight, fontFamily = family, textAlign = TextAlign.Center, lineHeight = 36.sp, drawStyle = if (art.hand == Hand.OUTLINE) Stroke(edge) else null),
                 cursorBrush = SolidColor(colors.note), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences))

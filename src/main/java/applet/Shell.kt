@@ -109,11 +109,14 @@ private fun Signed(app: App, live: Live) {
     key(live.account.self?.id) {
         WatchAlerts(app, live)
         val keys = androidx.compose.ui.platform.LocalFocusManager.current
-        androidx.compose.runtime.SideEffect { app.rest = { keys.clearFocus() } }
+        val typing = remember { Keys { live.account.covered } }
+        androidx.compose.runtime.SideEffect { app.rest = { typing.at = null; keys.clearFocus() } }
         val covered = live.account.covered
-        LaunchedEffect(covered) { if (covered) keys.clearFocus() }
+        // The website's own moves cover the applet too, and what is typed meanwhile belongs in the field. Only leaving ends typing.
+        val left = covered && (!app.shown || app.away)
+        LaunchedEffect(left) { if (left) { if (app.away) typing.at = null; keys.clearFocus() } }
         // Covered, none of it can be seen or reached, and a screen reader does not find it either.
-        CompositionLocalProvider(LocalOwners provides owners) { Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)) {
+        CompositionLocalProvider(LocalOwners provides owners, LocalKeys provides typing) { Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)) {
         Box(Modifier.fillMaxSize().nestedScroll(app.bars)) { Pages(app, live) }
         val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         if (!visits.top.bare && !visits.top.tall) Spacer(Modifier.fillMaxWidth().height(status).background(colors.page))

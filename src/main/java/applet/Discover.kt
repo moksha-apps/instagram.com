@@ -13,7 +13,6 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.Dp
@@ -82,7 +81,6 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
     /** The field makes room for the arrow and takes the keyboard. It stays where it was. */
     @Composable
     private fun Field(app: App) {
-        val focus = remember { FocusRequester() }
         val keys = LocalFocusManager.current
         val side = animateDpAsState(if (typing) 4.dp else 16.dp, Motion.quick(), label = "side")
         Row(Modifier.fillMaxWidth().heightIn(min = BarHeight + 4.dp).layout { row, room ->
@@ -95,8 +93,8 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                 Tap(Icons.Back, "Close search") { keys.clearFocus(); app.back() }
             }
             if (!typing) return@Row SearchLink("Search", Modifier.weight(1f)) { typing = true }
-            LaunchedEffect(Unit) { focus.requestFocus() }
-            SearchField(words, "People, places, sounds or words", Modifier.weight(1f), focus) {
+            Begin(words)
+            SearchField(words, "People, places, sounds or words", Modifier.weight(1f)) {
                 val text = words.text.trim().toString()
                 if (text.isNotEmpty()) { keys.clearFocus(); app.search(text) }
             }

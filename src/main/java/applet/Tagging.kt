@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -93,9 +92,8 @@ fun People(found: Finding, most: Int, choose: (Author) -> Unit) = Column(Modifie
 /** Looks for people and keeps those who are [chosen] in sight while nothing is typed. */
 @Composable
 private fun ColumnScope.Choosing(live: Live, words: TextFieldState, chosen: List<Author>, held: List<Author>, said: (Author) -> String, toggle: (Author) -> Unit) {
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { withFrameNanos { }; runCatching { focus.requestFocus() } }
-    SearchField(words, "Search people", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), focus)
+    Begin(words)
+    SearchField(words, "Search people", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))
     val found = rememberPeople(live) { words.text.toString() }
     val rows = if (found.asked.isEmpty()) (held + chosen).distinctBy { it.id } else found.rows
     LazyColumn(Modifier.weight(1f)) {
@@ -162,10 +160,9 @@ class TagScreen(private val app: App, private val draft: Draft) : Screen {
         val photo = item
         val words = TextFieldState()
         app.show {
-            val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { withFrameNanos { }; runCatching { focus.requestFocus() } }
+            Begin(words)
             SheetTitle("Who is this?")
-            SearchField(words, "Search people", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), focus)
+            SearchField(words, "Search people", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))
             Box(Modifier.heightIn(min = 240.dp)) { People(rememberPeople(live) { words.text.toString() }, 8) { who ->
                 photo.people.removeAll { it.who.id == who.id }
                 photo.people.add(Face(who, at.x, at.y))

@@ -11,12 +11,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 
 /** Everything about one chat: who is in it, what was shared, and how it behaves. */
 @Stable
@@ -125,14 +123,13 @@ class ChatFindScreen(private val chat: ChatScreen) : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) = Page(app, "Search in chat") {
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { if (words.text.isEmpty()) { delay(300); runCatching { focus.requestFocus() } } }
+        Begin(words, 300, on = words.text.isEmpty())
         val term = words.text.trim().toString()
         val lines = chat.lines(live)
         val talk = chat.talk(live)
         val rules = chat.mailbox(live).rules(app.library.words)
         val found = remember(lines, term, rules) { if (term.isEmpty()) emptyList() else lines.filter { line -> line.kind != "system" && line.brief.contains(term, true) && with(chat) { line.id !in gone && !line.filtered(live, rules) } }.take(100) }
-        SearchField(words, "Search messages", Modifier.padding(horizontal = 16.dp, vertical = 10.dp), focus)
+        SearchField(words, "Search messages", Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         LazyColumn(Modifier.weight(1f).imePadding(), scroll, PaddingValues(bottom = 24.dp)) {
             items(found, { it.id }) { line ->
                 val mate = talk?.mates?.find { it.fbid == line.by }

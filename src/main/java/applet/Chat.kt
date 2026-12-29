@@ -14,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -338,9 +337,9 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val left = gone.keys.toSet()
         val spots = remember(lines, left) { arrange(lines.filter { it.id !in left }) }
         val waiting = unsent.filter { it.state == Outcome.FAILED || !arrived(live, it) }.asReversed()
-        val focus = remember { FocusRequester() }
+        val keys = LocalKeys.current
         val scope = rememberCoroutineScope()
-        val answer = { line: Line -> settle(); to = line; runCatching { focus.requestFocus() }; Unit }
+        val answer = { line: Line -> settle(); to = line; keys.at = draft; Unit }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (request) TopBar(app, talk?.title ?: "Request")
             else TopBar(app, talk?.title.orEmpty(), talk?.let { if (it.group) "${it.mates.size + 1} people" else it.mates.firstOrNull()?.who?.handle }.orEmpty(),
@@ -387,7 +386,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                     Tap(Icons.ArrowDown, "Go to the latest message", Modifier.background(colors.card, Control).border(1.dp, colors.edge, Control), colors.action) { scope.launch { glide(scroll) } }
                 }
             }
-            if (request) Asked(app, talk) else Composer(app, live, talk, focus, lines.any { it.kind != "system" })
+            if (request) Asked(app, talk) else Composer(app, live, talk, lines.any { it.kind != "system" })
         }
     }
 
