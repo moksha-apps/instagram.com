@@ -40,6 +40,8 @@ interface Screen {
     val tall: Boolean get() = false
     /** Back now closes something inside the page, so the page itself does not follow the finger. */
     val inner: Boolean get() = false
+    /** The page itself draws [Checking] until both pages are known to be the reader's. */
+    val checks: Boolean get() = false
     /** What the page grows out of and goes back into, as named by [origin]. Null for a page that slides in. */
     val grows: String? get() = null
     /** The page is dark in every theme, so the clock above it is white. */
@@ -179,6 +181,11 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     private val pull = Animatable(0f)
     private var pulled: Layer? = null
+    /** The one thing that moves [pull]. */
+    private var pulling: Job? = null
+    /** The gesture before is over, and what it pulled is on its way back or away. */
+    private var settling = false
+    private var closing = false
     /** Which side the finger came from: 1 from the start, -1 from the end. */
     var side = 1f
         private set
@@ -187,6 +194,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun peeked(layer: Layer) = if (pulled == layer) pull.value else 0f
 
     fun peek(part: Float, left: Boolean) {
+        // The page that was just closed goes first.
+        if (closing) return
+        if (settling) { settling = false; pulled = null }
         if (pulled == null) {
             side = if (left) 1f else -1f
             pulled = when {
@@ -197,18 +207,25 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
                 else -> null
             }
         }
-        if (pulled != null) scope.launch { pull.snapTo(part) }
+        if (pulled != null) pull { pull.snapTo(part) }
     }
 
     /** The gesture ended. A closed page keeps its place under the finger until it is gone. */
     fun unpeek(done: Boolean) {
         val layer = pulled ?: return
-        scope.launch {
-            if (done && layer == Layer.PAGE) snapshotFlow { visits.leaving }.first { it == null } else pull.animateTo(0f, Motion.settle())
+        if (closing || settling) return
+        settling = true
+        closing = done && layer == Layer.PAGE
+        pull {
+            if (closing) snapshotFlow { visits.leaving }.first { it == null } else pull.animateTo(0f, Motion.settle())
             pull.snapTo(0f)
             pulled = null
+            settling = false
+            closing = false
         }
     }
+
+    private fun pull(move: suspend () -> Unit) { pulling?.cancel(); pulling = scope.launch { move() } }
 
     private val spots = HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>()
     internal fun placed(id: String, at: androidx.compose.ui.layout.LayoutCoordinates) { spots[id] = at }
@@ -286,9 +303,10 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         context.startActivity(Intent.createChooser(send, null))
     }
 
-    fun copy(text: String, said: String = "Copied") {
+    /** [private] keeps words meant for few people out of Android's own preview of what was copied. */
+    fun copy(text: String, said: String = "Copied", private: Boolean = false) {
         sheet = null
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
+        if (private) carry(text) else context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
         // Android 13 and later say this themselves.
         if (android.os.Build.VERSION.SDK_INT < 33) tell(said)
     }
@@ -312,7 +330,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         toast = null
         // A Back gesture that was halfway has no page to come back to.
         pulled = null
-        scope.launch { pull.snapTo(0f) }
+        settling = false
+        closing = false
+        pull { pull.snapTo(0f) }
         visits.clear()
     }
 
@@ -443,6 +463,6 @@ class Visits(private val scope: CoroutineScope) {
         tab = Tab.HOME
         stacks.clear()
         stacks[Tab.HOME] = start(Tab.HOME)
-        scope.launch { cover.snapTo(1f); turn.snapTo(1f) }
+        motion = scope.launch { cover.snapTo(1f); turn.snapTo(1f) }
     }
 }

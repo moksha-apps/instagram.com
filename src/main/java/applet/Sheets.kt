@@ -127,7 +127,7 @@ fun AskHost(app: App) {
     val question = last ?: return
     // Only the question that is being asked takes an answer, and only one.
     val answer = { run: () -> Unit -> if (app.question === question) { app.answered(); run() } }
-    Box(Modifier.fillMaxSize().drawBehind { drawRect(Scrim, alpha = open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
+    Box(Modifier.fillMaxSize().inert { app.question !== question }.drawBehind { drawRect(Scrim, alpha = open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
         .systemBarsPadding().imePadding().padding(24.dp).then(if (current == null) Modifier.clearAndSetSemantics { } else Modifier), Alignment.Center) {
         Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().graphicsLayer { alpha = open.value * (1f - app.peeked(Layer.QUESTION) * .3f); scaleX = .95f + .05f * open.value - .05f * app.peeked(Layer.QUESTION); scaleY = scaleX }
             .clip(RoundedCornerShape(4.dp)).background(colors.card).border(1.dp, colors.edge, RoundedCornerShape(4.dp)).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = question.title }) {

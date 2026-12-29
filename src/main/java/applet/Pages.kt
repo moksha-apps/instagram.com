@@ -70,7 +70,8 @@ fun Pages(app: App, live: Live) {
             // Covered, it cannot be reached. It is still drawn when the page above lets it through.
             val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
             val moving = pages.last()
-            Box(Modifier.fillMaxSize().pointerInput(Unit) { }.graphicsLayer {
+            // Only the page on top takes a tap, from the moment another one comes or it starts to leave.
+            Box(Modifier.fillMaxSize().inert { visits.top !== page }.pointerInput(Unit) { }.graphicsLayer {
                 val cover = visits.cover.value
                 val turn = visits.turn.value
                 val peek = app.peeked(Layer.PAGE)
@@ -100,11 +101,11 @@ fun Pages(app: App, live: Live) {
                     }
                 }
             }.drawWithContent { if (!covered || moving.clear || app.peeked(Layer.PAGE) > 0f) drawContent() }
-                .then(if (covered || old || under && visits.top is SourcePostScreen) Modifier.clearAndSetSemantics { } else Modifier)
+                .then(if (covered || old || page === leaving || under && visits.top is SourcePostScreen) Modifier.clearAndSetSemantics { } else Modifier)
                 .drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f || app.peeked(Layer.PAGE) > 0f)) drawRect(paper) }) {
                 CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === behind)) {
                     val owners = LocalOwners.current
-                    if (!page.direct || owners.matched) page.Draw(app, live) else CheckingPage(app, page, owners)
+                    if (!page.direct || page.checks || owners.matched) page.Draw(app, live) else CheckingPage(app, page, owners)
                 }
             }
         }

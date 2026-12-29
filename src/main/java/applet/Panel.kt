@@ -88,8 +88,10 @@ class Panel : NestedScrollConnection {
 fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composable () -> Unit = {}, end: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     val scope = rememberCoroutineScope()
     panel.scope = scope
-    panel.leave = { app.back() }
     val visits = app.visits
+    // On its way out it closes nothing more, or the page below would go too.
+    val leave = { if (visits.top === screen) app.back() }
+    panel.leave = leave
     // Only this page's own coming and going moves it, not that of a page opened from it.
     val cover = { if (visits.leaving === screen || visits.leaving == null && visits.top === screen) visits.cover.value else 1f }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -98,7 +100,7 @@ fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composab
         val height = constraints.maxHeight.toFloat()
         SideEffect { panel.size(height) }
         Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Scrim, alpha = cover() * (1f - ((panel.shift - panel.rest) / (height - panel.rest)).coerceIn(0f, 1f))) }
-            .pointerInput(Unit) { detectTapGestures { app.back() } }.semantics { onClick("Close") { app.back(); true } })
+            .pointerInput(Unit) { detectTapGestures { leave() } }.semantics { onClick("Close") { leave(); true } })
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 8.dp).graphicsLayer { translationY = panel.shift + (1f - cover()) * (size.height - panel.shift) }
             .clip(SheetShape).background(colors.card).pointerInput(Unit) { detectTapGestures { } }.nestedScroll(panel).semantics { paneTitle = title }) {
             Column(Modifier.fillMaxWidth().draggable(rememberDraggableState { panel.move(it) }, Orientation.Vertical, onDragStopped = { panel.settle(it) })) {
