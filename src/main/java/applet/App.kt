@@ -219,7 +219,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         if (pulled == null) {
             side = if (left) 1f else -1f
             pulled = when {
-                accounts.switching || incoming != null || menu != null -> null
+                hidden || accounts.switching || incoming != null || menu != null -> null
                 question != null -> Layer.QUESTION
                 sheet != null -> Layer.SHEET
                 visits.stack.size > 1 && visits.leaving == null && !visits.top.inner -> Layer.PAGE
@@ -252,8 +252,11 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** Where [id] is drawn now, or null when it is not on screen. */
     fun where(id: String): androidx.compose.ui.geometry.Rect? = spots[id]?.takeIf { it.isAttached }?.boundsInWindow()?.takeIf { it.width > 8f && it.height > 8f }
 
+    /** The pages of a known person are kept under a cover, because it is not proven that they are still the one signed in. */
+    private val hidden get() = live?.account?.run { self != null && (covered || phase == Phase.STUCK) } == true
+
     /** Back closes the nearest layer first. False when nothing is left to close. */
-    fun back(): Boolean = rest().let { when {
+    fun back(): Boolean = if (hidden) waits() else rest().let { when {
         accounts.switching -> true
         incoming != null && sheet == null && question == null -> { dismissLink(); true }
         menu != null -> { menu = null; true }
@@ -265,6 +268,12 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         accounts.from != null && live?.account?.self == null -> { accounts.cancel(this); true }
         else -> false
     } }
+
+    /** What lies under the cover stays as it is, with the words typed there. A check that failed lets the reader leave the applet, which goes on behind. */
+    private fun waits(): Boolean {
+        if (live?.account?.phase == Phase.STUCK) context.moveTaskToBack(true)
+        return true
+    }
 
     private fun closed(page: Screen) { if (!visits.holds(page.key)) live?.let(page::close) }
 
