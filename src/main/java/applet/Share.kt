@@ -1,7 +1,32 @@
 package applet
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+
+/** The people Instagram offers first when a message is written. */
+private const val FIRST = "recipients"
+private const val SHOWN = 8
 
 /** What is sent: a post, or one slide of a story. The website shares it where [page] is, and knows it by [code]. */
 @Immutable
@@ -10,25 +35,142 @@ class Shared(val id: String, val code: String, val page: Place, val story: Boole
     val word get() = if (story) "story" else "post"
 }
 
-/** Gives a post or a story to someone: in a message on Instagram's own page, or as a link anywhere else. */
+/**
+ * Prepares a post or a story for someone, or gives its link to anything else. Who gets it and the words with it are chosen here,
+ * and sent on Instagram's own page, where the same people are chosen again.
+ */
 @Stable
 class ShareScreen(private val item: Shared) : Screen {
+    override val direct = true
     override val key = "share:${item.id}"
     override val place = null
     override val bare = true
     override val rises = true
     override val clear = true
+    private val scroll = LazyListState()
     private val panel = Panel()
+    private val words = TextFieldState()
+    private val message = TextFieldState()
+    private val chosen = mutableStateListOf<Entry>()
+    private var asked by mutableStateOf("")
+    private var failed by mutableStateOf(false)
+    private var tries by mutableIntStateOf(0)
+    /** Whether everyone is listed instead of the first few faces. */
+    private var more by mutableStateOf(false)
+    private val picking get() = more || chosen.isNotEmpty() || words.text.isNotEmpty()
+    private val written get() = message.text.isNotBlank()
+    override val inner get() = picking || written
+
+    override fun back(): Boolean = (more || words.text.isNotEmpty()).also { words.clearText(); more = false }
+
+    override fun close(live: Live) { if (asked.isNotEmpty()) live.feeds.forget("$FIRST:$asked") }
+
+    private fun choose(row: Entry) { if (chosen.none { it.key == row.key }) chosen += row else chosen.removeAll { it.key == row.key } }
 
     @Composable
-    override fun Draw(app: App, live: Live) = Panel(app, this, panel, "Share") {
-        SheetRow("Send in a message", Icons.Plane, note = OPENS) {
-            app.back()
-            app.finish(Effect.SHARE, item.page, hint = "Tap the paper plane under this ${item.word}, then choose who gets it.")
+    override fun Draw(app: App, live: Live) {
+        val owners = LocalOwners.current
+        if (owners.matched) People(app, live) else Panel(app, this, panel, "Share") {
+            // A link needs nobody's chats, so it never waits for them.
+            Links(app)
+            Checking(owners)
         }
+    }
+
+    @Composable
+    private fun Links(app: App) {
         SheetRow("Copy link", Icons.Link) { app.copy(Site.address(item.page), "Link copied"); app.back() }
         SheetRow("More apps", Icons.Forward) { app.send(item.page) }
     }
+
+    @Composable
+    private fun People(app: App, live: Live) {
+        val first = live.feeds.follow(FIRST)
+        LaunchedEffect(live, tries) {
+            snapshotFlow { words.text.trim().toString().take(100) }.collectLatest { text ->
+                failed = false
+                if (text.isNotEmpty()) delay(300)
+                val before = asked
+                asked = text
+                val list = if (text.isEmpty()) first else live.feeds.follow("$FIRST:$text")
+                if (!list.known) {
+                    // Opening the page for a new message lists the first people. Its field appears a moment later.
+                    var found = false
+                    repeat(3) { if (!found) { if (it > 0) delay(700); found = live.web.at(Site.writing) { text.isEmpty() || live.actions.view("findPeople", "more $FIRST:$text", JSONObject().put("query", text)) } == true } }
+                    if (found) withTimeoutOrNull(if (text.isEmpty()) 6_000 else 2_000) { while (!list.known) delay(30) }
+                    failed = !list.known
+                }
+                if (before.isNotEmpty() && before != text) live.feeds.forget("$FIRST:$before")
+            }
+        }
+        val listing = if (asked.isEmpty()) first else live.feeds.follow("$FIRST:$asked")
+        // The faces found before stay until the new ones are in.
+        var kept by remember { mutableStateOf<List<Entry>>(emptyList()) }
+        LaunchedEffect(listing.rows, listing.known) { if (listing.known) kept = listing.rows }
+        val rows = if (listing.known) listing.rows else kept
+        // Someone found by a search stays in sight once the search is gone.
+        val shown = if (asked.isNotEmpty()) rows else chosen.filter { one -> rows.none { it.key == one.key } } + rows
+        val rest = with(LocalDensity.current) { panel.rest.toDp() }
+        Panel(app, this, panel, if (picking) "Choose people" else "Share", { if (chosen.isNotEmpty()) Review(app) }) {
+            SearchField(words, "Find people or groups", Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = (if (chosen.isEmpty()) 24.dp else 150.dp) + (if (panel.shift > 0f) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
+                val missing = failed && !listing.known && shown.isEmpty()
+                if (picking) items(shown, { it.key }) { row -> row.person?.let { who ->
+                    val on = chosen.any { it.key == row.key }
+                    ItemRow(who.name.ifEmpty { who.handle }, moving(Modifier.toggleable(on, role = Role.Checkbox) { choose(row) }), who.handle, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, false) }
+                } } else if (shown.isNotEmpty() || !listing.known && !missing) item("faces") { Faces(shown.take(SHOWN)) }
+                if (missing) item("blank") { Blank("The people didn’t load", "You can still copy the link or use another app.", action = AGAIN, small = true) { tries++ } }
+                else if (picking && shown.isEmpty()) item("blank") { if (listing.known) Blank("Nobody found", "Try another name.", small = true) else Lines(count = 4) }
+                if (!picking) {
+                    if (shown.size > SHOWN) item("more") { SheetRow("More people", Icons.People) { more = true } }
+                    item("message") { SheetRow("Choose on Instagram", Icons.Plane, note = OPENS) { app.back(); app.finish(Effect.SHARE, item.page, hint = HINT) } }
+                    item("links") { Column { Links(app) } }
+                }
+            }
+        }
+    }
+
+    /** The first people, four to a row. */
+    @Composable
+    private fun Faces(rows: List<Entry>) = Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 10.dp)) {
+        if (rows.isEmpty()) Placeholders(Modifier) { fill -> repeat(2) { Row(Modifier.fillMaxWidth()) { repeat(4) { Column(Modifier.weight(1f).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.size(54.dp).background(fill, CircleShape)); Spacer(Modifier.padding(top = 8.dp).size(52.dp, 10.dp).background(fill, Control))
+        } } } } }
+        for (four in rows.chunked(4)) Row(Modifier.fillMaxWidth()) {
+            for (row in four) row.person?.let { who ->
+                Column(Modifier.weight(1f).clip(Control).clickable(role = Role.Button, onClickLabel = "Choose ${who.handle}") { choose(row) }.padding(horizontal = 4.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Avatar(who.avatar, 54.dp)
+                    Label(who.name.ifEmpty { who.handle }, Modifier.padding(top = 6.dp), 12.5f, colors.strong, lines = 1, align = TextAlign.Center)
+                }
+            }
+            repeat(4 - four.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+
+    @Composable
+    private fun Review(app: App) {
+        val keys = LocalFocusManager.current
+        Foot {
+            WriteField(message, "Add a message", Modifier.fillMaxWidth())
+            Button("Review", Modifier.fillMaxWidth().padding(top = 10.dp), wide = true) {
+                if (chosen.isEmpty() || !app.fronted || app.visits.top !== this@ShareScreen) return@Button
+                keys.clearFocus()
+                val names = chosen.mapNotNull { row -> row.person?.let { if (it.name.isEmpty()) it.handle else "${it.name}, ${it.handle}" } }
+                val text = message.text.trim().toString()
+                app.show {
+                    val owners = LocalOwners.current
+                    if (!owners.matched) return@show Checking(owners)
+                    SheetTitle("Not sent yet")
+                    ItemRow(if (names.size == 1) "Send this ${item.word} to" else "Send this ${item.word} to ${names.size} people", sub = names.joinToString("\n"), subLines = 40, top = true)
+                    if (text.isNotEmpty()) ItemRow("Your message", sub = text, subLines = 20, top = true)
+                    Note("Your choice doesn’t carry over. Tap the paper plane on Instagram and choose ${if (names.size == 1) "them" else "the same people"} there." + if (text.isEmpty()) "" else " Your message is copied when it opens.")
+                    Button(OPEN, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), wide = true) { app.finish(Effect.SHARE, item.page, text, HINT) }
+                }
+            }
+        }
+    }
+
+    private companion object { const val HINT = "Tap the paper plane, then choose who gets it." }
 }
 
 internal enum class Delivery { COMPLETE, FAILED, POST_ONLY, TEXT_ONLY, CHECK_CHAT }
