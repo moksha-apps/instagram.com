@@ -66,7 +66,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                         watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collectLatest { state ->
                             if (state !is FeedState.Rows) return@collectLatest
                             when (state.items.singleOrNull()?.value?.optJSONObject("value")?.optString("phase")) {
-                                "ready" -> { if (phase == Phase.SIGN_IN) signedIn(); prove() }
+                                "ready" -> { if (phase == Phase.SIGN_IN || phase == Phase.STUCK) signedIn(); prove() }
                                 "signin" -> { forget(); belongs(null); phase = Phase.SIGN_IN }
                             }
                         }
