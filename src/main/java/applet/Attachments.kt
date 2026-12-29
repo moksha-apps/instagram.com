@@ -195,6 +195,8 @@ class Draft(val make: Make, items: List<Item>) {
     /** Nothing was changed since it was opened, so its stored copy, if there is one, is still all of it. */
     internal val unchanged get() = (if (saved != null) kept else fresh) == content()
     val items = mutableStateListOf<Item>().apply { addAll(items) }
+    /** What was taken out last. It can come back until something else is changed. */
+    internal var removed by mutableStateOf<Removed?>(null)
     var current by mutableIntStateOf(0)
     var shape by mutableStateOf(Format.ORIGINAL)
     val words = TextFieldState()
@@ -240,6 +242,9 @@ class Draft(val make: Make, items: List<Item>) {
         }
     }
 }
+
+/** An [item] that was taken out of a draft at [at], and all that was [left] then. */
+internal class Removed(val item: Item, val at: Int, val left: String)
 
 /** A place, and the words that found it. */
 class Venue(val id: String, val name: String, val note: String, val words: String)

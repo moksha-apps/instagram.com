@@ -208,9 +208,6 @@ class LookScreen(app: App, draft: Draft, private val item: Item, private val nes
 /** The pictures of a post in their order, and what can be done with each. */
 @Stable
 class OrderScreen(app: App, draft: Draft) : Making(app, draft, true) {
-    /** There is nothing left to put a picture back into. */
-    override fun close(live: Live) = app.withdraw("removed")
-
     override val key = "order"
 
     private fun shift(item: Item, by: Int): Boolean {
@@ -227,7 +224,29 @@ class OrderScreen(app: App, draft: Draft) : Making(app, draft, true) {
         if (at < 0 || draft.items.size < 2) return
         draft.items.removeAt(at)
         draft.current = draft.current.coerceAtMost(draft.items.lastIndex)
-        app.undo("Removed", paired = draft.private, key = "removed") { if (draft.items.size < 20 && item !in draft.items) { val to = at.coerceAtMost(draft.items.size); draft.items.add(to, item); draft.current = to } }
+        draft.removed = Removed(item, at, draft.content())
+    }
+
+    /** Puts back what was removed last. */
+    private fun restore(last: Removed) {
+        if (draft.removed !== last) return
+        draft.removed = null
+        if (draft.items.size >= 20 || last.item in draft.items) return
+        val to = last.at.coerceAtMost(draft.items.size)
+        draft.items.add(to, last.item)
+        draft.current = to
+    }
+
+    /** It stands beside the pictures until the reader changes something else. */
+    @Composable
+    private fun Restore() {
+        val last = draft.removed ?: return
+        val still by remember(last) { derivedStateOf { draft.content() == last.left } }
+        LaunchedEffect(last, still) { if (!still && draft.removed === last) draft.removed = null }
+        if (still) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+            Label(if (last.item.film) "Video removed" else "Picture removed", Modifier.weight(1f), 14, colors.soft)
+            Button("Undo", kind = Kind.LINE, small = true) { restore(last) }
+        }
     }
 
     @Composable
@@ -239,6 +258,7 @@ class OrderScreen(app: App, draft: Draft) : Making(app, draft, true) {
                 Preview(app, draft, item, Modifier.aspectRatio(1f), false)
                 Label("Drag to change the order. The first one is the cover.", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), 13.5f, colors.quiet)
                 Strip()
+                Restore()
                 SheetRow("Crop this $kind", Icons.Crop) { app.open(FrameScreen(app, draft, item, true)) }
                 if (item.film) SheetRow("Trim this video", Icons.Cut, value = length((item.kept / 1000f).roundToInt().toDouble())) { app.open(TrimScreen(app, draft, item)) }
                 else SheetRow("Filters and light", Icons.Filters, value = if (item.filter == Filter.NONE) "" else item.filter.label) { app.open(LookScreen(app, draft, item, true)) }
