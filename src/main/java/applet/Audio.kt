@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -41,12 +42,15 @@ class SoundScreen(private val seed: Sound) : Screen {
         val front = LocalFront.current && app.fronted
         LaunchedEffect(front) { if (!front && app.speaker.id == key) app.speaker.pause() }
         DisposableEffect(Unit) { onDispose { if (app.speaker.id == key) app.speaker.pause() } }
+        // Scrolled away with its row, the button can't stop the sound any more.
+        LaunchedEffect(scroll) { snapshotFlow { scroll.firstVisibleItemIndex > 0 }.collect { if (it && app.speaker.id == key) app.speaker.pause() } }
+        val bar = with(LocalDensity.current) { top.roundToPx() }
         Box(Modifier.fillMaxSize()) {
             Pulled(pull, top) {
                 if (listing.rows.isEmpty()) Column(Modifier.padding(top = top)) {
-                    Head(app, live, about)
+                    Head(app, live, about, bar)
                     Stated(live, listing, place, Modifier, "No reels yet" to "Reels made with this audio show here.", { Tiles(ratio = .5625f) }) {}
-                } else Mosaic(app, live, listing, scroll, place, PaddingValues(top = top, bottom = bottom), "Audio", .5625f, films = true) { item("about") { Head(app, live, about) } }
+                } else Mosaic(app, live, listing, scroll, place, PaddingValues(top = top, bottom = bottom), "Audio", .5625f, films = true) { item("about") { Head(app, live, about, bar) } }
             }
             Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Audio") {
                 if (saved != null) Tap(if (saved) Icons.BookmarkFill else Icons.Bookmark, if (saved) "Remove from saved audio" else "Save audio", tint = if (saved) colors.action else colors.text) {
@@ -58,7 +62,7 @@ class SoundScreen(private val seed: Sound) : Screen {
     }
 
     @Composable
-    private fun Head(app: App, live: Live, about: JSONObject?) {
+    private fun Head(app: App, live: Live, about: JSONObject?, bar: Int) {
         val said = { name: String, other: String -> about?.optString(name).orEmpty().ifEmpty { other } }
         val title = said("title", seed.title).ifEmpty { "Original audio" }
         val by = said("by", seed.by)
@@ -75,7 +79,7 @@ class SoundScreen(private val seed: Sound) : Screen {
                     if (file.isNotEmpty()) {
                         val on = app.speaker.on(key)
                         val failed = app.speaker.failed && app.speaker.id == key
-                        Button(if (failed) AGAIN else if (on) "Pause" else "Play", Modifier.padding(top = 8.dp), Kind.LINE, if (failed) Icons.Reload else if (on) Icons.Pause else Icons.Play, small = true) { app.speaker.press(key, file) }
+                        Button(if (failed) AGAIN else if (on) "Pause" else "Play", Modifier.padding(top = 8.dp).heard(app.speaker, key, bar, moves = true), Kind.LINE, if (failed) Icons.Reload else if (on) Icons.Pause else Icons.Play, small = true) { app.speaker.press(key, file) }
                     }
                 }
             }

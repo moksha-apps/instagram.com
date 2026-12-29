@@ -19,6 +19,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -140,11 +142,26 @@ private fun progress(speaker: Speaker, what: String): State<Float> {
     return now
 }
 
+/**
+ * Put on the button that stops [what]. The sound ends when less than half of the button can still be pressed, or when it is gone, since
+ * nothing would be left to stop it with. A bar covers everything above [under]. A page that builds the button again elsewhere sees to its
+ * end itself and says so with [moves].
+ */
+@Composable
+fun Modifier.heard(speaker: Speaker, what: String, under: Int = 0, moves: Boolean = false): Modifier {
+    if (speaker.id != what) return this
+    if (!moves) DisposableEffect(speaker, what) { onDispose { if (speaker.on(what)) speaker.pause() } }
+    return onGloballyPositioned {
+        val seen = it.boundsInWindow()
+        if (speaker.on(what) && (seen.isEmpty || seen.bottom - maxOf(seen.top, under.toFloat()) < it.size.height / 2f)) speaker.pause()
+    }
+}
+
 @Composable
 fun SpokenRow(speaker: Speaker, id: String, spoken: Spoken, ink: Color, modifier: Modifier = Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
     val on = speaker.on(id)
     val far = progress(speaker, id)
-    Tap(if (on) Icons.Pause else Icons.Play, if (on) "Pause voice message" else "Play voice message, ${length(spoken.ms / 1_000.0)}", tint = ink, size = 22.dp) { speaker.press(id, spoken.url) }
+    Tap(if (on) Icons.Pause else Icons.Play, if (on) "Pause voice message" else "Play voice message, ${length(spoken.ms / 1_000.0)}", Modifier.heard(speaker, id), tint = ink, size = 22.dp) { speaker.press(id, spoken.url) }
     // Without levels the bars are all alike, which reads as a line of time.
     val wave = spoken.wave.ifEmpty { List(28) { 24 } }
     Canvas(Modifier.weight(1f).height(28.dp)) {
@@ -170,7 +187,7 @@ fun SongRow(speaker: Speaker, id: String, song: Song, modifier: Modifier = Modif
     }
     if (song.url.isNotEmpty()) Box(contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(40.dp)) { if (far.value > 0f) drawArc(ring, -90f, 360f * far.value, false, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())) }
-        Tap(if (on) Icons.Pause else Icons.Play, if (on) "Pause ${song.title}" else "Play a part of ${song.title}", size = 20.dp) { speaker.press(id, song.url) }
+        Tap(if (on) Icons.Pause else Icons.Play, if (on) "Pause ${song.title}" else "Play a part of ${song.title}", Modifier.heard(speaker, id), size = 20.dp) { speaker.press(id, song.url) }
     }
 }
 
