@@ -30,10 +30,12 @@ internal const val TILE = .84f
 /** What Instagram proposes for [words]: people, tags and places. False when it did not answer. */
 internal suspend fun Live.propose(words: String): Boolean {
     val list = feeds.follow("search:$words")
-    if (list.known) return true
+    if (list.known && list.problem.isEmpty()) return true
+    list.known = false
+    list.problem = ""
     val came = web.at(Site.typing) { actions.view("search", "more search:$words", JSONObject().put("query", words)) } == true
-    if (came) withTimeoutOrNull(4_000) { snapshotFlow { list.known }.first { it } }
-    return list.known
+    if (came) withTimeoutOrNull(4_000) { snapshotFlow { list.known || list.problem.isNotEmpty() }.first { it } }
+    return list.known && list.problem.isEmpty()
 }
 
 /** Pictures to look around in, with the search on top. Typing turns the same page into the search. Given [seed], it is the search alone, with those words in it. */
@@ -95,8 +97,9 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
     @Composable
     private fun Found(app: App, live: Live, bottom: Dp) {
         val text by remember { derivedStateOf { words.text.trim().toString().take(200) } }
-        // The last answer stays while the next one is on its way, so the list does not blink at every letter.
+        // While the next answer is on its way, the people of the last one who still fit stay, so the list does not blink at every letter.
         var shown by remember { mutableStateOf<Listing?>(null) }
+        var answered by remember { mutableStateOf("") }
         var failed by remember { mutableStateOf(false) }
         var again by remember { mutableIntStateOf(0) }
         LaunchedEffect(live) {
@@ -107,9 +110,10 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                 delay(250)
                 if (live.propose(now)) {
                     shown = live.feeds.follow("search:$now")
+                    answered = now
                     if (before.isNotEmpty() && before != now) live.feeds.forget("search:$before")
                     before = now
-                } else failed = true
+                } else { shown = null; failed = true }
             }
         }
         val recent = live.feeds.follow(Site.typing.list)
@@ -136,9 +140,10 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
             items(app.library.searched.filter { it.startsWith(text, true) && !it.equals(text, true) }.take(3), { "words $it" }) { one ->
                 Plain(Icons.Clock, one, "", moving(), true, { Tap(Icons.ArrowUp, "Use $one", tint = colors.quiet) { words.setTextAndPlaceCursorAtEnd(one) } }) { app.search(one) }
             }
-            items(shown?.rows.orEmpty(), { it.key }) { row -> Proposed(app, live, row, moving()) }
+            val found = shown?.rows.orEmpty().filter { row -> text == answered || row.person?.let { it.handle.contains(text, true) || it.name.contains(text, true) } == true }
+            items(found, { it.key }) { row -> Proposed(app, live, row, moving()) }
             if (failed) item("failed") { Blank("Search didn’t answer", "Check the connection, then try again.", action = AGAIN, small = true) { again++ } }
-            else if (shown == null) item("bones") { Lines(count = 6, face = 46.dp) }
+            else if (found.isEmpty() && text != answered) item("bones") { Lines(count = 6, face = 46.dp) }
         }
     }
 

@@ -268,7 +268,16 @@ class Feeds(private val session: Session, private val account: Account, private 
         val held = if (fresh) 0 else listing.held
         val below = (held until batches).flatMap { read("${listing.key}/$run/$it") ?: return false }
         val steady = listing.rows.isNotEmpty() && listing.key.startsWith("home:") && !listing.asked
+        val whole = !meta.optBoolean("more") && meta.optString("problem").isEmpty()
+        // A list that is empty and has nothing more to come is an answer too.
+        val empty = meta.optInt("replies") > 0 && whole && below.isEmpty()
+        // The website started over and has no answer yet, or only a failure. What is on screen stays until there is one.
+        if (fresh && below.isEmpty() && !empty && listing.rows.isNotEmpty()) {
+            listing.problem = meta.optString("problem")
+            return true
+        }
         when {
+            fresh && empty -> { listing.rows = emptyList(); listing.waiting = emptyList() }
             // The website started this list again by itself. The reader keeps their place and the new posts wait.
             fresh && steady -> {
                 val known = listing.rows.mapTo(HashSet()) { it.key }
@@ -276,12 +285,10 @@ class Feeds(private val session: Session, private val account: Account, private 
             }
             // The website asked again from the start, often only because it moved there and back. Rows already read stay.
             fresh && !listing.asked && endless(listing.key) -> listing.rows = join(listing.rows, below)
-            fresh && !listing.asked && paged(listing.key) -> listing.rows = join(below, listing.rows)
+            fresh && !listing.asked && !whole && paged(listing.key) -> listing.rows = join(below, listing.rows)
             fresh -> { listing.rows = below; listing.waiting = emptyList() }
             below.isNotEmpty() -> listing.rows = join(listing.rows, below)
         }
-        // A list that is empty and has nothing more to come is an answer too.
-        val empty = meta.optInt("replies") > 0 && !meta.optBoolean("more") && meta.optString("problem").isEmpty()
         if (fresh && (below.isNotEmpty() || empty)) listing.asked = false
         listing.run = run
         listing.held = batches

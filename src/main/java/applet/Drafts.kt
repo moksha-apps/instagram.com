@@ -319,9 +319,19 @@ class DraftsScreen(private val app: App) : Screen {
     override fun Draw(app: App, live: Live) = Page(app, "Drafts") {
         val top = app.visits.top === this@DraftsScreen
         val proof by live.account.proof.collectAsState()
-        LaunchedEffect(live, top, proof) { if (top && proof != 0L) live.drafts.list()?.let { all -> rows = all.mapNotNull { live.drafts.glance(it) } } }
+        var failed by remember { mutableStateOf(false) }
+        var tries by remember { mutableIntStateOf(0) }
+        LaunchedEffect(live, top, proof, tries) {
+            if (!top) return@LaunchedEffect
+            failed = false
+            // Without a proof of whose drafts these are the wait has an end too.
+            if (proof == 0L) { delay(20_000); failed = true; return@LaunchedEffect }
+            val all = live.drafts.list()
+            if (all == null) failed = true else rows = all.mapNotNull { live.drafts.glance(it) }
+        }
         val shown = rows
         when {
+            failed -> Blank("Couldn’t read your drafts", "They are still on this phone.", action = AGAIN, broken = true) { tries++ }
             shown == null -> Lines(count = 5, face = 48.dp)
             shown.isEmpty() -> Blank("No drafts", "Leave a post, a reel or a story before you share it, and you can keep it here.")
             else -> LazyColumn(Modifier.weight(1f)) {

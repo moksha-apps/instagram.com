@@ -130,9 +130,10 @@ class ChatSearchScreen : Screen {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(start = 4.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Back, "Back") { app.back() }
-                SearchField(query, "Search people and messages", Modifier.weight(1f).padding(vertical = 6.dp), focus)
+                SearchField(query, "Search loaded chats", Modifier.weight(1f).padding(vertical = 6.dp), focus)
             }
             LazyColumn(Modifier.weight(1f).imePadding(), scroll, PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
+                if (term.isEmpty()) item("scope") { Note("This looks through the chats loaded on this phone: names, and the latest message of each. It doesn’t search older messages.") }
                 if (people.isNotEmpty()) { item("people") { Section("People") }; items(people, { "who ${it.key}" }) { talk ->
                     ItemRow(talk.title, moving(Modifier.clickable(role = Role.Button) { app.chat(talk) }), if (talk.group) "${talk.mates.size + 1} people" else talk.mates.firstOrNull()?.who?.handle.orEmpty(), lead = { Faces(talk.faces, 44.dp) })
                 } }

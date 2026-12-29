@@ -130,7 +130,10 @@ class Desk(private val session: Session, private val account: Account, private v
             } catch (_: ClientFailure) { }
             lost()
             delay(400)
-            while (!prove()) delay(1_000)
+            // Whoever needs the page next opens it again, so this does not ask forever.
+            var proved = false
+            for (wait in longArrayOf(0, 1_000, 3_000, 10_000, 30_000)) { delay(wait); if (prove()) { proved = true; break } }
+            if (!proved) return
         }
     }
 

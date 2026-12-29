@@ -93,12 +93,12 @@ class ResultsScreen(private val words: String) : Screen {
         val listing = live.feeds.follow("search:$words")
         var failed by remember { mutableStateOf(false) }
         var again by remember { mutableIntStateOf(0) }
-        LaunchedEffect(listing, front, again) { if (front && !listing.known) { failed = false; failed = !live.propose(words) } }
+        LaunchedEffect(listing, front, again) { if (front && (!listing.known || listing.problem.isNotEmpty())) { failed = false; failed = !live.propose(words) } }
         val rows = listing.rows.filter { it.kind == kind.proposed }
         when {
             rows.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), scroll, padding) { items(rows, { it.key }) { Proposed(app, live, it, follow = true) } }
+            failed || listing.problem.isNotEmpty() -> Blank("This didn’t load", "Check the connection, then try again.", Modifier.padding(padding), AGAIN, site = { app.reveal(posts, "Instagram") }) { again++ }
             listing.known -> Blank(none.first, none.second, Modifier.padding(padding))
-            failed -> Blank("This didn’t load", "Check the connection, then try again.", Modifier.padding(padding), AGAIN, site = { app.reveal(posts, "Instagram") }) { again++ }
             else -> Lines(face = 46.dp)
         }
     }
