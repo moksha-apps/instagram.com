@@ -60,7 +60,8 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     private val scroll = LazyListState()
     private val panel = Panel()
     private val words = TextFieldState()
-    private val message = TextFieldState()
+    private val unsent = Unsent(key)
+    private val message get() = unsent.field
     private val chosen = mutableStateListOf<Entry>()
     private var asked by mutableStateOf("")
     /** The picture being copied for a story. */
@@ -79,7 +80,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         else -> { people = false; true }
     }
 
-    override fun close(live: Live) { copying?.cancel(); if (asked.isNotEmpty()) live.feeds.forget("$FIRST:$asked") }
+    override fun close(live: Live) { unsent.close(live, grant?.allowed == false); copying?.cancel(); if (asked.isNotEmpty()) live.feeds.forget("$FIRST:$asked") }
 
     private fun choose(row: Entry) { if (chosen.none { it.key == row.key }) chosen += row else chosen.removeAll { it.key == row.key } }
 
@@ -129,6 +130,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
 
     @Composable
     private fun People(app: App, live: Live) {
+        unsent.Follow(live)
         val first = live.feeds.follow(FIRST)
         LaunchedEffect(live, tries) {
             snapshotFlow { words.text.trim().toString().take(100) }.collectLatest { text ->

@@ -81,7 +81,7 @@ class Feeds(private val session: Session, private val account: Account, private 
     val lines = object : LinkedHashMap<String, HashMap<String, Line>>(16, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<String, HashMap<String, Line>>) = size > 12 }
     /** What Instagram made of foreign words, by the number of the caption or the comment. */
     private val versions = HashMap<String, Version>()
-    /** Words written in a chat and not sent, by the chat. */
+    /** Words written in a chat and not sent, by the chat, and those [Unsent] keeps. */
     val drafts = HashMap<String, androidx.compose.foundation.text.input.TextFieldState>()
     /** Files chosen for a chat and not sent yet. */
     internal val staged = HashMap<String, androidx.compose.runtime.snapshots.SnapshotStateList<Staged>>()

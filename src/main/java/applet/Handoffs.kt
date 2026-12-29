@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -19,6 +20,32 @@ import androidx.compose.ui.unit.dp
 internal fun App.release(from: Screen, word: String, same: () -> Boolean, clear: () -> Unit) {
     if (visits.top !== from || !fronted || !same()) return
     ask("Clear your $word here?", "The applet can’t tell whether Instagram sent it. Keep it if you’re not sure.", "Clear it", "Keep it", danger = false) { if (same()) clear() }
+}
+
+/**
+ * Words being written about one post or story. When their page has to close because the reader may not see that any more, they wait by
+ * [key] with whatever else this owner has not sent. They come back on the same post or story, and only while both pages are the reader's.
+ */
+@Stable
+internal class Unsent(private val key: String) {
+    private val fresh = TextFieldState()
+    private var kept by mutableStateOf<TextFieldState?>(null)
+    private var owners by mutableStateOf<Owners?>(null)
+    /** Words were kept here, so the page has to find out whose they are. */
+    var waits by mutableStateOf(false)
+        private set
+    /** What was typed since goes before what was kept. */
+    val field get() = kept?.takeIf { owners?.matched == true && fresh.text.isBlank() } ?: fresh
+
+    @Composable
+    fun Follow(live: Live) {
+        val now = LocalOwners.current
+        val matched = now.matched
+        SideEffect { owners = now; if (key in live.feeds.drafts) waits = true; if (matched && kept == null) kept = live.feeds.drafts.remove(key) }
+    }
+
+    /** The page is gone. Only when it was [forced] to go are the words kept, since the reader didn't leave them. */
+    fun close(live: Live, forced: Boolean) { if (forced) listOfNotNull(fresh, kept).firstOrNull { it.text.isNotBlank() }?.let { live.feeds.drafts[key] = it } }
 }
 
 /** Something that was prepared here and is set on Instagram by the reader. [text] is what can be pasted there. */

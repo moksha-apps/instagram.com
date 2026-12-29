@@ -8,7 +8,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,7 +75,8 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     private var visit by mutableIntStateOf(0)
     private var bubble by mutableStateOf<Pair<Sticker, Offset>?>(null)
     /** What was begun for each slide. It belongs to that slide's owner and must never reach another. */
-    private val drafts = HashMap<String, TextFieldState>()
+    private val drafts = mutableStateMapOf<Pair<Reel, String>, Unsent>()
+    override val waits get() = drafts.values.any { it.waits }
 
     /** The leave for each person's story. The page, whatever is opened over it and the page on its way out ask the same one. */
     private val leaves = HashMap<Reel, Grant>()
@@ -88,7 +88,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         Grant(Access(live.feeds, reel.handle, System.currentTimeMillis()) { who })
     }
 
-    override fun close(live: Live) { closed = true; pass?.end(); copying?.cancel() }
+    override fun close(live: Live) { closed = true; pass?.end(); copying?.cancel(); for ((of, words) in drafts) words.close(live, leaves[of.first]?.allowed == false) }
 
     override fun back(): Boolean = when {
         typing -> { typing = false; true }
@@ -300,8 +300,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             } else Spacer(Modifier.navigationBarsPadding().height(64.dp))
         }
         if (slide != null && active && !own && !resting) {
-            val field = remember(reel.place.list, slide.id) { drafts.getOrPut("${reel.place.list}/${slide.id}") { TextFieldState() } }
-            Reply(paper, typing, visit, reel.name, field, { typing = false }) { text -> if (typing) { typing = false; app.finish(Effect.STORY_REPLY, place, text) } }
+            val words = remember(reel, slide.id) { drafts.getOrPut(reel to slide.id) { Unsent("${reel.place.list}/${slide.id}") } }
+            words.Follow(live)
+            Reply(paper, typing, visit, reel.name, words.field, { typing = false }) { text -> if (typing) { typing = false; app.finish(Effect.STORY_REPLY, place, text) } }
         }
     }
 

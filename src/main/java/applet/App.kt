@@ -29,6 +29,8 @@ interface Screen {
     val direct: Boolean get() = false
     /** A [direct] page that may stay built, out of sight, while another tab is open. What it shows still waits for the proof each time. */
     val rests: Boolean get() = false
+    /** Something here waits until both pages are known to be the reader's, while the rest of the page is shown before that. */
+    val waits: Boolean get() = false
     /** Where the hidden website should be while this screen is shown, or null to leave it alone. */
     val place: Place? get() = null
     @Composable fun Draw(app: App, live: Live)

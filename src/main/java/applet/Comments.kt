@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
@@ -63,10 +62,12 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     override val rises = true
     override val clear get() = over
     override val inner get() = to != null
+    override val waits get() = unsent.waits
     private val scroll = LazyListState()
     private var order by mutableStateOf(CommentOrder.PERSONAL)
     private val panel = Panel()
-    internal val field = TextFieldState()
+    private val unsent = Unsent(key)
+    internal val field get() = unsent.field
     internal var to by mutableStateOf<Said?>(null)
     internal val made = HashMap<String, Said>()
     /** The threads that are unfolded, and every one that was read. */
@@ -77,6 +78,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     override fun back(): Boolean = (to != null).also { if (it) answer(null) }
 
     override fun close(live: Live) {
+        unsent.close(live, grant?.allowed == false)
         live.feeds.forget(place.list)
         for (id in read) live.feeds.forget("thread:$id")
         live.feeds.drop("commentTools")
@@ -143,6 +145,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
 
     @Composable
     override fun Draw(app: App, live: Live) {
+        unsent.Follow(live)
         val listing = live.feeds.follow(place.list)
         val typing = LocalKeys.current
         val keys = LocalFocusManager.current
