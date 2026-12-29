@@ -45,10 +45,13 @@ class Lift(private val scope: CoroutineScope, private val gone: () -> Unit) : Ne
     /** 0 is away and 1 is in place. Read it only while drawing. */
     val open = Animatable(0f)
     var height by mutableIntStateOf(1)
+    /** It is on its way out, and only that moves it. A finger that is still down has no say anymore. */
+    var leaving = false
 
-    fun drag(delta: Float) { scope.launch { open.snapTo((open.value - delta / height).coerceIn(0f, 1f)) } }
+    fun drag(delta: Float) { scope.launch { if (!leaving) open.snapTo((open.value - delta / height).coerceIn(0f, 1f)) } }
 
     suspend fun rest(speed: Float) {
+        if (leaving) return
         if (speed > 1200f || open.value < .6f && speed > -600f) gone() else open.animateTo(1f, Motion.settle(), -speed / height)
     }
 
@@ -93,6 +96,10 @@ fun Modifier.off(guard: Boolean = true, gone: () -> Boolean): Modifier {
         .onFocusChanged { inside = it.hasFocus }.focusProperties { onEnter = { if (now()) cancelFocusChange() } }.focusGroup()
 }
 
+/** Counts what is drawn above the pages, until it has left. */
+@Composable
+private fun Over(app: App) = DisposableEffect(app) { app.over++; onDispose { app.over-- } }
+
 /** The card at the bottom for menus and choices. It keeps its content while it slides away. */
 @Composable
 fun SheetHost(app: App) {
@@ -101,10 +108,12 @@ fun SheetHost(app: App) {
     val lift = remember { Lift(scope, app::hide) }
     val current = app.sheet
     LaunchedEffect(current) {
+        lift.leaving = current == null
         if (current != null) { last = current; lift.open.animateTo(1f, Motion.rise()) }
-        else if (last != null) { lift.open.animateTo(0f, Motion.fall()); last = null }
+        else if (last != null) try { lift.open.animateTo(0f, Motion.fall()) } finally { if (app.sheet == null) last = null }
     }
     val content = last ?: return
+    Over(app)
     Box(Modifier.fillMaxSize().off { app.sheet !== content }) {
         Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Scrim, alpha = lift.open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } })
         val edge = colors.edge
@@ -140,9 +149,10 @@ fun AskHost(app: App) {
     val current = app.question
     LaunchedEffect(current) {
         if (current != null) { last = current; open.animateTo(1f, Motion.quick()) }
-        else if (last != null) { open.animateTo(0f, Motion.leave()); last = null }
+        else if (last != null) try { open.animateTo(0f, Motion.leave()) } finally { if (app.question == null) last = null }
     }
     val question = last ?: return
+    Over(app)
     // Only the question that is being asked takes an answer, and only one. The second half of a double tap never says yes.
     val answer = { run: () -> Unit -> if (app.question === question) { app.answered(); run() } }
     val agree = { run: () -> Unit -> if (question.settled) answer(run) }
@@ -179,9 +189,10 @@ fun MenuHost(app: App) {
     val current = app.menu
     LaunchedEffect(current) {
         if (current != null) { last = current; open.snapTo(0f); open.animateTo(1f, if (current.peek) Motion.page() else Motion.quick()) }
-        else if (last != null) { open.animateTo(0f, if (last?.peek == true) Motion.back() else Motion.leave()); last = null }
+        else if (last != null) try { open.animateTo(0f, if (last?.peek == true) Motion.back() else Motion.leave()) } finally { if (app.menu == null) last = null }
     }
     val menu = last ?: return
+    Over(app)
     val small = if (menu.peek) .5f else Motion.SMALL
     var origin by remember { mutableStateOf(TransformOrigin(0f, 0f)) }
     Box(Modifier.fillMaxSize().off { app.menu !== menu }.drawBehind { drawRect(Scrim, alpha = open.value) }.pointerInput(Unit) { detectTapGestures { app.shut() } }) {

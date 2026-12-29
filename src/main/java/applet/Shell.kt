@@ -146,10 +146,10 @@ private fun Signed(app: App, live: Live) {
     }
 }
 
-/** The pages and the tabs. While something asks for an answer above them, a screen reader and the cursor stay with that. Its own shade takes the touches. */
+/** The pages and the tabs. While something asks for an answer above them, and until it has left, a screen reader and the cursor stay with that. Its own shade takes the touches. */
 @Composable
 private fun Beneath(app: App, known: Boolean, content: @Composable BoxScope.() -> Unit) {
-    val asked by remember(known) { derivedStateOf { known && (app.sheet != null || app.question != null || app.menu != null) } }
+    val asked by remember(known) { derivedStateOf { known && (app.sheet != null || app.question != null || app.menu != null || app.over > 0) } }
     Box(Modifier.fillMaxSize().then(if (asked) Modifier.clearAndSetSemantics { } else Modifier)
         .focusProperties { onEnter = { if (asked) cancelFocusChange() } }.focusGroup()) { Reach({ asked }) { content() } }
 }

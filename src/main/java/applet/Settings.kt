@@ -106,7 +106,7 @@ class SettingsScreen : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        AnimatedContent(looking, transitionSpec = { Motion.swap() }, label = "settings") { looking -> if (looking) Reach({ !this@SettingsScreen.looking }) { Search(app) } else All(app) }
+        AnimatedContent(looking, transitionSpec = { Motion.swap() }, label = "settings") { looking -> if (looking) Reach({ !this@SettingsScreen.looking }) { Box(Modifier.off { !this@SettingsScreen.looking }) { Search(app) } } else All(app) }
     }
 
     @Composable

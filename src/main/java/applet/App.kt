@@ -259,6 +259,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     private fun closed(page: Screen) { if (!visits.holds(page.key)) live?.let(page::close) }
 
+    /** How many sheets, questions and menus are drawn, also those on their way out. Until they are gone the pages stay out of reach. */
+    internal var over by mutableIntStateOf(0)
+
     fun show(content: @Composable ColumnScope.() -> Unit) { rest(); sheet = content }
     fun hide() { sheet = null }
     fun menu(from: Spot, content: @Composable ColumnScope.() -> Unit) { rest(); menu = Popover(from.bounds, content = content) }

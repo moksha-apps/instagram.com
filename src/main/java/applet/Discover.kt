@@ -74,7 +74,7 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                 }
             }
             AnimatedVisibility(typing, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) {
-                Box(Modifier.fillMaxSize().background(colors.page).padding(top = top).imePadding()) { Found(app, live, bottom) }
+                Box(Modifier.fillMaxSize().off { !typing }.background(colors.page).padding(top = top).imePadding()) { Found(app, live, bottom) }
             }
             Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { Field(app) }
         }
@@ -92,7 +92,7 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
             layout(room.constrainWidth(placed.width + start), placed.height) { placed.placeRelative(start, 0) }
         }.padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             AnimatedVisibility(typing, enter = fadeIn(Motion.quick()) + expandHorizontally(Motion.quick()), exit = fadeOut(Motion.quick()) + shrinkHorizontally(Motion.quick())) {
-                Tap(Icons.Back, "Close search") { keys.clearFocus(); app.back() }
+                Box(Modifier.off { !typing }) { Tap(Icons.Back, "Close search") { keys.clearFocus(); app.back() } }
             }
             if (!typing) return@Row SearchLink("Search", Modifier.weight(1f)) { visit++; typing = true }
             Begin(words, visit = visit)

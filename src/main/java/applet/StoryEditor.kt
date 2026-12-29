@@ -172,7 +172,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
 
     /** The words while they are written, as they will look, over the dimmed picture. */
     @Composable
-    private fun Words() = Column(Modifier.fillMaxSize().background(Color(0x99140a0c)).statusBarsPadding().imePadding()) {
+    private fun Words() = Column(Modifier.fillMaxSize().off { !typing }.background(Color(0x99140a0c)).statusBarsPadding().imePadding()) {
         Begin(field, visit = visit)
         Row(Modifier.fillMaxWidth().padding(12.dp), Arrangement.End) { Button("Done", kind = Kind.GOLD, small = true) { place() } }
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), Alignment.Center) {
