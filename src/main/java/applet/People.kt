@@ -101,7 +101,12 @@ fun PersonCard(app: App, live: Live, who: Author) =
     }
 
 fun LazyListScope.people(app: App, live: Live, rows: List<Entry>, end: @Composable RowScope.(Author) -> Unit = { FollowButton(app, live, it) }) =
-    items(rows, { it.key }, { "person" }) { row -> row.person?.let { who -> PersonRow(app, live, who) { end(who) } } }
+    items(rows, { it.key }, { "person" }) { row ->
+        row.person?.let { who ->
+            val bond = remember(who.id, live) { live.feeds.bond(who) }
+            PersonRow(app, live, who, who.note.ifEmpty { if (bond.known && bond.follower && !bond.following) "Follows you" else "" }) { end(who) }
+        }
+    }
 
 /** Any list of people: followers, who liked a post, or suggestions. */
 @Stable
