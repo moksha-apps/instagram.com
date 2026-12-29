@@ -104,36 +104,86 @@ internal const val STORY_SHOTS = "story"
 /** The pictures in [folder] that the camera finished, the oldest first. */
 internal suspend fun taken(folder: File): List<File> = withContext(Dispatchers.IO) { folder.listFiles().orEmpty().filter { it.isFile && it.length() > 0 }.sortedBy { it.lastModified() } }
 
-/** Puts finished pictures and videos in the phone's gallery: all of them or none. False when the phone does not let the applet, or has no room. */
-internal suspend fun Context.keepAll(files: List<File>): Boolean {
-    val made = mutableListOf<Uri>()
-    var whole = false
-    try {
-        for ((index, file) in files.withIndex()) made += insert("Instagram ${System.currentTimeMillis()} ${index + 1}.${file.extension}", if (file.extension == "mp4") "video/mp4" else "image/jpeg") { to -> file.inputStream().use { it.copyTo(to) } == file.length() } ?: return false
-        whole = true
-    } finally { if (!whole) withContext(Dispatchers.IO + NonCancellable) { made.forEach { runCatching { contentResolver.delete(it, null, null) } } } }
-    return true
+/** One file for the gallery. [write] says whether all of it was written. */
+internal class Piece(val name: String, val type: String, val write: (OutputStream) -> Boolean)
+
+/** What became of [all] files that were to go in the gallery: [shown] are there, and of [unsure] the phone did not say. */
+internal class Placed(val all: Int, val shown: Int, val unsure: Int) {
+    val whole get() = shown == all
+    /** What the reader is told. */
+    val said get() = when {
+        whole -> if (all == 1) "Saved to your photos" else "$all items saved to your photos"
+        unsure > 0 -> "It isn’t certain what was saved. Look in your photos before you save again."
+        shown > 0 -> "Only $shown of $all were saved to your photos."
+        else -> "Couldn’t save to the gallery. Nothing was added to it."
+    }
 }
 
-suspend fun Context.keep(name: String, type: String, write: (OutputStream) -> Boolean): Boolean = insert(name, type, write) != null
+/** Puts finished pictures and videos in the phone's gallery. */
+internal suspend fun Context.keepAll(files: List<File>): Placed {
+    val now = System.currentTimeMillis()
+    return keep(files.mapIndexed { index, file -> Piece("Instagram $now ${index + 1}.${file.extension}", if (file.extension == "mp4") "video/mp4" else "image/jpeg") { to -> file.inputStream().use { it.copyTo(to) } == file.length() } })
+}
 
-/** [write] says whether all of it was written. The phone shows the file only once its row says that it is whole. */
-private suspend fun Context.insert(name: String, type: String, write: (OutputStream) -> Boolean): Uri? = withContext(Dispatchers.IO) {
-    if (Build.VERSION.SDK_INT < 29) return@withContext null
+/**
+ * Writes all of [pieces] before any of them shows, so a full phone or a lost file leaves nothing behind. Then each is shown, and
+ * the phone is asked again about any that it did not answer for.
+ */
+internal suspend fun Context.keep(pieces: List<Piece>): Placed = withContext(Dispatchers.IO) {
+    if (Build.VERSION.SDK_INT < 29) return@withContext Placed(pieces.size, 0, 0)
     val files = contentResolver
+    val made = ArrayList<Uri>()
+    var whole = false
+    // A row that may still be there after this is one the reader has to look for.
+    fun away(uri: Uri): Boolean = runCatching { files.delete(uri, null, null) }.getOrDefault(0) > 0 || pending(uri) == GONE
+    try {
+        for (piece in pieces) {
+            ensureActive()
+            val uri = stage(piece) ?: break
+            made += uri
+            if (runCatching { files.openOutputStream(uri)?.use(piece.write) }.getOrNull() != true) break
+            if (made.size == pieces.size) whole = true
+        }
+    } finally { if (!whole) made.removeAll { pending(it) != SHOWN && away(it) } }
+    if (!whole) return@withContext Placed(pieces.size, 0, made.size)
+    // From here on some may show, so it is finished even if the page is gone.
+    withContext(NonCancellable) {
+        var shown = 0
+        var unsure = 0
+        for (uri in made) {
+            val done = runCatching { files.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) }.getOrDefault(0) == 1
+            when (if (done) SHOWN else pending(uri)) {
+                SHOWN -> shown++
+                GONE -> Unit
+                WAITING -> if (!away(uri)) unsure++
+                else -> unsure++
+            }
+        }
+        Placed(pieces.size, shown, unsure)
+    }
+}
+
+private const val SHOWN = 0
+private const val WAITING = 1
+private const val GONE = 2
+
+/** A row for [piece] that no gallery shows yet. */
+@androidx.annotation.RequiresApi(29)
+private fun Context.stage(piece: Piece): Uri? {
+    val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
     val about = ContentValues().apply {
-        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-        put(MediaStore.MediaColumns.MIME_TYPE, type)
+        put(MediaStore.MediaColumns.DISPLAY_NAME, piece.name)
+        put(MediaStore.MediaColumns.MIME_TYPE, piece.type)
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
-    val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
-    val made = try { files.insert(if (type.startsWith("video/")) MediaStore.Video.Media.getContentUri(volume) else MediaStore.Images.Media.getContentUri(volume), about) } catch (_: Exception) { null } ?: return@withContext null
-    val done = try {
-        files.openOutputStream(made)?.use(write) == true && files.update(made, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1
-    } catch (_: Exception) { false }
-    if (!done) runCatching { files.delete(made, null, null) }
-    made.takeIf { done }
+    return runCatching { contentResolver.insert(if (piece.type.startsWith("video/")) MediaStore.Video.Media.getContentUri(volume) else MediaStore.Images.Media.getContentUri(volume), about) }.getOrNull()
 }
+
+/** Whether [uri] shows, waits or is gone. Null when the phone doesn't say. */
+@androidx.annotation.RequiresApi(29)
+private fun Context.pending(uri: Uri): Int? = runCatching {
+    contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.IS_PENDING), null, null, null)?.use { if (it.moveToFirst()) if (it.getInt(0) == 0) SHOWN else WAITING else GONE }
+}.getOrNull()
 
 /** Everything that can be made. */
 @Composable

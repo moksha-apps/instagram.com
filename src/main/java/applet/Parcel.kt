@@ -39,9 +39,9 @@ internal fun Live.holds(proof: OwnerProof, scope: String?) =
 internal fun items(count: Int) = if (count == 1) "1 item" else "$count items"
 internal const val REFUSED = "Instagram’s app isn’t on this phone, or it didn’t take the files. They’re still here."
 
-/** Puts all of [files] in the gallery, or none of them, because the reader asked for it. */
-internal suspend fun App.toGallery(files: List<File>) =
-    if (context.keepAll(files)) tell("${items(files.size)} saved to your photos", glyph = Icons.Check) else tell("Couldn’t save to the gallery. Nothing was added to it.")
+/** Puts [files] in the gallery because the reader asked for it, and says what became of them. */
+internal suspend fun App.toGallery(files: List<File>) = tell(context.keepAll(files))
+internal fun App.tell(kept: Placed) = tell(kept.said, glyph = Icons.Check.takeIf { kept.whole })
 
 enum class Stage { STORING, PREPARING, READY, GIVEN, FAILED }
 

@@ -210,8 +210,7 @@ class CodeScreen(private val who: Author, private val own: Boolean) : Screen {
 
     private fun save(app: App, dots: QrDots) {
         app.scope.launch {
-            val done = app.context.keep("${who.handle}-code.png", "image/png") { picture(dots).compress(Bitmap.CompressFormat.PNG, 100, it) }
-            app.tell(if (done) "Saved to your photos" else "Couldn’t save the picture", glyph = Icons.Check.takeIf { done })
+            app.tell(app.context.keep(listOf(Piece("${who.handle}-code.png", "image/png") { picture(dots).compress(Bitmap.CompressFormat.PNG, 100, it) })))
         }
     }
 

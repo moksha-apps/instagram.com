@@ -197,8 +197,9 @@ private class FaceScreen(private val app: App, private val item: Item, private v
                 room = app.picker.folder()
                 val file = Export(app.context).photo(item, 1f, 0, Export.POST, room)
                 if (live.actions.same() && app.visits.top === this@FaceScreen) {
-                    kept = app.context.keepAll(listOf(file))
-                    if (!kept) app.tell("Couldn’t save to the gallery. Nothing was added to it.")
+                    val saved = app.context.keepAll(listOf(file))
+                    kept = saved.whole
+                    if (!kept) app.tell(saved)
                 }
             } catch (gone: CancellationException) { throw gone }
             catch (_: Exception) { app.tell("Couldn’t make this picture. Try another one.") }
