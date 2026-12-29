@@ -11,9 +11,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -101,14 +103,14 @@ fun PersonRow(app: App, live: Live, who: Author, note: String = who.note, tie: B
     }
 }
 
-/** Someone in a row of cards. */
+/** Someone in a row of cards. The words always take the room of two lines, so all cards are equally high. */
 @Composable
 fun PersonCard(app: App, live: Live, who: Author) {
     val bond = remember(who.id, live) { live.feeds.bond(who) }
     Column(Modifier.width(150.dp).clip(Control).background(colors.card).border(1.dp, colors.edge, Control).clickable(onClickLabel = "Open profile") { app.person(who.handle) }.padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Avatar(who.avatar, 50.dp)
         Named(who, Modifier.padding(top = 9.dp), 14.5f)
-        Label(listOf(who.note.ifEmpty { who.name }, follows(bond, who.note)).filter(String::isNotEmpty).joinToString("\n"), Modifier.padding(top = 1.dp, bottom = 6.dp), 12.5f, colors.quiet, lines = 2, align = TextAlign.Center, height = 18f)
+        Label(listOf(who.note.ifEmpty { who.name }, follows(bond, who.note)).filter(String::isNotEmpty).joinToString("\n"), Modifier.padding(top = 1.dp, bottom = 6.dp).heightIn(min = with(LocalDensity.current) { 36.sp.toDp() }), 12.5f, colors.quiet, lines = 2, align = TextAlign.Center, height = 18f)
         FollowButton(app, live, who, Modifier.fillMaxWidth(), true)
     }
 }
