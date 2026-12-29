@@ -75,7 +75,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                         watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collectLatest { state ->
                             if (state !is FeedState.Rows) return@collectLatest
                             when (state.items.singleOrNull()?.value?.optJSONObject("value")?.optString("phase")) {
-                                "ready" -> { if (phase == Phase.SIGN_IN || phase == Phase.STUCK) signedIn(); prove() }
+                                "ready" -> { if (phase == Phase.SIGN_IN || phase == Phase.STUCK) signedIn(); first() }
                                 "signin" -> { forget(); belongs(null); phase = Phase.SIGN_IN }
                             }
                         }
@@ -110,6 +110,9 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         cover()
         if (!visiting && moving == 0) scope.launch { prove() }
     }
+
+    /** A busy phone can miss the first check while it is still starting. The same check then begins again at once, long before the page is loaded again. */
+    private suspend fun first() { if (!prove() && phase == Phase.STARTING && !visiting && !stopped) prove() }
 
     /** Proves the account again and returns whether it is still the same person. */
     suspend fun prove(): Boolean = proving.withLock {
