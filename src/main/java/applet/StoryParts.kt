@@ -78,7 +78,7 @@ internal fun Reply(paper: Palette, open: Boolean, name: String, field: TextField
     if (!there) return
     Begin(field)
     val still by rememberUpdatedState(open)
-    Box(Modifier.fillMaxSize().inert { !still }.drawBehind { drawRect(Scrim, alpha = part.value) }.pointerInput(Unit) { detectTapGestures { close() } }) {
+    Box(Modifier.fillMaxSize().off { !still }.drawBehind { drawRect(Scrim, alpha = part.value) }.pointerInput(Unit) { detectTapGestures { close() } }) {
         Themed(paper) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { translationY = (1f - part.value) * size.height }.clip(SheetShape).background(colors.card)
                 .pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = "Reply to $name" }.imePadding().navigationBarsPadding().padding(start = 12.dp, end = 4.dp, top = 14.dp, bottom = 12.dp)) {

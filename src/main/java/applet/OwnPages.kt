@@ -193,15 +193,10 @@ private fun Licences(app: App) {
 /** Instagram ends the session on its own page, so nothing here says it has before it has. */
 internal fun App.logOut() {
     val handle = live?.account?.self?.handle ?: return
-    show {
-        SheetTitle("Log out of $handle?")
-        Note("Instagram finishes this on its own page: choose Log out there." + (if (accounts.order.size > 1) " Your other accounts on this phone aren’t touched." else "") + " Drafts for $handle are kept" + (if (accounts.current == ORIGINAL) " on this phone." else " until you remove the account."))
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(10.dp)) {
-            Button("Continue on instagram.com", kind = Kind.DANGER, wide = true) { reveal(Site.settings, "Log out", LEAVING) }
-            if (accounts.order.size > 1) Button("Log out of all accounts", kind = Kind.LINE, wide = true) { logOutAll() }
-            Button("Cancel", kind = Kind.LINE, wide = true) { hide() }
-        }
-    }
+    val more = accounts.order.size > 1
+    // A question in the middle, not a sheet in the place of the menu: a second tap on Log out lands on nothing that leaves.
+    ask("Log out of $handle?", "Instagram finishes this on its own page: choose Log out there." + (if (more) " Your other accounts on this phone aren’t touched." else "") + " Drafts for $handle are kept" + (if (accounts.current == ORIGINAL) " on this phone." else " until you remove the account."),
+        "Continue on instagram.com", other = if (more) "Log out of all accounts" else "", also = { logOutAll() }) { reveal(Site.settings, "Log out", LEAVING) }
 }
 
 private const val LEAVING = "Choose Log out at the end of this list."
@@ -209,15 +204,18 @@ private const val LEAVING = "Choose Log out at the end of this list."
 /** Every account has a sign-in of its own, and Instagram ends each on its own page. So this starts with the open one and says what comes next. */
 internal fun App.logOutAll() {
     val handle = live?.account?.self?.handle ?: return
+    // The tap that opened this list may still have a second one behind it.
+    val since = System.nanoTime()
+    val meant = { System.nanoTime() - since > 500_000_000 }
     show {
         SheetTitle("Log out of all ${accounts.order.size} accounts?")
         Note("Instagram logs out one account at a time, on its own page. Start with $handle. Then open the next account from this list and log out there. Drafts stay on this phone.")
         for (id in accounts.order) key(id) {
             val open = id == accounts.current
-            ItemRow(accounts.title(id), Modifier.clickable(enabled = !open, role = Role.Button) { accounts.switch(this@logOutAll, id) }, if (open) "Open now" else accounts.state(id), chosen = open) { if (!open) Icon(Icons.Right, colors.quiet, size = 20.dp) }
+            ItemRow(accounts.title(id), Modifier.clickable(enabled = !open, role = Role.Button) { if (meant()) accounts.switch(this@logOutAll, id) }, if (open) "Open now" else accounts.state(id), chosen = open) { if (!open) Icon(Icons.Right, colors.quiet, size = 20.dp) }
         }
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(10.dp)) {
-            Button("Start with $handle", kind = Kind.DANGER, wide = true) { reveal(Site.settings, "Log out", LEAVING) }
+            Button("Start with $handle", kind = Kind.DANGER, wide = true) { if (meant()) reveal(Site.settings, "Log out", LEAVING) }
             Button("Cancel", kind = Kind.LINE, wide = true) { hide() }
         }
     }

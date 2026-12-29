@@ -56,7 +56,11 @@ interface Screen {
 
 /** Something to be sure about before it happens. */
 class Question(val title: String, val text: String, val yes: String, val run: () -> Unit, val no: String = "Cancel", val danger: Boolean = true, val other: String = "", val also: () -> Unit = {},
-               val refuse: () -> Unit = {}, val loss: Boolean = false, val ready: () -> Boolean = { true }, val body: (@Composable ColumnScope.() -> Unit)? = null)
+               val refuse: () -> Unit = {}, val loss: Boolean = false, val ready: () -> Boolean = { true }, val body: (@Composable ColumnScope.() -> Unit)? = null) {
+    private val since = System.nanoTime()
+    /** Long enough on the screen that a tap is meant for it, and not for what was there before. A loss waits for that. */
+    val settled get() = !danger && !loss || System.nanoTime() - since > 500_000_000
+}
 
 /** What the Back gesture is about to close. */
 enum class Layer { QUESTION, SHEET, PAGE }
@@ -254,7 +258,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     private fun closed(page: Screen) { if (!visits.holds(page.key)) live?.let(page::close) }
 
-    fun show(content: @Composable ColumnScope.() -> Unit) { sheet = content }
+    fun show(content: @Composable ColumnScope.() -> Unit) { rest(); sheet = content }
     fun hide() { sheet = null }
     fun menu(from: Spot, content: @Composable ColumnScope.() -> Unit) { rest(); menu = Popover(from.bounds, content = content) }
     /** A closer look at the picture named [id] while it is held. See [Modifier.origin]. */
@@ -262,7 +266,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun shut() { menu = null }
     /** [danger] marks an answer that destroys something. [no] can say it in kinder words than Cancel, and [other] offers a middle way, which destroys something when [loss] is set. */
     fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = true, other: String = "", also: () -> Unit = {}, refuse: () -> Unit = {}, loss: Boolean = false, ready: () -> Boolean = { true },
-            body: (@Composable ColumnScope.() -> Unit)? = null, run: () -> Unit) { sheet = null; menu = null; question = Question(title, text, yes, run, no, danger, other, also, refuse, loss, ready, body) }
+            body: (@Composable ColumnScope.() -> Unit)? = null, run: () -> Unit) { rest(); sheet = null; menu = null; question = Question(title, text, yes, run, no, danger, other, also, refuse, loss, ready, body) }
     /** Something to know, with nothing to decide. */
     fun note(title: String, text: String) = ask(title, text, "OK", "", false) { }
     fun answered() { question = null }

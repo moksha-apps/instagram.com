@@ -71,7 +71,7 @@ fun Pages(app: App, live: Live) {
             val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
             val moving = pages.last()
             // Only the page on top takes a tap, from the moment another one comes or it starts to leave.
-            Box(Modifier.fillMaxSize().inert { visits.top !== page }.pointerInput(Unit) { }.graphicsLayer {
+            Box(Modifier.fillMaxSize().off { visits.top !== page }.graphicsLayer {
                 val cover = visits.cover.value
                 val turn = visits.turn.value
                 val peek = app.peeked(Layer.PAGE)

@@ -36,6 +36,8 @@ internal class Slide(json: JSONObject, lasting: Boolean = false) {
     val liked = json.optBoolean("liked")
     val reply = json.optBoolean("reply")
     val noShare = json.optBoolean("noShare")
+    /** Instagram says that it may be used again. Saying nothing is no permission. */
+    val reusable = json.optBoolean("reusable")
     val paid = json.optBoolean("paid")
     val ai: String = json.optString("ai")
     val credit: String = json.optString("credit")
@@ -50,6 +52,8 @@ internal class Slide(json: JSONObject, lasting: Boolean = false) {
 class Reel(val name: String, val face: String, val handle: String, val place: Place, val seen: Long, val highlight: Boolean, val latest: Long = 0, internal val told: Long = 0) {
     /** Which slide is shown. Below zero until the slides are known. */
     var spot by mutableIntStateOf(-1)
+    /** The slide on the screen, by its number. */
+    internal var now: String? = null
     /** The website was asked for this story, or it was shown. It is asked again only when the reader says so. */
     internal var asked = false
     /** When it was asked for last, in milliseconds. */

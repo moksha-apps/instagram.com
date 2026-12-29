@@ -10,6 +10,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -24,6 +26,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.*
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
@@ -75,6 +78,21 @@ fun Modifier.inert(gone: () -> Boolean): Modifier {
     return pointerInput(Unit) { awaitPointerEventScope { while (true) { val event = awaitPointerEvent(PointerEventPass.Initial); if (now()) event.changes.forEach { it.consume() } } } }
 }
 
+/**
+ * A layer that is [gone] takes nothing: no touches, no cursor, no keys and no screen reader, also while it is still drawn on its way
+ * out. A cursor inside it leaves. Without [guard] it has no pointer node until then, for a layer that lets touches through beside its buttons.
+ */
+@Composable
+fun Modifier.off(guard: Boolean = true, gone: () -> Boolean): Modifier {
+    val now by rememberUpdatedState(gone)
+    val out by remember { derivedStateOf { now() } }
+    val focus = LocalFocusManager.current
+    var inside by remember { mutableStateOf(false) }
+    LaunchedEffect(out) { if (out && inside) focus.clearFocus() }
+    return then(if (guard || out) Modifier.inert { now() } else Modifier).then(if (out) Modifier.clearAndSetSemantics { } else Modifier)
+        .onFocusChanged { inside = it.hasFocus }.focusProperties { onEnter = { if (now()) cancelFocusChange() } }.focusGroup()
+}
+
 /** The card at the bottom for menus and choices. It keeps its content while it slides away. */
 @Composable
 fun SheetHost(app: App) {
@@ -87,7 +105,7 @@ fun SheetHost(app: App) {
         else if (last != null) { lift.open.animateTo(0f, Motion.fall()); last = null }
     }
     val content = last ?: return
-    Box(Modifier.fillMaxSize().inert { app.sheet !== content }.then(if (current == null) Modifier.clearAndSetSemantics { } else Modifier)) {
+    Box(Modifier.fillMaxSize().off { app.sheet !== content }) {
         Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Scrim, alpha = lift.open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } })
         val edge = colors.edge
         Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 48.dp).widthIn(max = 560.dp).fillMaxWidth()
@@ -125,10 +143,11 @@ fun AskHost(app: App) {
         else if (last != null) { open.animateTo(0f, Motion.leave()); last = null }
     }
     val question = last ?: return
-    // Only the question that is being asked takes an answer, and only one.
+    // Only the question that is being asked takes an answer, and only one. The second half of a double tap never says yes.
     val answer = { run: () -> Unit -> if (app.question === question) { app.answered(); run() } }
-    Box(Modifier.fillMaxSize().inert { app.question !== question }.drawBehind { drawRect(Scrim, alpha = open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
-        .systemBarsPadding().imePadding().padding(24.dp).then(if (current == null) Modifier.clearAndSetSemantics { } else Modifier), Alignment.Center) {
+    val agree = { run: () -> Unit -> if (question.settled) answer(run) }
+    Box(Modifier.fillMaxSize().off { app.question !== question }.drawBehind { drawRect(Scrim, alpha = open.value) }.pointerInput(Unit) { detectTapGestures { if (question.settled) app.answered() } }
+        .systemBarsPadding().imePadding().padding(24.dp), Alignment.Center) {
         Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().graphicsLayer { alpha = open.value * (1f - app.peeked(Layer.QUESTION) * .3f); scaleX = Motion.SMALL + (1f - Motion.SMALL) * open.value - .05f * app.peeked(Layer.QUESTION); scaleY = scaleX }
             .clip(RoundedCornerShape(4.dp)).background(colors.card).border(1.dp, colors.edge, RoundedCornerShape(4.dp)).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = question.title }) {
             Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 22.dp)) {
@@ -136,10 +155,10 @@ fun AskHost(app: App) {
                 if (question.text.isNotEmpty()) Label(question.text, Modifier.padding(top = 8.dp), 14.5f, colors.soft)
                 question.body?.let { Spacer(Modifier.height(14.dp)); it() }
             }
-            FlowRow(Modifier.align(Alignment.End).padding(start = 12.dp, end = 20.dp, top = 16.dp, bottom = 16.dp), Arrangement.spacedBy(8.dp, Alignment.End), Arrangement.Center) {
+            FlowRow(Modifier.align(Alignment.End).padding(start = 12.dp, end = 20.dp, top = 16.dp, bottom = 16.dp), Arrangement.spacedBy(8.dp, Alignment.End), Arrangement.spacedBy(6.dp)) {
                 if (question.no.isNotEmpty()) Button(question.no, kind = Kind.TEXT) { answer(question.refuse) }
-                if (question.other.isNotEmpty()) Button(question.other, kind = if (question.loss) Kind.DANGER else Kind.LINE) { answer(question.also) }
-                Button(question.yes, kind = if (question.danger) Kind.DANGER else Kind.WINE, enabled = question.ready()) { answer(question.run) }
+                if (question.other.isNotEmpty()) Button(question.other, kind = if (question.loss) Kind.DANGER else Kind.LINE) { agree(question.also) }
+                Button(question.yes, kind = if (question.danger) Kind.DANGER else Kind.WINE, enabled = question.ready()) { agree(question.run) }
             }
         }
     }
@@ -165,7 +184,7 @@ fun MenuHost(app: App) {
     val menu = last ?: return
     val small = if (menu.peek) .5f else Motion.SMALL
     var origin by remember { mutableStateOf(TransformOrigin(0f, 0f)) }
-    Box(Modifier.fillMaxSize().inert { app.menu !== menu }.then(if (current == null) Modifier.clearAndSetSemantics { } else Modifier).drawBehind { drawRect(Scrim, alpha = open.value) }.pointerInput(Unit) { detectTapGestures { app.shut() } }) {
+    Box(Modifier.fillMaxSize().off { app.menu !== menu }.drawBehind { drawRect(Scrim, alpha = open.value) }.pointerInput(Unit) { detectTapGestures { app.shut() } }) {
         Column(Modifier.layout { measurable, room ->
             val side = (if (menu.peek) 20.dp else 12.dp).roundToPx()
             val wide = if (menu.peek) (room.maxWidth - side * 2).coerceIn(0, 420.dp.roundToPx()) else 236.dp.roundToPx()

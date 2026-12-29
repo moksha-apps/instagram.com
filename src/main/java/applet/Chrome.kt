@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -24,7 +25,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 val BarHeight = 56.dp
 /** The bar with the five tabs, without the system's own bar below it. */
@@ -34,25 +38,34 @@ val DockHeight = 60.dp
 @Stable
 class Bars : NestedScrollConnection {
     /** 0 is shown and 1 is hidden. Read it only while drawing. */
-    val hidden = Animatable(0f)
-    private var shift by mutableFloatStateOf(0f)
-    val level get() = shift
+    var level by mutableFloatStateOf(0f)
+        private set
+    /** Without anything left to press. */
+    val gone by derivedStateOf { level * FADE >= 1f }
     var travel = 1f
+    /** The last bit of the way, which a new touch or [show] takes over. */
+    private var settling: Job? = null
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (source == NestedScrollSource.UserInput) settling?.cancel()
+        return Offset.Zero
+    }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (consumed.y != 0f) shift = (shift - consumed.y / travel).coerceIn(0f, 1f)
+        if (consumed.y != 0f) level = (level - consumed.y / travel).coerceIn(0f, 1f)
         return Offset.Zero
     }
 
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-        if (shift > 0f && shift < 1f) {
-            hidden.snapTo(shift)
-            hidden.animateTo(if (shift > .5f) 1f else 0f, Motion.settle()) { shift = value }
+        if (level > 0f && level < 1f) coroutineScope {
+            settling = launch { animate(level, if (level > .5f) 1f else 0f, -available.y / travel, Motion.settle()) { now, _ -> level = now.coerceIn(0f, 1f) } }
         }
         return Velocity.Zero
     }
 
-    fun show() { shift = 0f }
+    fun show() { settling?.cancel(); level = 0f }
+
+    companion object { /** It is away before the end of its way. */ const val FADE = 1.6f }
 }
 
 /** The five tabs. The line above the chosen one glides to the next, and the bar turns dark with a dark page. */
@@ -174,7 +187,7 @@ fun ToastHost(app: App) {
     val lift = if (app.live?.account?.phase == Phase.READY && !app.visits.top.bare) DockHeight + 12.dp else 84.dp
     Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, bottom = lift), Alignment.BottomCenter) {
         Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 28.dp.toPx() }
-            .inert { app.toast !== toast }.clip(Control).background(colors.toast).draggable(rememberDraggableState { if (it > 6f) app.quiet(toast) }, Orientation.Vertical).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite }
+            .off { app.toast !== toast }.clip(Control).background(colors.toast).draggable(rememberDraggableState { if (it > 6f) app.quiet(toast) }, Orientation.Vertical).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite }
             .heightIn(min = 48.dp).padding(start = 16.dp, end = if (toast.action == null) 16.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
             toast.glyph?.let { Icon(it, colors.onToast, Modifier.padding(end = 10.dp), 19.dp) }
             Label(toast.text, Modifier.weight(1f).padding(vertical = 12.dp), 14.5f, colors.onToast)

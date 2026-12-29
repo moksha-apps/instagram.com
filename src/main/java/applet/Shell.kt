@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -117,6 +118,7 @@ private fun Signed(app: App, live: Live) {
         LaunchedEffect(left) { if (left) { if (app.away) typing.at = null; keys.clearFocus() } }
         // Covered, none of it can be seen or reached, and a screen reader does not find it either.
         CompositionLocalProvider(LocalOwners provides owners, LocalKeys provides typing) { Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)) {
+        Beneath(app, known) {
         Box(Modifier.fillMaxSize().nestedScroll(app.bars)) { Pages(app, live) }
         val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         if (!visits.top.bare && !visits.top.tall) Spacer(Modifier.fillMaxWidth().height(status).background(colors.page))
@@ -129,6 +131,7 @@ private fun Signed(app: App, live: Live) {
             val pending = live.actions.pending
             if (pending != null) Doubt(app, pending, low) else if (live.actions.unavailable) Unopened(live, low) else if (live.actions.damaged) Damaged(live, low)
         }
+        }
         if (known) { MenuHost(app); SheetHost(app); AskHost(app) }
         } }
         // The tabs keep their place while the account is proven again, so coming back to the applet does not flash.
@@ -138,6 +141,14 @@ private fun Signed(app: App, live: Live) {
             Spacer(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }.clearAndSetSemantics { contentDescription = "Checking your account" })
         }
     }
+}
+
+/** The pages and the tabs. While something asks for an answer above them, a screen reader and the cursor stay with that. Its own shade takes the touches. */
+@Composable
+private fun Beneath(app: App, known: Boolean, content: @Composable BoxScope.() -> Unit) {
+    val asked by remember(known) { derivedStateOf { known && (app.sheet != null || app.question != null || app.menu != null) } }
+    Box(Modifier.fillMaxSize().then(if (asked) Modifier.clearAndSetSemantics { } else Modifier)
+        .focusProperties { onEnter = { if (asked) cancelFocusChange() } }.focusGroup(), content = content)
 }
 
 /** The post on its way out, under the bar of Home until the reader has decided about it. */

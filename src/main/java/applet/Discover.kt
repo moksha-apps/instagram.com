@@ -61,7 +61,7 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
         val padding = PaddingValues(top = top, bottom = bottom)
         Box(Modifier.fillMaxSize()) {
             // The pictures stay below the search, so leaving it shows them where they were.
-            if (seed == null) Box(if (typing) Modifier.clearAndSetSemantics { } else Modifier) {
+            if (seed == null) Box(Modifier.off(guard = false) { typing }) {
                 val listing = live.feeds.follow(Site.explore.list)
                 val pull = rememberPull(listing) { live.actions.refresh(listing, Site.explore) }
                 Pulled(pull, top) {

@@ -34,6 +34,8 @@ class Panel : NestedScrollConnection {
     /** How far its top is below its highest place. */
     var shift by mutableFloatStateOf(0f)
         private set
+    /** Below its highest place. It changes once, however far the panel is dragged. */
+    val low by derivedStateOf { shift > 0f }
     /** Where it first stops. */
     var rest by mutableFloatStateOf(0f)
         private set

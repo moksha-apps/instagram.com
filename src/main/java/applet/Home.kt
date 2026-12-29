@@ -102,7 +102,7 @@ class HomeScreen : Screen {
     }
 
     @Composable
-    private fun Bar(app: App, live: Live) = Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(end = 6.dp).graphicsLayer { alpha = (1f - app.bars.level * 1.6f).coerceAtLeast(0f) }, verticalAlignment = Alignment.CenterVertically) {
+    private fun Bar(app: App, live: Live) = Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(end = 6.dp).off(guard = false) { app.bars.gone }.graphicsLayer { alpha = (1f - app.bars.level * Bars.FADE).coerceAtLeast(0f) }, verticalAlignment = Alignment.CenterVertically) {
         val spot = remember { Spot() }
         Row(Modifier.weight(1f).padding(start = 8.dp)) {
             Row(Modifier.spot(spot).clip(Control).clickable(onClickLabel = "Choose a feed", role = Role.DropdownList) { app.menu(spot) { Feeds(app, live) } }.heightIn(min = 48.dp).padding(horizontal = 8.dp),

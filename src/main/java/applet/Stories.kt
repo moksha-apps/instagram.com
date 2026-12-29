@@ -150,7 +150,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val self = live.account.self?.id
         val rows = live.feeds.follow(reel.place.list).rows
         if (self != owner || !reel.mine(rows, self)) return null
-        return rows.find { it.kind == "slide" && it.key == id }?.let { Slide(it.data, reel.highlight) }?.takeIf { !it.noShare && !it.film }
+        return rows.find { it.kind == "slide" && it.key == id }?.let { Slide(it.data, reel.highlight) }?.takeIf { it.reusable && !it.film }
     }
 
     /** Copies a picture of the reader's own story, for the gallery or for a new post. Whose it is and the choice are looked at again once the copy is there. */
@@ -162,7 +162,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         if (post) app.outbox.current?.let { last -> return app.tell("Decide about your last ${last.draft.name} first. It is at the top of Home.") }
         val chosen: suspend () -> Boolean = {
             // The website may just be moving, which ends the proof for a moment.
-            withTimeoutOrNull(20_000) { live.account.proof.first { it != 0L } } != null && app.visits.top === this && reels[pager.currentPage] === reel && !pager.isScrollInProgress && mine(live, reel, slide.id, owner)?.shot?.id == slide.shot.id
+            withTimeoutOrNull(20_000) { live.account.proof.first { it != 0L } } != null && app.visits.top === this && reels[pager.currentPage] === reel && !pager.isScrollInProgress && reel.now == slide.id && mine(live, reel, slide.id, owner)?.shot?.id == slide.shot.id
         }
         lateinit var job: Job
         job = live.actions.scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
@@ -242,6 +242,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             }
         }
         val slide = slides.getOrNull(reel.spot.coerceIn(0, slides.lastIndex.coerceAtLeast(0)))
+        SideEffect { reel.now = slide?.id }
         val ended = slide == null && (reel.place.over || listing.problem.isEmpty() && reel.gone(listing))
         // The reader's leave ended while this story was in front, as when they left the applet. Only their tap goes on.
         val stopped = pass?.let { !it.good && it.list == reel.place.list } == true
@@ -431,7 +432,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             if (failed) Button("Try again", Modifier.align(Alignment.Center), small = true) { picture = null; again++ }
             else if (stopped) Button("Go on", Modifier.align(Alignment.Center), kind = Kind.GOLD, glyph = Icons.Play) { resume(app, live, reel) }
             else if (!ready && active) Late { Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) }
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
+            // Out of sight there is nothing to press either.
+            val seen by remember { derivedStateOf { shown.value > 0f } }
+            if (seen) Box(Modifier.fillMaxSize().off(guard = false) { shown.targetValue == 0f }.graphicsLayer { alpha = shown.value }) {
                 Head(app, live, reel, slide, Modifier.align(Alignment.TopCenter), slides, clock, place, own)
                 bubble?.let { (mark, spot) -> Pointer(mark, Modifier.layout { measurable, room ->
                     val pill = measurable.measure(room.copy(minWidth = 0, minHeight = 0))
@@ -491,7 +494,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         for (mark in slide.stickers.distinctBy { it.kind to it.to }) SheetRow(mark.label, mark.glyph) { app.hide(); app.go(mark) }
         if (own) {
             if (!reel.highlight) SheetRow("Add to highlight", Icons.Star, note = OPENS) { app.reveal(place, "Your story", "Tap Highlight under this story, then choose where it goes.") }
-            if (!slide.film && !slide.noShare) {
+            if (!slide.film && slide.reusable) {
                 if (android.os.Build.VERSION.SDK_INT >= 29) SheetRow("Save picture", Icons.Download) { reuse(app, live, reel, slide, false) }
                 SheetRow("Share as a post", Icons.Create) { reuse(app, live, reel, slide, true) }
             }

@@ -86,10 +86,10 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
                     }
                 }
                 val shown by animateFloatAsState(if (bars) 1f else 0f, Motion.quick(), label = "bars")
-                val seen by remember { derivedStateOf { shown > 0f } }
+                val seen by remember { derivedStateOf { shown > 0f && abs(pull.value) < FAR } }
                 val shot = post.shots.getOrNull(pager.currentPage)
                 if (seen) {
-                    val fade = Modifier.graphicsLayer { alpha = shown * (1f - abs(pull.value) / 300f).coerceIn(0f, 1f) }
+                    val fade = Modifier.graphicsLayer { alpha = shown * (1f - abs(pull.value) / FAR).coerceIn(0f, 1f) }
                     Row(Modifier.fillMaxWidth().then(fade).background(Brush.verticalGradient(listOf(back.copy(.7f), Color.Transparent))).statusBarsPadding().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Tap(Icons.Close, "Close") { app.back() }
                         Label(if (post.shots.size > 1) "${pager.currentPage + 1} of ${post.shots.size}" else "", Modifier.weight(1f).padding(start = 8.dp), 13, weight = FontWeight.Bold, lines = 1, mono = true)
@@ -108,6 +108,9 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
         }
     }
 }
+
+/** Pulled this far, the bars are out of sight. */
+private const val FAR = 300f
 
 /** How close the reader looks, and at which part. */
 @Stable

@@ -41,7 +41,8 @@ function slide(source: Json): Row | null {
   const music = list(source.story_music_stickers).map(sticker => sticker.music_asset_info).find(Boolean);
   return { key: pk, kind: "slide", data: slim({
     id: pk, at: number(source.taken_at), until: number(source.expiring_at), shot: shown, marks: marks(source), liked: source.has_liked === true,
-    reply: source.can_reply === true, noShare: source.can_reshare === false || source.ig_media_sharing_disabled === true, paid: source.is_paid_partnership === true,
+    reply: source.can_reply === true, noShare: source.can_reshare === false || source.ig_media_sharing_disabled === true, reusable: source.can_reshare === true && source.ig_media_sharing_disabled !== true,
+    paid: source.is_paid_partnership === true,
     ai: text(source.ai_label_info?.attribution_label_text, 80), credit: text(source.reshared_story_media_author?.username, 40),
     music: music && slim({ title: text(music.title, 100), by: text(music.display_artist, 100) }),
   }) };

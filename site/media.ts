@@ -93,7 +93,7 @@ export function post(source: Json | null | undefined): Json | null {
       liked: source.has_liked === true, saved: source.has_viewer_saved === true, reposted: reposters.includes(cookieOwner(document)),
       likes: number(source.like_count), comments: number(source.comment_count), reposts: number(source.media_repost_count), shares: number(source.reshare_count),
       plays: number(source.play_count) || number(source.view_count), hidden: source.like_and_view_counts_disabled === true,
-      ...commentAccess(source), noShare: source.can_viewer_reshare === false,
+      ...commentAccess(source), noShare: source.can_viewer_reshare === false, reusable: source.can_viewer_reshare === true,
       paid: source.is_paid_partnership === true, ai: text(source.ai_label_info?.attribution_label_text, 80), pinned: list(source.timeline_pinned_user_ids).length > 0 || source.timeline_pinned_user_ids?.length > 0,
       place: source.location?.pk ? { id: id(source.location.pk), name: text(source.location.name, 100) } : null, sound: sound(source),
       with: list(source.coauthor_producers).slice(0, 5).map(person).filter(Boolean),
