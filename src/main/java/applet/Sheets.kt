@@ -115,7 +115,7 @@ fun SheetHost(app: App) {
             .draggable(rememberDraggableState(lift::drag), Orientation.Vertical, onDragStopped = { lift.rest(it) }).nestedScroll(lift)
             .semantics { paneTitle = "Options" }.navigationBarsPadding().imePadding().animateContentSize(Motion.quick())) {
             Grip()
-            Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(bottom = 14.dp)) { content() }
+            Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(bottom = 14.dp)) { Reach({ app.sheet !== content }) { content() } }
         }
     }
 }
@@ -153,7 +153,7 @@ fun AskHost(app: App) {
             Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 22.dp)) {
                 Label(question.title, Modifier.semantics { heading() }, 19, colors.strong, FontWeight.Bold, height = 24f)
                 if (question.text.isNotEmpty()) Label(question.text, Modifier.padding(top = 8.dp), 14.5f, colors.soft)
-                question.body?.let { Spacer(Modifier.height(14.dp)); it() }
+                question.body?.let { Spacer(Modifier.height(14.dp)); Reach({ app.question !== question }) { it() } }
             }
             FlowRow(Modifier.align(Alignment.End).padding(start = 12.dp, end = 20.dp, top = 16.dp, bottom = 16.dp), Arrangement.spacedBy(8.dp, Alignment.End), Arrangement.spacedBy(6.dp)) {
                 if (question.no.isNotEmpty()) Button(question.no, kind = Kind.TEXT) { answer(question.refuse) }

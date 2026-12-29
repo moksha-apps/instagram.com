@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -28,9 +29,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.node.*
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -194,53 +200,91 @@ fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, 
 }
 
 /**
- * Which field the reader types in, known by its words. [covered] says whether the applet is hidden while it proves the account.
+ * The field that asks for the cursor by itself, known by its words.
  *
- * Every move of the website hides the applet for a moment, and a field can lose the cursor or leave the page then.
- * The field named here takes the cursor when it is drawn, and again after such a moment.
+ * Each visit asks once. The cursor is given once, as soon as the field is placed, nothing hides it and the window takes keys.
+ * Whatever the reader does before that ends the request, and nothing asks again. A cursor the reader put somewhere is never moved.
  */
 @Stable
-class Keys(val covered: () -> Boolean = { false }) {
-    var at by mutableStateOf<TextFieldState?>(null)
+class Keys {
+    private var wanted by mutableStateOf<TextFieldState?>(null)
+    /** Grows with everything that ends a request, also one that still waits. */
+    private var moves = 0
+    /** For which visit each field asked last. A page that is built again within the same visit doesn't ask a second time. */
+    private val begun = java.util.WeakHashMap<TextFieldState, Any>()
+
+    internal suspend fun begin(text: TextFieldState, visit: Any, wait: Long, on: Boolean) {
+        if (begun.put(text, visit) == visit || !on) return
+        val before = moves
+        delay(wait)
+        if (moves == before) wanted = text
+    }
+    /** The reader chose this field themselves, with a button that leads to it. */
+    fun want(text: TextFieldState) { moves++; wanted = text }
+    internal fun wants(text: TextFieldState) = wanted === text
+    /** True once for each request. */
+    internal fun take(text: TextFieldState) = wants(text).also { if (it) wanted = null }
+    /** The reader did something else, or can't see the field anymore. */
+    fun drop() { moves++; wanted = null }
 }
 
 val LocalKeys = staticCompositionLocalOf { Keys() }
 
-/** Puts the cursor in [text] by itself after [wait], which lets a page arrive before the keyboard does. It happens again for another [reason]. */
+/** Whether the reader can't see or reach what is drawn here, because it is covered, beneath something else or on its way out. */
+val LocalGone = staticCompositionLocalOf<() -> Boolean> { { false } }
+
+/** Puts [content] out of reach of the keyboard while [gone], and whenever what is around it is. */
 @Composable
-fun Begin(text: TextFieldState, wait: Long = 0, reason: Any? = Unit, on: Boolean = true) {
-    val keys = LocalKeys.current
-    LaunchedEffect(text, reason) { if (on) { delay(wait); keys.at = text } }
+fun Reach(gone: () -> Boolean, content: @Composable () -> Unit) {
+    val now by rememberUpdatedState(gone)
+    val around = LocalGone.current
+    val either = remember(around) { { around() || now() } }
+    CompositionLocalProvider(LocalGone provides either, content = content)
 }
 
-/** Takes the cursor while [Keys.at] names [text], and says so when the reader puts it here or takes it away. */
+/** Puts the cursor in [text] by itself after [wait], which lets a page arrive before the keyboard does. It happens once for each [visit]. */
+@Composable
+fun Begin(text: TextFieldState, wait: Long = 0, visit: Any = Unit, on: Boolean = true) {
+    val keys = LocalKeys.current
+    LaunchedEffect(keys, text, visit) { keys.begin(text, visit, wait, on) }
+}
+
+/** Takes the cursor once when [Keys] wants it here, and ends every request when the reader moves it. Out of reach, it takes no keys. */
 @Composable
 fun Modifier.typed(text: TextFieldState): Modifier {
     val keys = LocalKeys.current
+    val gone = LocalGone.current
+    val window = LocalWindowInfo.current
     val focus = remember { FocusRequester() }
     var here by remember { mutableStateOf(false) }
-    val covered = keys.covered()
-    LaunchedEffect(keys, text, keys.at === text && !covered) {
-        // The field may not be placed yet, or the window may still be on its way back from the website.
-        if (keys.at === text && !covered) for (frame in 1..60) { if (here || focus.requestFocus()) break; withFrameNanos { } }
-    }
-    DisposableEffect(keys, text) { onDispose { if (keys.at === text && !keys.covered()) keys.at = null } }
-    return focusRequester(focus).onFocusChanged {
-        if (it.isFocused) keys.at = text else if (here && keys.at === text && !keys.covered()) keys.at = null
+    var placed by remember { mutableStateOf(false) }
+    val due = placed && keys.wants(text) && window.isWindowFocused && !gone()
+    LaunchedEffect(keys, text, due) { if (due && keys.take(text) && !here) focus.requestFocus() }
+    DisposableEffect(keys, text) { onDispose { if (keys.wants(text)) keys.drop() } }
+    return onPlaced { placed = true }.focusRequester(focus).onFocusChanged {
+        // A field that loses the cursor because something came over it says nothing about what the reader wants there.
+        if (it.isFocused != here && (it.isFocused || !gone())) keys.drop()
         here = it.isFocused
-    }
+    }.onPreviewKeyEvent { it.key != Key.Back && gone() }
+}
+
+/** Refuses what a keyboard still sends to a field that is out of reach. */
+@Composable
+fun rememberShut(): InputTransformation {
+    val gone = LocalGone.current
+    return remember(gone) { InputTransformation { if (gone()) revertAllChanges() } }
 }
 
 /** A line, or a few, to type in. The words live in [text], so they stay when the page is left and seen again. */
 @Composable
 fun Typing(text: TextFieldState, hint: String, modifier: Modifier = Modifier, lines: Int = 1, action: ImeAction = ImeAction.Default, enabled: Boolean = true, size: Int = 15, top: Boolean = false, ink: Color = colors.text, faint: Color = colors.quiet, send: () -> Unit = {}) {
     val empty by remember(text) { derivedStateOf { text.text.isEmpty() } }
-    val keys = LocalKeys.current
-    BasicTextField(text, modifier.typed(text).semantics { contentDescription = hint }, enabled,
+    val gone = LocalGone.current
+    BasicTextField(text, modifier.typed(text).semantics { contentDescription = hint }, enabled, inputTransformation = rememberShut(),
         textStyle = style(size.toFloat(), ink, height = size * 1.45f), cursorBrush = SolidColor(colors.action),
         lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(1, lines),
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences.takeIf { lines > 1 } ?: KeyboardCapitalization.None, imeAction = action),
-        onKeyboardAction = if (action == ImeAction.Default) null else KeyboardActionHandler { if (!keys.covered()) send() },
+        onKeyboardAction = if (action == ImeAction.Default) null else KeyboardActionHandler { if (!gone()) send() },
         decorator = { field -> Box(contentAlignment = if (top) Alignment.TopStart else Alignment.CenterStart) { if (empty) Label(hint, size = size, color = faint, lines = 1, height = size * 1.45f); field() } })
 }
 

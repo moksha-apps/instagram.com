@@ -180,6 +180,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun seek() = open(DiscoverScreen(""))
 
     fun choose(tab: Tab) {
+        rest()
         when {
             tab.make == null -> reveal(tab.place, tab.label)
             tab != visits.tab -> { bars.show(); playback.stop(); visits.select(tab) }
@@ -243,7 +244,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun where(id: String): androidx.compose.ui.geometry.Rect? = spots[id]?.takeIf { it.isAttached }?.boundsInWindow()?.takeIf { it.width > 8f && it.height > 8f }
 
     /** Back closes the nearest layer first. False when nothing is left to close. */
-    fun back(): Boolean = when {
+    fun back(): Boolean = rest().let { when {
         accounts.switching -> true
         incoming != null && sheet == null && question == null -> { dismissLink(); true }
         menu != null -> { menu = null; true }
@@ -254,7 +255,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         visits.tab != Tab.HOME -> { choose(Tab.HOME); true }
         accounts.from != null && live?.account?.self == null -> { accounts.cancel(this); true }
         else -> false
-    }
+    } }
 
     private fun closed(page: Screen) { if (!visits.holds(page.key)) live?.let(page::close) }
 
@@ -281,6 +282,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** Opens Instagram itself for what the applet does not draw. */
     fun reveal(place: Place, title: String, detail: String = "You’re on the real page. Close to come back.") {
         val live = live ?: return
+        rest()
         sheet = null
         if (place.over) return tell("This story has ended")
         playback.stop()

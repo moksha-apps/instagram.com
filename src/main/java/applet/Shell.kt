@@ -111,14 +111,16 @@ private fun Signed(app: App, live: Live) {
     key(live.account.self?.id) {
         WatchAlerts(app, live)
         val keys = androidx.compose.ui.platform.LocalFocusManager.current
-        val typing = remember { Keys { live.account.covered } }
-        androidx.compose.runtime.SideEffect { app.rest = { typing.at = null; keys.clearFocus() } }
+        val typing = remember { Keys() }
+        androidx.compose.runtime.SideEffect { app.rest = { typing.drop(); keys.clearFocus() } }
         val covered = live.account.covered
-        // The website's own moves cover the applet too, and what is typed meanwhile belongs in the field. Only leaving ends typing.
+        // The website's own moves cover the applet too. A field that has the cursor keeps it then, but takes nothing. Only leaving ends typing.
         val left = covered && (!app.shown || app.away)
-        LaunchedEffect(left) { if (left) { if (app.away) typing.at = null; keys.clearFocus() } }
+        LaunchedEffect(left) { if (left) keys.clearFocus() }
+        val hidden = covered || !app.shown || app.away
+        LaunchedEffect(hidden) { if (hidden) typing.drop() }
         // Covered, none of it can be seen or reached, and a screen reader does not find it either.
-        CompositionLocalProvider(LocalOwners provides owners, LocalKeys provides typing) { Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)) {
+        CompositionLocalProvider(LocalOwners provides owners, LocalKeys provides typing) { Reach({ live.account.covered || !app.shown || app.away }) { Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)) {
         Beneath(app, known) {
         Box(Modifier.fillMaxSize().nestedScroll(app.bars)) { Pages(app, live) }
         val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -134,7 +136,7 @@ private fun Signed(app: App, live: Live) {
         }
         }
         if (known) { MenuHost(app); SheetHost(app); AskHost(app) }
-        } }
+        } } }
         // The tabs keep their place while the account is proven again, so coming back to the applet does not flash.
         if (covered) Box(Modifier.fillMaxSize().background(colors.page), Alignment.Center) {
             Ring()
@@ -149,7 +151,7 @@ private fun Signed(app: App, live: Live) {
 private fun Beneath(app: App, known: Boolean, content: @Composable BoxScope.() -> Unit) {
     val asked by remember(known) { derivedStateOf { known && (app.sheet != null || app.question != null || app.menu != null) } }
     Box(Modifier.fillMaxSize().then(if (asked) Modifier.clearAndSetSemantics { } else Modifier)
-        .focusProperties { onEnter = { if (asked) cancelFocusChange() } }.focusGroup(), content = content)
+        .focusProperties { onEnter = { if (asked) cancelFocusChange() } }.focusGroup()) { Reach({ asked }) { content() } }
 }
 
 /** The post on its way out, under the bar of Home until the reader has decided about it. */

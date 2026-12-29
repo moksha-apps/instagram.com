@@ -55,6 +55,8 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
     private val art = item.art
     private var drawing by mutableStateOf(false)
     private var typing by mutableStateOf(false)
+    /** How often the words were opened here. */
+    private var visit by mutableIntStateOf(0)
     private val field = TextFieldState(art.words)
     private var storing = false
     /** A copy of it is being made, which has to have everything. */
@@ -71,7 +73,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
         return true
     }
 
-    private fun write() { field.edit { replace(0, length, art.words) }; typing = true }
+    private fun write() { field.edit { replace(0, length, art.words) }; visit++; typing = true }
 
     private fun place() { art.words = field.text.toString().trim(); typing = false }
 
@@ -110,7 +112,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
                 Box(Modifier.fillMaxWidth().background(colors.page).navigationBarsPadding()) { if (drawing) Pens() else Send(live) }
             }
             Tools(live)
-            AnimatedVisibility(typing, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) { Words() }
+            AnimatedVisibility(typing, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) { Reach({ !typing }) { Words() } }
         }
     }
 
@@ -171,7 +173,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
     /** The words while they are written, as they will look, over the dimmed picture. */
     @Composable
     private fun Words() = Column(Modifier.fillMaxSize().background(Color(0x99140a0c)).statusBarsPadding().imePadding()) {
-        Begin(field)
+        Begin(field, visit = visit)
         Row(Modifier.fillMaxWidth().padding(12.dp), Arrangement.End) { Button("Done", kind = Kind.GOLD, small = true) { place() } }
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), Alignment.Center) {
             val ink = Color(art.textColor)
@@ -180,7 +182,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
             val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 1.5.dp.toPx() }
             val plate = if (deep(art.textColor) && art.hand != Hand.OUTLINE) Modifier.clip(Control).background(Color(0xf2fbf7ef)) else Modifier
             BasicTextField(field, plate.padding(horizontal = 12.dp, vertical = 6.dp).widthIn(min = 40.dp).typed(field).semantics { contentDescription = "Text on the story" },
-                inputTransformation = InputTransformation.maxLength(MAX_TEXT),
+                inputTransformation = rememberShut().maxLength(MAX_TEXT),
                 textStyle = TextStyle(ink, 28.sp, weight, fontFamily = family, textAlign = TextAlign.Center, lineHeight = 36.sp, drawStyle = if (art.hand == Hand.OUTLINE) Stroke(edge) else null),
                 cursorBrush = SolidColor(colors.note), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences))
         }

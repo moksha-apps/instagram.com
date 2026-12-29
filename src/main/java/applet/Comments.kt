@@ -147,7 +147,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false)
         val typing = LocalKeys.current
         val keys = LocalFocusManager.current
         val reason = notice(live)
-        val reply = { comment: Said -> if (notice(live) == null) { answer(comment); typing.at = field }; Unit }
+        val reply = { comment: Said -> if (notice(live) == null) { answer(comment); typing.want(field) }; Unit }
         val ordered by remember(listing.rows, order) {
             val comments = listing.rows.map { said(it, "") }
             val bonds = if (order == CommentOrder.FOLLOWING)

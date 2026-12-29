@@ -95,6 +95,8 @@ class SettingsScreen : Screen {
     override val place = null
     override val inner get() = looking
     private var looking by mutableStateOf(false)
+    /** How often the search was opened here. */
+    private var visit by mutableIntStateOf(0)
     private val words = TextFieldState()
     private val list = LazyListState()
     private val results = LazyListState()
@@ -104,14 +106,14 @@ class SettingsScreen : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        AnimatedContent(looking, transitionSpec = { Motion.swap() }, label = "settings") { looking -> if (looking) Search(app) else All(app) }
+        AnimatedContent(looking, transitionSpec = { Motion.swap() }, label = "settings") { looking -> if (looking) Reach({ !this@SettingsScreen.looking }) { Search(app) } else All(app) }
     }
 
     @Composable
     private fun All(app: App) = Column {
         TopBar(app, "Settings")
         LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = DockHeight + 24.dp)) {
-            item("search") { SearchLink("Search settings", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) { looking = true } }
+            item("search") { SearchLink("Search settings", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) { visit++; looking = true } }
             for ((title, ways) in GROUPS) {
                 item(title) { Section(title) }
                 items(ways, { "$title ${it.label}" }) { way -> SheetRow(way.label, way.glyph, if (way.tint) colors.danger else colors.strong, way.note, way.now(app)) { way.go(app) } }
@@ -121,7 +123,7 @@ class SettingsScreen : Screen {
 
     @Composable
     private fun Search(app: App) = Column {
-        Begin(words)
+        Begin(words, visit = visit)
         Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(start = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Tap(Icons.Back, "Back") { app.back() }
             SearchField(words, "Search settings", Modifier.weight(1f))

@@ -227,7 +227,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val spots = remember(lines) { arrange(lines) }
         val keys = LocalKeys.current
         val scope = rememberCoroutineScope()
-        val answer = { line: Line -> to = line; keys.at = draft; Unit }
+        val answer = { line: Line -> to = line; keys.want(draft); Unit }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (request) TopBar(app, talk?.title ?: "Request")
             else TopBar(app, talk?.title.orEmpty(), talk?.let { if (it.group) "${it.mates.size + 1} people" else it.mates.firstOrNull()?.who?.handle }.orEmpty(),

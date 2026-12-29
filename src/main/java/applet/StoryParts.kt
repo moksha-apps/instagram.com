@@ -69,14 +69,14 @@ private val QUICK = listOf(Quick("Love", Icons.Heart, "😍"), Quick("Funny", Ic
 
 /** The card to answer with. It comes up over the keyboard, and what was typed stays with the slide it was meant for. */
 @Composable
-internal fun Reply(paper: Palette, open: Boolean, name: String, field: TextFieldState, close: () -> Unit, send: (String) -> Unit) {
+internal fun Reply(paper: Palette, open: Boolean, visit: Int, name: String, field: TextFieldState, close: () -> Unit, send: (String) -> Unit) {
     val part = remember { Animatable(0f) }
     var there by remember { mutableStateOf(false) }
     LaunchedEffect(open) {
         if (open) { there = true; part.animateTo(1f, Motion.rise()) } else if (there) { part.animateTo(0f, Motion.fall()); there = false }
     }
     if (!there) return
-    Begin(field)
+    Begin(field, visit = visit)
     val still by rememberUpdatedState(open)
     Box(Modifier.fillMaxSize().off { !still }.drawBehind { drawRect(Scrim, alpha = part.value) }.pointerInput(Unit) { detectTapGestures { close() } }) {
         Themed(paper) {
@@ -95,7 +95,7 @@ internal fun Reply(paper: Palette, open: Boolean, name: String, field: TextField
                 val go = { if (written) send(field.text.trim().toString()) }
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(Control).background(colors.page).border(1.dp, colors.note, Control).padding(horizontal = 12.dp, vertical = 11.dp), Alignment.CenterStart) {
-                        Typing(field, "Reply to $name", Modifier.fillMaxWidth(), action = ImeAction.Send, send = go)
+                        Reach({ !still }) { Typing(field, "Reply to $name", Modifier.fillMaxWidth(), action = ImeAction.Send, send = go) }
                     }
                     Tap(Icons.Plane, "Send", enabled = written, tint = colors.action, action = go)
                 }

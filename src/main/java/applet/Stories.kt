@@ -72,6 +72,8 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     private var copying by mutableStateOf<Job?>(null)
     private var paused by mutableStateOf(false)
     private var typing by mutableStateOf(false)
+    /** How often an answer was begun here. */
+    private var visit by mutableIntStateOf(0)
     private var bubble by mutableStateOf<Pair<Sticker, Offset>?>(null)
     /** What was begun for each slide. It belongs to that slide's owner and must never reach another. */
     private val drafts = HashMap<String, TextFieldState>()
@@ -277,12 +279,12 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             }
             if (slide != null && !resting) {
                 if (own) OwnBar(app, reel, slide, place) { app.show { Options(app, live, reel, slide, place, own) } }
-                else AnswerBar(app, live, reel, slide, place) { typing = true }
+                else AnswerBar(app, live, reel, slide, place) { visit++; typing = true }
             } else Spacer(Modifier.navigationBarsPadding().height(64.dp))
         }
         if (slide != null && active && !own && !resting) {
             val field = remember(reel.place.list, slide.id) { drafts.getOrPut("${reel.place.list}/${slide.id}") { TextFieldState() } }
-            Reply(paper, typing, reel.name, field, { typing = false }) { text -> if (typing) { typing = false; app.finish(Effect.STORY_REPLY, place, text) } }
+            Reply(paper, typing, visit, reel.name, field, { typing = false }) { text -> if (typing) { typing = false; app.finish(Effect.STORY_REPLY, place, text) } }
         }
     }
 
@@ -410,7 +412,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                         when {
                             pull.value > 110.dp.toPx() || quick > 1_000.dp.toPx() && pull.value > 0f -> { app.back(); scope.launch { pull.animateTo(0f, Motion.back()) } }
                             else -> {
-                                if (pull.value <= 0f && quick < -200.dp.toPx() && slide.reply && !own) typing = true
+                                if (pull.value <= 0f && quick < -200.dp.toPx() && slide.reply && !own) { visit++; typing = true }
                                 scope.launch { pull.animateTo(0f, Motion.settle(), quick) }
                             }
                         }

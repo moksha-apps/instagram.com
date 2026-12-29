@@ -48,6 +48,8 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
     private val scroll = LazyListState()
     private val words = TextFieldState(seed.orEmpty())
     private var typing by mutableStateOf(seed != null)
+    /** How often the search was opened here. */
+    private var visit by mutableIntStateOf(0)
     override val place get() = if (typing) Site.typing else Site.explore
     override val inner get() = seed == null && typing
 
@@ -92,8 +94,8 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
             AnimatedVisibility(typing, enter = fadeIn(Motion.quick()) + expandHorizontally(Motion.quick()), exit = fadeOut(Motion.quick()) + shrinkHorizontally(Motion.quick())) {
                 Tap(Icons.Back, "Close search") { keys.clearFocus(); app.back() }
             }
-            if (!typing) return@Row SearchLink("Search", Modifier.weight(1f)) { typing = true }
-            Begin(words)
+            if (!typing) return@Row SearchLink("Search", Modifier.weight(1f)) { visit++; typing = true }
+            Begin(words, visit = visit)
             SearchField(words, "People, places, sounds or words", Modifier.weight(1f)) {
                 val text = words.text.trim().toString()
                 if (text.isNotEmpty()) { keys.clearFocus(); app.search(text) }
