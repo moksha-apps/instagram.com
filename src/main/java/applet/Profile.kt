@@ -81,7 +81,7 @@ class ProfileScreen(private val given: String = "") : Screen {
     }
 
     override fun close(live: Live) {
-        for (part in parts) live.feeds.forget(place(part).list)
+        for (part in parts) place(part).list.let { if (part == Part.POSTS) live.feeds.release(it, this) else live.feeds.forget(it) }
         for (list in listOf("highlights", "similar")) live.feeds.forget("$list:$name")
         live.feeds.drop("profile:$name")
     }
@@ -102,6 +102,7 @@ class ProfileScreen(private val given: String = "") : Screen {
         val who = profile?.who ?: remember(live) { live.feeds.person(handle) } ?: self?.takeIf { own }?.let { Author(it.id, it.handle, it.name, it.avatar, false, null, 0, "", null) }
         val bond = who?.let { remember(it.id, live) { live.feeds.bond(it) } }
         val first = live.feeds.follow(place(Part.POSTS).list)
+        SideEffect { live.feeds.hold(first.key, this) }
         var late by remember { mutableStateOf(false) }
         LaunchedEffect(profile == null, late) { if (profile == null && !late) { delay(20_000); late = true } }
         val missing = profile == null && late && first.rows.isEmpty()

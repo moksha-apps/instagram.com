@@ -54,6 +54,7 @@ class Info(val key: String) { var value by mutableStateOf<JSONObject?>(null) }
 class Feeds(private val session: Session, private val account: Account, private val desk: StateFlow<Long>, private val scope: CoroutineScope) {
     private val listings = HashMap<String, Listing>()
     private val watches = HashMap<String, Job>()
+    private val holders = HashMap<String, HashSet<Screen>>()
     private val lives = HashMap<String, Listing>()
     private val infos = HashMap<String, Info>()
     private val marks = HashMap<String, Mark>()
@@ -154,6 +155,17 @@ class Feeds(private val session: Session, private val account: Account, private 
         listings.remove(key)
     }
 
+    /** Several pages can show the list [key]. It is followed until the last of them has let it go. */
+    fun hold(key: String, page: Screen) { holders.getOrPut(key) { HashSet() }.add(page) }
+
+    fun release(key: String, page: Screen) {
+        val left = holders[key]
+        left?.remove(page)
+        if (!left.isNullOrEmpty()) return
+        holders.remove(key)
+        forget(key)
+    }
+
     /** A record published with `info(key, …)` on the page. Followed until [drop]. */
     fun info(key: String): Info = infos.getOrPut(key) { Info(key).also { info -> watches["info $key"] = scope.launch { watch(info) } } }
 
@@ -177,6 +189,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         watches.values.forEach { it.cancel() }
         watches.clear()
         listings.clear()
+        holders.clear()
         lives.clear()
         drafts.clear()
         lines.clear()
