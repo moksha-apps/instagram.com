@@ -78,11 +78,14 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         internal var size = 0 to 0
         private var tries = 0
         internal var view: TextureView? = null
+        /** How long the film was to play, with a place to be drawn in, and drew nothing. */
+        private var blind = 0L
+        private var watch: Job? = null
         internal var crop = true
         internal val player: ExoPlayer = silent(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 400, 1_000).setTargetBufferBytes(8 shl 20).build()).apply {
                 repeatMode = Player.REPEAT_MODE_ONE
                 addListener(object : Player.Listener {
-                    override fun onRenderedFirstFrame() { drawn = true }
+                    override fun onRenderedFirstFrame() { drawn = true; watch?.cancel() }
                     override fun onVideoSizeChanged(videoSize: VideoSize) { size = videoSize.width to videoSize.height; shape() }
                     override fun onPlaybackStateChanged(state: Int) { waiting = state == Player.STATE_BUFFERING }
                     override fun onPlayerError(error: PlaybackException) {
@@ -95,6 +98,21 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
 
         private fun silence() { run?.let(voice::end); run = null }
 
+        /** Lets the film play or holds it. One that plays and never draws anything, though its sound may run, counts as failed after a while. */
+        internal fun go(on: Boolean) {
+            player.playWhenReady = on
+            watch?.cancel()
+            if (!on || drawn || failed) return
+            watch = scope.launch {
+                while (blind < BLIND) { delay(500); if (view != null) blind += 500 }
+                if (drawn || failed) return@launch
+                silence()
+                player.stop()
+                waiting = false
+                failed = true
+            }
+        }
+
         /** What was given to the film before is not meant for this one. */
         private fun begin() { silence(); run = Run(player) }
 
@@ -104,19 +122,21 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
             drawn = false
             failed = false
             tries = 0
+            blind = 0
             size = 0 to 0
             begin()
-            player.playWhenReady = false
+            go(false)
             player.setMediaSource(ProgressiveMediaSource.Factory(if (keep) stored else direct).createMediaSource(MediaItem.fromUri(url)), places[film] ?: 0L)
             player.prepare()
         }
 
-        internal fun resume() { failed = false; tries = 0; begin(); player.prepare() }
+        internal fun resume() { failed = false; tries = 0; blind = 0; begin(); player.prepare(); go(player.playWhenReady) }
 
         internal fun clear() {
             if (id.isEmpty()) return
             silence()
             places[id] = player.currentPosition
+            go(false)
             player.stop()
             player.clearMediaItems()
             id = ""
@@ -138,6 +158,8 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
     }
 
     companion object {
+        /** A slow line still gets its film within this, or breaks off by itself. */
+        private const val BLIND = 20_000L
         private val DECODER = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
 
         /** The phone's decoders, with those that need no special hardware first when it is [soft]. */
@@ -212,7 +234,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         drive()
     }
 
-    private fun drive() { slot(current)?.player?.playWhenReady = viewer != null && !stopped && holds.isEmpty() }
+    private fun drive() { slot(current)?.go(viewer != null && !stopped && holds.isEmpty()) }
 
     private fun slot(id: String): Slot? = slots.find { it.id == id }
 
@@ -269,7 +291,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         fun play(id: String, url: String, keep: Boolean = false) {
             if (!has || id == current && slot(id)?.failed == false) return
             voice.end()
-            slot(current)?.player?.playWhenReady = false
+            slot(current)?.go(false)
             slot(id)?.takeIf { it.failed }?.clear()
             current = ""
             load(id, url, keep)
