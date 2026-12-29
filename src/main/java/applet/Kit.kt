@@ -187,7 +187,7 @@ fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, 
             else -> Modifier
         }).indication(source, LocalIndication.current).padding(horizontal = if (kind == Kind.TEXT) 12.dp else if (small) 14.dp else 20.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
             if (glyph != null) Icon(glyph, ink, size = 18.dp)
-            Label(text, Modifier.weight(1f, false), if (small) 14f else 15f, ink, FontWeight.Bold, 2, TextAlign.Center)
+            Label(text, Modifier.weight(1f, false), if (small) 14f else 15f, ink, FontWeight.Bold, align = TextAlign.Center)
         }
     }
 }

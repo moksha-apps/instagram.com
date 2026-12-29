@@ -46,11 +46,12 @@ fun Month(chosen: LocalDate, open: ClosedRange<LocalDate>, modifier: Modifier = 
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Tap(Icons.Left, "Month before", enabled = shown > YearMonth.from(open.start)) { shown = shown.minusMonths(1) }
-            Label(shown.atDay(1).said("MMMMy"), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite; heading() }, 15, colors.strong, FontWeight.Bold, 1, TextAlign.Center)
+            Label(shown.atDay(1).said("MMMMy"), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite; heading() }, 15, colors.strong, FontWeight.Bold, 2, TextAlign.Center)
             Tap(Icons.Right, "Month after", enabled = shown < YearMonth.from(open.endInclusive)) { shown = shown.plusMonths(1) }
         }
+        // Seven days share the width of a phone, so their short names and numbers grow only a little.
         Row(Modifier.fillMaxWidth().clearAndSetSemantics { }) {
-            for (one in DayOfWeek.entries) Label(one.getDisplayName(TextStyle.NARROW, Locale.getDefault()), Modifier.weight(1f).padding(vertical = 6.dp), 11, colors.quiet, lines = 1, align = TextAlign.Center, mono = true)
+            for (one in DayOfWeek.entries) Tight { Label(one.getDisplayName(TextStyle.NARROW, Locale.getDefault()), Modifier.weight(1f).padding(vertical = 6.dp), 11, colors.quiet, lines = 1, align = TextAlign.Center, mono = true) }
         }
         val first = shown.atDay(1).let { it.minusDays(it.dayOfWeek.value - 1L) }
         for (week in 0L..5L) {
@@ -68,10 +69,10 @@ fun Month(chosen: LocalDate, open: ClosedRange<LocalDate>, modifier: Modifier = 
 private fun Day(date: LocalDate, on: Boolean, open: Boolean, marked: Boolean, modifier: Modifier, choose: () -> Unit) {
     val ink = if (on) colors.onAction else if (open) colors.strong else colors.quiet.copy(alpha = .55f)
     val dot = if (on) colors.onAction else colors.note
-    Box(modifier.height(48.dp).clip(Control).clickable(enabled = open, role = Role.RadioButton, onClick = choose).padding(1.dp).clip(Control).background(if (on) colors.action else Color.Transparent)
+    Box(modifier.heightIn(min = 48.dp).clip(Control).clickable(enabled = open, role = Role.RadioButton, onClick = choose).padding(1.dp).clip(Control).background(if (on) colors.action else Color.Transparent)
         .clearAndSetSemantics { contentDescription = date.said("EEEEdMMMM") + if (marked) ", has a scheduled post" else ""; selected = on; role = Role.RadioButton; if (open) onClick { choose(); true } else disabled() }
         .drawBehind { if (marked) drawCircle(dot, 2.dp.toPx(), Offset(size.width / 2, size.height - 6.dp.toPx())) }, Alignment.Center) {
-        Label("${date.dayOfMonth}", size = 14.5f, color = ink, weight = if (on || marked) FontWeight.Bold else FontWeight.Normal, lines = 1)
+        Tight { Label("${date.dayOfMonth}", size = 14.5f, color = ink, weight = if (on || marked) FontWeight.Bold else FontWeight.Normal, lines = 1) }
     }
 }
 
@@ -102,7 +103,8 @@ fun ColumnScope.LaterSheet(app: App, start: Long?, none: String? = null, choose:
 @Composable
 private fun Clock(app: App, hour: Int, minute: Int, hours: (Int) -> Unit, minutes: (Int) -> Unit) {
     val whole = DateFormat.is24HourFormat(app.context)
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Alignment.Center) {
+    // The rows of the wheel have one height, which the numbers must stay inside.
+    Tight { Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Alignment.Center) {
         Spacer(Modifier.fillMaxWidth().height(ROW).clip(Control).background(colors.track))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (whole) Wheel("Hour", 24, hour, { "%02d".format(it) }, hours)
@@ -111,7 +113,7 @@ private fun Clock(app: App, hour: Int, minute: Int, hours: (Int) -> Unit, minute
             Wheel("Minute", 60, minute, { "%02d".format(it) }, minutes)
             if (!whole) { val halves = remember { java.text.DateFormatSymbols.getInstance().amPmStrings }; Wheel("Half of the day", 2, hour / 12, { halves[it] }) { hours(it * 12 + hour % 12) } }
         }
-    }
+    } }
 }
 
 private val ROW = 44.dp

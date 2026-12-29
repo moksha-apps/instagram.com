@@ -79,7 +79,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
         if (url != null && !app.away && live?.account?.covered == false && app.sheet == null &&
             app.question == null && account != null && (account.phase == Phase.SIGN_IN || account.phase == Phase.READY)) {
             val me = account.self
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(SheetShape).background(colors.card).border(1.dp, colors.edge, SheetShape).navigationBarsPadding().padding(bottom = 14.dp)) {
+            Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 12.dp).fillMaxWidth().clip(SheetShape).background(colors.card).border(1.dp, colors.edge, SheetShape).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 14.dp)) {
                 Grip()
                 SheetTitle(if (private) "Open this chat" else "Open this Instagram link")
                 if (private) Note("The link leads to a private chat. Choose whose messages to open.")
