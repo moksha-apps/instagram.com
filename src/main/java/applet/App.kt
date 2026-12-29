@@ -269,7 +269,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
             else -> website("Sign in", "This is the real instagram.com page. Moksha doesn’t read or keep what you type here.")
         }
         scope.launch {
-            if (!accounts.shows()) tell("Couldn’t open the sign-in page. Try again.")
+            if (!accounts.shows()) tell(if (accounts.damaged) "Nobody has signed in to this account yet. ${Accounts.PARTLY}" else "Couldn’t open the sign-in page. Try again.")
             else if (this@App.live === live && !live.web.signIn(sheet)) tell("Couldn’t open Instagram")
         }
     }

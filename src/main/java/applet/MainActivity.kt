@@ -224,6 +224,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (isFinishing) Accounts.closed()
         scope.cancel()
         app.speaker.stop()
         app.playback.release()
