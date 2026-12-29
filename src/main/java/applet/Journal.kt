@@ -1,9 +1,13 @@
 package applet
 
 import computer.nirvana.moksha.client.ClientFailure
+import computer.nirvana.moksha.client.Decoder
 import computer.nirvana.moksha.runtime.Submission
 import computer.nirvana.moksha.sdk.Session
 import java.security.MessageDigest
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONException
@@ -91,7 +95,7 @@ class Journal(private val session: Session, private val profile: String?) {
         Notes(found, broken, stored.unavailable)
     }
 
-    private suspend fun read(collection: String, owner: String): Notes<JSONObject?> = try { page(collection, owner).let { Notes(it.value, it.broken, it.key.isEmpty()) } }
+    private suspend fun read(collection: String, owner: String): Notes<JSONObject?> = try { page(collection, owner).let { Notes(it.value, it.broken, false) } }
         catch (_: ClientFailure) { Notes(null, false, true) }
 
     private suspend fun change(collection: String, owner: String, edit: (JSONObject) -> Unit): Boolean = lock.withLock {
@@ -99,30 +103,46 @@ class Journal(private val session: Session, private val profile: String?) {
             val page = page(collection, owner)
             // A look changes nothing on Instagram, so it may go on without its note.
             if (page.key.isEmpty()) return@withLock collection == VIEWS
-            edit(page.value)
-            session.put(collection, page.key, page.value, page.revision, Json)
+            val value = page.value ?: return@withLock false
+            edit(value)
+            session.put(collection, page.key, value, page.revision, Json)
             true
         } catch (_: ClientFailure) { false }
     }
 
     /** What can be changed now, and where it goes. [broken] when an earlier document holds something that can't be read. */
-    private class Page(val key: String, val value: JSONObject, val revision: String?, val broken: Boolean)
+    private class Page(val key: String, val value: JSONObject?, val revision: String?, val broken: Boolean)
+
+    /** A document that is there and makes no sense decodes to null. A decoder that throws would look like a phone that didn't answer. */
+    private object Damage : Decoder<JSONObject?> {
+        override fun decode(json: String) = try { JSONObject(json) } catch (_: JSONException) { null }
+    }
+
+    /** Whose documents were looked through to the last one, with none missing in between. This process is the only one that adds any. */
+    private val whole = HashSet<String>()
 
     /**
      * A document with anything unreadable in it is never written again, so it keeps its exact bytes. Everything that can be read
-     * moves on to the next document, which then holds what counts. An empty key says that too many were damaged to go on.
+     * moves on to the next document, which then holds what counts. An empty key says that there is no safe place to write: too many
+     * were damaged, or one in the middle is gone. In that second case an older one could hide a newer change or bring back a
+     * settled one, so nothing in them counts.
      */
     private suspend fun page(collection: String, owner: String): Page {
         val base = key(owner)
+        val keys = List(PAGES) { if (it == 0) base else "$base-$it" }
+        if ("$collection $base" !in whole) {
+            val there = coroutineScope { keys.map { async { session.get(collection, it, Damage) != null } }.awaitAll() }
+            if (there.indexOf(false).let { it >= 0 && there.lastIndexOf(true) > it }) return Page("", null, null, true)
+            whole += "$collection $base"
+        }
         var sound = JSONObject()
-        for (number in 0 until PAGES) {
-            val at = if (number == 0) base else "$base-$number"
-            val stored = try { session.get(collection, at, Json) } catch (_: JSONException) { sound = JSONObject(); continue }
-            if (stored == null) return Page(at, sound, null, number > 0)
-            val kept = JSONObject()
-            for (id in stored.value.keys()) stored.value.opt(id).let { if (readable(collection, id, it)) kept.put(id, it) }
-            if (kept.length() == stored.value.length()) return Page(at, stored.value, stored.revision, number > 0)
-            sound = kept
+        for ((number, at) in keys.withIndex()) {
+            val stored = session.get(collection, at, Damage) ?: return Page(at, sound, null, number > 0)
+            val all = stored.value
+            sound = JSONObject()
+            if (all == null) continue
+            for (id in all.keys()) all.opt(id).let { if (readable(collection, id, it)) sound.put(id, it) }
+            if (sound.length() == all.length()) return Page(at, all, stored.revision, number > 0)
         }
         return Page("", sound, null, true)
     }
