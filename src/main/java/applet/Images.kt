@@ -105,7 +105,7 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         val era = era
         // Rows leave the screen while their pictures arrive. The picture is kept, since the row often comes back.
         val work = era.loading.getOrPut(key) {
-            Work(url, seen, width < SMALL).also { work -> work.picture = era.scope.async { try { read(era, url, size(width), work)?.also { if (era.current) memory.put(key, it) } } finally { era.loading.remove(key, work) } } }
+            Work(url, seen, width < SMALL).also { work -> work.picture = era.scope.async { try { bring(era, size(width), work)?.also { if (era.current) memory.put(key, it) } } finally { era.loading.remove(key, work) } } }
         }
         // The same picture can come with a new signature while it is on its way, so its turn goes by the work and not by the address.
         if (url != work.url && until(url) >= until(work.url)) work.url = url
@@ -203,9 +203,17 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         return file.takeIf { fetching.pass(work ?: Any(), work?.seen ?: true, work?.small ?: false) { file.exists() || fetch(era, url, file) } }
     }
 
+    /**
+     * An address that ran out can have been replaced while it was asked, or while what came was found to be no picture. The new one is then
+     * asked, once for all who wait. This looks at the address where [load] writes it, so none comes between the look and the end of the work.
+     */
+    private suspend fun bring(era: Era, width: Int, work: Work): ImageBitmap? {
+        val tried = work.url
+        return read(era, tried, width, work) ?: work.url.takeIf { it != tried }?.let { read(era, it, width, work) }
+    }
+
     private suspend fun read(era: Era, url: String, width: Int, work: Work): ImageBitmap? = withContext(Dispatchers.IO) {
-        // An address that ran out can have been replaced while it was asked, and the new one is asked once.
-        val file = file(era, url, work) ?: work.url.takeIf { it != url }?.let { file(era, it, work) } ?: return@withContext null
+        val file = file(era, url, work) ?: return@withContext null
         decoding.pass(work, work.seen, work.small) { runCatching { decode(file, width).apply { prepareToDraw() }.asImageBitmap() }.onFailure { file.delete() }.getOrNull() }
     }
 
