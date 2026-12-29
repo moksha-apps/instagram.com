@@ -441,6 +441,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         }
         if (reel.handle.isNotEmpty()) SheetRow("Go to profile", Icons.PersonTab) { app.hide(); app.person(reel.handle) }
         SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
+        if (reel.handle.isNotEmpty()) SheetRow("About this account", Icons.Info, note = OPENS) { app.reveal(Site.profile(reel.handle), reel.handle) }
         SheetRow("Answer polls and questions", Icons.Poll, note = OPENS) { app.reveal(place, reel.name) }
         SheetRow("Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(place, reel.name) }
     }
