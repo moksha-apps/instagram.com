@@ -31,6 +31,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 /** Narrower than this many pixels a picture is a face or a sign, and never what a page is about. */
 private const val SMALL = 300
@@ -328,11 +329,15 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
     var failed by remember(url, width) { mutableStateOf(false) }
     var tries by remember(url, width) { mutableIntStateOf(0) }
     LaunchedEffect(url, width, again, tries, images.round) {
-        val late = picture.value == null
         failed = false
-        if (late && url.isNotEmpty()) { picture.value = images.load(url, width); failed = picture.value == null }
+        if (picture.value == null && url.isNotEmpty()) { picture.value = images.load(url, width); failed = picture.value == null }
         done?.invoke(picture.value != null)
-        if (late && picture.value != null) shown.animateTo(1f, Motion.pick())
+    }
+    // It fades in whenever there is a picture, also when the reason to load it changed on the way.
+    LaunchedEffect(picture, shown) {
+        if (shown.value == 1f) return@LaunchedEffect
+        snapshotFlow { picture.value != null }.first { it }
+        shown.animateTo(1f, Motion.pick())
     }
     Canvas(modifier.then(if (failed) Modifier.retry(width >= SMALL) { tries++ } else Modifier).then(if (label.isNullOrEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape)) {
         // A picture that hides all of its bed is drawn without one.
