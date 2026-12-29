@@ -111,6 +111,11 @@ fun Label(text: String, modifier: Modifier = Modifier, size: Int, color: Color =
           lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.4f, mono: Boolean = false, tracking: TextUnit = TextUnit.Unspecified) =
     Label(text, modifier, size.toFloat(), color, weight, lines, align, height, mono, tracking)
 
+/** One line in an [ink] that changes its colour on the way. Only drawing runs again for that. */
+@Composable
+fun Inked(text: String, ink: () -> Color, size: Float, weight: FontWeight, height: Float = size * 1.4f) =
+    BasicText(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style(size, Color.Unspecified, weight, height = height), color = { ink() })
+
 @Composable
 fun style(size: Float, color: Color, weight: FontWeight = FontWeight.Normal, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.4f,
           family: FontFamily = fonts.body, tracking: TextUnit = TextUnit.Unspecified) =
@@ -378,15 +383,15 @@ fun SearchLink(hint: String, modifier: Modifier = Modifier, action: () -> Unit) 
         Label(hint, size = 15, color = colors.quiet, lines = 1)
     }
 
-/** The turning ring. It turns while drawing only, so nothing is laid out again. */
+/** The turning ring. It turns while drawing only, so nothing is laid out again. On a page that is out of sight it stands still and asks for no frames. */
 @Composable
 fun Ring(modifier: Modifier = Modifier, size: Dp = 26.dp, color: Color = colors.action) {
-    val turn = rememberInfiniteTransition(label = "ring").animateFloat(0f, 360f, Motion.turn(), label = "ring")
+    val turn = if (LocalFront.current) rememberInfiniteTransition(label = "ring").animateFloat(0f, 360f, Motion.turn(), label = "ring") else null
     Spacer(modifier.size(size).semantics { contentDescription = "Loading" }.drawBehind {
         val stroke = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
         drawCircle(color, this.size.minDimension / 2 - stroke.width, alpha = .2f, style = stroke)
         val inset = stroke.width
-        drawArc(color, turn.value, 90f, false, Offset(inset, inset), Size(this.size.width - inset * 2, this.size.height - inset * 2), style = stroke)
+        drawArc(color, turn?.value ?: 0f, 90f, false, Offset(inset, inset), Size(this.size.width - inset * 2, this.size.height - inset * 2), style = stroke)
     })
 }
 

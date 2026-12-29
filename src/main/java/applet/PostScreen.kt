@@ -62,7 +62,7 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
                 }
             }
             var late by remember { mutableStateOf(false) }
-            LaunchedEffect(post == null) { if (post == null) { delay(20_000); late = true } }
+            LaunchedEffect(post == null, front) { late = false; if (front && post == null) { delay(20_000); late = true } }
             CompositionLocalProvider(LocalViewer provides viewer) { LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(top = top, bottom = bottom + 16.dp)) {
                 item("post") {
                     if (post != null) PostRow(app, live, post, here, true)
@@ -84,7 +84,8 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
 @Composable
 private fun Coming(live: Live, place: Place, listing: Listing) {
     var late by remember(listing) { mutableStateOf(false) }
-    LaunchedEffect(listing, late) { if (!late) { delay(20_000); late = true } }
+    val front = LocalFront.current
+    LaunchedEffect(listing, front, late) { if (!front) late = false else if (!late) { delay(20_000); late = true } }
     Box(Modifier.fillMaxWidth().heightIn(min = 96.dp), Alignment.Center) {
         if (!late) Ring() else Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Label("More posts didn’t load", size = 15, color = colors.quiet)

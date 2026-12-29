@@ -53,29 +53,36 @@ private fun GraphicsLayerScope.grow(from: Rect, part: Float, round: Boolean) {
     alpha = (part * 5f).coerceAtMost(1f)
 }
 
-/** The pages of the open tab: the top one, the one under it so that Back has nothing to build, and whatever is still leaving. */
+/**
+ * The pages of the open tab: the top one, the one under it so that Back has nothing to build, and whatever is still leaving.
+ * Below them the other tabs keep their pages, which are built but neither drawn nor reached.
+ */
 @Composable
 fun Pages(app: App, live: Live) {
     val visits = app.visits
     val leaving = visits.leaving
     val past = visits.past
-    val pages = listOfNotNull(past) + visits.stack.takeLast(if (leaving == null) 2 else 1) + listOfNotNull(leaving)
+    // While the tabs change, the page under the new one is not to be seen, and is built once they stand still.
+    val drawn = listOfNotNull(past) + visits.stack.takeLast(if (leaving == null && (past == null || visits.top.clear)) 2 else 1) + listOfNotNull(leaving)
+    val resting = visits.resting
     val paper = colors.page
     val behind = visits.stack.getOrNull(visits.stack.lastIndex - 1)
-    pages.forEach { page ->
+    (resting + drawn).forEach { page ->
         key(page) {
-            val upper = page === pages.last() && pages.size > 1 && past == null
+            val rests = page in resting
+            val upper = page === drawn.last() && drawn.size > 1 && past == null
             val old = page === past
-            val under = !old && page !== pages.last()
+            val under = !rests && !old && page !== drawn.last()
             // Covered, it cannot be reached. It is still drawn when the page above lets it through.
             val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
-            val moving = pages.last()
+            val moving = drawn.last()
             // Only the page on top takes a tap, from the moment another one comes or it starts to leave.
             Box(Modifier.fillMaxSize().off { visits.top !== page }.graphicsLayer {
                 val cover = visits.cover.value
                 val turn = visits.turn.value
                 val peek = app.peeked(Layer.PAGE)
                 when {
+                    rests -> Unit
                     old -> { alpha = 1f - turn; translationX = -visits.way * turn * Motion.PASS.toPx() }
                     under -> if (!moving.clear && !moving.rises && moving.grows == null) {
                         // The page below steps back a little, and comes forward again with the finger.
@@ -100,16 +107,38 @@ fun Pages(app: App, live: Live) {
                         }
                     }
                 }
-            }.drawWithContent { if (!covered || moving.clear || app.peeked(Layer.PAGE) > 0f) drawContent() }
-                .then(if (covered || old || page === leaving || under && visits.top is SourcePostScreen) Modifier.clearAndSetSemantics { } else Modifier)
+            }.drawWithContent { if (!rests && (!covered || moving.clear || app.peeked(Layer.PAGE) > 0f)) drawContent() }
+                .then(if (rests || covered || old || page === leaving || under && visits.top is SourcePostScreen) Modifier.clearAndSetSemantics { } else Modifier)
                 .drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f || app.peeked(Layer.PAGE) > 0f)) drawRect(paper) }) {
                 CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === behind)) {
-                    val owners = LocalOwners.current
-                    Reach({ visits.top !== page }) { if (!page.direct || page.checks || owners.matched) page.Draw(app, live) else CheckingPage(app, page, owners) }
+                    Reach({ visits.top !== page }) {
+                        when {
+                            !page.direct || page.checks -> page.Draw(app, live)
+                            page.rests -> Resting(app, live, page, rests)
+                            LocalOwners.current.matched -> page.Draw(app, live)
+                            else -> CheckingPage(app, page, LocalOwners.current)
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+/**
+ * A private page that stays built once it was shown. Nothing of it is drawn, reached, read out or played before both pages are
+ * known to be the reader's again.
+ */
+@Composable
+private fun Resting(app: App, live: Live, page: Screen, away: Boolean) {
+    val owners = LocalOwners.current
+    val sure = owners.matched
+    var built by remember { mutableStateOf(false) }
+    if (sure && !built) SideEffect { built = true }
+    if (sure || built) Box(Modifier.fillMaxSize().off { !sure }.drawWithContent { if (sure) drawContent() }) {
+        CompositionLocalProvider(LocalFront provides (LocalFront.current && sure)) { Reach({ !sure }) { page.Draw(app, live) } }
+    }
+    if (!sure && !away) CheckingPage(app, page, owners)
 }
 
 /** How far the tabs are out of sight, from 0 to 1. They make room together with a page that fills the screen. */

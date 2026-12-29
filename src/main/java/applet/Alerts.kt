@@ -86,7 +86,7 @@ internal class Alerts(private val store: Store) {
 @Composable
 internal fun OfferAlerts(app: App) {
     val owner = app.live?.account?.verifiedScope ?: return
-    val free = app.fronted && app.sheet == null && app.question == null && app.toast == null
+    val free = LocalFront.current && app.fronted && app.sheet == null && app.question == null && app.toast == null
     LaunchedEffect(owner, free) {
         if (!free || app.alerts.offered) return@LaunchedEffect
         kotlinx.coroutines.delay(1_500)

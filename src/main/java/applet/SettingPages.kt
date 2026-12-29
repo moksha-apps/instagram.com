@@ -200,11 +200,12 @@ class SettingScreen(private val topic: Topic) : Screen {
         }
 }
 
-/** Turns true when a page of settings has had its time and still said nothing. */
+/** Turns true when a page of settings has had its time and still said nothing. Out of sight no time runs, and it starts over. */
 @Composable
 fun late(info: Info): MutableState<Boolean> {
     val late = remember(info) { mutableStateOf(false) }
     val known = info.value != null
-    LaunchedEffect(info, known, late.value) { if (known) late.value = false else if (!late.value) { delay(25_000); late.value = true } }
+    val front = LocalFront.current
+    LaunchedEffect(info, known, front, late.value) { if (known || !front) late.value = false else if (!late.value) { delay(25_000); late.value = true } }
     return late
 }

@@ -28,6 +28,7 @@ import org.json.JSONObject
 @Stable
 class InboxScreen : Screen {
     override val direct = true
+    override val rests = true
     override val key = "inbox"
     override val place = Site.inbox
     private val scroll = LazyListState()

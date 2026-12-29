@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.first
 interface Screen {
     val key: String
     val direct: Boolean get() = false
+    /** A [direct] page that may stay built, out of sight, while another tab is open. What it shows still waits for the proof each time. */
+    val rests: Boolean get() = false
     /** Where the hidden website should be while this screen is shown, or null to leave it alone. */
     val place: Place? get() = null
     @Composable fun Draw(app: App, live: Live)
@@ -145,7 +147,11 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         live.account.start()
         live.web.start()
         val navigation = visits
-        scope.launch { snapshotFlow { navigation.top.place }.filterNotNull().filter { !it.desk }.collect { live.web.want(it) } }
+        scope.launch { snapshotFlow { navigation.top.place }.filterNotNull().filter { !it.desk }.collectLatest { place ->
+            // The website moves only once the pages stand still, so its answers don't build rows during the movement.
+            withTimeoutOrNull(800) { snapshotFlow { navigation.still }.first { it } }
+            if (navigation.top.place == place) live.web.want(place)
+        } }
         scope.launch { snapshotFlow { sheet != null || question != null || visits.top.run { clear && rises } }.collect(playback::veil) }
         scope.launch { snapshotFlow { menu != null || incoming != null }.collect { if (it) playback.hush() } }
         // Once for each person proven here, as that person. Another account can be proven without a sign-in between, and ends the work for the last.
@@ -449,13 +455,18 @@ class Visits(private val scope: CoroutineScope) {
     var way = 1f
         private set
     private var motion: Job? = null
+    /** Every page is in its place. */
+    val still get() = leaving == null && past == null && cover.value == 1f && turn.value == 1f
+    /** The open pages of the other tabs. They stay built, out of sight and out of reach, so a tab that was visited only has to move. */
+    val resting: List<Screen> get() = Tab.entries.filter { it != tab }.mapNotNull { stacks[it]?.lastOrNull() }.filter { it !== past && !it.bare && !it.clear && (!it.direct || it.rests) }
 
     fun push(screen: Screen) {
-        still()
+        settle()
         motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             turn.snapTo(1f)
             cover.snapTo(0f)
             stack.add(screen)
+            built()
             cover.animateTo(1f, if (screen.rises) Motion.rise() else Motion.page())
         }
     }
@@ -467,7 +478,7 @@ class Visits(private val scope: CoroutineScope) {
         if (stack.size < 2) return false
         // A page that is still coming in turns round where it is.
         val from = if (leaving == null) cover.value else 1f
-        still()
+        settle()
         val page = stack.removeAt(stack.lastIndex)
         leaving = page
         motion = scope.launch {
@@ -492,7 +503,7 @@ class Visits(private val scope: CoroutineScope) {
     }
 
     fun select(next: Tab) {
-        still()
+        settle()
         motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             cover.snapTo(1f)
             turn.snapTo(0f)
@@ -500,20 +511,24 @@ class Visits(private val scope: CoroutineScope) {
             stacks.getOrPut(next) { start(next) }
             past = top
             tab = next
+            built()
             turn.animateTo(1f, Motion.tab())
             past = null
         }
     }
 
     /** Ends whatever moves, so that the next movement starts from pages in their places. */
-    private fun still() {
+    private fun settle() {
         motion?.cancel()
         leaving = null
         past = null
     }
 
+    /** Waits for the frame that builds the new page, so that its time is not taken from the movement. */
+    private suspend fun built() = withFrameNanos { }
+
     fun clear() {
-        still()
+        settle()
         tab = Tab.HOME
         stacks.clear()
         stacks[Tab.HOME] = start(Tab.HOME)

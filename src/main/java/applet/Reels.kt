@@ -282,7 +282,8 @@ private val Peach = Color(0xffecc6a0)
 fun Line(viewer: Playback.Viewer, id: String, modifier: Modifier) {
     var at by remember(id) { mutableFloatStateOf(0f) }
     var drag by remember(id) { mutableStateOf(false) }
-    LaunchedEffect(id, viewer) { while (true) { withFrameNanos { }; if (!drag) at = viewer.progress(id); if (viewer.stopped) delay(100) } }
+    val front = LocalFront.current
+    LaunchedEffect(id, viewer, front) { while (front) { withFrameNanos { }; if (!drag) at = viewer.progress(id); if (viewer.stopped) delay(100) } }
     Spacer(modifier.fillMaxWidth().height(20.dp).pointerInput(id, viewer) {
         detectHorizontalDragGestures(onDragStart = { drag = true; viewer.hold(true); at = (it.x / size.width).coerceIn(0f, 1f) },
             onDragEnd = { viewer.seek(id, at); viewer.hold(false); drag = false }, onDragCancel = { viewer.hold(false); drag = false }) { change, _ -> at = (change.position.x / size.width).coerceIn(0f, 1f) }

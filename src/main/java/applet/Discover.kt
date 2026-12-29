@@ -111,8 +111,11 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
         var answered by remember { mutableStateOf("") }
         var failed by remember { mutableStateOf(false) }
         var again by remember { mutableIntStateOf(0) }
-        LaunchedEffect(live) {
-            var before = ""
+        var before by remember { mutableStateOf("") }
+        val front = LocalFront.current
+        LaunchedEffect(live, front) {
+            // The website belongs to the page in front.
+            if (!front) return@LaunchedEffect
             snapshotFlow { text to again }.collectLatest { (now) ->
                 failed = false
                 if (now.isEmpty()) { shown = null; return@collectLatest }

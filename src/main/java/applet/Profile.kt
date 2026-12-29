@@ -104,7 +104,8 @@ class ProfileScreen(private val given: String = "") : Screen {
         val first = live.feeds.follow(place(Part.POSTS).list)
         SideEffect { live.feeds.hold(first.key, this) }
         var late by remember { mutableStateOf(false) }
-        LaunchedEffect(profile == null, late) { if (profile == null && !late) { delay(20_000); late = true } }
+        val front = LocalFront.current
+        LaunchedEffect(profile == null, front, late) { if (!front) late = false else if (profile == null && !late) { delay(20_000); late = true } }
         val missing = profile == null && late && first.rows.isEmpty()
         val shut = profile?.who?.locked == true && !own && bond?.following != true
         val blocked = bond?.blocking == true

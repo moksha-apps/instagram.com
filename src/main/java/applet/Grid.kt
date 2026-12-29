@@ -175,11 +175,12 @@ class Filler(private val from: Place) {
     }
 }
 
-/** Turns true when a list has had its time to [wait] and still no answer. Set it to false to wait again. */
+/** Turns true when a list has had its time to [wait] and still no answer. Set it to false to wait again. Out of sight no time runs, and it starts over. */
 @Composable
 fun late(listing: Listing, wait: Long = 25_000): MutableState<Boolean> {
     val late = remember(listing) { mutableStateOf(false) }
-    LaunchedEffect(listing, listing.known, late.value) { if (listing.known) late.value = false else if (!late.value) { delay(wait); late.value = true } }
+    val front = LocalFront.current
+    LaunchedEffect(listing, listing.known, front, late.value) { if (listing.known || !front) late.value = false else if (!late.value) { delay(wait); late.value = true } }
     return late
 }
 

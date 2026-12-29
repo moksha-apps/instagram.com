@@ -24,9 +24,14 @@ class Glyph(val data: String, val solid: Boolean = false, val line: Float = 1.8f
 }
 
 @Composable
-fun Icon(glyph: Glyph, tint: Color, modifier: Modifier = Modifier, size: Dp = 24.dp, label: String? = null) {
+fun Icon(glyph: Glyph, tint: Color, modifier: Modifier = Modifier, size: Dp = 24.dp, label: String? = null) = Icon(glyph, { tint }, modifier, size, label)
+
+/** The same with an [ink] that changes its colour on the way. Only drawing runs again for that. */
+@Composable
+fun Icon(glyph: Glyph, ink: () -> Color, modifier: Modifier = Modifier, size: Dp = 24.dp, label: String? = null) {
     val named = if (label == null) modifier else modifier.semantics { contentDescription = label }
     Spacer(named.size(size).drawBehind {
+        val tint = ink()
         scale(this.size.width / 24f, this.size.height / 24f, Offset.Zero) {
             if (glyph.solid) drawPath(glyph.path, tint) else if (glyph.tone > 0f) drawPath(glyph.path, tint, glyph.tone)
             drawPath(glyph.path, tint, style = Stroke(glyph.line, cap = StrokeCap.Round, join = StrokeJoin.Round))

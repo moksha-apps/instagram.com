@@ -166,11 +166,11 @@ fun Tabs(names: List<String>, chosen: Int, modifier: Modifier = Modifier, fit: B
     val row: @Composable RowScope.() -> Unit = {
         names.forEachIndexed { index, name ->
             val on = index == chosen
-            val ink by animateColorAsState(if (on) (if (colors.dark) colors.strong else colors.action) else colors.quiet, Motion.pick(), label = "tab")
+            val ink = animateColorAsState(if (on) (if (colors.dark) colors.strong else colors.action) else colors.quiet, Motion.pick(), label = "tab")
             Column((if (even) Modifier.weight(1f) else Modifier).onPlaced { from[index] = it.positionInParent().x; wide[index] = it.size.width.toFloat() }.heightIn(min = if (glyphs == null) 44.dp else 52.dp)
                 .selectable(on, role = Role.Tab, interactionSource = remember { MutableInteractionSource() }, indication = null) { choose(index) }, Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-                if (glyphs != null) Icon(glyphs[index], ink, size = 20.dp)
-                Label(name, size = if (glyphs == null) 14.5f else 12f, color = ink, weight = if (on) FontWeight.Bold else FontWeight.Medium, lines = 1)
+                if (glyphs != null) Icon(glyphs[index], { ink.value }, size = 20.dp)
+                Inked(name, { ink.value }, if (glyphs == null) 14.5f else 12f, if (on) FontWeight.Bold else FontWeight.Medium)
             }
         }
     }

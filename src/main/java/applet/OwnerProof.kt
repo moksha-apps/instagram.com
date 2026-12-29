@@ -66,7 +66,7 @@ internal fun Checking(owners: Owners, modifier: Modifier = Modifier) {
 }
 
 /** Whose messages a panel over another page may show. Any other page is not drawn at all before that is known. */
-internal val LocalOwners = staticCompositionLocalOf { Owners() }
+internal val LocalOwners = compositionLocalOf { Owners() }
 
 /** The same for a whole page, which keeps its bar and its way back. */
 @Composable

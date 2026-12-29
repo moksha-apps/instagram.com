@@ -89,7 +89,7 @@ fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier, enabled: Boo
                 val count = if (tab == Tab.INBOX) self?.messages ?: 0 else 0
                 val dot = enabled && tab == Tab.HOME && app.live?.feeds?.waiting == true
                 val source = remember { MutableInteractionSource() }
-                val tint by animateColorAsState(if (chosen) (if (colors.dark) colors.strong else colors.action) else if (enabled) colors.quiet else colors.quiet.copy(alpha = OFF), Motion.tab(), label = "ink")
+                val tint = animateColorAsState(if (chosen) (if (colors.dark) colors.strong else colors.action) else if (enabled) colors.quiet else colors.quiet.copy(alpha = OFF), Motion.tab(), label = "ink")
                 Column(Modifier.weight(1f).fillMaxHeight().combinedClickable(source, null, enabled, role = Role.Tab,
                     onLongClick = if (tab == Tab.ME) ({ app.accountsMenu() }) else null) { app.choose(tab) }
                     .clearAndSetSemantics {
@@ -101,11 +101,11 @@ fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier, enabled: Boo
                         if (enabled && tab == Tab.ME) onLongClick("Switch account") { app.accountsMenu(); true }
                     }, Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                     Box(Modifier.give(source), Alignment.Center) {
-                        Icon(if (chosen) tab.fill else tab.line, tint, size = 23.dp)
+                        Icon(if (chosen) tab.fill else tab.line, { tint.value }, size = 23.dp)
                         if (dot) Spacer(Modifier.offset(13.dp, (-9).dp).size(8.dp).background(colors.mark, CircleShape))
                         if (count > 0) Badge(count, Modifier.offset(14.dp, (-8).dp))
                     }
-                    Label(tab.label, size = 11.5f, color = tint, weight = if (chosen) FontWeight.Bold else FontWeight.Medium, lines = 1, height = 15f)
+                    Inked(tab.label, { tint.value }, 11.5f, if (chosen) FontWeight.Bold else FontWeight.Medium, 15f)
                 }
             }
         }
