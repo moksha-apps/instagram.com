@@ -56,6 +56,7 @@ class NoteScreen : Screen {
                     Label("$size/$LONGEST", Modifier.padding(top = 8.dp), 13, if (size > LONGEST) colors.danger else colors.quiet)
                     Avatar(live.account.self?.avatar.orEmpty(), 80.dp, Modifier.padding(vertical = 14.dp))
                 }
+                Copying(Effect.NOTE, size > 0, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), "share")
                 Section("Who can see it")
                 for ((label, on) in listOf("Followers you follow back" to false, "Close friends" to true)) ChoiceRow(label, close == on, !busy) { close = on }
                 Label("Notes disappear after 24 hours." + if (old.isNotEmpty()) " This one takes the place of the note you have." else "", Modifier.padding(16.dp), 13.5f, colors.quiet)

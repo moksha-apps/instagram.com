@@ -84,6 +84,7 @@ internal fun Reply(paper: Palette, open: Boolean, name: String, field: TextField
         Themed(paper) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { translationY = (1f - part.value) * size.height }.clip(SheetShape).background(colors.card)
                 .pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = "Reply to $name" }.imePadding().navigationBarsPadding().padding(start = 12.dp, end = 4.dp, top = 14.dp, bottom = 12.dp)) {
+                Copying(Effect.STORY_REPLY, true, Modifier.padding(end = 8.dp, bottom = 10.dp))
                 Label("Quick reactions", Modifier.padding(bottom = 8.dp), 13, colors.quiet)
                 FlowRow(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
                     for (one in QUICK) Row(Modifier.weight(1f).widthIn(min = 72.dp).heightIn(min = 48.dp).clip(Control).border(1.dp, colors.rim, Control).clickable(role = Role.Button) { send(one.sends) }.padding(horizontal = 8.dp, vertical = 6.dp),

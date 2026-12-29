@@ -89,11 +89,11 @@ internal fun size(count: Int) = if (count == 1) "1 post" else "${"%,d".format(co
 internal fun matchesCollection(name: String, query: String) = name.contains(query.trim(), ignoreCase = true)
 
 /** Asks for the name of a collection. */
-internal fun App.named(title: String, yes: String, old: String = "", done: (String) -> Unit) {
+internal fun App.named(title: String, yes: String, old: String = "", detail: String = "", done: (String) -> Unit) {
     val words = TextFieldState(old)
     fun name() = words.text.trim().toString()
     fun good() = name().let { it.isNotEmpty() && it.length <= NAME && it != old }
-    ask(title, "", yes, danger = false, ready = ::good, body = {
+    ask(title, detail, yes, danger = false, ready = ::good, body = {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
         Field(words, "Name", hint = "", action = ImeAction.Done, focus = focus) { if (good()) { val name = name(); answered(); done(name) } }
@@ -253,7 +253,7 @@ class ShelfScreen(private val handle: String, private val folder: Folder) : Kept
     @Composable
     private fun Options(app: App, live: Live, now: Folder, full: Boolean, add: () -> Unit) {
         SheetTitle(now.name)
-        SheetRow("Rename", Icons.Edit) { app.hide(); app.named("Rename collection", OPEN, now.name) { app.shelve(place, "Open the menu of this collection to rename it. The new name is copied.", it) } }
+        SheetRow("Rename", Icons.Edit) { app.hide(); app.named("Rename collection", OPEN, now.name, "The new name is copied, and you rename the collection on Instagram.") { app.shelve(place, "Open the menu of this collection to rename it. The new name is copied.", it) } }
         SheetRow("Add from saved", Icons.Plus) { add() }
         if (full) SheetRow("Select posts", Icons.Check) { app.select(now) }
         if (full) SheetRow("Search posts", Icons.Search) { app.hide(); finding = true }

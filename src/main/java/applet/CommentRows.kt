@@ -97,7 +97,7 @@ private fun CommentsScreen.CommentMenu(app: App, live: Live, comment: Said, repl
     if (mine && comment.text.isNotBlank() && withinEditWindow(comment.at * 1000, System.currentTimeMillis()))
         SheetRow("Edit", Icons.Edit, note = "For 15 minutes after posting. $OPENS") { app.changeComment(post, comment, "Edit comment") }
     if (notice(live) == null && !mine) SheetRow("Reply", Icons.Reply) { app.hide(); reply(comment) }
-    if (comment.text.isNotEmpty()) SheetRow("Copy text", Icons.Copy) { app.hide(); app.copy(comment.text) }
+    if (comment.text.isNotEmpty()) SheetRow("Copy text", Icons.Copy) { app.hide(); app.copy(comment.text, private = true) }
     if (comment.likes > 0 && !app.library.counts.hideComment(comment.by.id, self)) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.hearts(post, comment) }
     if (!mine) TieRows(app, live, comment.by)
     if (mine || host) SheetRow("Delete", Icons.Trash, colors.danger, note = if (comment.replies > 0) "Its replies are deleted too. $OPENS" else OPENS) { app.changeComment(post, comment, "Delete comment") }
@@ -133,6 +133,7 @@ internal fun CommentsScreen.CommentBar(app: App, live: Live, focus: FocusRequest
             Label("Replying to ${it.by.handle}", Modifier.weight(1f), 13.5f, colors.quiet, lines = 1)
             Tap(Icons.Close, "Stop replying", size = 19.dp, tint = colors.quiet) { answer(null) }
         } }
+        Copying(Effect.COMMENT, ready, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), "post")
         Row(Modifier.padding(start = 16.dp, end = if (ready) 16.dp else 8.dp, top = if (to == null) 12.dp else 0.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Avatar(live.account.self?.avatar.orEmpty(), 32.dp)
             WriteField(field, "Add a comment", Modifier.weight(1f), focus)

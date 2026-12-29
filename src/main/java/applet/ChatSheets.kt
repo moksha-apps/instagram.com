@@ -35,7 +35,7 @@ internal fun ChatScreen.Options(app: App, live: Live, talk: Talk?, line: Line, a
     SheetRow("Reply", Icons.Reply) { app.hide(); answer(line) }
     // Instagram takes changes for 15 minutes.
     if (line.mine && line.kind == "text" && withinEditWindow(line.at, System.currentTimeMillis())) SheetRow("Edit", Icons.Edit, note = "For 15 minutes") { app.hide(); if (Effect.MESSAGE_CHANGE.on) edit(line) else app.changeMessage(this, line, "edit") }
-    if (line.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(line.text) }
+    if (line.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(line.text, private = true) }
     if (line.kind == "text" && !big(line.text)) SheetRow(if (version(live, line).shown) "Show the original" else "Translate", Icons.Translate) { app.hide(); translate(live, line) }
     SheetRow(if (line.pinned) "Unpin" else "Pin", Icons.Pin) { app.hide(); act(live, line, if (line.pinned) "unpinMessage" else "pinMessage", if (line.pinned) "unpin" else "pin") {} }
     if (line.mine) SheetRow("Unsend", Icons.Trash, colors.danger) { if (!Effect.MESSAGE_CHANGE.on) app.changeMessage(this, line, "unsend") else app.ask("Unsend this message?", "It’s removed for everyone. Some people may already have read it.", "Unsend") { unsend(live, line) } }
@@ -58,7 +58,7 @@ internal fun ChatScreen.Reacted(talk: Talk?, all: List<Pair<String, String>>) {
 internal fun ChatScreen.Unsaid(app: App, live: Live, item: Unsent) {
     SheetTitle(if (item.state == Outcome.FAILED) "Not sent" else "Not confirmed")
     if (item.state == Outcome.FAILED) SheetRow("Try again", Icons.Reload) { app.hide(); push(live, item) }
-    if (item.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(item.text) }
+    if (item.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(item.text, private = true) }
     SheetRow(if (item.state == Outcome.FAILED) "Delete" else "Remove from this list", Icons.Trash, colors.danger) { app.hide(); discard(item) }
 }
 
@@ -134,6 +134,7 @@ internal fun ChatScreen.Composer(app: App, live: Live, talk: Talk?, focus: Focus
         AnimatedVisibility(staged.isNotEmpty(), enter = Motion.open, exit = Motion.shut) { Tray(app, live, talk) }
         // The website takes files, stickers and songs only in a chat that has begun, and while Instagram takes messages at all.
         val rich = begun && editing == null && talk?.refused.let { it == null || it == 0 }
+        if (editing == null) Copying(Effect.MESSAGE, size > 0, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         Row(Modifier.padding(start = if (rich) 4.dp else 14.dp, end = 4.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
             if (rich) Tap(Icons.Plus, "Send something else", tint = colors.action) { app.show { Extras(app, live) } }
             WriteField(draft, "Message", Modifier.weight(1f), focus, 5)

@@ -90,7 +90,7 @@ class NicknamesScreen(private val chat: String) : Screen {
                 }, null) {}
             }
         }
-        app.ask("Nickname for ${who.handle}", "Only people in this chat see it." + if (Effect.NICKNAME.on) "" else " The chat opens on Instagram to set it.", if (Effect.NICKNAME.on) "Save" else "Continue", danger = false, other = if (old.isEmpty()) "" else "Clear", also = { save("") },
+        app.ask("Nickname for ${who.handle}", "Only people in this chat see it." + if (Effect.NICKNAME.on) "" else " What you type is copied, and the chat opens on Instagram to set it.", if (Effect.NICKNAME.on) "Save" else "Continue", danger = false, other = if (old.isEmpty()) "" else "Clear", also = { save("") },
             ready = { words.text.trim().let { it.isNotEmpty() && it.length <= LONGEST && it.toString() != old } }, body = {
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }

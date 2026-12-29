@@ -1,5 +1,6 @@
 package applet
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -35,6 +36,12 @@ internal fun Dues(app: App, list: List<Due>, copied: (Due) -> Unit = {}) {
     }
 }
 
+/** Said beside what the reader writes, before the tap that copies it and opens Instagram. */
+@Composable
+internal fun Copying(effect: Effect, shown: Boolean, modifier: Modifier = Modifier, word: String = "send") {
+    if (!effect.on) AnimatedVisibility(shown, enter = Motion.open, exit = Motion.shut) { Label("Your words are copied, and Instagram opens for you to $word them.", modifier, 13, colors.quiet) }
+}
+
 /**
  * Shows what was changed here, then opens Instagram at [place], where the reader makes the same changes. Its page takes one
  * copied text at a time, so what they wrote stays on the screen below until they leave it.
@@ -57,7 +64,7 @@ internal fun App.changeMessage(chat: ChatScreen, line: Line, word: String) = fin
     hint = "Find the message from ${moment(line.at / 1000)} and press and hold it" + if (word == "react to") " to react." else ", then choose ${word.replaceFirstChar(Char::uppercase)}.")
 
 /** Instagram's page of [post], opened at one comment. */
-internal fun App.revealComment(post: Post, comment: String, title: String = "Comment", detail: String = "This comment is shown first on Instagram’s own page.") =
+internal fun App.revealComment(post: Post, comment: String, title: String = "Comment", detail: String = "Look for this comment on Instagram’s own page. It may be further down.") =
     reveal(Site.comment(post.code, comment), title, detail)
 
 /** [title] is what the reader chose: to edit, pin or delete one comment. */
