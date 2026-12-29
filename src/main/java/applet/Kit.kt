@@ -1,6 +1,5 @@
 package applet
 
-import android.os.SystemClock
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -219,7 +218,8 @@ fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, 
  * Whatever the reader does before that ends the request, and nothing asks again. A cursor the reader put somewhere is never moved.
  *
  * When the pages are hidden while someone types, typing ends first, so what was typed until then is whole and the keyboard goes.
- * The reader hears about it only when words may be missing: they were typing just then, or something they typed was refused.
+ * The reader hears about it only when words may be missing: they wrote in the field while it had the cursor, or something they typed
+ * was refused. How long ago they wrote says nothing, since the next letter can come just as the pages are hidden.
  */
 @Stable
 class Keys {
@@ -232,10 +232,15 @@ class Keys {
     private var at: TextFieldState? = null
     /** The field in which typing was cut short, and what [moves] was then. */
     private var cut: Pair<TextFieldState, Int>? = null
-    /** When the reader last changed the words in the field with the cursor, or 0. */
-    private var wrote = 0L
-    /** What was typed may not all have reached the field that was [cut]. */
+    /** Grows with each field that was [cut], so a check that is over before the next frame counts too. */
+    internal var cuts by mutableIntStateOf(0)
+        private set
+    /** The reader changed the words in the field with the cursor since it got that. */
+    private var wrote = false
+    /** What was typed may not all have reached its field. It stays until the reader is told. */
     private var lost = false
+    /** The pages are hidden, or wait for a proof. */
+    internal var shut: () -> Boolean = { false }
 
     internal suspend fun begin(text: TextFieldState, visit: Any, wait: Long, on: Boolean) {
         if (begun.put(text, visit) == visit || !on) return
@@ -251,32 +256,26 @@ class Keys {
     /** The reader did something else, or can't see the field anymore. */
     fun drop() { moves++; wanted = null }
     internal fun moved(text: TextFieldState, here: Boolean) {
-        if (here) { if (at !== text) wrote = 0; at = text } else if (at === text) at = null
+        if (here) { if (at !== text) wrote = false; at = text } else if (at === text) at = null
     }
     /** The reader changed the words. [refused] when the field was out of reach and kept what it had. */
-    internal fun wrote(refused: Boolean) { if (!refused) wrote = SystemClock.uptimeMillis() else if (cut != null) lost = true }
+    internal fun wrote(refused: Boolean) { if (!refused) wrote = true else if (cut != null || shut()) { lost = true; cuts++ } }
 
-    /** The pages are about to be hidden. [end] takes the cursor away while the field can still finish its last word. */
-    internal fun cut(end: () -> Unit) {
-        val typing = wrote != 0L && SystemClock.uptimeMillis() - wrote < TYPING_MS
+    /** The pages are about to be hidden. [end] takes the cursor away while the field can still finish its last word. Whoever [left] by themselves had stopped typing. */
+    internal fun cut(left: Boolean, end: () -> Unit) {
         // Messages can lose one of their two pages just before the other. The field that was cut first still gets its cursor back.
         val earlier = cut?.takeIf { it.second == moves }?.first
         val field = at
         end()
         drop()
-        if (field != null) { cut = field to moves; lost = typing } else if (earlier != null) cut = earlier to moves
+        cuts++
+        if (field != null) { cut = field to moves; if (wrote && !left && field.text.isNotEmpty()) lost = true } else if (earlier != null) cut = earlier to moves
     }
     /** The pages are back. Says whether words may be missing, and gives the cursor back unless the reader did something else meanwhile. */
     internal fun mend(): Boolean {
-        val (field, then) = cut ?: return false
+        cut?.let { (field, then) -> if (moves == then) wanted = field }
         cut = null
-        if (moves == then) wanted = field
         return lost.also { lost = false }
-    }
-
-    private companion object {
-        /** Someone whose last letter is older than this was not typing any more. */
-        const val TYPING_MS = 1_500L
     }
 }
 
