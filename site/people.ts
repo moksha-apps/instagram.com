@@ -1,6 +1,6 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { followed } from "./bonds.ts";
-import { followButton, isHolder, locate, mentions, onlyField } from "./dom.ts";
+import { followButton, isHolder, locate, mentions, SEARCH, searchField } from "./dom.ts";
 import { begin, pick, settled, type Call } from "./evidence.ts";
 import { replies } from "./store.ts";
 
@@ -27,7 +27,6 @@ export const people: Record<string, Command<any>> = {
   search: ({ document }: CommandContext, args: Call & { query: string }) => {
     const list = `search:${args.query}`;
     if (replies(list) > 0) return { satisfied: true };
-    const field = 'input[type="search"],input[placeholder="Search"]';
-    return { steps: [{ op: "fill", target: { css: field }, value: args.query }], guard: onlyField(document, /^\/explore\/search\/?$/, field), until: () => replies(list) > 0, deadlineMs: 10_000 };
+    return { steps: [{ op: "fill", target: { css: SEARCH }, value: args.query }], guard: searchField(document, /^\/explore\/search\/?$/), until: () => replies(list) > 0, deadlineMs: 10_000 };
   },
 };

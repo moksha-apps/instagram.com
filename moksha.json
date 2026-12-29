@@ -89,12 +89,6 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
-    "setReposted": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
     "look": {
       "context": "main",
       "actionClass": "toggle",
@@ -227,18 +221,6 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
-    "setNickname": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "setNicknameEditors": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
     "deskFind": {
       "context": "desk",
       "actionClass": "toggle",
@@ -247,12 +229,6 @@
     },
     "deskChat": {
       "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "saveNote": {
-      "context": "main",
       "actionClass": "toggle",
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
@@ -268,12 +244,6 @@
       "actionClass": "toggle",
       "accountReader": "account",
       "evidenceReader": "viewEvidence"
-    },
-    "storyShare": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
     },
     "deskMore": {
       "context": "desk",

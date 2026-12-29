@@ -27,20 +27,9 @@ class NoteScreen : Screen {
     override val rises = true
     private val words = TextFieldState()
     private var close by mutableStateOf(false)
-    private var busy by mutableStateOf(false)
 
-    /** [old] is the note this one was announced to replace. If there is another by now, nothing is shared. */
-    private fun share(app: App, live: Live, old: String) {
-        if (!Effect.NOTE.on) return app.finish(Effect.NOTE, place, words.text.trim().toString(), "Tap your picture, paste your words, check who sees them and share. Close to come back.") { live.actions.renew(live.feeds.follow(place.list), place) }
-        busy = true
-        live.actions.scope.launch {
-            val result = live.actions.write("saveNote", "note ${live.account.self?.id}", JSONObject().put("text", words.text.trim().toString()).put("close", close).put("note", old), place)
-            busy = false
-            if (result == Outcome.FAILED) { live.web.outdate(place); return@launch app.tell("Your note wasn’t shared") }
-            if (app.visits.top === this@NoteScreen) app.back()
-            app.tell(when (result) { Outcome.DONE -> "Note shared for 24 hours"; else -> "Not confirmed by Instagram" })
-        }
-    }
+    private fun share(app: App, live: Live) = app.finish(Effect.NOTE, place, words.text.trim().toString(),
+        "Tap your picture, paste your words, choose ${if (close) "Close friends" else "Followers you follow back"} and share. Close to come back.") { live.actions.renew(live.feeds.follow(place.list), place) }
 
     @Composable
     override fun Draw(app: App, live: Live) {
@@ -49,16 +38,16 @@ class NoteScreen : Screen {
         val old = live.feeds.live("notes").rows.firstOrNull { it.data.optBoolean("mine") }?.key.orEmpty()
         LaunchedEffect(Unit) { delay(250); runCatching { focus.requestFocus() } }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            TopBar(app, "New note", close = true) { if (busy) Ring(Modifier.padding(end = 14.dp), 20.dp) else Button(if (Effect.NOTE.on) "Share" else "Continue", Modifier.padding(end = 10.dp), enabled = size in 1..LONGEST, small = true) { share(app, live, old) } }
+            TopBar(app, "New note", close = true) { Button("Continue", Modifier.padding(end = 10.dp), enabled = size in 1..LONGEST, small = true) { share(app, live) } }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 24.dp)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    WriteField(words, "Share a thought", Modifier.widthIn(max = 300.dp).fillMaxWidth(), focus, 4, !busy)
+                    WriteField(words, "Share a thought", Modifier.widthIn(max = 300.dp).fillMaxWidth(), focus, 4)
                     Label("$size/$LONGEST", Modifier.padding(top = 8.dp), 13, if (size > LONGEST) colors.danger else colors.quiet)
                     Avatar(live.account.self?.avatar.orEmpty(), 80.dp, Modifier.padding(vertical = 14.dp))
                 }
                 Copying(Effect.NOTE, size > 0, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), "share")
                 Section("Who can see it")
-                for ((label, on) in listOf("Followers you follow back" to false, "Close friends" to true)) ChoiceRow(label, close == on, !busy) { close = on }
+                for ((label, on) in listOf("Followers you follow back" to false, "Close friends" to true)) ChoiceRow(label, close == on) { close = on }
                 Label("Notes disappear after 24 hours." + if (old.isNotEmpty()) " This one takes the place of the note you have." else "", Modifier.padding(16.dp), 13.5f, colors.quiet)
             }
         }

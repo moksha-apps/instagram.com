@@ -65,7 +65,6 @@ export const commands: Record<string, Command<any>> = {
   ...people,
   setLiked: toggle("like", /LikeMutation$/, /UnlikeMutation$/, on => became("has_liked", on)),
   setSaved: toggle("save", /SaveMutation$|SavePostMutation$/, /UnsaveMutation$|UnsavePostMutation$/, (on, id) => made(on ? /media_save$/ : /media_unsave$/, names(id))),
-  setReposted: toggle("repost", /CreateMediaRepostMutation$/, /DeleteMediaRepost\w*Mutation$/, (on, id) => made(on ? /create_media_note/ : /delete_repost$/, names(id))),
 
   /** Reads nothing by itself. Its evidence says what the button of a post shows. */
   look: () => ({ satisfied: true }),

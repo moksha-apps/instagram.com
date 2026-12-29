@@ -240,7 +240,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
                     val count = { value: Long, name: String -> if (low) "" else if (value > 0) short(value) else name }
                     Side(if (mark.liked) Icons.HeartFill else Icons.Heart, if (mark.liked) "Unlike" else "Like", count(visibleCount(mark.likes, hidden), "Like"), mark.liked) { live.actions.like(post, from) }
                     if (!post.noComments) Side(Icons.Comment, "Comments", count(mark.comments, "Comment")) { app.comments(post, over = true) }
-                    Side(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", count(visibleCount(mark.reposts, hidden), "Repost"), mark.reposted) { app.repost(live, post, from) }
+                    Side(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", count(visibleCount(mark.reposts, hidden), "Repost"), mark.reposted) { app.repost(live, post) }
                     if (!post.noShare) Side(Icons.Plane, "Share", count(0, "Share")) { app.share(post) }
                     Side(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", count(0, if (mark.saved) "Saved" else "Save"), mark.saved, { app.collect(post) }) { app.save(post, from) }
                     Side(Icons.Dots, "Reel options", count(0, "More"), action = options)

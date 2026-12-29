@@ -1,6 +1,6 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
 import { chatOf, isEmpty, noteKeys, ordered, others, outdated, ownNote, translated, type Chat, type Message } from "./direct.ts";
-import { keptNumber, locate, onlyField } from "./dom.ts";
+import { keptNumber, locate, SEARCH, searchField, sole } from "./dom.ts";
 import { already, begin, became, made, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { replies } from "./store.ts";
@@ -87,20 +87,21 @@ export function open(doc: Document, name: string): Chat {
 }
 
 export const label = (element: Element) => element.getAttribute("aria-label") ?? element.querySelector("svg[aria-label]")?.getAttribute("aria-label") ?? "";
-export const button = (root: ParentNode, name: string | RegExp) => [...root.querySelectorAll('[role="button"],button')].find(element => {
+/** The one button of this [name]. With two of them nothing says which is meant, so there is none. */
+export const button = (root: ParentNode, name: string | RegExp) => sole([...root.querySelectorAll('[role="button"],button')].filter(element => {
   const said = label(element) || (element.textContent?.trim() ?? "");
   return typeof name === "string" ? said === name : name.test(said);
-}) ?? null;
+}));
 
 export const plain = (words: string) => words.replace(/[\s\ufe0f]+/g, "");
 
 /** The details of a chat cover it. They have a Back of their own, over the chat's, which would leave the chat. */
 export function detailsBack(doc: Document) {
   if (!doc.querySelector('[role="switch"]')) return null;
-  return [...doc.querySelectorAll<HTMLElement>('[role="button"]:has([aria-label="Back"])')].find(element => {
+  return sole([...doc.querySelectorAll<HTMLElement>('[role="button"]:has([aria-label="Back"])')].filter(element => {
     const at = element.getBoundingClientRect();
     return at.width > 0 && element.contains(doc.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2));
-  }) ?? null;
+  }));
 }
 
 /** Opens the details of the chat. Those left open may belong to the chat before, so they are closed first. */
@@ -192,14 +193,14 @@ export const press = (element: Element) => ({ op: "click" as const, target: loca
 export const pressBeside = (element: Element) => ({ ...press(element), force: true });
 /** How long the website may take to show the next control of an action. */
 export const SOON = { timeoutMs: 4_000 };
-const option = (text: string) => ({ op: "click" as const, target: { css: `${DIALOG} [role="button"],${DIALOG} button`, text, exact: true }, ...SOON });
+const option = (text: string) => ({ op: "click" as const, target: { css: `${DIALOG} [role="button"],${DIALOG} button`, text, exact: true, strict: true }, ...SOON });
 /**
  * An item of a message's menu. Every second time the website opens such a menu without a size, though it works, so it is pressed unseen.
  * The title of its icon doubles its text, so it is found by name. */
-const item = (name: string) => ({ op: "click" as const, target: { within: { css: DIALOG }, role: "button", name }, force: true, ...SOON });
+const item = (name: string) => ({ op: "click" as const, target: { within: { css: DIALOG }, role: "button", name, strict: true }, force: true, ...SOON });
 /** What the website offers when a chat is muted, by seconds. */
 export const MUTES: Record<number, string> = { 3600: "For 1 hour", 28800: "For 8 hours", 86400: "For 24 hours", [-1]: "Until I change it" };
-export const SEND = { op: "click" as const, target: { role: "button", name: "Send" }, ...SOON };
+export const SEND = { op: "click" as const, target: { role: "button", name: "Send", strict: true }, ...SOON };
 export const isSend = (element: Element | null) => !!element && (label(element) || element.textContent?.trim()) === "Send";
 /** The website's editors take typing only. What was there is selected first, so the words take its place. */
 const write = (css: string, text: string) => [{ op: "press" as const, target: { css }, key: "a", modifiers: ["Control" as const], ...SOON }, { op: "type" as const, target: { css }, text, ...SOON }];
@@ -218,12 +219,8 @@ type Change = "edit" | "unsend" | "pin" | "unpin" | "react";
 /** The button that makes the change, once the menu or the question that holds it is open. */
 function last(doc: Document, change: Change, emoji = ""): Element | null {
   const word = change === "react" ? emoji : change === "unsend" ? "Unsend" : change === "pin" ? "Pin" : "Unpin";
-  for (const dialog of doc.querySelectorAll(DIALOG)) {
-    const found = change === "pin" || change === "unpin" ? button(dialog, word)
-      : [...dialog.querySelectorAll('[role="button"],button')].find(one => plain(one.textContent ?? "") === plain(word)) ?? null;
-    if (found) return found;
-  }
-  return null;
+  return sole([...doc.querySelectorAll(DIALOG)].flatMap(dialog => change === "pin" || change === "unpin" ? button(dialog, word) ?? []
+    : [...dialog.querySelectorAll('[role="button"],button')].filter(one => plain(one.textContent ?? "") === plain(word))));
 }
 
 /** The last press of a change that [messageMenu] made ready. Both the row and the open menu or question still have to be about this message. */
@@ -346,8 +343,7 @@ export const chat: Record<string, Command<any>> = {
   /** Looks for someone to write to, on the page for a new chat. */
   findPeople: ({ document }: CommandContext, args: Call & { query: string }) => {
     const list = `recipients:${args.query}`;
-    const field = 'input[type="text"],input[type="search"],input:not([type])';
-    return { steps: [{ op: "fill", target: { css: field }, value: args.query }], guard: onlyField(document, /^\/direct\/new\/?$/, field), until: () => replies(list) > 0, deadlineMs: 10_000 };
+    return { steps: [{ op: "fill", target: { css: SEARCH }, value: args.query }], guard: searchField(document, /^\/direct\/new\/?$/), until: () => replies(list) > 0, deadlineMs: 10_000 };
   },
 
   /** Brings a message into the page, which keeps only a screen or two of them. */
@@ -401,7 +397,7 @@ export const chat: Record<string, Command<any>> = {
   /** [seconds] is -1 until it is changed, and 0 takes the mute away. */
   muteChat: ({ document }: CommandContext, args: Call & { chat: string; seconds: number }) => {
     const found = open(document, args.chat);
-    const toggle = { css: '[role="switch"]' };
+    const toggle = { css: '[role="switch"]', strict: true };
     const time = MUTES[args.seconds];
     const flip = { op: "click" as const, target: toggle, ...SOON };
     const steps = [...details(document), flip, ...(time ? [option(time)] : [])];

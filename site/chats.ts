@@ -1,5 +1,5 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
-import { kept, locate } from "./dom.ts";
+import { kept, locate, sole } from "./dom.ts";
 import { MUTES, SOON } from "./chat.ts";
 import { chatOf, type Chat } from "./direct.ts";
 import { already, became, begin, made, mark, pick, settled, type Call } from "./evidence.ts";
@@ -12,7 +12,7 @@ interface Wish extends Call { chat: string; kind: Kind; seconds?: number }
 
 const ROWS = '[role="button"]:has(span[title])';
 const MENU = '[role="dialog"]';
-const item = (css: string, words?: string): Step => ({ op: "click", target: { css: `${MENU} ${css}`, ...(words ? { text: words, exact: true } : {}) }, ...SOON });
+const item = (css: string, words?: string): Step => ({ op: "click", target: { css: `${MENU} ${css}`, ...(words ? { text: words, exact: true } : {}), strict: true }, ...SOON });
 const choice = (words: string) => item('[role="button"]', words);
 
 const WAYS: Record<Kind, { steps: (seconds: number) => Step[]; question: RegExp; proof: (is: (thread: unknown) => boolean) => (reply: Json) => boolean }> = {
@@ -27,7 +27,7 @@ const WAYS: Record<Kind, { steps: (seconds: number) => Step[]; question: RegExp;
 const rows = (doc: Document) => [...doc.querySelectorAll<HTMLElement>(ROWS)];
 /** The chat that a row, its menu, or a question asked from there is about. Names say nothing: two chats can share one, and one that was changed elsewhere still shows here. */
 const threadOf = (element: Element | null) => kept(element, props => props.threadFbidForSelection || props.threadFbid || /^XFBIGDirectViewerThread:(\d+)$/.exec(props.threadRef?.__id ?? "")?.[1]);
-const rowOf = (doc: Document, chat: Chat) => rows(doc).find(row => chatOf(threadOf(row)) === chat) ?? null;
+const rowOf = (doc: Document, chat: Chat) => sole(rows(doc).filter(row => chatOf(threadOf(row)) === chat));
 
 export const deskChats: Record<string, Command<any>> = {
   /** Has the list go on until the row of [chat] is there. */
@@ -53,7 +53,7 @@ export const deskChats: Record<string, Command<any>> = {
     if (document.querySelector(MENU)) throw new Error("Something else is open on the page");
     const way = WAYS[args.kind];
     // A row the pointer never left shows no button again.
-    const steps: Step[] = [{ op: "unhover" }, { op: "hover", target: locate(row) }, { op: "click", target: { css: '[role="button"][aria-haspopup="dialog"]:has(svg[aria-label="More options"])' }, ...SOON }, ...way.steps(args.seconds ?? 0)];
+    const steps: Step[] = [{ op: "unhover" }, { op: "hover", target: locate(row) }, { op: "click", target: { css: '[role="button"][aria-haspopup="dialog"]:has(svg[aria-label="More options"])', strict: true }, ...SOON }, ...way.steps(args.seconds ?? 0)];
     return {
       steps,
       guard: (element: Element | null, completed: number) => {

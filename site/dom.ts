@@ -1,42 +1,43 @@
 import type { Json } from "./values.ts";
 /** The words on Instagram's own buttons, off and then on. */
-export const BUTTONS = { like: ["Like", "Unlike"], save: ["Save", "Remove"], repost: ["Repost", "Undo repost"] } as const;
+export const BUTTONS = { like: ["Like", "Unlike"], save: ["Save", "Remove"] } as const;
 export type Button = keyof typeof BUTTONS;
 
 const CODE = /^\/(?:[\w.]+\/)?(?:p|reel|reels)\/([\w-]+)/;
 export const codeOf = (path: string) => CODE.exec(path)?.[1] ?? "";
+
+/** The one element among [found], or null when there is none or more than one. Of parts inside each other that all match, the innermost counts. */
+export function sole<T extends Element>(found: Iterable<T>): T | null {
+  const all = [...found];
+  const inner = all.filter(one => !all.some(other => other !== one && one.contains(other)));
+  return inner.length === 1 ? inner[0]! : null;
+}
 
 /**
  * The article of post [code], in a list or at its own address. The address alone proves nothing: it changes a moment before the page does,
  * and in Reels it names one of several reels on the page.
  */
 export function holder(doc: Document, code: string): Element | null {
-  for (const article of doc.querySelectorAll("article")) {
-    for (const link of article.querySelectorAll<HTMLAnchorElement>('a[href*="/p/"],a[href*="/reel/"]')) if (codeOf(link.pathname) === code) return article;
-  }
-  return null;
+  return sole([...doc.querySelectorAll("article")].filter(article => {
+    const codes = [...article.querySelectorAll<HTMLAnchorElement>('a[href*="/p/"],a[href*="/reel/"]')].map(link => codeOf(link.pathname)).filter(Boolean);
+    return codes.length > 0 && codes.every(one => one === code);
+  }));
 }
-
-/** Repost says the same word when it is on. Only its drawing changes, to one with a tick. */
-const TICKED = 'path[d^="M16 6.001a"]';
 
 /** The button of a post and what it says now. Comments and badges have the same words on a smaller drawing. */
 export function control(doc: Document, code: string, button: Button): { element: Element; on: boolean } | null {
   const [off, on] = BUTTONS[button];
-  for (const drawing of holder(doc, code)?.querySelectorAll("svg[aria-label]") ?? []) {
-    const label = drawing.getAttribute("aria-label");
-    if (label !== off && label !== on || Number(drawing.getAttribute("height")) < 24) continue;
-    const element = drawing.closest('[role="button"],button');
-    if (element) return { element, on: label === on || button === "repost" && !!drawing.querySelector(TICKED) };
-  }
-  return null;
+  const drawing = sole([...holder(doc, code)?.querySelectorAll("svg[aria-label]") ?? []].filter(one =>
+    (one.getAttribute("aria-label") === off || one.getAttribute("aria-label") === on) && Number(one.getAttribute("height")) >= 24));
+  const element = drawing?.closest('[role="button"],button');
+  return element ? { element, on: drawing!.getAttribute("aria-label") === on } : null;
 }
 
 /** The header that names [handle]. The page shown just before may still have its own. */
 export function header(doc: Document, handle: string): Element | null {
   const wanted = handle.toLowerCase();
   if (doc.location.pathname.toLowerCase() !== `/${wanted}/`) return null;
-  return [...doc.querySelectorAll("main header")].find(one => [...one.querySelectorAll("h1,h2")].some(name => name.textContent?.trim().toLowerCase() === wanted)) ?? null;
+  return sole([...doc.querySelectorAll("main header")].filter(one => [...one.querySelectorAll("h1,h2")].some(name => name.textContent?.trim().toLowerCase() === wanted)));
 }
 
 const holders = new Map<string, string>();
@@ -62,8 +63,15 @@ const commentOf = (link: HTMLAnchorElement) => /\/c\/\d+\/r\/(\d+)\/$/.exec(link
 
 /** The part of the page that holds comment [id], proven by its own link, and no other comment. Null when the page does not show the number. */
 export function commentRow(doc: Document, id: string): Element | null {
-  let found: Element | null = [...doc.querySelectorAll<HTMLAnchorElement>('a[href*="/c/"]')].find(link => commentOf(link) === id) ?? null;
-  while (found && !found.querySelector('svg[aria-label="Like"],svg[aria-label="Unlike"]')) found = found.parentElement;
+  const rows = new Set<Element>();
+  for (const link of doc.querySelectorAll<HTMLAnchorElement>('a[href*="/c/"]')) {
+    if (commentOf(link) !== id) continue;
+    let at: Element | null = link;
+    while (at && !at.querySelector('svg[aria-label="Like"],svg[aria-label="Unlike"]')) at = at.parentElement;
+    if (at) rows.add(at);
+  }
+  // The same comment in two places leaves open which of them is meant.
+  const found = rows.size === 1 ? [...rows][0]! : null;
   return found && [...found.querySelectorAll<HTMLAnchorElement>('a[href*="/c/"]')].every(link => commentOf(link) === id)
     && found.querySelectorAll("time").length <= 1 && found.querySelectorAll('svg[aria-label="Like"],svg[aria-label="Unlike"]').length === 1 ? found : null;
 }
@@ -78,12 +86,9 @@ export function commentHeart(doc: Document, id: string): { element: Element; on:
 
 /** The follow button of [handle]. The people suggested below the header have the same one. */
 export function followButton(doc: Document, handle: string): { element: Element; on: boolean } | null {
-  for (const element of header(doc, handle)?.querySelectorAll("button,[role=button]") ?? []) {
-    const word = element.textContent?.trim() ?? "";
-    if (/^(Following|Requested)/.test(word)) return { element, on: true };
-    if (/^Follow( back)?$/i.test(word)) return { element, on: false };
-  }
-  return null;
+  const said = (element: Element) => element.textContent?.trim() ?? "";
+  const element = sole([...header(doc, handle)?.querySelectorAll("button,[role=button]") ?? []].filter(one => /^(Following|Requested)|^Follow( back)?$/i.test(said(one))));
+  return element && { element, on: /^(Following|Requested)/i.test(said(element)) };
 }
 
 /**
@@ -147,8 +152,22 @@ export function scroller(doc: Document): Element {
   return best;
 }
 
-/** Allows typing only on the page that [path] names, and only while it shows a single field like [css]. With two, none is known to be the right one. */
-export const onlyField = (doc: Document, path: RegExp, css: string) => (element: Element | null) => {
-  const shown = [...doc.querySelectorAll(css)].filter(field => field.getClientRects().length > 0 && !field.closest('[hidden],[aria-hidden="true"]'));
-  return path.test(doc.location.pathname) && shown.length === 1 && shown[0] === element;
+/** What a search field for people never stands beside: a place to write, a password or a file. */
+const FORMS = 'textarea,[contenteditable="true"],[role="textbox"],input[type="password"],input[type="file"],input[type="email"],input[type="tel"]';
+
+/**
+ * Allows typing only on the page that [path] names, and only into its one search field. The field has to say itself that it searches, and
+ * the form or window around it may hold nothing else to write in. Anything else on the page is left alone.
+ */
+export const searchField = (doc: Document, path: RegExp) => (element: Element | null) => {
+  if (!path.test(doc.location.pathname)) return false;
+  const shown = [...doc.querySelectorAll<HTMLInputElement>(SEARCH)].filter(field => field.getClientRects().length > 0 && !field.closest('[hidden],[aria-hidden="true"]'));
+  const field = shown.length === 1 ? shown[0]! : null;
+  if (!field || field !== element || field.disabled || field.readOnly) return false;
+  if (![field.getAttribute("aria-label"), field.placeholder].some(name => /^Search\b/i.test(name?.trim() ?? ""))) return false;
+  const around = field.closest('form,[role="search"],[role="dialog"],main,[role="main"]');
+  return !!around && !around.querySelector(FORMS);
 };
+
+/** Every field that takes one line of words. */
+export const SEARCH = 'input[type="text"],input[type="search"],input:not([type])';

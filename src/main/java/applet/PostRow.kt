@@ -263,7 +263,7 @@ fun ActionBar(app: App, live: Live, post: Post, mark: Mark, from: Place, comment
         val hidden = app.hideCounts(post)
         Heart(mark, visibleCount(mark.likes, hidden), colors.strong) { live.actions.like(post, from) }
         if (!post.noComments) Act(Icons.Comment, "Comments", mark.comments, action = comments)
-        if (post.offer == null) Act(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", visibleCount(mark.reposts, hidden), if (mark.reposted) colors.action else colors.strong, touched = "setReposted" in mark.busy, on = mark.reposted) { app.repost(live, post, from) }
+        if (post.offer == null) Act(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", visibleCount(mark.reposts, hidden), if (mark.reposted) colors.action else colors.strong, on = mark.reposted) { app.repost(live, post) }
         if (!post.noShare) Act(Icons.Plane, "Share", visibleCount(post.shares, hidden)) { app.share(post) }
         Spacer(Modifier.weight(1f))
         Act(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", 0, held = { app.collect(post) }, on = mark.saved) { app.save(post, from) }

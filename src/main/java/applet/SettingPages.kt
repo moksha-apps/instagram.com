@@ -23,7 +23,7 @@ enum class Sheaf(path: String) {
 }
 
 /** One setting. Without [answers] it is a switch. The [key] is the one the page side knows it by. With [folded] the answers wait in a sheet. */
-class Setting(val form: Sheaf, val key: String, val label: String, val note: String = "", val head: String = "", val answers: List<Pair<String, String>> = emptyList(), val folded: Boolean = false)
+class Setting(val form: Sheaf, val key: String, val label: String, val note: String = "", val head: String = "", val answers: List<Pair<String, String>> = emptyList(), val folded: Boolean = false, /** The page names two switches alike, so its value is never read here. */ val apart: Boolean = false)
 
 private val PEOPLE = listOf("everyone" to "Everyone", "people_you_follow" to "People you follow", "off" to "No one")
 
@@ -47,11 +47,11 @@ enum class Topic(val title: String, val glyph: Glyph, val settings: List<Setting
         Setting(Sheaf.SHARING, "products", "Show your posts with products", "Shops can ask to show your posts and reels next to what they sell", "Shops"),
         Setting(Sheaf.SHARING, "approveProducts", "Accept those requests by itself", "Shops don’t wait for your answer")), "embeds website repost"),
     WORDS("Hidden words", Icons.Hash, listOf(
-        Setting(Sheaf.WORDS, "comments", "Hide rude comments", "They are kept apart under the post"),
+        Setting(Sheaf.WORDS, "comments", "Hide rude comments", "They are kept apart under the post", apart = true),
         Setting(Sheaf.WORDS, "advanced", "Hide more that may be rude", "Some of them may be harmless"),
-        Setting(Sheaf.WORDS, "requests", "Hide rude message requests", "They go to a folder of their own"),
-        Setting(Sheaf.WORDS, "ownComments", "Hide comments with these words", head = "Your own words on Instagram"),
-        Setting(Sheaf.WORDS, "ownRequests", "Hide message requests with these words")), "$FILTER_TERMS offensive"),
+        Setting(Sheaf.WORDS, "requests", "Hide rude message requests", "They go to a folder of their own", apart = true),
+        Setting(Sheaf.WORDS, "ownComments", "Hide comments with these words", head = "Your own words on Instagram", apart = true),
+        Setting(Sheaf.WORDS, "ownRequests", "Hide message requests with these words", apart = true)), "$FILTER_TERMS offensive"),
     CONTENT("Content preferences", Icons.Sliders, listOf(
         Setting(Sheaf.SENSITIVE, "sensitive", "Sensitive content", head = "Sensitive content", answers = listOf("0" to "More", "1" to "Standard", "2" to "Less"))), "suggested posts pause 30 days political not interested start over"),
     COUNTS("Like and share counts", Icons.Heart, listOf(
@@ -83,7 +83,7 @@ class SettingScreen(private val topic: Topic) : Screen {
     override fun Draw(app: App, live: Live) = Page(app, topic.title) {
         Read(app, live)
         val known = topic.forms.filter { live.said(it).value != null }
-        val shown = topic.settings.filter { one -> live.said(one.form).value?.has(one.key) != false }
+        val shown = topic.settings.filter { one -> one.apart || live.said(one.form).value?.has(one.key) != false }
         val failed = topic.forms.any { silent[it] == true && it !in known }
         val local = topic in listOf(Topic.WORDS, Topic.CONTENT, Topic.COUNTS, Topic.ACCESS)
         if (!local && known.isEmpty() && topic.forms.all { silent[it] == true })
@@ -131,6 +131,7 @@ class SettingScreen(private val topic: Topic) : Screen {
         val now = now(live, setting)
         if (setting.head.isNotEmpty()) Section(setting.head)
         when {
+            setting.apart -> Go(setting.label, note = setting.note.ifEmpty { OPENS }) { change(app, live, setting) }
             setting.answers.isEmpty() -> if (now is Boolean) Toggle(setting.label, setting.note, now) { change(app, live, setting) } else Unknown(setting)
             setting.folded -> if (now == null) Unknown(setting) else Go(setting.label, setting.answers.find { it.first == now }?.second ?: "Not known", setting.note) {
                 app.show {

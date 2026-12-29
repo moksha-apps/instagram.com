@@ -89,13 +89,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         }
     }
 
-    fun repost(post: Post, from: Place, done: (Outcome) -> Unit = {}) {
-        if (!Effect.REPOST.on) return finish(Effect.REPOST, Site.post(post.code))
-        val mark = feeds.mark(post)
-        toggle(post, "setReposted", "repost", !mark.reposted, from, "repost", done) { on ->
-            if (mark.reposted != on) { mark.reposted = on; mark.reposts = (mark.reposts + if (on) 1 else -1).coerceAtLeast(0) }
-        }
-    }
+    fun repost(post: Post) = finish(Effect.REPOST, Site.post(post.code))
 
     /** Whether Instagram has this post saved now, read from its own button. Null when that could not be read. */
     suspend fun saved(post: Post, from: Place): Boolean? = shown(post, "save", from)?.also { feeds.mark(post).saved = it }

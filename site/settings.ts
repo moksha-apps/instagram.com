@@ -1,8 +1,8 @@
 import { info } from "./store.ts";
 import type { Json } from "./values.ts";
 
-/** A switch, found by its label. Some pages have two of the same name, one below the other. */
-interface Switch { label: string; nth?: number }
+/** A switch, found by its label. */
+interface Switch { label: string }
 /** One of several answers to a question. Instagram puts the question and the answer into the id. */
 interface Choice { ask: string; values: string[] }
 type Control = Switch | Choice;
@@ -27,11 +27,8 @@ const PAGES: Record<string, Record<string, Control>> = {
     approveProducts: { label: "Automatically approve featured content requests" },
   },
   "/accounts/settings/v2/hidden_words": {
-    comments: { label: "Hide comments", nth: 0 },
+    // The page has two of each other switch under one name, and nothing on them says which is which. So none of those is read.
     advanced: { label: "Advanced comment filtering" },
-    requests: { label: "Hide message requests", nth: 0 },
-    ownComments: { label: "Hide comments", nth: 1 },
-    ownRequests: { label: "Hide message requests", nth: 1 },
   },
   "/accounts/settings/v2/sensitive_content": { sensitive: { ask: "Choose how much sensitive content to see:", values: ["2", "1", "0"] } },
   "/accounts/settings/v2/hidden_feedback": { counts: { label: "Hide like and share counts" } },
@@ -63,7 +60,7 @@ function now(doc: Document, control: Control): boolean | string | undefined {
   if ("ask" in control) return control.values.find(value => answer(doc, control.ask, value)?.checked);
   // A page with more or fewer of them than expected has changed, and then nothing says which is meant.
   const found = switches(doc, control.label);
-  return found.length === (control.nth === undefined ? 1 : 2) ? found[control.nth ?? 0]!.checked : undefined;
+  return found.length === 1 ? found[0]!.checked : undefined;
 }
 
 /** Tells what the settings on the current page are, straight from its controls. */

@@ -1,6 +1,6 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { isDesk } from "./desk.ts";
-import { commentHeart, commentRow, holder, locate, mentions } from "./dom.ts";
+import { commentHeart, commentRow, holder, locate, mentions, sole } from "./dom.ts";
 import { begin, made, mark, pick, settled, typed, type Call } from "./evidence.ts";
 import { comment as read } from "./replies.ts";
 import { info, knows, replies } from "./store.ts";
@@ -46,14 +46,14 @@ function row(doc: Document, { id, handle, at, text }: Named): Element | null {
 }
 
 const said = (element: Element) => element.textContent?.trim() ?? "";
-const words = (root: ParentNode, text: string) => [...root.querySelectorAll(BUTTON)].find(element => said(element) === text) ?? null;
+const words = (root: ParentNode, text: string) => sole([...root.querySelectorAll(BUTTON)].filter(element => said(element) === text));
 
 /** The button under a comment that opens its replies, or more of them. */
 function opener(doc: Document, named: Named): Element | null {
   let at: Element | null = row(doc, named);
   for (let up = 0; at && up < 3; up++, at = at.parentElement) {
     const next = at.nextElementSibling;
-    const found = next && [...next.querySelectorAll(BUTTON), next].find(element => /^View .*repl/i.test(said(element)) && element.matches(BUTTON));
+    const found = next && sole([...next.querySelectorAll(BUTTON), next].filter(element => /^View .*repl/i.test(said(element)) && element.matches(BUTTON)));
     if (found) return found;
   }
   return null;
@@ -64,12 +64,12 @@ const TRANSLATE = "See translation";
 const ORIGINAL = "See original";
 
 /** What holds the words to translate: one comment, or the caption's article. Comments never count as part of the caption. */
-function foreign(doc: Document, code: string, comment?: Named): ((text: string) => HTMLElement | undefined) | null {
+function foreign(doc: Document, code: string, comment?: Named): ((text: string) => HTMLElement | null) | null {
   const root = comment ? row(doc, comment) : holder(doc, code) ?? (doc.location.pathname.includes(`/${code}/comments/`) ? doc.body : null);
-  return root && (text => [...root.querySelectorAll<HTMLElement>(BUTTON)].find(button => said(button) === text && (!!comment || !button.closest(ROW))));
+  return root && (text => sole([...root.querySelectorAll<HTMLElement>(BUTTON)].filter(button => said(button) === text && (!!comment || !button.closest(ROW)))));
 }
 
-const field = (doc: Document) => doc.querySelector<HTMLTextAreaElement>("form textarea");
+const field = (doc: Document) => sole(doc.querySelectorAll<HTMLTextAreaElement>("form textarea"));
 
 /** Whether the comment box answers one comment, and whose. */
 const answers = (doc: Document) => /Replying to ([\w.]+)/.exec(field(doc)?.closest("form")?.parentElement?.innerText ?? "")?.[1] ?? "";
@@ -106,7 +106,7 @@ export const comments: Record<string, Command<any>> = {
     if (!to && answers(document)) throw new Error("The comment box still answers someone");
     const first = reply ? [{ op: "click" as const, target: locate(reply) }] : [];
     return {
-      steps: [...first, { op: "fill", target: { css: "form textarea" }, value: args.text }, { op: "click", target: { css: 'form [role="button"],form button', text: "Post", exact: true } }],
+      steps: [...first, { op: "fill", target: { css: "form textarea", strict: true }, value: args.text }, { op: "click", target: { css: 'form [role="button"],form button', text: "Post", exact: true, strict: true } }],
       guard: (element: Element | null, completed: number) => {
         const current = field(document);
         if (!current || current !== box || current.disabled || current.readOnly || current.getAttribute("aria-disabled") === "true") return false;
