@@ -124,7 +124,7 @@ class ShelvesScreen(private val handle: String) : Screen {
         val term = query.text.trim().toString()
         val rows = remember(listing.rows, term) { if (term.isEmpty()) listing.rows else listing.rows.filter { matchesCollection(it.data.optString("name"), term) } }
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-            TopBar(app, "Saved") { Tap(Icons.Plus, "New collection") { app.named("New collection", OPEN) { app.shelve(shelves, "Make a collection here. Its name is copied.", it) } } }
+            TopBar(app, "Saved") { Tap(Icons.Plus, "New collection") { app.named("New collection", "Choose posts") { app.gather(null, it) } } }
             Pulled(pull, 0.dp) {
                 val nothing = listing.known && saved.known && listing.rows.isEmpty() && saved.rows.isEmpty() && app.library.sounds.isEmpty()
                 if (nothing) Blank("Save posts for later", "Tap the bookmark on any post. Only you can see what you save.")
@@ -225,7 +225,7 @@ class SavedScreen(private val handle: String) : Kept() {
         Posts(app, live, listing, "All posts", "", "Save posts for later" to "Tap the bookmark on any post. Only you can see what you save.") {
             if (listing.rows.isNotEmpty()) {
                 Tap(Icons.Search, "Search saved posts") { finding = !finding }
-                Word("Select") { app.shelve(Site.shelves(handle), "Open All posts to choose several at once.") }
+                Word("Select") { app.select(null) }
             }
         }
     }
@@ -244,7 +244,7 @@ class ShelfScreen(private val handle: String, private val folder: Folder) : Kept
         val listing = live.feeds.follow(key)
         val now = live.feeds.follow(SHELVES).rows.find { it.key == folder.id }?.folder ?: folder
         Fetch(live, listing, place)
-        val add = { app.shelve(place, "Open the menu of this collection to add posts you saved.") }
+        val add = { app.gather(now) }
         Posts(app, live, listing, now.name, size(now.count), "Nothing here yet" to "Add posts you’ve already saved, or save new ones here.", "Add from saved", add) {
             Tap(Icons.Dots, "Collection options") { app.show { Options(app, live, now, listing.rows.isNotEmpty(), add) } }
         }
@@ -254,8 +254,8 @@ class ShelfScreen(private val handle: String, private val folder: Folder) : Kept
     private fun Options(app: App, live: Live, now: Folder, full: Boolean, add: () -> Unit) {
         SheetTitle(now.name)
         SheetRow("Rename", Icons.Edit) { app.hide(); app.named("Rename collection", OPEN, now.name) { app.shelve(place, "Open the menu of this collection to rename it. The new name is copied.", it) } }
-        SheetRow("Add from saved", Icons.Plus, note = OPENS) { add() }
-        if (full) SheetRow("Select posts", Icons.Check, note = OPENS) { app.shelve(place, "Open the menu of this collection to choose posts.") }
+        SheetRow("Add from saved", Icons.Plus) { add() }
+        if (full) SheetRow("Select posts", Icons.Check) { app.select(now) }
         if (full) SheetRow("Search posts", Icons.Search) { app.hide(); finding = true }
         SheetRow("Invite people", Icons.People, note = OPENS) { app.shelve(place, "Open the menu of this collection to invite people.") }
         SheetRow("Delete collection", Icons.Trash, colors.danger, note = OPENS) { app.shelve(place, "Open the menu of this collection to delete it. Its posts stay in All posts.") }
@@ -271,7 +271,7 @@ fun Fetch(live: Live, listing: Listing, place: Place) = LaunchedEffect(live, lis
 }
 
 /** Opens [place], a page of the reader's collections, and reads them again afterwards. */
-private fun App.shelve(place: Place, hint: String, text: String = "") = finish(Effect.COLLECTION, place, text, hint) {
+internal fun App.shelve(place: Place, hint: String, text: String = "") = finish(Effect.COLLECTION, place, text, hint) {
     val live = live ?: return@finish
     val handle = live.account.self?.handle ?: return@finish
     // The collection may be gone, and then its own page has nothing to say any more.
