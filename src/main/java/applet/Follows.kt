@@ -25,17 +25,22 @@ internal fun matching(rows: List<Entry>, asked: String): List<Entry> {
 /** How a list of people is ordered here. Instagram doesn't say when somebody was followed. */
 private enum class Order(val label: String) { GIVEN("Default order"), NAME("Handle, A to Z"), LAST("Handle, Z to A") }
 
-/** Who follows someone and whom they follow, side by side. The reader's own also has the tags they follow on this phone. */
+/** The pages beside each other. */
+private enum class Side(val label: String) { COMMON("In common"), FOLLOWERS("Followers"), FOLLOWING("Following"), TAGS("Tags") }
+
+/** Who follows someone and whom they follow, side by side. Before them come the followers the reader knows too, and after the reader's [own] the tags they follow on this phone. */
 @Stable
-class FollowsScreen(private val handle: String, private val id: String, part: String) : Screen {
+class FollowsScreen(private val handle: String, private val id: String, part: String, private val own: Boolean) : Screen {
     override val key = "follows:$id"
     private val parts = listOf("followers", "following")
-    private var own by mutableStateOf(false)
-    private val pager = PagerState(if (part == "following") 1 else 0) { 3 }
+    private val sides = if (own) listOf(Side.FOLLOWERS, Side.FOLLOWING, Side.TAGS) else listOf(Side.COMMON, Side.FOLLOWERS, Side.FOLLOWING)
+    private val pager = PagerState(sides.indexOf(if (part == "following") Side.FOLLOWING else Side.FOLLOWERS)) { sides.size }
     private val lists = List(3) { LazyListState() }
     private val words = List(3) { TextFieldState() }
     private var order by mutableStateOf(Order.GIVEN)
-    override val place get() = Site.follows(handle, id, parts[if (pager.settledPage == 1) 1 else 0])
+    override val place get() = Site.follows(handle, id, partOf(sides[pager.settledPage]))
+
+    private fun partOf(side: Side) = if (side == Side.FOLLOWING) "following" else "followers"
 
     override suspend fun top(app: App) = glide(lists[pager.currentPage])
     override fun close(live: Live) { for (part in parts) live.feeds.forget("$part:$id") }
@@ -43,32 +48,33 @@ class FollowsScreen(private val handle: String, private val id: String, part: St
     @Composable
     override fun Draw(app: App, live: Live) {
         val scope = rememberCoroutineScope()
-        val mine = live.account.self?.id == id
-        LaunchedEffect(mine) { own = mine }
+        // Instagram's own count, as the profile gave it. The rows are only those that are loaded.
+        val total = if (own) 0L else live.feeds.info("profile:${handle.lowercase()}").value?.optLong("mutual") ?: 0L
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             TopBar(app, handle, line = false)
-            Tabs(listOf("Followers", "Following") + if (own) "Tags" else "In common", pager.currentPage, fit = true, at = { pager.currentPage + pager.currentPageOffsetFraction }) { scope.launch { pager.animateScrollToPage(it, animationSpec = Motion.page()) } }
-            HorizontalPager(pager, Modifier.weight(1f), verticalAlignment = Alignment.Top, key = { it }) { page -> if (page == 2 && own) Tags(app) else People(app, live, page) }
+            Tabs(sides.map { if (it == Side.COMMON && total > 0) "${"%,d".format(total)} in common" else it.label }, pager.currentPage, fit = true, at = { pager.currentPage + pager.currentPageOffsetFraction }) { scope.launch { pager.animateScrollToPage(it, animationSpec = Motion.page()) } }
+            HorizontalPager(pager, Modifier.weight(1f), verticalAlignment = Alignment.Top, key = { it }) { page -> if (sides[page] == Side.TAGS) Tags(app) else People(app, live, page, total) }
         }
     }
 
     @Composable
-    private fun People(app: App, live: Live, page: Int) {
+    private fun People(app: App, live: Live, page: Int, total: Long) {
         // Of the followers, those the reader follows too.
-        val common = page == 2
-        val part = parts[if (page == 1) 1 else 0]
+        val side = sides[page]
+        val common = side == Side.COMMON
+        val part = partOf(side)
         val place = remember(part) { Site.follows(handle, id, part) }
         val listing = live.feeds.follow(place.list)
         val padding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
         val empty = when {
-            page == 0 && own -> "No followers yet" to "When someone follows you, they show up here."
-            page != 1 -> "No followers yet" to ""
+            side == Side.FOLLOWERS && own -> "No followers yet" to "When someone follows you, they show up here."
+            side != Side.FOLLOWING -> "No followers yet" to ""
             own -> "You don’t follow anyone yet" to "People you follow show up here."
             else -> "Not following anyone yet" to ""
         }
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
         Pulled(pull) {
-            Stated(live, listing, place, Modifier.padding(padding), empty, { Lines(face = 46.dp) }, if (page == 1 && own) "People to follow" else "", { app.suggestions() }) {
+            Stated(live, listing, place, Modifier.padding(padding), empty, { Lines(face = 46.dp) }, if (side == Side.FOLLOWING && own) "People to follow" else "", { app.suggestions() }) {
                 val asked = words[page].text.toString()
                 val shared = remember(listing.rows, common) { derivedStateOf { if (common) listing.rows.filter { row -> row.person?.let { live.feeds.bond(it).following } == true } else listing.rows } }.value
                 val rows = remember(shared, asked, order) { matching(shared, asked).let { all -> when (order) {
@@ -78,15 +84,18 @@ class FollowsScreen(private val handle: String, private val id: String, part: St
                 } } }
                 if (!common) Ahead(live, listing, place) { asked.isBlank() && listing.rows.size - lists[page].firstVisibleItemIndex < 24 }
                 LazyColumn(Modifier.fillMaxSize(), lists[page], padding) {
-                    item("search") { SearchField(words[page], "Search", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) }
-                    if (common) item("common") { Note("People you follow among the ${"%,d".format(listing.rows.size)} followers loaded so far.") }
-                    if (page == 1 && own) item("order") { SheetRow("Sort by", Icons.Sort, value = order.label) { app.show {
+                    if (!common) item("search") { SearchField(words[page], "Search", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) }
+                    if (common && (total == 0L || shared.size < total)) item("common") {
+                        val among = "among the ${"%,d".format(listing.rows.size)} followers loaded so far."
+                        Note(if (shared.isEmpty()) "Nobody you follow is $among" else if (total > 0) "${"%,d".format(shared.size)} of ${"%,d".format(total)} are $among" else "People you follow $among")
+                    }
+                    if (side == Side.FOLLOWING && own) item("order") { SheetRow("Sort by", Icons.Sort, value = order.label) { app.show {
                         SheetTitle("Sort by")
                         for (one in Order.entries) ChoiceRow(one.label, order == one) { order = one; app.hide() }
                         Note("This sorts the people loaded so far. Instagram doesn’t say when you followed someone.")
                     } } }
-                    if (rows.isEmpty() && !(common && asked.isBlank())) item("none") { Note("Nobody by that name in the ${"%,d".format(listing.rows.size)} loaded so far.") }
-                    items(rows, { it.key }, { "person" }) { row -> row.person?.let { who -> Someone(app, live, who, page, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = Motion.settle())) } }
+                    if (rows.isEmpty() && !common) item("none") { Note("Nobody by that name in the ${"%,d".format(listing.rows.size)} loaded so far.") }
+                    items(rows, { it.key }, { "person" }) { row -> row.person?.let { who -> Someone(app, live, who, side, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = Motion.settle())) } }
                     if (asked.isBlank() && !common) foot(live, listing, place) else loadMatches(live, listing, place)
                 }
             }
@@ -94,8 +103,8 @@ class FollowsScreen(private val handle: String, private val id: String, part: St
     }
 
     @Composable
-    private fun Someone(app: App, live: Live, who: Author, page: Int, modifier: Modifier) = Box(modifier) {
-        if (!own || page != 0) return@Box PersonRow(app, live, who)
+    private fun Someone(app: App, live: Live, who: Author, side: Side, modifier: Modifier) = Box(modifier) {
+        if (!own || side != Side.FOLLOWERS) return@Box PersonRow(app, live, who)
         val bond = remember(who.id, live) { live.feeds.bond(who) }
         val note = if (!bond.known) who.note else if (bond.following) "You follow each other" else "You don’t follow back"
         PersonRow(app, live, who, note, tie = false) {
@@ -110,7 +119,7 @@ class FollowsScreen(private val handle: String, private val id: String, part: St
         val tags = app.library.followed.sorted()
         if (!app.store.sound) return Unread(app)
         if (tags.isEmpty()) return Blank("No tags yet", "Open a tag and choose Follow. Tags you follow are kept on this phone.", action = "Search") { app.seek() }
-        LazyColumn(Modifier.fillMaxSize().background(colors.page), lists[2], PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)) { tags(app, tags) }
+        LazyColumn(Modifier.fillMaxSize().background(colors.page), lists[sides.indexOf(Side.TAGS)], PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)) { tags(app, tags) }
     }
 
     private fun LazyListScope.tags(app: App, tags: List<String>) = items(tags, { it }) { tag ->
