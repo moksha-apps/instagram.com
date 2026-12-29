@@ -51,12 +51,16 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     override val grows get() = reels[pager.currentPage].takeIf { !it.highlight }?.let { "story:${it.place.list.substringAfter(':')}" } ?: "highlight:${reels[pager.currentPage].place.list.substringAfter(':')}"
     override val inner get() = typing || bubble != null
     override val place get() = where
-    override val clear get() = pull.value != 0f
+    override val clear get() = moving
     private var where by mutableStateOf(reels[first].place)
     /** Ends the website's visit to a story. It does not hang on what is drawn, so nothing can keep it from ending. */
     private var leaving: Job? = null
     private val pager = PagerState(first) { reels.size }
     private val pull = Animatable(0f)
+    /** The story is off its place. Only the change is worth drawing the page again for, not each step of the finger. */
+    private val moving by derivedStateOf { pull.value != 0f }
+    /** Whose story has played to its end. The next person's would count as seen, so it waits for a tap or a swipe. */
+    private var rested by mutableStateOf<Reel?>(null)
     private var held by mutableStateOf(false)
     private var paused by mutableStateOf(false)
     private var typing by mutableStateOf(false)
@@ -90,14 +94,19 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
 
     private fun leave(app: App) { where = app.visits.stack.getOrNull(app.visits.stack.lastIndex - 1)?.place?.takeIf { !it.desk && !it.path.startsWith("/stories/") } ?: Site.home }
 
-    private suspend fun next(app: App, reel: Reel, count: Int) {
+    /** Goes on after a slide. Only with [asked], a tap of the reader, does it leave one person's story for another's. Highlights are all of one person. */
+    private suspend fun next(app: App, live: Live, reel: Reel, count: Int, asked: Boolean) {
         val page = reels.indexOf(reel)
         when {
             reel.spot < count - 1 -> reel.spot++
-            page < reels.lastIndex -> pager.animateScrollToPage(page + 1)
-            app.visits.top === this -> app.back()
+            page < reels.lastIndex && (asked || reel.highlight) -> pager.animateScrollToPage(page + 1)
+            asked || reel.highlight || reel.handle == live.account.self?.handle -> if (app.visits.top === this) app.back()
+            else -> { rested = reel; app.playback.hold(true); leaving?.cancel(); leave(app) }
         }
     }
+
+    /** Who comes after [reel], or null when that is the last one. */
+    private fun after(reel: Reel) = reels.getOrNull(reels.indexOf(reel) + 1)
 
     /** False when this is the first slide of all. */
     private suspend fun previous(reel: Reel): Boolean {
@@ -125,7 +134,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val keys = WindowInsets.isImeVisible
         var had by remember { mutableStateOf(false) }
         LaunchedEffect(keys) { if (keys) had = true else if (had) { had = false; typing = false } }
-        LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { bubble = null; paused = false; typing = false } }
+        LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { bubble = null; paused = false; typing = false; rested = null } }
         val front = LocalFront.current && app.fronted
         LaunchedEffect(front) { if (!front) { delay(200); if (app.playback.owner === this@StoriesScreen) app.playback.stop() } }
         DisposableEffect(this) { onDispose { if (app.playback.owner === this@StoriesScreen) app.playback.stop() } }
@@ -166,24 +175,20 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         LaunchedEffect(active, front, slide == null, late) {
             if (!active || !front || slide != null) return@LaunchedEffect
             // The website is asked for the slides here, and starts to play once it has them. A slide drawn soon takes over.
-            visit(app, live, reel.place, false, 25_000) { snapshotFlow { listing.known }.first { it }; delay(1_000) }
-            if (!late) { delay(25_000); late = true }
+            // Left alone it would play on into the next person's story, so it does not stay for an answer that never comes.
+            visit(app, live, reel.place, false, 8_000) { snapshotFlow { listing.known }.first { it }; delay(1_000) }
+            if (!late) { delay(14_000); late = true }
         }
-        // Gone since the ring was drawn. The next person's story follows.
         val ended = listing.known && slide == null && listing.problem.isEmpty()
-        LaunchedEffect(active, front, ended) {
-            if (!active || !front || !ended || reels.size == 1) return@LaunchedEffect
-            if (reel.handle != live.account.self?.handle) app.tell("${reel.name}’s story is no longer available")
-            delay(400)
-            next(app, reel, 0)
-        }
+        val resting = rested === reel
         val own = reel.handle == live.account.self?.handle
         val place = if (slide == null || reel.highlight) reel.place else Site.slide(reel.handle, reel.place.list.substringAfter(':'), slide.id)
         // The bar below keeps its place when the keyboard comes. The reply then rises over it.
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (slide != null) Stage(app, live, reel, slides, slide, front && active, place)
-                else if (ended && reels.size == 1) Ended(app, reel)
+                if (resting) Rest(app, reel)
+                else if (slide != null) Stage(app, live, reel, slides, slide, front && active, place)
+                else if (ended) Ended(app, reel)
                 else {
                     if (listing.problem.isNotEmpty() || late) Blank("This story didn’t load", problem(listing), Modifier.align(Alignment.Center), action = AGAIN, broken = true, site = { app.reveal(reel.place, reel.name) }) { listing.problem = ""; late = false; live.actions.scope.launch { live.web.again(reel.place) } }
                     else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -193,27 +198,41 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                     Head(app, live, reel, null, Modifier.align(Alignment.TopCenter))
                 }
             }
-            if (slide != null) {
+            if (slide != null && !resting) {
                 if (own) OwnBar(app, reel, slide, place) { app.show { Options(app, live, reel, slide, place) } }
                 else AnswerBar(app, live, reel, slide, place) { typing = true }
             } else Spacer(Modifier.navigationBarsPadding().height(64.dp))
         }
-        if (slide != null && active && !own) {
+        if (slide != null && active && !own && !resting) {
             val field = remember(reel.place.list, slide.id) { drafts.getOrPut("${reel.place.list}/${slide.id}") { TextFieldState() } }
             Reply(paper, typing, reel.name, field, { typing = false }) { text -> if (typing) { typing = false; app.finish(Effect.STORY_REPLY, place, text) } }
         }
     }
 
-    /** Shown for a story that was opened by itself and is gone by now. */
+    /** Shown for a story that is gone since its ring was drawn. */
     @Composable
-    private fun Ended(app: App, reel: Reel) = Box(Modifier.fillMaxSize()) {
-        Tap(Icons.Close, "Close", Modifier.statusBarsPadding().padding(4.dp)) { app.back() }
-        Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Clock, colors.text, size = 34.dp)
-            Label("This story has ended", Modifier.padding(top = 18.dp).semantics { heading() }, 21, colors.strong, FontWeight.Bold, align = androidx.compose.ui.text.style.TextAlign.Center)
-            Label("Stories disappear after 24 hours.", Modifier.padding(top = 10.dp, bottom = 26.dp), 15, colors.soft)
-            if (reel.handle.isNotEmpty()) Button("See their profile", kind = Kind.GOLD) { app.person(reel.handle) }
+    private fun Ended(app: App, reel: Reel) = Pause(app, reel, "This story has ended", "Stories disappear after 24 hours.", { Icon(Icons.Clock, colors.text, size = 34.dp) }) {
+        if (reel.handle.isNotEmpty()) Button("See their profile", Modifier.padding(top = 10.dp), kind = if (after(reel) == null) Kind.GOLD else Kind.LINE) { app.person(reel.handle) }
+    }
+
+    /** One person's story is over. Whose comes next is said before it is opened. */
+    @Composable
+    private fun Rest(app: App, reel: Reel) = Pause(app, reel, "That’s all from ${reel.name}", if (after(reel) == null) "This was the last story in the row." else "The next story opens when you tap or swipe.", { Avatar(reel.face, 64.dp) }) {
+        Button("Watch again", Modifier.padding(top = 10.dp), kind = Kind.LINE) { reel.spot = 0; rested = null }
+        if (after(reel) == null) Button("Close", Modifier.padding(top = 10.dp), kind = Kind.GOLD) { app.back() }
+    }
+
+    @Composable
+    private fun Pause(app: App, reel: Reel, title: String, text: String, lead: @Composable () -> Unit, more: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) {
+        val scope = rememberCoroutineScope()
+        Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            lead()
+            Label(title, Modifier.padding(top = 18.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite }, 21, colors.strong, FontWeight.Bold, align = androidx.compose.ui.text.style.TextAlign.Center)
+            Label(text, Modifier.padding(top = 10.dp, bottom = 16.dp), 15, colors.soft, align = androidx.compose.ui.text.style.TextAlign.Center)
+            after(reel)?.let { next -> Button("Next: ${next.name}", Modifier.padding(top = 10.dp), kind = Kind.GOLD) { scope.launch { pager.animateScrollToPage(reels.indexOf(next)) } } }
+            more()
         }
+        Tap(Icons.Close, "Close", Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp)) { app.back() }
     }
 
     @Composable
@@ -232,7 +251,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val film = if (slide.film) playback.slot(shot.id) else null
         val ready = if (slide.film) film?.drawn == true && !film.waiting else picture == true
         val failed = if (slide.film) film?.failed == true else picture == false
-        val still = held || paused || typing || bubble != null || app.sheet != null || app.question != null || pull.value != 0f || pager.isScrollInProgress
+        val still = held || paused || typing || bubble != null || app.sheet != null || app.question != null || moving || pager.isScrollInProgress
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val width = constraints.maxWidth
@@ -271,10 +290,10 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                         if (slide.film) { clock.floatValue = playback.progress(shot.id); playback.ended(shot.id, Long.MAX_VALUE) }
                         else { clock.floatValue = (clock.floatValue + step / PHOTO_MS).coerceAtMost(1f); clock.floatValue >= 1f }
                     }
-                    if (done) { if (!aloud) scope.launch { next(app, reel, slides.size) }; break }
+                    if (done) { if (!aloud) scope.launch { next(app, live, reel, slides.size, false) }; break }
                 }
             }
-            val forward = { scope.launch { next(app, reel, slides.size) }; Unit }
+            val forward = { scope.launch { next(app, live, reel, slides.size, true) }; Unit }
             val back = { scope.launch { if (!previous(reel)) { clock.floatValue = 0f; again++ } }; Unit }
             val frame = remember(slide.id, constraints) {
                 val wide = constraints.maxWidth / shot.width.coerceAtLeast(1).toFloat()
