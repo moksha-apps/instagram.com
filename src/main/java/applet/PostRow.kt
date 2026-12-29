@@ -167,12 +167,14 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
                 val pager = rememberPagerState(first) { post.shots.size }
                 val away = LocalAway.current
                 val early = rememberEarly(app)
+                val shots by rememberUpdatedState(post.shots)
+                val across by rememberUpdatedState(width)
                 LaunchedEffect(pager) {
-                    val next = { at: Int -> if (!away.value) post.shots.getOrNull(at + 1)?.let { early.soon(it.url(app.wide(width)), width) } }
                     // The slide may have been changed on another page, such as the full screen one.
-                    launch { snapshotFlow { mark.slide }.collect { if (it in post.shots.indices && it != pager.currentPage && !pager.isScrollInProgress) pager.scrollToPage(it) } }
-                    next(first)
-                    snapshotFlow { pager.settledPage }.drop(1).collect { mark.slide = it; next(it) }
+                    launch { snapshotFlow { mark.slide }.collect { if (it in shots.indices && it != pager.currentPage && !pager.isScrollInProgress) pager.scrollToPage(it) } }
+                    launch { snapshotFlow { pager.settledPage }.drop(1).collect { mark.slide = it } }
+                    // The next picture comes ahead, also after the page was left and the slide or the pictures changed meanwhile.
+                    snapshotFlow { if (away.value) null else shots.getOrNull(pager.settledPage + 1)?.let { it.url(app.wide(across)) to across } }.collect { if (it != null) early.soon(it.first, it.second) }
                 }
                 HorizontalPager(pager, Modifier.fillMaxSize(), key = { post.shots[it].id }) { page -> Slide(app, post.shots[page], hidden, width, touch, whole, frame, names, "${page + 1} of ${post.shots.size}", { pager.isScrollInProgress }) { names = !names } }
                 Plated("${pager.currentPage + 1}/${post.shots.size}", Modifier.align(Alignment.BottomStart).padding(10.dp).clearAndSetSemantics { })
