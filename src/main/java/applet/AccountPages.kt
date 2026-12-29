@@ -49,6 +49,11 @@ private fun App.accountSheet() = show {
     }
     if (accounts.damaged) Note(PART) else SheetRow("Add another account", Icons.Plus) { accounts.add(app) }
     if (live?.account?.phase == Phase.READY) SheetRow("Manage accounts", Icons.Settings) { open(AccountsScreen()) }
+    // Until somebody is proven the bar has no room for these two, and no settings page can be opened.
+    if (app.waiting) {
+        SheetRow("Appearance", Icons.Moon) { show { LookSheet(app) } }
+        SheetRow("Moksha Settings", Icons.Settings) { hide(); computer.nirvana.moksha.runtime.MokshaSettings.show(context) }
+    }
     Note("Each account keeps its own sign-in, drafts and settings inside the Instagram applet.")
 }
 

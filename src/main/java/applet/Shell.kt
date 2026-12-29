@@ -54,14 +54,15 @@ fun Shell(app: App, reconnect: () -> Unit) {
             app.accounts.unsure == Unsure.NEW -> First { app.accounts.choose(app, ORIGINAL) }
             app.accounts.unsure != null -> Choosing(app)
             app.ended -> Blank("Instagram was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", run = reconnect)
-            live == null || live.account.phase == Phase.STARTING -> Opening()
+            live == null || live.account.phase == Phase.STARTING -> Opening(app)
             live.account.phase == Phase.SIGN_IN -> SignIn(app)
             // Once somebody is proven their pages stay beneath, with what they typed, until the same person is proven again or another one is.
             live.account.phase == Phase.STUCK && live.account.self == null -> Stuck(app, live)
             else -> Signed(app, live)
         }
         if (!app.away && (live?.account?.phase != Phase.READY || live.account.covered)) {
-            Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 6.dp, end = 4.dp)) {
+            // While the applet waits, these are in the menu of accounts.
+            if (!app.waiting) Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 6.dp, end = 4.dp)) {
                 if (live?.account?.self == null) {
                     if (app.accounts.unsure == null) Tap(Icons.People, "Accounts") { app.accountsMenu() }
                     Tap(Icons.Moon, "Appearance") { app.show { LookSheet(app) } }
@@ -258,25 +259,40 @@ internal fun GiveSheet(app: App, now: Parcel, files: List<File>) {
 
 /** The first moment, before the session answers. It already looks like Home. */
 @Composable
-private fun Opening() = Column(Modifier.statusBarsPadding()) {
-    HomeName()
-    TrayBones()
-    Bones()
+private fun Opening(app: App) = Box(Modifier.fillMaxSize()) {
+    Column(Modifier.statusBarsPadding().clipToBounds()) {
+        HomeBar(app)
+        TrayBones()
+        // Two posts are taller than a phone. They run on under the tabs and aren't pressed together.
+        Bones(Modifier.wrapContentHeight(Alignment.Top, unbounded = true))
+    }
+    BottomBar(app, null, Modifier.align(Alignment.BottomCenter), enabled = false)
 }
 
+/** The bar of Home before anybody is proven. What needs a person keeps its place and is disabled. For somebody [known] the account can't be changed under the cover, so Moksha's settings stand there. */
 @Composable
-private fun HomeName(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 16.dp), Alignment.CenterStart) { Label("Instagram", size = 24, color = colors.strong, weight = FontWeight.Bold, height = 28f, tracking = (-.02).em) }
+private fun HomeBar(app: App, known: Boolean = false) = Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.weight(1f), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+        Label("Instagram", Modifier.weight(1f, false).semantics { heading() }, 24, colors.strong, FontWeight.Bold, 1, height = 28f, tracking = (-.02).em)
+        Icon(Icons.Down, colors.quiet.copy(alpha = OFF), size = 18.dp)
+    }
+    Tap(Icons.Plus, "New", enabled = false) { }
+    Tap(Icons.Heart, "Notifications", enabled = false) { }
+    if (known) Tap(Icons.Settings, "Moksha Settings") { MokshaSettings.show(app.context) }
+    else Tap(Icons.Person, "Accounts", size = 24.dp) { app.accountsMenu() }
+}
 
 /** Instagram has not said who is signed in. Nothing is taken away for that: it is asked again, by itself once there is a connection. */
 @Composable
 private fun Stuck(app: App, live: Live) = Column(Modifier.fillMaxSize().statusBarsPadding()) {
-    HomeName(Modifier.line())
+    HomeBar(app, live.account.self != null)
     val from = app.accounts.from
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         if (!app.net.on) Blank("You’re offline", "Instagram opens by itself once you are connected.", broken = true)
         else Blank("Instagram didn’t answer", "Your connection is fine. This is usually short.", action = AGAIN, site = { app.signIn() }) { live.account.retry() }
+        if (from != null) Button("Back to ${app.accounts.title(from)}", Modifier.fillMaxWidth().padding(16.dp), Kind.LINE, wide = true) { app.accounts.cancel(app) }
     }
-    if (from != null) Foot { Button("Back to ${app.accounts.title(from)}", Modifier.fillMaxWidth(), Kind.LINE, wide = true) { app.accounts.cancel(app) } }
+    BottomBar(app, null, enabled = false)
 }
 
 /** Another account signs in on Instagram's own page, which opens by itself once. */

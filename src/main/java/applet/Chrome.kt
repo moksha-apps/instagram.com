@@ -68,10 +68,10 @@ class Bars : NestedScrollConnection {
     companion object { /** It is away before the end of its way. */ const val FADE = 1.6f }
 }
 
-/** The five tabs. The line above the chosen one glides to the next, and the bar turns dark with a dark page. */
+/** The five tabs. The line above the chosen one glides to the next, and the bar turns dark with a dark page. Until somebody is proven it is not [enabled]: the tabs hold their places and lead nowhere. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier) {
+fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val back by animateColorAsState(if (colors.dark) colors.page else colors.card, Motion.tab(), label = "dock")
     val edge by animateColorAsState(colors.divider, Motion.tab(), label = "edge")
     val mark by animateColorAsState(colors.action, Motion.tab(), label = "mark")
@@ -87,17 +87,18 @@ fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier) {
             for (tab in Tab.entries) {
                 val chosen = app.visits.tab == tab
                 val count = if (tab == Tab.INBOX) self?.messages ?: 0 else 0
-                val dot = tab == Tab.HOME && app.live?.feeds?.waiting == true
+                val dot = enabled && tab == Tab.HOME && app.live?.feeds?.waiting == true
                 val source = remember { MutableInteractionSource() }
-                val tint by animateColorAsState(if (chosen) (if (colors.dark) colors.strong else colors.action) else colors.quiet, Motion.tab(), label = "ink")
-                Column(Modifier.weight(1f).fillMaxHeight().combinedClickable(source, null, role = Role.Tab,
+                val tint by animateColorAsState(if (chosen) (if (colors.dark) colors.strong else colors.action) else if (enabled) colors.quiet else colors.quiet.copy(alpha = OFF), Motion.tab(), label = "ink")
+                Column(Modifier.weight(1f).fillMaxHeight().combinedClickable(source, null, enabled, role = Role.Tab,
                     onLongClick = if (tab == Tab.ME) ({ app.accountsMenu() }) else null) { app.choose(tab) }
                     .clearAndSetSemantics {
                         selected = chosen
                         role = Role.Tab
                         contentDescription = tab.label + if (count > 0) ", $count unread" else if (dot) ", new posts" else ""
-                        onClick { app.choose(tab); true }
-                        if (tab == Tab.ME) onLongClick("Switch account") { app.accountsMenu(); true }
+                        if (!enabled) disabled()
+                        else onClick { app.choose(tab); true }
+                        if (enabled && tab == Tab.ME) onLongClick("Switch account") { app.accountsMenu(); true }
                     }, Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                     Box(Modifier.give(source), Alignment.Center) {
                         Icon(if (chosen) tab.fill else tab.line, tint, size = 23.dp)

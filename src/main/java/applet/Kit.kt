@@ -162,11 +162,14 @@ fun Modifier.line(top: Boolean = false, color: Color = colors.divider): Modifier
     drawRect(color, Offset(0f, if (top) 0f else size.height - thick), Size(size.width, thick))
 }
 
+/** How much of its colour an icon keeps while it can't be pressed. */
+internal const val OFF = .4f
+
 /** An icon button. Its touch target is 44 dp wide and the whole bar high. */
 @Composable
 fun Tap(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint: Color = colors.strong, size: Dp = 22.dp, enabled: Boolean = true, action: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    Box(modifier.size(48.dp).clip(Control).clickable(source, LocalIndication.current, enabled, role = Role.Button, onClick = action), Alignment.Center) { Icon(glyph, if (enabled) tint else tint.copy(tint.alpha * .4f), Modifier.give(source), size, label) }
+    Box(modifier.size(48.dp).clip(Control).clickable(source, LocalIndication.current, enabled, role = Role.Button, onClick = action), Alignment.Center) { Icon(glyph, if (enabled) tint else tint.copy(tint.alpha * OFF), Modifier.give(source), size, label) }
 }
 
 enum class Kind { WINE, LINE, GOLD, TEXT, DANGER, DARK }

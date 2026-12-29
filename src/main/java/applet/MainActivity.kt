@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
         // needed for the first draw or for any of its three actions.
         val screen = FrameLayout(this)
         screen.setBackgroundColor(app.palette.page.argb())
-        screen.addView(firstHome(app))
+        screen.addView(FirstHome(app))
         // Let Android submit the native frame before loading Compose. Its
         // snapshot observer must be active even while the browser is starting.
         root.doOnPreDraw {

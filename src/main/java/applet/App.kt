@@ -252,6 +252,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** Where [id] is drawn now, or null when it is not on screen. */
     fun where(id: String): androidx.compose.ui.geometry.Rect? = spots[id]?.takeIf { it.isAttached }?.boundsInWindow()?.takeIf { it.width > 8f && it.height > 8f }
 
+    /** An account is opening, or Instagram has not answered for it. Home's own bar and tabs are drawn, and what needs a person is disabled. */
+    internal val waiting get() = !ended && accounts.unsure == null && live?.account?.phase.let { it == null || it == Phase.STARTING || it == Phase.STUCK }
+
     /** The pages of a known person are kept under a cover, because it is not proven that they are still the one signed in. */
     private val hidden get() = live?.account?.run { self != null && (covered || phase == Phase.STUCK) } == true
 
