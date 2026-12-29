@@ -1,0 +1,80 @@
+package applet
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import computer.nirvana.moksha.runtime.Submission
+import kotlinx.coroutines.launch
+
+/**
+ * One change that Instagram never confirmed. It is stored for its account until Instagram answers, or until the reader has
+ * looked at that very item and says so. [identity] is null for a publication, of which only its [id] was kept.
+ */
+class Attempt(val id: String, val command: String, val target: String, val identity: Submission?) {
+    /** What the reader was doing, as "your …". */
+    val word get() = when (command) {
+        "share", "replyStory", "sendMessage", "sendMedia", "deskFileSend", "deskTile", "attachMedia", "deskFile" -> "message"
+        "storyShare", "storyAttach" -> "story"
+        "deskShare" -> "post"
+        "setLiked", "setCommentLiked", "deskHeart", "setStoryLiked" -> "like"
+        "setSaved", "shelfDone" -> "change to your saved posts"
+        "setReposted" -> "repost"
+        "setFollowed", "setTie" -> "change to who you follow"
+        "addComment", "deskSay" -> "comment"
+        "saveNote", "deleteNote" -> "note"
+        "setReaction" -> "reaction"
+        PUBLICATION -> target
+        else -> "last change"
+    }
+
+    /** Where the item itself is. Null when what was stored doesn't name a page. */
+    fun place(self: Self): Place? = target.substringAfter(' ', "").substringBefore(' ').let { named ->
+        runCatching {
+            when (command) {
+                "setLiked", "setSaved", "setReposted" -> Site.post(named)
+                "sendMessage", "sendMedia", "attachMedia", "deskChat" -> Site.chat(named)
+                "deskFile", "deskFileSend", "deskTile" -> Place(Site.chat(named).path, desk = true)
+                "storyShare", "storyAttach", "deskShare" -> Site.profile(self.handle)
+                "saveNote", "deleteNote" -> Site.inbox
+                PUBLICATION -> Site.profile(self.handle)
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    companion object { const val PUBLICATION = "publication" }
+}
+
+/** Opens Instagram where [one] can be seen. Only the reader's own answer afterwards lets go of it, and of nothing else. */
+internal fun App.review(one: Attempt) {
+    val live = live ?: return
+    val self = live.account.self ?: return
+    val place = one.place(self)
+    fun settle() = ask("Have you checked your ${one.word}?", if (place == null) "This phone didn’t keep which page it was on, so find it on Instagram first. Nothing is sent again by itself."
+        else "This clears the reminder, so you can try again if you need to. Nothing is sent again by itself.", "Yes, clear it", "Not yet", danger = false) { live.actions.acknowledge(one) }
+    if (place == null) return settle()
+    val owner = live.account.verifiedScope ?: return tell("Couldn’t open Instagram")
+    fun current() = this.live === live && live.account.verifiedScope == owner
+    if (away || live.desk.visiting) return
+    playback.stop()
+    scope.launch {
+        val sheet = website("Check your ${one.word}", "See whether it’s there, then close to come back.")
+        val shown = if (place.desk) live.desk.visit(place, sheet, ::current) else live.web.visit(place, sheet)
+        if (!current()) return@launch
+        if (shown) { if (live.actions.same() && current()) settle() } else tell("Couldn’t open Instagram")
+    }
+}
+
+/** Stays over the tabs for as long as something is uncertain. */
+@Composable
+internal fun Doubt(app: App, one: Attempt, modifier: Modifier) = Row(modifier.fillMaxWidth().background(colors.cream).line(top = true).padding(start = 16.dp, end = 6.dp)
+    .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+    Label("Instagram didn’t confirm your ${one.word}. Check it before trying again.", Modifier.weight(1f).padding(vertical = 11.dp), 13.5f, colors.soft)
+    Word("Check") { app.review(one) }
+}

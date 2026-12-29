@@ -21,13 +21,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** One chat. [address] is any number Instagram opens it by. */
@@ -48,7 +47,6 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     internal val gone = mutableStateMapOf<String, Boolean>()
     internal var draft = TextFieldState()
     private var count = 0
-    private val files = Mutex()
     private lateinit var context: Context
     private lateinit var net: Net
     /** Which of the reader's own messages came back as which line, so that one takes the other's place without moving. */
@@ -64,7 +62,6 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
 
     override fun close(live: Live) {
         closed = true
-        voice?.drop()
         leave()
         if (editing != null) settle()
         live.feeds.mute("chat:$real")
@@ -97,8 +94,29 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         if (text.isEmpty() || text.length > MESSAGE_MOST) return
         val edit = editing
         if (edit != null) { settle(); if (text != edit.text) reword(live, edit, text); return }
+        if (!Effect.MESSAGE.on) return hand(live, text)
         draft.clearText()
         add(live, Unsent("sending ${count++}", text, to).also { it.before = held(live).keys.toSet() })
+    }
+
+    /** Instagram sends it. The words stay in the box until they are in the chat as the reader's own message. */
+    private fun hand(live: Live, text: String) {
+        val answered = to
+        offered = Offer(text, held(live).keys.toSet())
+        live.app.finish(Effect.MESSAGE, place, text, if (answered == null) Effect.MESSAGE.hint
+            else "Your reply is copied. Hold ${said(answered.brief)}, choose Reply, then paste it.")
+    }
+
+    /** What went to Instagram's page to be sent, and the messages that were here before. */
+    private class Offer(val text: String, val before: Set<String>)
+    private var offered: Offer? = null
+
+    private fun taken(lines: List<Line>) {
+        val gone = offered ?: return
+        if (lines.none { it.mine && it.id !in gone.before && it.text.trim() == gone.text }) return
+        offered = null
+        to = null
+        if (draft.text.trim().toString() == gone.text) draft.clearText()
     }
 
     internal fun add(live: Live, item: Unsent) {
@@ -107,74 +125,61 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         push(live, item)
     }
 
-    /** Photos and videos go one after another, each as a message of its own, which is also what the website makes of them. */
+    /** Files chosen for this chat. Nothing sends them but the reader, and each stays until they remove it or say it was sent. */
+    internal var staged = mutableStateListOf<Staged>()
+
     internal fun attach(app: App, live: Live) = live.actions.scope.launch {
-        val items = app.items(Make.POST, 10)
-        if (items.isEmpty() || !live.actions.same() || closed) return@launch
-        items.forEachIndexed { at, item -> add(live, Unsent("sending ${count++}", "", to.takeIf { at == 0 }, item)) }
+        val room = MOST - staged.size
+        if (room <= 0) return@launch app.tell("A chat takes $MOST files at a time")
+        val items = app.items(Make.POST, room)
+        if (items.isNotEmpty() && live.actions.same()) staged += items.map { Staged(it, null) }
     }
 
-    internal fun record(app: App) = app.scope.launch {
-        when {
-            !app.picker.allow(android.Manifest.permission.RECORD_AUDIO) -> app.tell("To record, let this applet use the microphone in the phone’s settings")
-            // The answer about the microphone can come after the reader has gone elsewhere.
-            closed || !app.fronted || app.visits.top !== this@ChatScreen -> {}
-            else -> { app.speaker.stop(); app.playback.stop(); if (recorder(app).begin()) app.recording = voice else app.tell("The microphone is busy or missing") }
-        }
+    /** A new picture keeps its own file, so the one before it stays whole. */
+    internal fun snap(app: App, live: Live) = live.actions.scope.launch {
+        if (staged.size >= MOST) return@launch app.tell("A chat takes $MOST files at a time")
+        val uri = app.picker.take() ?: return@launch
+        val item = readItem(context, uri)
+        if (item == null) { app.picker.drop(uri); return@launch app.tell("That picture couldn’t be read") }
+        if (live.actions.same()) staged += Staged(item, uri) else app.picker.drop(uri)
     }
 
-    internal var voice by mutableStateOf<Recorder?>(null)
-    private fun recorder(app: App) = voice ?: Recorder(app.context.applicationContext).also { voice = it }
+    internal fun remove(app: App, file: Staged) {
+        staged -= file
+        file.shot?.let(app.picker::drop)
+    }
 
-    /** Hands one file to the website, waits until Instagram has it all, and only then sends it. */
-    private suspend fun deliver(live: Live, item: Unsent): Outcome {
-        val export = Export(context)
-        val room = export.room()
-        val lent = Lent(live.session)
+    /** Instagram's page can't open the phone's files here, so its app gets them. They stay in the chat until the reader has decided. */
+    internal fun hand(app: App, live: Live) = live.actions.scope.launch {
+        val files = staged.toList()
+        if (files.isEmpty() || handing) return@launch
+        handing = true
+        val folder = app.picker.folder()
         try {
-            item.stage = "Preparing…"
-            val file = item.spoken?.second?.let { File(it, "voice.m4a") } ?: item.item!!.let { one ->
-                val ratio = one.width.toFloat() / one.height.coerceAtLeast(1)
-                if (one.film) export.film(one, ratio, Export.rate(listOf(one)).coerceAtMost(3_000_000), room) { item.stage = "Preparing ${(it * 100).toInt()}%" }
-                else export.photo(one, ratio, 0, Export.POST, room)
+            val export = Export(context)
+            val ready = files.map { (item) ->
+                if (item.film) withContext(Dispatchers.IO) { File(folder, "${item.key}.mp4").also { to -> requireNotNull(context.contentResolver.openInputStream(item.uri)).use { from -> to.outputStream().use { from.copyMedia(it) } } } }
+                else export.photo(item, item.width.toFloat() / item.height.coerceAtLeast(1), 0, Export.POST, folder)
             }
-            item.stage = "Uploading…"
-            // The website's phone layout takes photos and nothing else.
-            val photo = item.item?.film == false
-            val work: suspend () -> Outcome = work@{
-                if (photo && item.to != null && !show(live, item.to)) return@work Outcome.FAILED
-                val since = System.currentTimeMillis()
-                val args = JSONObject().put("chat", real)
-                item.to?.let { args.put("reply", it.id) }
-                val handle = lent.give(if (photo) PRIMARY else DESK, listOf(file)).single()
-                fun taken() = (if (photo) live.feeds.info("attached").value else live.desk.upload.value.optJSONObject("file"))?.takeIf { it.optLong("at") >= since }
-                if (live.actions.submit(if (photo) "attachMedia" else "deskFile", "attach $real", JSONObject(args.toString()).put("files", JSONArray().put(handle)), if (photo) PRIMARY else DESK) != Outcome.DONE) return@work Outcome.FAILED
-                withTimeoutOrNull(if (item.item?.film == true) 120_000 else 60_000) { while (taken() == null) delay(50) }
-                val attached = taken() ?: return@work Outcome.FAILED
-                item.stage = "Sending…"
-                item.before = held(live).keys.toSet()
-                live.actions.submit(if (photo) "sendMedia" else "deskFileSend", "message $real", args.put("media", attached.optString("id")), if (photo) PRIMARY else DESK)
-            }
-            return (if (photo) live.web.at(place, work) else desk(live, work)) ?: Outcome.FAILED
-        } catch (gone: CancellationException) { throw gone } catch (_: Exception) { return Outcome.FAILED } catch (_: OutOfMemoryError) { return Outcome.FAILED }
-        finally { lent.back(); room.deleteRecursively() }
+            if (!live.actions.same() || !app.fronted) return@launch app.picker.drop(folder)
+            val gave = app.give(ready)
+            if (gave == Gave.NOWHERE) { app.picker.drop(folder); return@launch app.tell("Instagram’s app isn’t on this phone, and the gallery didn’t take the files. They’re still here.") }
+            val many = files.size > 1
+            app.ask(if (many) "Did you send the files?" else "Did you send it?", gave.said(many).ifEmpty { "${if (many) "They stay" else "It stays"} ready in this chat until you say so." },
+                if (many) "Yes, remove them" else "Yes, remove it", "Not yet", danger = false) { files.forEach { remove(app, it) }; app.picker.drop(folder) }
+        } catch (gone: CancellationException) { app.picker.drop(folder); throw gone }
+        catch (_: Exception) { app.picker.drop(folder); app.tell("A file couldn’t be read. Remove it and choose it again.") }
+        catch (_: OutOfMemoryError) { app.picker.drop(folder); app.tell("There was not enough memory for these files") }
+        finally { handing = false }
     }
 
-    private suspend fun placed(live: Live, item: Unsent, tile: Tile): Outcome = desk(live) {
-        item.before = held(live).keys.toSet()
-        live.actions.submit("deskTile", "message $real", JSONObject().put("chat", real).put("kind", tile.kind.word).put("query", tile.query).put("id", tile.id).put("file", tile.file).put("title", tile.song?.title.orEmpty()), DESK)
-    } ?: Outcome.FAILED
+    internal var handing by mutableStateOf(false)
+        private set
 
-    /** Runs [work] with this chat open and ready on the website's desktop page, which takes a few seconds the first time. */
-    internal suspend fun <T> desk(live: Live, work: suspend () -> T): T? {
-        for (anew in listOf(false, true)) live.desk.use(Place(place.path, desk = true), keep = true, anew = anew) {
-            if (withTimeoutOrNull(20_000) { live.desk.upload.first { it.optString("chat").isNotEmpty() } } == null) null else Done(work())
-        }?.let { return it.value }
-        return null
-    }
-    private class Done<T>(val value: T)
+    /** GIFs, stickers and songs are chosen with Instagram's own tools, which its wide page has. */
+    internal fun tool(app: App, hint: String) = app.finish(Effect.MESSAGE_FILE, Place(place.path, desk = true), "", hint)
 
-    internal fun discard(item: Unsent) { unsent -= item; item.spoken?.second?.deleteRecursively() }
+    internal fun discard(item: Unsent) { unsent -= item }
 
     internal fun push(live: Live, item: Unsent) {
         item.state = Outcome.CHANGED
@@ -185,20 +190,19 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             val target = "message $real"
             // Without a connection nothing has been tried yet, so it can wait for one.
             if (!net.on) { item.stage = "Waiting for a connection"; snapshotFlow { net.on }.first { it }; item.stage = item.first }
-            val result = if (item.item != null || item.spoken != null) files.withLock { deliver(live, item) } else if (item.tile != null) placed(live, item, item.tile) else live.web.at(place) { if (item.to == null || show(live, item.to)) live.actions.submit("sendMessage", target, args) else Outcome.FAILED } ?: Outcome.FAILED
+            val result = live.web.at(place) { if (item.to == null || show(live, item.to)) live.actions.submit("sendMessage", target, args) else Outcome.FAILED } ?: Outcome.FAILED
             item.state = result
             if (result == Outcome.DONE) { withTimeoutOrNull(4_000) { while (!arrived(live, item)) delay(50) }?.let { discard(item) } }
-            if (closed) item.spoken?.second?.deleteRecursively()
             if (result != Outcome.DONE && closed) {
                 if (result == Outcome.FAILED && draft.text.isEmpty() && item.text.isNotEmpty()) draft.setTextAndPlaceCursorAtEnd(item.text)
-                live.actions.tell(if (result == Outcome.FAILED) if (item.text.isEmpty()) "What you sent in a chat didn’t go through" else "Your message wasn’t sent. It’s kept in the chat." else "A message was not confirmed by Instagram", null) {}
+                live.actions.tell(if (result == Outcome.FAILED) "Your message wasn’t sent. It’s kept in the chat." else "A message was not confirmed by Instagram", null) {}
             }
         }
     }
 
     internal fun arrived(live: Live, item: Unsent): Boolean {
         val before = item.before ?: return false
-        val found = held(live).values.filter { it.mine && it.id !in before && (if (item.kind == "text") it.text.trim() == item.text else it.kind == item.kind) }
+        val found = held(live).values.filter { it.mine && it.id !in before && it.text.trim() == item.text }
             .firstOrNull { claims[it.id].let { claim -> claim == null || claim == item.key } } ?: return false
         claims[found.id] = item.key
         return true
@@ -215,6 +219,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
      * says that this menu is about this message. Otherwise the reader can finish it on Instagram.
      */
     internal fun act(live: Live, line: Line, command: String, word: String, args: JSONObject.() -> Unit = {}, done: (Outcome) -> Unit) {
+        if (!Effect.MESSAGE_CHANGE.on) { live.app.changeMessage(this, line, word); return done(Outcome.CHANGED) }
         live.actions.scope.launch {
             fun all() = JSONObject().put("chat", real).put("id", line.id).apply(args)
             val result = live.web.at(place) {
@@ -262,7 +267,12 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         else withTimeoutOrNull(12_000) { while (!ask()) delay(500); true } == true
     }
 
-    internal fun mute(live: Live, seconds: Int) = live.actions.scope.launch {
+    internal fun mute(live: Live, seconds: Int) {
+        if (!Effect.CHAT.on) return live.app.finish(Effect.CHAT, place) { live.web.again(place) }
+        live.actions.scope.launch { quiet(live, seconds) }
+    }
+
+    private suspend fun quiet(live: Live, seconds: Int) {
         val result = live.actions.write("muteChat", "mute $real", JSONObject().put("chat", real).put("seconds", seconds), place)
         live.actions.tell(when (result) { Outcome.DONE -> if (seconds == 0) "Unmuted" else "Muted"; Outcome.FAILED -> "Couldn’t change this chat"; else -> "Not confirmed by Instagram" }, null) {}
     }
@@ -276,9 +286,9 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         net = app.net
         leave = app.speaker::stop
         val front = LocalFront.current && app.fronted
-        LaunchedEffect(front) { if (!front) { app.speaker.pause(); voice?.end() } }
-        DisposableEffect(this) { onDispose { voice?.end() } }
+        LaunchedEffect(front) { if (!front) app.speaker.pause() }
         remember { live.feeds.drafts.getOrPut(address) { draft }.also { draft = it } }
+        remember { live.feeds.staged.getOrPut(address) { staged }.also { staged = it } }
         val named = live.feeds.info("chat:$address").value
         LaunchedEffect(named) {
             named?.optString("key")?.takeIf { it.isNotEmpty() && it != real }?.let {
@@ -290,6 +300,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val talk = talk(live)
         val older = live.feeds.follow("chat:$real")
         val lines = lines(live)
+        LaunchedEffect(lines) { taken(lines) }
         val mailbox = mailbox(live)
         val request = mailbox == Mailbox.REQUEST
         val left = gone.keys.toSet()
@@ -304,8 +315,6 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                 lead = { Faces(talk?.faces.orEmpty(), 34.dp) }, press = talk?.let { { app.open(ChatDetailsScreen(this@ChatScreen, it)) } }) {
                 if (talk?.muted == true) Icon(Icons.BellOff, colors.quiet, Modifier.padding(horizontal = 8.dp), 16.dp, "Muted")
                 if (talk != null) {
-                    Tap(Icons.Phone, "Call on the original page", size = 22.dp) { app.reveal(place, "Call", "Calls open on the original page, because they need Instagram’s own call window.") }
-                    Tap(Icons.Video, "Video call on the original page", size = 22.dp) { app.reveal(place, "Call", "Calls open on the original page, because they need Instagram’s own call window.") }
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -422,16 +431,6 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     }
 
     internal fun edit(line: Line) { if (editing == null) aside = draft.text.toString(); to = null; editing = line; draft.setTextAndPlaceCursorAtEnd(line.text) }
-
-    internal fun say(live: Live, tile: Tile) = add(live, Unsent("sending ${count++}", "", null, tile = tile))
-    internal fun say(live: Live, spoken: Pair<Spoken, File>) = add(live, Unsent("sending ${count++}", "", to, spoken = spoken))
-
-    /** A picture taken just now goes as one from the gallery does. */
-    internal fun snap(app: App, live: Live) = live.actions.scope.launch {
-        val uri = app.picker.take() ?: return@launch
-        val item = readItem(context, uri) ?: return@launch app.tell("That picture couldn’t be read")
-        if (live.actions.same() && !closed) add(live, Unsent("sending ${count++}", "", to, item))
-    }
 }
 
 @Composable

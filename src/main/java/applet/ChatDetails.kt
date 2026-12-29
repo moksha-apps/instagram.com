@@ -48,7 +48,7 @@ class ChatDetailsScreen(private val chat: ChatScreen, private val seed: Talk) : 
                 Toggle("Mute messages", "", talk.muted, glyph = Icons.BellOff) { on -> if (on) app.show { MuteFor(app) { chat.mute(live, it) } } else chat.mute(live, 0) }
                 Pinned(app, live, lines)
                 PinRow(app, live, talk)
-                if (talk.group) SheetRow("Name, picture, people and leaving", Icons.People, note = OPENS) { app.reveal(place, talk.title) }
+                if (talk.group) SheetRow("Name, people and leaving", Icons.People, note = OPENS) { app.reveal(place, talk.title) }
                 val self = live.account.self?.id
                 if (other != null && other.who.id != self) {
                     TieRows(app, live, other.who)
@@ -65,7 +65,7 @@ class ChatDetailsScreen(private val chat: ChatScreen, private val seed: Talk) : 
         Faces(talk.faces, 72.dp)
         Label(talk.title, Modifier.padding(top = 10.dp), 17, colors.strong, FontWeight.Bold, align = TextAlign.Center)
         if (other != null && other.who.handle != talk.title) Label(other.who.handle, Modifier.padding(top = 2.dp), 13.5f, colors.quiet, align = TextAlign.Center)
-        if (talk.group) Word("Change name or picture", 14f) { app.reveal(place, talk.title) }
+        if (talk.group) Word("Change name", 14f) { app.reveal(place, talk.title) }
     }
 
     @Composable

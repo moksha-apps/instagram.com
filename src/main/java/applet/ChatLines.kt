@@ -13,13 +13,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -173,14 +170,6 @@ internal fun ChatScreen.Waiting(app: App, live: Live, item: Unsent, talk: Talk?,
         item.to?.let { Quote(it.by, it.brief, talk) {} }
         val base = Modifier.graphicsLayer { alpha = soft }
         when {
-            item.item != null -> Box(base.width(if (item.item.width <= item.item.height) 160.dp else 220.dp).aspectRatio((item.item.width.toFloat() / item.item.height.coerceAtLeast(1)).coerceIn(.6f, 1.91f)).clip(Mine), Alignment.Center) {
-                Image(remember(item) { item.item.thumb.asImageBitmap() }, "Your ${if (item.item.film) "video" else "photo"}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                if (item.item.film) PlayTile(size = 48.dp)
-            }
-            item.spoken != null -> SpokenRow(app.speaker, item.key, item.spoken.first, colors.onAction, base.width(200.dp).clip(Mine).background(colors.action))
-            item.tile?.song != null -> SongRow(app.speaker, item.key, item.tile.song, base.width(250.dp).clip(Mine).background(colors.field).padding(start = 10.dp, top = 8.dp, bottom = 8.dp))
-            item.tile?.kind == Shelfful.GIF -> Flicker(item.tile.url, 240, base.width(194.dp).aspectRatio(item.tile.ratio).clip(Mine), item.tile.alt.ifEmpty { "GIF" })
-            item.tile != null -> Picture(item.tile.url, 224, base.width(140.dp).aspectRatio(item.tile.ratio), label = item.tile.alt.ifEmpty { "Sticker" }, back = Color.Transparent, fit = true)
             big(item.text) -> Label(item.text, base.padding(vertical = 2.dp), 40)
             else -> Box(base.clip(Mine).background(colors.action).padding(horizontal = 13.dp, vertical = 9.dp)) { Label(item.text, size = 15.5f, color = colors.onAction, height = 22f) }
         }

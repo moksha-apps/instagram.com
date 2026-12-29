@@ -34,10 +34,7 @@ internal fun AnswerBar(app: App, live: Live, reel: Reel, slide: Slide, place: Pl
             } else Label("${reel.handle} doesn’t take replies", Modifier.weight(1f), 13.5f, colors.quiet)
             // A later slide of a highlight has no address, so its heart cannot be named.
             if (!reel.highlight) {
-                val liked = live.feeds.looked.hearts[slide.id] ?: slide.liked
-                val level = remember(slide.id) { Animatable(1f) }
-                LaunchedEffect(liked) { if (liked && level.targetValue == 1f && level.value == 1f && live.feeds.looked.hearts[slide.id] != null) { level.snapTo(.7f); level.animateTo(1f, Motion.pop()) } }
-                Tap(if (liked) Icons.HeartFill else Icons.Heart, if (liked) "Unlike story" else "Like story", Modifier.graphicsLayer { scaleX = level.value; scaleY = level.value }, if (liked) colors.action else colors.text, 24.dp) { live.actions.heart(slide.id, !liked, place) }
+                Tap(if (slide.liked) Icons.HeartFill else Icons.Heart, if (slide.liked) "Unlike story" else "Like story", tint = if (slide.liked) colors.action else colors.text, size = 24.dp) { app.finish(Effect.STORY, place, hint = "Tap the heart under this story.") }
             }
             if (!slide.noShare) Tap(Icons.Plane, "Send story", tint = colors.text, size = 24.dp) { app.share(slide.id, reel, place) }
         }
@@ -73,7 +70,7 @@ private val QUICK = listOf(Quick("Love", Icons.Heart, "😍"), Quick("Funny", Ic
 
 /** The card to answer with. It comes up over the keyboard, and what was typed stays with the slide it was meant for. */
 @Composable
-internal fun Reply(paper: Palette, open: Boolean, name: String, field: TextFieldState, close: () -> Unit, send: (String, Boolean) -> Unit) {
+internal fun Reply(paper: Palette, open: Boolean, name: String, field: TextFieldState, close: () -> Unit, send: (String) -> Unit) {
     val part = remember { Animatable(0f) }
     var there by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -88,7 +85,7 @@ internal fun Reply(paper: Palette, open: Boolean, name: String, field: TextField
                 .pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = "Reply to $name" }.imePadding().navigationBarsPadding().padding(start = 12.dp, end = 4.dp, top = 14.dp, bottom = 12.dp)) {
                 Label("Quick reactions", Modifier.padding(bottom = 8.dp), 13, colors.quiet)
                 Row(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.spacedBy(8.dp)) {
-                    for (one in QUICK) Column(Modifier.weight(1f).clip(Control).border(1.dp, colors.rim, Control).clickable(role = Role.Button) { send(one.sends, true) }.heightIn(min = 46.dp).padding(horizontal = 4.dp, vertical = 6.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                    for (one in QUICK) Column(Modifier.weight(1f).clip(Control).border(1.dp, colors.rim, Control).clickable(role = Role.Button) { send(one.sends) }.heightIn(min = 46.dp).padding(horizontal = 4.dp, vertical = 6.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(one.glyph, colors.strong, size = 17.dp)
                             Label(one.name, Modifier.padding(start = 6.dp), 13.5f, colors.strong, FontWeight.Bold, 1)
@@ -96,7 +93,7 @@ internal fun Reply(paper: Palette, open: Boolean, name: String, field: TextField
                     }
                 }
                 val written by remember(field) { derivedStateOf { field.text.isNotBlank() } }
-                val go = { if (written) send(field.text.trim().toString(), false) }
+                val go = { if (written) send(field.text.trim().toString()) }
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).heightIn(min = 46.dp).clip(Control).background(colors.page).border(1.dp, colors.note, Control).padding(horizontal = 12.dp, vertical = 11.dp), Alignment.CenterStart) {
                         Typing(field, "Reply to $name", Modifier.fillMaxWidth(), action = ImeAction.Send, focus = focus, send = go)

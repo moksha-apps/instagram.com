@@ -95,7 +95,7 @@ fun LazyListScope.posts(app: App, live: Live, rows: List<Entry>, place: Place) {
     items(rows, { it.key }, { it.post?.let { post -> if (post.shots.size > 1) "album" else if (post.film) "film" else "photo" } ?: it.kind }) { row ->
         if (row.key == cutoff) CaughtUp(row.key != rows.first().key)
         when (row.kind) {
-            "post", "ad" -> row.post?.let { if (live.feeds.mark(it).out == null) PostRow(app, live, it, place) else Unwanted(live, it, place) }
+            "post", "ad" -> row.post?.let { if (live.feeds.mark(it).out == null) PostRow(app, live, it, place) else Unwanted(app, live, it) }
             "people" -> Suggested(app, live, row)
         }
     }

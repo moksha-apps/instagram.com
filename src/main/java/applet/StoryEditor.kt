@@ -76,9 +76,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
 
     private fun share(live: Live) {
         if (!app.fronted || app.visits.top !== this) return
-        if (app.outbox.current != null) return app.tell("Something else is still being shared")
-        app.outbox.begin(live, draft).share()
-        app.visits.pop()
+        app.outbox.begin(live, draft) { if (app.visits.top === this) app.visits.pop() }
     }
 
     private fun store(live: Live) {
@@ -91,7 +89,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
             val room = export.room()
             try {
                 val file = export.photo(item, draft.ratio, draft.back, Export.STORY, room, art)
-                val kept = app.context.keep("Story ${System.currentTimeMillis()}.jpg", "image/jpeg") { to -> file.inputStream().use { it.copyTo(to) }; true }
+                val kept = app.context.keep(file)
                 app.tell(if (kept) "Saved to your photos" else "Couldn’t save the picture. Check the storage.", glyph = if (kept) Icons.Check else null)
             } catch (gone: CancellationException) { throw gone }
             catch (_: Exception) { app.tell("Couldn’t save the picture") }
@@ -152,7 +150,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
 
     @Composable
     private fun Send(live: Live) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Button("Your story", Modifier.fillMaxWidth(), Kind.GOLD, wide = true) { share(live) }
+        Button("Continue", Modifier.fillMaxWidth(), Kind.GOLD, wide = true) { share(live) }
     }
 
     @Composable

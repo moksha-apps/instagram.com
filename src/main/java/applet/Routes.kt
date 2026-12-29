@@ -24,7 +24,7 @@ fun App.post(post: Post) = open(PostScreen(post.code, post))
 fun App.options(post: Post, from: Place) { val live = live ?: return; show { PostSheet(this@options, live, live.feeds.now(post), from) } }
 fun App.media(post: Post, index: Int) = open(MediaScreen(post, index, keep = true))
 fun App.comments(post: Post, over: Boolean = false) = open(CommentsScreen(live?.feeds?.now(post) ?: post, over))
-fun App.share(post: Post) = open(ShareScreen(Shared(post), visits.top.place?.takeIf { !it.desk } ?: Site.post(post.code)))
+fun App.share(post: Post) = open(ShareScreen(Shared(post)))
 
 /** The reels made with a sound. A sound without a number has no page. */
 fun App.sound(sound: Sound) { if (Site.hasSound(sound.id)) open(SoundScreen(sound)) }
@@ -36,7 +36,7 @@ fun App.location(id: String, name: String, part: Around = Around.TOP) { if (Site
 /** Instagram sends other people's stories only. One's own, and those of a highlight, which have no address each, go out as a link. */
 fun App.share(slide: String, reel: Reel, place: Place) {
     hide()
-    if (reel.highlight || reel.handle == live?.account?.self?.handle) send(place) else open(ShareScreen(Shared(slide, slide, place, true), place))
+    if (reel.highlight || reel.handle == live?.account?.self?.handle) send(place) else open(ShareScreen(Shared(slide, slide, place, true)))
 }
 /** Opens one story of the tray. The others follow in the tray's order, but the reader's own stands alone. */
 fun App.story(tray: Listing, row: Entry) {

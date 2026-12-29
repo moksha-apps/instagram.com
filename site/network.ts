@@ -1,4 +1,5 @@
 import type { NetResponse, PageRuntime } from "@moksha/page";
+import { changed } from "./changes.ts";
 import { directWrote, emptyChat } from "./direct.ts";
 import { answers, routed } from "./embedded.ts";
 import { denies, settle } from "./evidence.ts";
@@ -44,6 +45,7 @@ function read(response: NetResponse) {
   asked.denied = denies(reply);
   if (/Mutation$/.test(name)) {
     if (/StoriesV\d+SeenMutation$/.test(name)) info("seen", { id: id(variables.reelMediaId), at: Date.now() });
+    changed(name, variables, reply);
     directWrote(name, variables, reply, proven);
     if (/DismissItemMutation$/.test(name) && proven) unlist(variables);
     // The other answers to a change hold only parts of what they changed.

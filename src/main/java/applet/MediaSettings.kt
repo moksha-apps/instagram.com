@@ -3,8 +3,6 @@ package applet
 import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 
 internal enum class Autoplay(val label: String, val short: String) {
     ALWAYS("On Wi-Fi and mobile data", "Always"), WIFI("Only on Wi-Fi", "On Wi-Fi"), MANUAL("Tap to play", "Off");

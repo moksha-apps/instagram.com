@@ -1,6 +1,6 @@
 import type { NetResponse } from "@moksha/page";
-import { tieNow } from "./bonds.ts";
-import { BUTTONS, commentHeart, control, followButton, isHolder, storyHeart, type Button } from "./dom.ts";
+import { blockedNow } from "./bonds.ts";
+import { BUTTONS, commentHeart, control, followButton, isHolder, type Button } from "./dom.ts";
 import { replies } from "./store.ts";
 import type { Json } from "./values.ts";
 
@@ -119,7 +119,7 @@ export function viewEvidence(_: Document, args: unknown) {
 }
 
 /**
- * What one button says now, for a target like `like <code>`, `story <slide id>`, `comment <id>` or `follow <handle>`. The revision is 0 when it is not on the
+ * What one button says now, for a target like `like <code>`, `comment <id>` or `follow <handle>`. The revision is 0 when it is not on the
  * page, 1 when the button is off and 2 when it is on. Kotlin asks before a write, so a post that is already as wanted
  * never becomes a write.
  */
@@ -129,15 +129,15 @@ export function buttonEvidence(doc: Document, args: unknown) {
   // Which document this is. The one before a reload can still answer for a moment.
   if (target === "document") return { target, submissionId, attemptId, revision: String(Math.round(performance.timeOrigin)), accepted: true };
   const [button = "", name = ""] = target.split(" ");
-  // What is set for a person, as `tie:<kind>:<id> <handle>`, and whether they are followed, as `follow:<id> <handle>`.
-  const [tie, kind = "", id = ""] = button.split(":");
-  const follow = tie === "follow";
-  if (tie === "tie") {
-    const on = /^[\w.]{1,40}$/.test(name) ? tieNow(doc, kind, id, name) : null;
+  // Whether someone is blocked, as `blocked:<id> <handle>`, and whether they are followed, as `follow:<id> <handle>`.
+  const [about, id = ""] = button.split(":");
+  const follow = about === "follow";
+  if (about === "blocked") {
+    const on = /^[\w.]{1,40}$/.test(name) ? blockedNow(doc, id, name) : null;
     return { target, submissionId, attemptId, revision: on === null ? "0" : on ? "2" : "1", accepted: on !== null };
   }
-  if (!follow && button !== "story" && button !== "comment" && !Object.hasOwn(BUTTONS, button) || !/^[\w.-]{1,40}$/.test(name)) return null;
-  const found = follow ? isHolder(name, kind) ? followButton(doc, name) : null : button === "story" ? storyHeart(doc, name) : button === "comment" ? commentHeart(doc, name) : control(doc, name, button as Button);
+  if (!follow && button !== "comment" && !Object.hasOwn(BUTTONS, button) || !/^[\w.-]{1,40}$/.test(name)) return null;
+  const found = follow ? isHolder(name, id) ? followButton(doc, name) : null : button === "comment" ? commentHeart(doc, name) : control(doc, name, button as Button);
   const revision = found ? (found.on ? 2 : 1) : 0;
   return { target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 };
 }

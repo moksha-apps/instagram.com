@@ -1,6 +1,5 @@
 package applet
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -11,7 +10,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -20,20 +22,21 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun ChatScreen.Options(app: App, live: Live, talk: Talk?, line: Line, answer: (Line) -> Unit) {
     SheetTitle(line.brief.replace('\n', ' '), line = false)
-    Row(Modifier.fillMaxWidth().line().padding(start = 16.dp, end = 16.dp, bottom = 14.dp), Arrangement.spacedBy(8.dp)) {
-        for (face in FACES) {
+    FlowRow(Modifier.fillMaxWidth().line().padding(start = 16.dp, end = 16.dp, bottom = 14.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+        for ((face, name) in FACES.zip(WORDED)) {
             val on = feelings(line).any { it.second == me && sameFace(it.first, face) }
-            Box(Modifier.weight(1f).height(46.dp).clip(Control).background(if (on) colors.cream else colors.card).border(1.dp, if (on) colors.action else colors.edge, Control)
-                .selectable(on, role = Role.Button) { app.hide(); feel(live, line, face) }, Alignment.Center) { Label(face, size = 22) }
+            Box(Modifier.defaultMinSize(48.dp, 48.dp).clip(Control).background(if (on) colors.cream else colors.card).border(1.dp, if (on) colors.action else colors.edge, Control)
+                .semantics(true) { contentDescription = if (on) "Take back $name" else "React with $name" }
+                .selectable(on, role = Role.Button) { app.hide(); feel(live, line, face) }, Alignment.Center) { Label(face, Modifier.clearAndSetSemantics { }, 22) }
         }
     }
     SheetRow("Reply", Icons.Reply) { app.hide(); answer(line) }
     // Instagram takes changes for 15 minutes.
-    if (line.mine && line.kind == "text" && withinEditWindow(line.at, System.currentTimeMillis())) SheetRow("Edit", Icons.Edit, note = "For 15 minutes") { app.hide(); edit(line) }
+    if (line.mine && line.kind == "text" && withinEditWindow(line.at, System.currentTimeMillis())) SheetRow("Edit", Icons.Edit, note = "For 15 minutes") { app.hide(); if (Effect.MESSAGE_CHANGE.on) edit(line) else app.changeMessage(this, line, "edit") }
     if (line.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(line.text) }
     if (line.kind == "text" && !big(line.text)) SheetRow(if (version(live, line).shown) "Show the original" else "Translate", Icons.Translate) { app.hide(); translate(live, line) }
     SheetRow(if (line.pinned) "Unpin" else "Pin", Icons.Pin) { app.hide(); act(live, line, if (line.pinned) "unpinMessage" else "pinMessage", if (line.pinned) "unpin" else "pin") {} }
-    if (line.mine) SheetRow("Unsend", Icons.Trash, colors.danger) { app.ask("Unsend this message?", "It’s removed for everyone. Some people may already have read it.", "Unsend") { unsend(live, line) } }
+    if (line.mine) SheetRow("Unsend", Icons.Trash, colors.danger) { if (!Effect.MESSAGE_CHANGE.on) app.changeMessage(this, line, "unsend") else app.ask("Unsend this message?", "It’s removed for everyone. Some people may already have read it.", "Unsend") { unsend(live, line) } }
     else SheetRow("Report", Icons.Flag, colors.danger, OPENS) { app.reveal(place, talk?.title ?: "Chat") }
     Note(date("dMMMjmm", line.at))
 }
@@ -63,8 +66,25 @@ internal fun ChatScreen.Extras(app: App, live: Live) {
     SheetTitle("Send")
     SheetRow("Photos and videos", Icons.Photo) { app.hide(); attach(app, live) }
     if (app.picker.camera) SheetRow("Camera", Icons.Camera) { app.hide(); snap(app, live) }
-    SheetRow("GIF or sticker", Icons.Gif) { app.show { TileSheet(app, live, real, Shelfful.GIF, { work -> desk(live, work) }) { tile -> app.hide(); say(live, tile) } } }
-    SheetRow("Song", Icons.Music) { app.show { TileSheet(app, live, real, Shelfful.SONG, { work -> desk(live, work) }) { tile -> app.hide(); say(live, tile) } } }
+    SheetRow("GIF or sticker", Icons.Gif, note = OPENS) { app.hide(); tool(app, "Use the sticker button beside the message field.") }
+    SheetRow("Song", Icons.Music, note = OPENS) { app.hide(); tool(app, "Choose a song with the buttons beside the message field.") }
+}
+
+/** The files that wait for the reader to send them, with whose chat they go to. Each can be taken away. */
+@Composable
+private fun ChatScreen.Tray(app: App, live: Live, talk: Talk?) = Column(Modifier.fillMaxWidth().background(colors.cream).line().padding(top = 10.dp, bottom = 12.dp)) {
+    Label("To ${talk?.title ?: "this chat"}", Modifier.padding(horizontal = 16.dp), 13.5f, colors.strong, FontWeight.Bold, lines = 1)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp), Arrangement.spacedBy(8.dp)) {
+        staged.forEachIndexed { at, file -> key(file.item.key) {
+            Box(Modifier.size(84.dp).clip(Control)) {
+                Image(remember(file) { file.item.thumb.asImageBitmap() }, "${if (file.item.film) "Video" else "Photo"} ${at + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (file.item.film) PlayTile(size = 28.dp)
+                Tap(Icons.Close, "Remove ${if (file.item.film) "video" else "photo"} ${at + 1}", Modifier.align(Alignment.TopEnd), Color.White, 18.dp) { remove(app, file) }
+            }
+        } }
+    }
+    Label("You send these in Instagram’s app. Choose the same chat there.", Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), 13, colors.quiet)
+    Button(if (handing) "Getting them ready…" else "Open Instagram’s app", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp), enabled = !handing, wide = true) { hand(app, live) }
 }
 
 /** The message box, with what is being answered or edited above it. */
@@ -87,11 +107,7 @@ internal fun ChatScreen.Composer(app: App, live: Live, talk: Talk?, focus: Focus
                 Tap(Icons.Close, if (quote.isEmpty()) "Stop editing" else "Don’t reply to this", size = 18.dp, tint = colors.quiet) { back() }
             }
         }
-        val recorder = voice
-        if (recorder?.active == true) {
-            LaunchedEffect(recorder.on) { recorder.listen() }
-            return@Column VoiceBar(app.speaker, recorder) { app.speaker.stop(); recorder.take()?.let { say(live, it) } }
-        }
+        AnimatedVisibility(staged.isNotEmpty(), enter = Motion.open, exit = Motion.shut) { Tray(app, live, talk) }
         // The website takes files, stickers and songs only in a chat that has begun, and while Instagram takes messages at all.
         val rich = begun && editing == null && talk?.refused.let { it == null || it == 0 }
         Row(Modifier.padding(start = if (rich) 4.dp else 14.dp, end = 4.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
@@ -100,10 +116,7 @@ internal fun ChatScreen.Composer(app: App, live: Live, talk: Talk?, focus: Focus
             val ready = size in 1..MESSAGE_MOST
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (size > MESSAGE_MOST - 100) Label((MESSAGE_MOST - size).toString(), size = 12, color = if (size > MESSAGE_MOST) colors.danger else colors.quiet, mono = true)
-                AnimatedContent(rich && size == 0, transitionSpec = { Motion.swap() }, label = "send") { speak ->
-                    if (speak) Tap(Icons.Mic, "Record a voice message", tint = colors.action) { record(app) }
-                    else Tap(if (editing != null) Icons.Check else Icons.Plane, if (editing != null) "Save message" else "Send message", Modifier.graphicsLayer { alpha = if (ready) 1f else .35f }, colors.action) { if (ready) send(live) }
-                }
+                Tap(if (editing != null) Icons.Check else Icons.Plane, if (editing != null) "Save message" else "Send message", Modifier.graphicsLayer { alpha = if (ready) 1f else .35f }, colors.action) { if (ready) send(live) }
             }
         }
     }

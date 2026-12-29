@@ -62,7 +62,7 @@ abstract class Making(protected val app: App, val draft: Draft, private val firs
         app.tell("Saving…")
         live.actions.scope.launch {
             try {
-                val kept = live.drafts.save(draft, submitting = false)
+                val kept = live.drafts.save(draft)
                 if (kept == null) app.tell("Couldn’t save the draft. Check storage and file access.") else { leave(); app.tell("Draft saved", glyph = Icons.Check) }
             } finally { saving = false }
         }

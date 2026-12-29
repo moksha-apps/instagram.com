@@ -23,7 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -46,10 +48,11 @@ internal fun App.shelf(folder: Folder) { live?.account?.self?.let { open(ShelfSc
 fun App.save(post: Post, from: Place) {
     val live = live ?: return
     val saved = live.feeds.mark(post).saved
+    if (!Effect.SAVE.on) return live.actions.save(post, !saved, from) { }
     val go: () -> Unit = { live.actions.save(post, !saved, from) {
         if (it != Outcome.DONE) return@save
         if (saved) live.feeds.shelved(post.id).forEach { list -> live.feeds.unshelve(list, post) }
-        else if (live.feeds.mark(post).saved) tell("Saved to All posts", "Add to collection") { collect(post, from) }
+        else if (live.feeds.mark(post).saved) tell("Saved to All posts", "Add to collection") { collect(post) }
     } }
     if (saved && live.feeds.shelved(post.id).isNotEmpty()) ask("Remove from saved?", "It leaves your collections too.", "Remove", run = go) else go()
 }
@@ -121,7 +124,7 @@ class ShelvesScreen(private val handle: String) : Screen {
         val term = query.text.trim().toString()
         val rows = remember(listing.rows, term) { if (term.isEmpty()) listing.rows else listing.rows.filter { matchesCollection(it.data.optString("name"), term) } }
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-            TopBar(app, "Saved") { Tap(Icons.Plus, "New collection") { app.named("New collection", "Next") { app.open(ChooseScreen(app, handle, null, it)) } } }
+            TopBar(app, "Saved") { Tap(Icons.Plus, "New collection") { app.named("New collection", OPEN) { app.shelve(shelves, "Make a collection here. Its name is copied.", it) } } }
             Pulled(pull, 0.dp) {
                 val nothing = listing.known && saved.known && listing.rows.isEmpty() && saved.rows.isEmpty() && app.library.sounds.isEmpty()
                 if (nothing) Blank("Save posts for later", "Tap the bookmark on any post. Only you can see what you save.")
@@ -222,7 +225,7 @@ class SavedScreen(private val handle: String) : Kept() {
         Posts(app, live, listing, "All posts", "", "Save posts for later" to "Tap the bookmark on any post. Only you can see what you save.") {
             if (listing.rows.isNotEmpty()) {
                 Tap(Icons.Search, "Search saved posts") { finding = !finding }
-                live.account.verifiedScope?.let { owner -> Word("Select") { app.open(ManageSaved(app, handle, owner, null)) } }
+                Word("Select") { app.shelve(Site.shelves(handle), "Open All posts to choose several at once.") }
             }
         }
     }
@@ -233,8 +236,6 @@ class SavedScreen(private val handle: String) : Kept() {
 class ShelfScreen(private val handle: String, private val folder: Folder) : Kept() {
     override val key = "shelf:${folder.id}"
     override val place = Site.shelf(handle, folder.id)
-    /** A new name or the end of this collection is on its way to Instagram. */
-    private var changing = false
 
     override fun close(live: Live) = live.feeds.forget(key)
 
@@ -243,7 +244,7 @@ class ShelfScreen(private val handle: String, private val folder: Folder) : Kept
         val listing = live.feeds.follow(key)
         val now = live.feeds.follow(SHELVES).rows.find { it.key == folder.id }?.folder ?: folder
         Fetch(live, listing, place)
-        val add = { app.open(ChooseScreen(app, handle, now)) }
+        val add = { app.shelve(place, "Open the menu of this collection to add posts you saved.") }
         Posts(app, live, listing, now.name, size(now.count), "Nothing here yet" to "Add posts you’ve already saved, or save new ones here.", "Add from saved", add) {
             Tap(Icons.Dots, "Collection options") { app.show { Options(app, live, now, listing.rows.isNotEmpty(), add) } }
         }
@@ -252,27 +253,35 @@ class ShelfScreen(private val handle: String, private val folder: Folder) : Kept
     @Composable
     private fun Options(app: App, live: Live, now: Folder, full: Boolean, add: () -> Unit) {
         SheetTitle(now.name)
-        SheetRow("Rename", Icons.Edit) { app.hide(); app.named("Rename collection", "Save", now.name) { name -> change(app, live, "Renaming…", "Renamed", "Not renamed") { Shelver(live, handle).rename(now.id, name) } } }
-        SheetRow("Add from saved", Icons.Plus) { app.hide(); add() }
-        if (full) live.account.verifiedScope?.let { owner -> SheetRow("Select posts", Icons.Check) { app.hide(); app.open(ManageSaved(app, handle, owner, now)) } }
+        SheetRow("Rename", Icons.Edit) { app.hide(); app.named("Rename collection", OPEN, now.name) { app.shelve(place, "Open the menu of this collection to rename it. The new name is copied.", it) } }
+        SheetRow("Add from saved", Icons.Plus, note = OPENS) { add() }
+        if (full) SheetRow("Select posts", Icons.Check, note = OPENS) { app.shelve(place, "Open the menu of this collection to choose posts.") }
         if (full) SheetRow("Search posts", Icons.Search) { app.hide(); finding = true }
-        SheetRow("Invite people", Icons.People, note = OPENS) { app.hide(); app.reviewCollection(live, place, this@ShelfScreen) }
-        SheetRow("Delete collection", Icons.Trash, colors.danger) {
-            app.ask("Delete ${now.name.take(60)}?", when (now.count) { 0 -> "It has no posts."; 1 -> "The post stays in All posts."; else -> "The ${size(now.count)} stay in All posts." }, "Delete") {
-                change(app, live, "Deleting…", "Collection deleted", "Not deleted") {
-                    Shelver(live, handle).remove(now.id)
-                    if (app.visits.top === this@ShelfScreen) app.back()
-                }
-            }
-        }
+        SheetRow("Invite people", Icons.People, note = OPENS) { app.shelve(place, "Open the menu of this collection to invite people.") }
+        SheetRow("Delete collection", Icons.Trash, colors.danger, note = OPENS) { app.shelve(place, "Open the menu of this collection to delete it. Its posts stay in All posts.") }
     }
+}
 
-    private fun change(app: App, live: Live, busy: String, done: String, not: String, work: suspend () -> Unit) {
-        if (changing) return app.tell("Instagram is still busy with this collection")
-        changing = true
-        app.tell(busy)
-        live.actions.scope.launch {
-            try { work(); app.tell(done, glyph = Icons.Check) } catch (stop: Stop) { app.tell("$not. ${stop.message}") } finally { changing = false }
-        }
-    }
+/** Brings the second page to a list it has not read yet. */
+@Composable
+fun Fetch(live: Live, listing: Listing, place: Place) = LaunchedEffect(live, listing, listing.known) {
+    if (listing.known) return@LaunchedEffect
+    val open = live.desk.use(place, keep = true) { withTimeoutOrNull(30_000) { snapshotFlow { listing.known }.first { it } } != null }
+    if (open != true) listing.problem = "failed"
+}
+
+/** Opens [place], a page of the reader's collections, and reads them again afterwards. */
+private fun App.shelve(place: Place, hint: String, text: String = "") = finish(Effect.COLLECTION, place, text, hint) {
+    val live = live ?: return@finish
+    val handle = live.account.self?.handle ?: return@finish
+    // The collection may be gone, and then its own page has nothing to say any more.
+    live.actions.refresh(live.feeds.follow(SHELVES), Site.shelves(handle))
+    if (place != Site.shelves(handle) && live.feeds.follow(SHELVES).rows.any { "shelf:${it.key}" == place.list }) live.actions.refresh(live.feeds.follow(place.list), place)
+}
+
+/** Which collections [post] is in is chosen on Instagram, at the post itself. */
+internal fun App.collect(post: Post) = finish(Effect.COLLECTION, Site.wide(post.code), hint = "Hold the bookmark under this post to choose a collection.") {
+    val live = live ?: return@finish
+    live.actions.again(Site.post(post.code, true))
+    live.account.self?.let { live.actions.refresh(live.feeds.follow(SHELVES), Site.shelves(it.handle)) }
 }

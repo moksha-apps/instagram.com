@@ -9,9 +9,7 @@ import android.os.Build
 import android.widget.ImageView
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -175,17 +173,3 @@ fun moving(bytes: ByteArray, width: Int): Drawable = ImageDecoder.decodeDrawable
     val scale = width.toFloat() / info.size.width
     if (scale < 1f) decoder.setTargetSize(width, (info.size.height * scale).toInt().coerceAtLeast(1))
 }
-
-/** A few frames of a short film, shown one after another. A whole wall of them would need more film players than a phone has. */
-@Composable
-fun Flicker(url: String, width: Int, modifier: Modifier, label: String) {
-    val images = LocalImages.current
-    var frames by remember(url) { mutableStateOf(images.frames(url)) }
-    var at by remember(url) { mutableIntStateOf(0) }
-    LaunchedEffect(url, images.round) { if (frames.isEmpty()) frames = images.frames(url, width) }
-    if (ValueAnimator.areAnimatorsEnabled()) LaunchedEffect(frames) { while (frames.size > 1) { kotlinx.coroutines.delay(180); at = (at + 1) % frames.size } }
-    Canvas(modifier.background(colors.field).semantics { contentDescription = label }) { frames.getOrNull(at)?.let { place(it, 1f, false) } }
-}
-
-@Composable
-fun FilmMark(modifier: Modifier = Modifier) = Icon(Icons.Play, Color.White, modifier.background(Plate.copy(.72f), RoundedCornerShape(4.dp)).padding(10.dp), 22.dp, "Video")

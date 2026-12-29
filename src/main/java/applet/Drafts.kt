@@ -49,6 +49,7 @@ internal fun InputStream.copyMedia(output: OutputStream, limit: Long = MAX_UPLOA
 /** The file of a reel's own cover. */
 private const val POSTER = "poster"
 private val draftLock = Mutex()
+private fun File.whole(text: String) = outputStream().use { it.write(text.toByteArray()); it.fd.sync() }
 private val revision = Regex("[a-f0-9-]{36}")
 private fun Context.drafts() = noBackupFilesDir.resolve("drafts")
 
@@ -77,7 +78,7 @@ private fun Item.record() = JSONObject().apply {
     put("people", JSONArray(people.map { it.who.identity().put("x", it.x.toDouble()).put("y", it.y.toDouble()) }))
 }
 
-private fun Draft.record(submitting: Boolean) = JSONObject().apply {
+private fun Draft.record() = JSONObject().apply {
     put("make", make.name)
     put("items", JSONArray(items.map { it.record() }))
     put("shape", shape.name)
@@ -103,7 +104,7 @@ private fun Draft.record(submitting: Boolean) = JSONObject().apply {
     at?.let { put("at", it) }
     place?.let { put("place", JSONObject().put("id", it.id).put("name", it.name).put("note", it.note).put("words", it.words)) }
     put("mates", JSONArray(mates.map { it.identity() }))
-    put("submitting", submitting)
+    put("submitting", false)
 }
 
 private fun Item.restore(data: JSONObject) {
@@ -129,12 +130,13 @@ internal class DraftStore(private val context: Context, private val profile: Str
         return account.verifiedScope?.let { draftRoot(context.drafts(), profile, it) }
     }
 
-    suspend fun save(draft: Draft, submitting: Boolean): File? {
+    /** The new revision, once it is written and read back. Only then does the one before it go. */
+    suspend fun save(draft: Draft): File? {
         val parent = root() ?: return null
         val previous = draft.saved
         val inputs = draft.items.map { it.uri }
         val poster = draft.items[0].poster?.uri
-        val record = draft.record(submitting).toString()
+        val record = draft.record().toString()
         if (inputs.size !in 1..20 || record.toByteArray().size > 32_768) return null
         return try {
             val folder = withContext(Dispatchers.IO) {
@@ -150,21 +152,38 @@ internal class DraftStore(private val context: Context, private val profile: Str
                             requireNotNull(context.contentResolver.openInputStream(uri)).use { source ->
                                 pending.resolve(file).outputStream().use { target ->
                                     source.copyMedia(target) { job.ensureActive() }
+                                    target.fd.sync()
                                 }
                             }
                         }
-                        pending.resolve("edit").writeText(record)
+                        pending.resolve("edit").whole(record)
                         currentCoroutineContext().ensureActive()
                         check(pending.renameTo(committed))
-                        if (!submitting) previous?.deleteRecursively()
+                        check(committed.resolve("edit").readText() == record && committed.listFiles()?.count { it.length() > 0 } == inputs.size + 1 + if (poster == null) 0 else 1)
+                        previous?.deleteRecursively()
                         committed
                     } finally { if (pending.exists()) pending.deleteRecursively() }
                 }
             }
-            if (!submitting) draft.saved = folder
+            draft.saved = folder
             folder
         } catch (gone: CancellationException) { throw gone }
         catch (_: Exception) { null }
+    }
+
+    /** Notes that the draft in [folder] went to Instagram's app, where it may have been shared, or that it did not. */
+    suspend fun mark(folder: File, given: Boolean): Boolean {
+        if (folder.parentFile != root() || !revision.matches(folder.name)) return false
+        return withContext(Dispatchers.IO + NonCancellable) {
+            draftLock.withLock {
+                try {
+                    val data = JSONObject(folder.resolve("edit").readText()).put("submitting", given).toString()
+                    val next = folder.resolve("edit.next")
+                    next.whole(data)
+                    next.renameTo(folder.resolve("edit"))
+                } catch (_: Exception) { false }
+            }
+        }
     }
 
     /** Null while it is not known whose drafts to show, which is not the same as having none. */
@@ -252,7 +271,6 @@ internal class DraftStore(private val context: Context, private val profile: Str
     }
 }
 
-/** One draft as its list shows it. */
 /** Without a [name] it could not be read. It is still listed, so that nothing disappears without a word. */
 @Immutable
 internal class Glance(val folder: File, val name: String, val words: String, val at: Long, val back: Int, val picture: Item?)
@@ -277,7 +295,7 @@ class DraftsScreen(private val app: App) : Screen {
                 if (app.visits.top !== this@DraftsScreen || !app.fronted) return@launch
                 if (loaded == null) return@launch app.tell("Couldn’t open the draft. Check your connection and sign-in.")
                 val (draft, interrupted) = loaded
-                if (interrupted) app.ask("Already shared?", "Look on Instagram first. This upload may be public already. Opening it here won’t send it again.", "Open the draft", danger = false) { app.edit(draft) }
+                if (interrupted) app.ask("Already shared?", "Look on Instagram first. You may have shared it there already. Opening it here won’t share it again.", "Open the draft", danger = false) { app.edit(draft) }
                 else app.edit(draft)
             } finally { busy = false }
         }

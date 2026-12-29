@@ -1,9 +1,7 @@
 import { directAnswers } from "./direct.ts";
 import { holds } from "./dom.ts";
 import { ad, person, post, relation } from "./media.ts";
-import { shareAnswers } from "./share.ts";
 import { setBadge } from "./self.ts";
-import { songs, tiles, trayList } from "./tray.ts";
 import { accept, info, type Row } from "./store.ts";
 import { failedStory, readStories } from "./stories.ts";
 import { https, id, list, media, number, outside, slim, text, type Json } from "./values.ts";
@@ -121,9 +119,6 @@ function explore(whole: Json, asked: Asked) {
  * shared by its phone and desktop pages.
  */
 export const handlers: Record<string, Handler> = {
-  xig_igd_stickers_query: (value, asked) => tiles(asked.name ?? "", asked.variables, value),
-  xfb_ig_audio_playlist_connection: (value, asked) => songs(asked.variables, value),
-  xfb_ig_audio_search: (value, asked) => songs(asked.variables, value),
   xig_web_set_profile_picture: value => info("picture sent", { ok: !!(value.user as Json)?.id, at: Date.now() }),
   xdt_api__v1__feed__timeline__connection: (value, asked) =>
     connection(`home:${text(asked.variables.variant, 20) || new URLSearchParams(location.search).get("variant") || "home"}`, value, asked, nodes(value).map(homeRow).filter(item => item !== null)),
@@ -175,7 +170,6 @@ export const handlers: Record<string, Handler> = {
     if (key) info(`translation:${key}`, { text: text(value.translation, 4000) });
   },
   xig_recent_searches: (value: Json) => recent(people(list(value.recent_searches))),
-  ...shareAnswers,
   ...directAnswers,
   fetch__XDTMediaDict: (value: Json, asked) => {
     // The share sheet asks for a post without its words and numbers.
@@ -292,11 +286,8 @@ export function failedList(name: string, asked: Asked): string {
   if (/ChildComments/.test(name)) return `thread:${id(asked.variables.parent_comment_id)}`;
   if (/Comments/.test(name) && id(asked.variables.media_id)) return `comments:${id(asked.variables.media_id)}`;
   if (/LikedBy/.test(name)) return `likers:${id(asked.variables.media_id)}`;
-  if (/ShareSheet\w*NullState/.test(name)) return "recipients";
-  if (/ShareSheet\w*Search/.test(name)) return `recipients:${text(asked.variables.search_text, 100)}`;
   if (/^PolarisDirectInbox/.test(name)) return "inbox";
   if (/^PolarisDirect\w*Request/.test(name)) return "asks";
-  if (/^IGDComposerRichContent/.test(name)) return trayList(name, asked.variables);
   if (/^IGDThreadDetail/.test(name)) return `chat:${id(asked.variables.thread_fbid)}`;
   if (/ActivityFeed/.test(name)) return "activity";
   if (/^PolarisLocationPageTab/.test(name)) return spot(asked);

@@ -49,12 +49,9 @@ class Journal(private val session: Session, private val profile: String?) {
         }
     }
 
-    /** Something is about to be made public. Instagram answers long after the press, so this stays until it has, or the reader was told. */
-    suspend fun pledge(owner: String, id: String, name: String): Boolean = change(PLEDGES, owner) { it.put(id, name) }
+    suspend fun redeem(owner: String, ids: Collection<String>): Boolean = change(PLEDGES, owner) { ids.forEach(it::remove) }
 
-    suspend fun redeem(owner: String, ids: Collection<String>) { change(PLEDGES, owner) { ids.forEach(it::remove) } }
-
-    /** What was on its way out, by identifier: the word for each, such as "post". */
+    /** What an earlier build was making public and never got an answer for, by identifier: the word for each, such as "post". */
     suspend fun pledges(owner: String): Map<String, String> = lock.withLock { read(PLEDGES, owner)?.let { stored -> stored.keys().asSequence().associateWith(stored::getString) }.orEmpty() }
 
     private suspend fun read(collection: String, owner: String) = try { session.get(collection, key(owner), Json)?.value } catch (_: ClientFailure) { null }

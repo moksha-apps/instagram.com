@@ -174,7 +174,6 @@ class Accounts(private val store: SharedPreferences) {
         if (app.outbox.current != null) return app.tell("Finish your upload or reopen the draft before switching")
         switching = true
         app.playback.stop()
-        app.recording?.end()
         app.scope.launch {
             val live = app.live
             val idle = withTimeoutOrNull(4_000) {

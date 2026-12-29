@@ -70,7 +70,7 @@ class Live(val app: App, val session: Session, scope: CoroutineScope, floor: and
     val feeds = Feeds(session, account, desk.proof, scope)
     val web = WebPage(session, account, scope, app.net, feeds::known)
     val journal = Journal(session, app.accounts.handle)
-    val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.tell(text, action, run = run) }) { app.reveal(Site.post(it.code), "Post") }
+    val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.tell(text, action, run = run) }, { app.reveal(Site.post(it.code), "Post") }) { effect, place -> app.finish(effect, place) }
 }
 
 @Stable
@@ -109,21 +109,11 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     val away get() = websiteContext != null
     /** The reader can see the applet's window. */
     var shown by mutableStateOf(true)
-    /** The applet is on screen, with nothing over it and the person proven. Only then does anything play or record. */
+    /** The applet is on screen, with nothing over it and the person proven. Only then does anything play. */
     val fronted get() = !accounts.switching && shown && !away && live?.account?.phase == Phase.READY && live?.account?.covered == false
-    /** The microphone listens for this one. It ends with the applet's time on screen, even when nothing is drawn any more. */
-    var recording: Recorder? = null
     lateinit var palette: Palette
 
     private val began = System.currentTimeMillis()
-
-    /** A post that was on its way when the applet was closed may be public or not. The reader is told, and it is never sent again. */
-    private suspend fun warn(live: Live) {
-        val left = live.actions.pledges().ifEmpty { return }
-        doubt(left.values.last(), " before the applet closed")
-        snapshotFlow { fronted }.first { it }
-        live.actions.redeem(left.keys)
-    }
 
     fun begin(session: Session, floor: android.widget.FrameLayout): Live {
         val live = Live(this, session, scope, floor)
@@ -141,8 +131,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         scope.launch {
             snapshotFlow { live.account.self?.id.takeIf { live.account.phase == Phase.READY } }.collectLatest { owner ->
                 if (owner != null) withContext(live.actions.scope.coroutineContext.minusKey(Job)) {
-                    launch { live.actions.recover() }
-                    warn(live)
+                    live.actions.recover()
                 }
             }
         }
@@ -303,7 +292,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         mediaSettings.bind(null)
         outbox.clear()
         live?.actions?.stop()
-        live?.feeds?.clear()
+        live?.feeds?.run { for (file in staged.values.flatten()) file.shot?.let(picker::drop); clear() }
         live?.desk?.retire()
         speaker.stop()
         playback.forget()

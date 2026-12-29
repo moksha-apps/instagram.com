@@ -191,7 +191,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
         Box(Modifier.fillMaxSize().pointerInput(post.id) {
             detectTapGestures(
                 onPress = { val held = scope.launch { delay(250); if (settled() && playback.current == shot.id) playback.hold(true) }; tryAwaitRelease(); held.cancel(); if (playback.current == shot.id) playback.hold(false) },
-                onDoubleTap = { scope.launch { burst.play(it) }; if (!mark.liked) live.actions.like(post, from) else mark.burst++ },
+                onDoubleTap = { if (mark.liked || Effect.LIKE.on) { scope.launch { burst.play(it) }; if (!mark.liked) live.actions.like(post, from) else mark.burst++ } else app.offerLike(live, post, from) },
                 onLongPress = { },
                 onTap = { toggle() })
         }.semantics { contentDescription = "Reel by ${post.author.handle}. " + mediaDescription(shot.alt, hidden); onClick("Play or pause") { toggle(); true } }) {
@@ -239,7 +239,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
                     if (!post.noComments) Side(Icons.Comment, "Comments", count(mark.comments, "Comment")) { app.comments(post, over = true) }
                     Side(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", count(visibleCount(mark.reposts, hidden), "Repost"), mark.reposted) { app.repost(live, post, from) }
                     if (!post.noShare) Side(Icons.Plane, "Share", count(0, "Share")) { app.share(post) }
-                    Side(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", count(0, if (mark.saved) "Saved" else "Save"), mark.saved, { app.collect(post, from) }) { app.save(post, from) }
+                    Side(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", count(0, if (mark.saved) "Saved" else "Save"), mark.saved, { app.collect(post) }) { app.save(post, from) }
                     Side(Icons.Dots, "Reel options", count(0, "More"), action = options)
                     post.sound?.takeIf { it.cover.isNotEmpty() && !low }?.let { sound ->
                         Picture(sound.cover, 126, Modifier.padding(top = 6.dp).size(42.dp).clickable(onClickLabel = "See reels with this audio") { app.sound(sound) }, Control)
@@ -268,7 +268,7 @@ private fun Side(glyph: Glyph, name: String, count: String, on: Boolean = false,
     val size = remember { Animatable(1f) }
     var was by remember { mutableStateOf(on) }
     LaunchedEffect(on) { if (on != was) { was = on; if (on) { size.snapTo(.7f); size.animateTo(1f, Motion.pop()) } } }
-    Column(Modifier.width(60.dp).heightIn(min = if (count.isEmpty()) 42.dp else 58.dp).combinedClickable(source, null, role = Role.Button, onLongClickLabel = held?.let { COLLECT }, onLongClick = held, onClick = action)
+    Column(Modifier.width(60.dp).heightIn(min = if (count.isEmpty()) 42.dp else 58.dp).combinedClickable(source, null, role = Role.Button, onLongClickLabel = held?.let { "Choose a collection" }, onLongClick = held, onClick = action)
         .semantics(mergeDescendants = true) { contentDescription = if (count.isEmpty() || !count[0].isDigit()) name else "$name, $count" }, Arrangement.Center, Alignment.CenterHorizontally) {
         Icon(glyph, ink, Modifier.give(source, .14f).graphicsLayer { scaleX = size.value; scaleY = size.value }, 26.dp)
         if (count.isNotEmpty()) Tight { AnimatedContent(count, Modifier.padding(top = 4.dp).clearAndSetSemantics { }, transitionSpec = { Motion.roll(on) }, label = "count") { Label(it, size = 12.5f, color = ink, weight = FontWeight.Bold, lines = 1) } }

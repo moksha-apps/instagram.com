@@ -1,6 +1,6 @@
 import type { Json } from "./values.ts";
 /** The words on Instagram's own buttons, off and then on. */
-export const BUTTONS = { like: ["Like", "Unlike"], save: ["Save", "Remove"], repost: ["Repost", "Undo repost"], share: ["Share", "Share"] } as const;
+export const BUTTONS = { like: ["Like", "Unlike"], save: ["Save", "Remove"], repost: ["Repost", "Undo repost"] } as const;
 export type Button = keyof typeof BUTTONS;
 
 const CODE = /^\/(?:[\w.]+\/)?(?:p|reel|reels)\/([\w-]+)/;
@@ -22,7 +22,6 @@ const TICKED = 'path[d^="M16 6.001a"]';
 
 /** The button of a post and what it says now. Comments and badges have the same words on a smaller drawing. */
 export function control(doc: Document, code: string, button: Button): { element: Element; on: boolean } | null {
-  if (button === "share" && doc.location.pathname.startsWith("/stories/")) return storyButton(doc, code, "Direct");
   const [off, on] = BUTTONS[button];
   for (const drawing of holder(doc, code)?.querySelectorAll("svg[aria-label]") ?? []) {
     const label = drawing.getAttribute("aria-label");
@@ -85,16 +84,6 @@ export function followButton(doc: Document, handle: string): { element: Element;
     if (/^Follow( back)?$/i.test(word)) return { element, on: false };
   }
   return null;
-}
-
-/** The heart under the story slide the page shows. Its address names the slide. */
-export const storyHeart = (doc: Document, slide: string) => storyButton(doc, slide, "Like", "Unlike");
-
-function storyButton(doc: Document, slide: string, off: string, on = off): { element: Element; on: boolean } | null {
-  if (!new RegExp(`^/stories/[\\w.]+/${slide}/`).test(doc.location.pathname)) return null;
-  const drawing = [...doc.querySelectorAll(`svg[aria-label="${off}"],svg[aria-label="${on}"]`)].filter(one => !one.closest("article") && one.getBoundingClientRect().width > 0).at(-1);
-  const element = drawing?.closest('[role="button"],button');
-  return element ? { element, on: on !== off && drawing!.getAttribute("aria-label") === on } : null;
 }
 
 /**

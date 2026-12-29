@@ -20,41 +20,31 @@ import org.json.JSONObject
 
 private val FOLLOWING = listOf("following", "requested")
 
-/** Follows or unfollows someone. The website does it on their own profile, wherever the reader is. */
-fun Actions.follow(who: Author, on: Boolean, undoable: Boolean = true) {
-    val bond = feeds.bond(who)
+/** Follows someone on their own profile, wherever the reader is. Unfollowing always ends on Instagram, where a second panel asks for it. */
+fun App.follow(live: Live, who: Author, on: Boolean) {
+    val place = Site.profile(who.handle)
+    val bond = live.feeds.bond(who)
+    if (!on || !Effect.FOLLOW.on) return finish(Effect.FOLLOW, place, hint = "Tap ${if (on) "Follow" else if (bond.requested) "Requested" else "Following"} at the top of ${who.handle}’s profile.")
+    val actions = live.actions
     val show = { now: Boolean ->
         bond.known = true
         bond.following = now && !who.locked
         bond.requested = now && who.locked
     }
-    wish("follow ${who.id}", on, { bond.recent.set(FOLLOWING, it) }, show, { now ->
-        web.at(Site.profile(who.handle)) {
+    actions.wish("follow ${who.id}", true, { bond.recent.set(FOLLOWING, it) }, show, {
+        live.web.at(place) {
             var state = 0
-            for (turn in 0..90) { state = revision("look", "follow:${who.id} ${who.handle}").toIntOrNull() ?: 0; if (state > 0) break; delay(120) }
+            for (turn in 0..90) { state = actions.revision("look", "follow:${who.id} ${who.handle}").toIntOrNull() ?: 0; if (state > 0) break; delay(120) }
             when (state) {
                 0 -> Outcome.FAILED
-                if (now) 2 else 1 -> Outcome.DONE
-                else -> {
-                    val args = JSONObject().put("id", who.id).put("handle", who.handle).put("kind", "follow").put("on", now)
-                    if (now) submit("setFollowed", "follow ${who.id}", args)
-                    else if (panel("follow", who, args) == 0) Outcome.FAILED
-                    else submit("setTie", "follow ${who.id}", args)
-                }
+                2 -> Outcome.DONE
+                else -> actions.submit("setFollowed", "follow ${who.id}", JSONObject().put("id", who.id).put("handle", who.handle).put("kind", "follow").put("on", true))
             }
         } ?: Outcome.FAILED
-    }, done = { result ->
-        if (undoable && result == Outcome.DONE && !who.locked) {
-            val owner = this
-            tell(if (on) "Following ${who.handle}" else "Unfollowed ${who.handle}", "Undo") {
-                if (bond.following == on && !bond.blocking) owner.follow(who, !on, undoable = false)
-            }
-        }
     }) { result, held ->
         bond.recent.drop(FOLLOWING)
         show(held)
-        if (result == Outcome.FAILED) tell("Couldn’t ${if (held) "unfollow" else "follow"} ${who.handle}", null) {}
-        else tell("Not confirmed by Instagram. Open the profile to check.", null) {}
+        tell(if (result == Outcome.FAILED) "Couldn’t follow ${who.handle}" else "Not confirmed by Instagram. Open the profile to check.")
     }
 }
 
@@ -68,7 +58,7 @@ fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifie
     if (!bond.known && !late) return Box(modifier.height(44.dp), Alignment.Center) { Spacer(Modifier.size(88.dp, 36.dp).background(colors.fog, Control)) }
     val held = bond.following || bond.requested
     Button(if (bond.blocking) "Unblock" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, if (held || bond.blocking || plain) Kind.LINE else Kind.WINE, small = true, wide = wide, tall = tall) {
-        if (bond.blocking) app.unblock(live, who) else if (held) app.show { FollowSheet(app, live, who, bond) } else live.actions.follow(who, true)
+        if (bond.blocking) app.unblock(live, who) else if (held) app.show { FollowSheet(app, live, who, bond) } else app.follow(live, who, true)
     }
 }
 
@@ -79,7 +69,7 @@ internal fun FollowSheet(app: App, live: Live, who: Author, bond: Bond) {
         SheetRow("Cancel request", Icons.PersonOff, colors.danger) { app.unfollow(live, who, bond) }
         return
     }
-    val tie = { tie: Tie -> { on: Boolean -> live.actions.tie(who, tie, on) } }
+    val tie = { tie: Tie -> { on: Boolean -> app.tie(live, who, tie, on) } }
     Toggle("Close friend", "Sees your close-friends stories", bond.close, change = tie(Tie.CLOSE))
     Toggle("Favorite", "Posts show higher in your feed", bond.favorite, change = tie(Tie.FAVORITE))
     SheetRow("Mute", Icons.Mute, value = if (bond.muted && bond.mutedStories) "Posts and stories" else if (bond.muted) "Posts" else if (bond.mutedStories) "Stories" else "Off") { app.mute(live, who) }
@@ -166,8 +156,7 @@ class ChosenScreen(self: Self, private val tie: Tie, private val feed: Place? = 
         super.close(live)
         if (!changed || feed == null) return
         changed = false
-        // A mark taken back while the first tap was on its way is a second change, and the posts are only right after the last one.
-        live.actions.scope.launch { live.actions.settled(tie.word); live.actions.renew(live.feeds.follow(feed.list), feed) }
+        live.actions.scope.launch { live.actions.renew(live.feeds.follow(feed.list), feed) }
     }
 
     @Composable
@@ -176,7 +165,7 @@ class ChosenScreen(self: Self, private val tie: Tie, private val feed: Place? = 
         val on = if (tie == Tie.CLOSE) bond.close else bond.favorite
         Button(if (on) "Remove" else "Add", kind = if (on) Kind.LINE else Kind.WINE, small = true) {
             changed = true
-            live.actions.tie(who, tie, !on)
+            app.tie(live, who, tie, !on)
         }
     }
 }

@@ -11,7 +11,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 /** The pages of Instagram's own settings that the applet reads and changes. */
 enum class Sheaf(path: String) {
@@ -74,14 +73,11 @@ class SettingScreen(private val topic: Topic) : Screen {
     override val key = "setting:${topic.name}"
     private var at by mutableIntStateOf(0)
     override val place get() = topic.forms[at].place
-    /** What the reader chose here. It counts before what the website last said. */
-    private val chosen = mutableStateMapOf<String, Any>()
-    private val busy = mutableStateMapOf<String, Boolean>()
     private val silent = mutableStateMapOf<Sheaf, Boolean>()
     private var tries by mutableIntStateOf(0)
 
     private fun Live.said(form: Sheaf) = feeds.info("form:${form.slug}")
-    private fun now(live: Live, setting: Setting): Any? = chosen[setting.key] ?: live.said(setting.form).value?.opt(setting.key)
+    private fun now(live: Live, setting: Setting): Any? = live.said(setting.form).value?.opt(setting.key)
 
     @Composable
     override fun Draw(app: App, live: Live) = Page(app, topic.title) {
@@ -98,6 +94,7 @@ class SettingScreen(private val topic: Topic) : Screen {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Before(app, live)
             for (setting in shown) Row(app, live, setting)
+            if (shown.isNotEmpty() && !Effect.SETTING.on) Note("Instagram’s own page opens to change ${if (shown.size == 1) "this" else "these"}.")
             After(app, live)
             Spacer(Modifier.height(DockHeight + 24.dp))
         }
@@ -116,7 +113,7 @@ class SettingScreen(private val topic: Topic) : Screen {
         if (topic == Topic.COUNTS) {
             val owner = live.account.verifiedScope
             val observed = info.value?.opt("counts") as? Boolean
-            LaunchedEffect(owner, observed) { if (owner != null && observed != null && "counts" !in chosen) app.library.instagramCounts(owner, observed) }
+            LaunchedEffect(owner, observed) { if (owner != null && observed != null) app.library.instagramCounts(owner, observed) }
         }
     }
 
@@ -133,16 +130,15 @@ class SettingScreen(private val topic: Topic) : Screen {
     private fun Row(app: App, live: Live, setting: Setting) {
         val now = now(live, setting)
         if (setting.head.isNotEmpty()) Section(setting.head)
-        val free = now != null && busy[setting.key] != true
         when {
-            setting.answers.isEmpty() -> if (now is Boolean) Toggle(setting.label, setting.note, now) { flip(app, live, setting, it) } else Unknown(setting)
+            setting.answers.isEmpty() -> if (now is Boolean) Toggle(setting.label, setting.note, now) { change(app, live, setting) } else Unknown(setting)
             setting.folded -> if (now == null) Unknown(setting) else Go(setting.label, setting.answers.find { it.first == now }?.second ?: "Not known", setting.note) {
                 app.show {
                     SheetTitle(setting.label)
-                    for ((answer, label) in setting.answers) ChoiceRow(label, now(live, setting) == answer, busy[setting.key] != true) { app.hide(); choose(app, live, setting, answer) }
+                    for ((answer, label) in setting.answers) ChoiceRow(label, now(live, setting) == answer) { change(app, live, setting, label) }
                 }
             }
-            else -> for ((answer, label) in setting.answers) ChoiceRow(label, now == answer, free) { choose(app, live, setting, answer) }
+            else -> for ((answer, label) in setting.answers) ChoiceRow(label, now == answer, now != null) { change(app, live, setting, label) }
         }
     }
 
@@ -183,51 +179,13 @@ class SettingScreen(private val topic: Topic) : Screen {
         }
     }
 
-    private suspend fun send(live: Live, setting: Setting, value: Any) =
-        live.actions.write("setting", "setting ${setting.key}", JSONObject().put("key", setting.key).put("value", value), setting.form.place)
-
-    /** Kept for the next time this page is opened, since Instagram has confirmed it. */
-    private fun settled(live: Live, setting: Setting, value: Any) {
-        val info = live.said(setting.form)
-        info.value = JSONObject(info.value?.toString() ?: return).put(setting.key, value)
-    }
-
-    private fun flip(app: App, live: Live, setting: Setting, on: Boolean) {
-        val turn = {
-            val owner = live.account.verifiedScope
-            live.actions.wish("setting ${setting.key}", on, { busy[setting.key] = it }, { chosen[setting.key] = it }, { send(live, setting, it) },
-                done = { result ->
-                    if (result == Outcome.DONE) {
-                        settled(live, setting, chosen[setting.key] ?: on)
-                        if (setting.form == Sheaf.COUNTS && owner != null && app.live === live) app.library.instagramCounts(owner, chosen[setting.key] == true)
-                    }
-                }) { result, held -> missed(app, live, setting, result, held) }
+    /** Instagram's own page makes the change. What it says afterwards is what is shown here. */
+    private fun change(app: App, live: Live, setting: Setting, answer: String = "") =
+        app.finish(Effect.SETTING, setting.form.place, hint = if (answer.isEmpty()) "Change “${setting.label}” here, then close to come back." else "Set “${setting.label}” to “$answer” here, then close to come back.") {
+            live.said(setting.form).value = null
+            at = topic.forms.indexOf(setting.form)
+            live.actions.again(setting.form.place)
         }
-        if (setting.form != Sheaf.PRIVACY) turn()
-        else if (on) app.ask("Switch to a private account?", "New followers will need your OK. Your posts won’t show in search or on Explore.", "Go private", danger = false) { turn() }
-        else app.ask("Switch to a public account?", "Anyone can see your photos and videos, on and off Instagram.", "Go public", danger = false) { turn() }
-    }
-
-    private fun choose(app: App, live: Live, setting: Setting, answer: String) {
-        val before = now(live, setting) ?: return
-        if (before == answer || busy[setting.key] == true) return
-        chosen[setting.key] = answer
-        busy[setting.key] = true
-        live.actions.scope.launch {
-            val result = try { send(live, setting, answer) } finally { busy[setting.key] = false }
-            if (result == Outcome.DONE) settled(live, setting, answer) else missed(app, live, setting, result, before)
-        }
-    }
-
-    private suspend fun missed(app: App, live: Live, setting: Setting, result: Outcome, held: Any) {
-        if (result == Outcome.FAILED) { chosen[setting.key] = held; app.tell("Couldn’t change “${setting.label}”"); return }
-        // The website is read again, and what it says then is what holds.
-        app.tell("Instagram didn’t confirm “${setting.label}”", "Check on Instagram") { app.reveal(setting.form.place, topic.title) }
-        live.said(setting.form).value = null
-        chosen.remove(setting.key)
-        at = topic.forms.indexOf(setting.form)
-        live.actions.again(setting.form.place)
-    }
 }
 
 /** Turns true when a page of settings has had its time and still said nothing. */

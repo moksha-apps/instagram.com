@@ -140,6 +140,18 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false)
         if (notice(live) != null) return
         val text = field.text.trim().toString()
         if (text.isEmpty()) return
+        if (!Effect.COMMENT.on) {
+            val under = to
+            val where = if (under == null) place else Site.comment(post.code, under.id)
+            return live.app.finish(Effect.COMMENT, where, text, if (under == null) Effect.COMMENT.hint else "Your reply is copied. Tap Reply under this comment and paste it.") {
+                live.actions.renew(live.feeds.follow(place.list), place)
+                // The words stay in the field until Instagram lists them as the reader's own.
+                val mine = live.account.self?.id
+                val lists = listOfNotNull(place.list, under?.let { "thread:${it.thread.ifEmpty { it.id }}" })
+                val there = lists.any { list -> live.feeds.follow(list).rows.any { row -> said(row, "").let { it.by.id == mine && it.text.trim() == text } } }
+                if (there && field.text.trim().toString() == text) { field.clearText(); to = null }
+            }
+        }
         val item = Sending("sending ${count++}", text, to)
         field.clearText()
         to = null
@@ -204,6 +216,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false)
     }
 
     internal fun like(live: Live, comment: Said, on: Boolean) {
+        if (!Effect.COMMENT_LIKE.on) return live.app.finish(Effect.COMMENT_LIKE, Site.comment(post.code, comment.id)) { live.actions.renew(live.feeds.follow(place.list), place) }
         val actions = live.actions
         actions.wish("comment ${comment.id}", on, { comment.busy = it }, { now ->
             if (comment.liked != now) { comment.liked = now; comment.likes = (comment.likes + if (now) 1 else -1).coerceAtLeast(0) }

@@ -71,12 +71,32 @@ class Feeds(private val session: Session, private val account: Account, private 
     private val versions = HashMap<String, Version>()
     /** Words written in a chat and not sent, by the chat. */
     val drafts = HashMap<String, androidx.compose.foundation.text.input.TextFieldState>()
+    /** Files chosen for a chat and not sent yet. */
+    internal val staged = HashMap<String, androidx.compose.runtime.snapshots.SnapshotStateList<Staged>>()
 
     /** New Home posts are waiting, for the dot on the Home tab. */
     val waiting: Boolean get() = home.any { it.waiting.isNotEmpty() }
     private val home = androidx.compose.runtime.mutableStateListOf<Listing>()
 
-    fun mark(post: Post): Mark = marks.getOrPut(post.id) { Mark().apply { take(post) } }
+    fun mark(post: Post): Mark { info(CHANGES); return marks.getOrPut(post.id) { Mark().apply { take(post) } } }
+
+    /** The reader changed something on Instagram's own page, and Instagram confirmed it for this very post or person. */
+    private fun changed(one: JSONObject) {
+        val id = one.optString("id")
+        val on = one.optBoolean("on")
+        when (one.optString("kind")) {
+            "follow" -> bonds.getOrPut(id) { Bond() }.apply {
+                val asked = one.optBoolean("asked")
+                known = true
+                following = on && !asked
+                requested = on && asked
+                recent.set(listOf("following", "requested"), false)
+            }
+            "like" -> marks[id]?.apply { if (liked != on) { liked = on; likes = (likes + if (on) 1 else -1).coerceAtLeast(0) }; recent.set(listOf("setLiked"), false) }
+            "repost" -> marks[id]?.apply { if (reposted != on) { reposted = on; reposts = (reposts + if (on) 1 else -1).coerceAtLeast(0) }; recent.set(listOf("setReposted"), false) }
+            "save" -> marks[id]?.apply { saved = on; decided = true; recent.set(listOf("setSaved"), false) }
+        }
+    }
 
     /** A post read since the applet started, whichever list it came from. */
     fun post(id: String): Post? = posts[id]
@@ -98,19 +118,13 @@ class Feeds(private val session: Session, private val account: Account, private 
     fun version(id: String): Version = versions.getOrPut(id) { Version() }
     fun change(post: Post) { changes[post.id] = post }
 
-    /** Takes a deleted post or collection out of every list. */
-    fun erase(id: String) {
-        gone += id
-        for (listing in listings.values) if (listing.rows.any { it.post?.id == id || it.key == id }) listing.rows = listing.rows.filter { it.post?.id != id && it.key != id }
-        forget("shelf:$id")
-    }
-
     /** The collections this post is known to be in. */
     fun shelved(id: String): List<Listing> = listings.values.filter { listing -> listing.key.startsWith("shelf:") && listing.rows.any { it.post?.id == id } }
 
     /** What every button for this person shows. */
     fun bond(author: Author): Bond {
         info("bonds")
+        info(CHANGES)
         return bonds.getOrPut(author.id) { Bond().apply { author.bond?.let(::take) } }
     }
 
@@ -171,6 +185,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         wholes.clear()
         gone.clear()
         looked.clear()
+        staged.clear()
     }
 
     fun show(listing: Listing) {
@@ -215,6 +230,10 @@ class Feeds(private val session: Session, private val account: Account, private 
             if (info.key == "bonds") value.optJSONObject("people")?.let { found ->
                 val old = last?.optJSONObject("people")
                 for (id in found.keys()) if (old?.optJSONObject(id)?.toString() != found.getJSONObject(id).toString()) bonds.getOrPut(id) { Bond() }.take(found.getJSONObject(id))
+            }
+            if (info.key == CHANGES) value.optJSONObject("all")?.let { found ->
+                val old = last?.optJSONObject("all")
+                for (key in found.keys()) if (old?.optJSONObject(key)?.toString() != found.getJSONObject(key).toString()) changed(found.getJSONObject(key))
             }
             info.value = value
         }
@@ -305,5 +324,5 @@ class Feeds(private val session: Session, private val account: Account, private 
         return first + second.filter { keys.add(it.key) }
     }
 
-    private companion object { val WAITS = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L) }
+    private companion object { const val CHANGES = "changes"; val WAITS = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L) }
 }

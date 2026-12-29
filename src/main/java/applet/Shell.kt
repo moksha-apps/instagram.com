@@ -116,21 +116,8 @@ private fun Signed(app: App, live: Live) {
         if (!hidden) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
             Themed(if (visits.top.dark && !visits.top.bare) colors.night else colors) { BottomBar(app, live.account.self, Modifier.graphicsLayer { translationY = visits.sunk() * size.height }) }
         }
-        if (!covered && app.fronted) live.actions.pending?.let { pending ->
-            val task = when (pending.command) {
-                "share", "replyStory", "sendMessage", "sendMedia", "deskFileSend", "deskTile" -> "message"
-                "storyShare" -> "story"
-                "deskShare" -> "post"
-                "setLiked" -> "like"
-                else -> "change"
-            }
-            Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
-                .padding(bottom = if (visits.top.bare) 56.dp else DockHeight)
-                .fillMaxWidth().background(colors.cream).line(top = true).padding(start = 16.dp, end = 6.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
-                Label("Instagram didn’t confirm your $task. Check it before trying again.", Modifier.weight(1f).padding(vertical = 11.dp), 13.5f, colors.soft)
-                Word("Reviewed") { live.actions.acknowledge(pending) }
-            }
+        if (!covered && app.fronted) live.actions.pending?.let {
+            Doubt(app, it, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = if (visits.top.bare) 56.dp else DockHeight))
         }
         if (known) { MenuHost(app); SheetHost(app); AskHost(app) }
         }
@@ -143,40 +130,52 @@ private fun Signed(app: App, live: Live) {
     }
 }
 
-/** The post on its way out, under the bar of Home until it is there. */
+/** The post on its way out, under the bar of Home until the reader has decided about it. */
 @Composable
 fun Departing(app: App) {
-    val now = app.outbox.current?.takeIf { it.asked } ?: return
-    val failed = now.stage == Stage.FAILED
+    val now = app.outbox.current?.takeIf { it.stage != Stage.STORING } ?: return
     val draft = now.draft
-    val part = animateFloatAsState(now.progress, Motion.flow(), label = "sent")
-    Row(Modifier.fillMaxWidth().background(colors.cream).line().semantics(true) { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Spacer(Modifier.size(44.dp).clip(Control).drawBehind { drawIntoCanvas { draft.items[0].small(it.nativeCanvas, 1f, size.width, draft.back) } })
-        Column(Modifier.weight(1f)) {
-            if (failed) {
-                Label("Not shared", size = 14.5f, color = colors.danger, weight = FontWeight.Bold, lines = 1)
-                Label(now.problem, size = 13, color = colors.quiet, lines = 2)
-            } else {
-                Label(if (now.stage != Stage.SHARING) "Getting your ${draft.name} ready" else if (draft.at == null) "Sharing your ${draft.name}" else "Scheduling your ${draft.name}", size = 14.5f, color = colors.strong, weight = FontWeight.Bold, lines = 1)
-                Progress(Modifier.padding(top = 8.dp, end = 12.dp)) { part.value }
+    val part = animateFloatAsState(now.progress, Motion.flow(), label = "ready")
+    Column(Modifier.fillMaxWidth().background(colors.cream).line().semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Spacer(Modifier.size(44.dp).clip(Control).drawBehind { drawIntoCanvas { draft.items[0].small(it.nativeCanvas, 1f, size.width, draft.back) } })
+            Column(Modifier.weight(1f)) {
+                Label(when (now.stage) {
+                    Stage.FAILED -> "Your ${draft.name} isn’t ready"
+                    Stage.READY -> "Your ${draft.name} is ready"
+                    Stage.GIVEN -> "Did you share your ${draft.name}?"
+                    else -> "Getting your ${draft.name} ready"
+                }, size = 14.5f, color = if (now.stage == Stage.FAILED) colors.danger else colors.strong, weight = FontWeight.Bold)
+                val more = now.problem.ifEmpty { if (now.stage == Stage.READY) "You share it in Instagram’s app." else "" }
+                if (now.stage == Stage.PREPARING) Progress(Modifier.padding(top = 8.dp, end = 12.dp)) { part.value }
+                else if (more.isNotEmpty()) Label(more, size = 13, color = colors.quiet)
+            }
+            Tap(Icons.More, "More about this ${draft.name}") { app.show { ParcelSheet(app) } }
+        }
+        if (now.stage != Stage.PREPARING) FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+            when (now.stage) {
+                Stage.FAILED -> Button(AGAIN, small = true) { now.start() }
+                Stage.READY -> Button("Open Instagram", small = true) { app.outbox.give() }
+                else -> {
+                    Button("Yes, remove the draft", small = true) { app.outbox.shared() }
+                    Button("No, keep it", kind = Kind.LINE, small = true) { app.outbox.keep() }
+                }
             }
         }
-        if (!failed && now.loose) Tap(Icons.Close, "Stop sharing") {
-            app.ask("Keep this as a draft?", "Drafts stay on this phone only.", "Save draft", no = "", danger = false, other = "Discard", loss = true,
-                also = { if (now.loose) app.outbox.discard() else app.tell("It is with Instagram already") }) { app.outbox.keep() }
-        }
-        if (failed) { Button(AGAIN, small = true) { now.start() }; Tap(Icons.More, "More about this ${draft.name}") { app.show { UnsentSheet(app) } } }
     }
 }
 
-/** What to do with a post that Instagram did not take. */
+/** Everything that can be done with the post on its way out. */
 @Composable
-private fun UnsentSheet(app: App) {
-    val draft = app.outbox.current?.draft ?: return
-    SheetTitle("This ${draft.name} isn’t shared")
-    SheetRow("Open the draft", Icons.Edit) { app.hide(); app.outbox.reopen() }
-    SheetRow("Discard it", Icons.Trash, colors.danger) {
-        app.ask("Discard this upload?", "Its recovery copy will be deleted. Previously saved drafts are kept.", "Discard", no = "Keep it") { app.outbox.discard() }
+private fun ParcelSheet(app: App) {
+    val now = app.outbox.current ?: return
+    val draft = now.draft
+    SheetTitle("Your ${draft.name}")
+    if (now.stage == Stage.GIVEN) SheetRow("Open Instagram again", Icons.Share) { app.hide(); app.outbox.give() }
+    SheetRow("Go on editing", Icons.Edit) { app.hide(); app.outbox.reopen() }
+    SheetRow("Keep it in Drafts", Icons.Draft) { app.hide(); app.outbox.keep() }
+    SheetRow("Delete it", Icons.Trash, colors.danger) {
+        app.ask("Delete this ${draft.name}?", "Its pictures, your edits and what you wrote are only kept here.", "Delete", no = "Keep it") { app.outbox.discard() }
     }
 }
 

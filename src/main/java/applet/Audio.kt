@@ -20,8 +20,6 @@ class SoundScreen(private val seed: Sound) : Screen {
     override val key = "audio:${seed.id}"
     override val place = Site.sound(seed.id)
     private val scroll = LazyListState()
-    /** What the reader chose here, until the website says the same. */
-    private var kept by mutableStateOf<Boolean?>(null)
 
     override suspend fun top(app: App) = glide(scroll)
     override fun close(live: Live) = live.feeds.forget(key)
@@ -30,6 +28,13 @@ class SoundScreen(private val seed: Sound) : Screen {
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(key)
         val about = live.feeds.info(key).value
+        val owner = live.account.verifiedScope
+        val saved = about?.opt("saved") as? Boolean
+        // The list of saved audio on this phone follows what Instagram says.
+        LaunchedEffect(owner, saved) {
+            if (owner == null || saved == null) return@LaunchedEffect
+            SavedSound.from(seed.id, about.optString("title").ifEmpty { seed.title }, about.optString("by").ifEmpty { seed.by })?.let { app.library.keepSound(owner, it, saved) }
+        }
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
@@ -44,9 +49,8 @@ class SoundScreen(private val seed: Sound) : Screen {
                 } else Mosaic(app, live, listing, scroll, place, PaddingValues(top = top, bottom = bottom), "Audio", .5625f, films = true) { item("about") { Head(app, live, about) } }
             }
             Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Audio") {
-                val saved = kept ?: (about?.optBoolean("saved") == true)
-                if (about != null) Tap(if (saved) Icons.BookmarkFill else Icons.Bookmark, if (saved) "Remove from saved audio" else "Save audio", tint = if (saved) colors.action else colors.text) {
-                    save(app, live, !saved, about.optString("title").ifEmpty { seed.title }, about.optString("by").ifEmpty { seed.by })
+                if (saved != null) Tap(if (saved) Icons.BookmarkFill else Icons.Bookmark, if (saved) "Remove from saved audio" else "Save audio", tint = if (saved) colors.action else colors.text) {
+                    app.finish(Effect.AUDIO, place) { live.actions.again(place) }
                 }
                 Tap(Icons.Share, "Share audio") { app.send(place) }
             } }
@@ -75,21 +79,6 @@ class SoundScreen(private val seed: Sound) : Screen {
                     }
                 }
             }
-        }
-    }
-
-    private fun save(app: App, live: Live, on: Boolean, title: String, by: String) {
-        val owner = live.account.verifiedScope ?: return
-        val sound = SavedSound.from(seed.id, title, by) ?: return
-        if (!app.fronted) return
-        live.actions.wish(key, on, {}, { kept = it }, { desired ->
-            val result = live.actions.write("setAudioSaved", key, JSONObject().put("id", seed.id).put("on", desired), place)
-            if (result == Outcome.DONE && live.account.verifiedScope == owner)
-                app.library.keepSound(owner, sound, desired)
-            result
-        }) { result, held ->
-            kept = held
-            live.actions.tell(if (result == Outcome.UNSURE) "Not confirmed by Instagram" else if (on) "Couldn’t save the audio" else "Couldn’t remove the audio from saved", null) {}
         }
     }
 }

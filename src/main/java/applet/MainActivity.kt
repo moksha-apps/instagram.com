@@ -43,6 +43,8 @@ class MainActivity : ComponentActivity() {
         val appearance = Appearance(getSharedPreferences("appearance", MODE_PRIVATE), dark(resources.configuration))
         app = App(this, appearance, scope)
         app.picker = Picker(this)
+        app.picker.excess = { most -> app.tell("Only the first $most were taken. Send the rest afterwards.") }
+        app.picker.sweep()
         receiveLink(intent)
         scope.launch(Dispatchers.IO) { Export(applicationContext).clear() }
         paint(appearance.palette())
@@ -144,11 +146,9 @@ class MainActivity : ComponentActivity() {
             is SessionSignal.Account -> if (signal.context == DESK && !signal.verified) {
                 live.desk.lost()
                 if (app.visits.top.direct) {
-                    app.recording?.end()
                     app.speaker.pause()
                 }
             } else if (signal.context == PRIMARY && !signal.verified) {
-                app.recording?.end()
                 app.speaker.pause()
                 app.playback.stop()
                 live.account.lost()
@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
                 if (!signal.visible && app.websiteContext != signal.context) return
                 app.websiteContext = signal.context.takeIf { signal.visible }
                 live.account.visiting = signal.visible
-                if (signal.visible) { app.recording?.end(); app.speaker.pause(); app.playback.stop() }
+                if (signal.visible) { app.speaker.pause(); app.playback.stop() }
                 when (live.account.phase) {
                     Phase.READY -> {
                         live.account.cover()
@@ -193,7 +193,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         app.shown = false
-        app.recording?.end()
         app.speaker.pause()
         app.playback.stop()
         app.live?.let { live ->

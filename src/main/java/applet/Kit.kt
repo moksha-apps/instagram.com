@@ -147,12 +147,6 @@ fun Linked(words: Words, size: Float, height: Float, modifier: Modifier = Modifi
 fun Linked(words: Words, size: Int, height: Float, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE, cut: ((Boolean) -> Unit)? = null, open: ((Span) -> Unit)? = null) =
     Linked(words, size.toFloat(), height, modifier, lines, cut, open = open)
 
-@Composable
-fun Divider(modifier: Modifier = Modifier) {
-    val color = colors.divider
-    Spacer(modifier.fillMaxWidth().height(1.dp).drawBehind { drawRect(color) })
-}
-
 /** A hairline along the bottom, or the [top], of whatever this is put on. */
 @Composable
 fun Modifier.line(top: Boolean = false, color: Color = colors.divider): Modifier = drawWithContent {

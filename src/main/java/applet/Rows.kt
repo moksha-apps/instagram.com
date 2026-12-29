@@ -172,27 +172,6 @@ fun Tabs(names: List<String>, chosen: Int, modifier: Modifier = Modifier, fit: B
     else Box(modifier.fillMaxWidth().line().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) { Row(line, Arrangement.spacedBy(22.dp), content = row) }
 }
 
-/** Two or three positions in one groove. The white plate slides to the chosen one. */
-@Composable
-fun Segmented(names: List<String>, chosen: Int, modifier: Modifier = Modifier, choose: (Int) -> Unit) {
-    val slid by animateFloatAsState(chosen.toFloat(), Motion.glide(), label = "segment")
-    val plate = if (colors.dark) colors.card else Color.White; val edge = colors.edge
-    Row(modifier.clip(Control).background(colors.track).padding(3.dp).drawBehind {
-        val gap = 3.dp.toPx()
-        val width = (size.width - gap * (names.size - 1)) / names.size
-        val at = Offset(slid * (width + gap), 0f)
-        drawRoundRect(plate, at, Size(width, size.height), CornerRadius(2.dp.toPx()))
-        drawRoundRect(edge, at, Size(width, size.height), CornerRadius(2.dp.toPx()), Stroke(1.dp.toPx()))
-    }, Arrangement.spacedBy(3.dp)) {
-        names.forEachIndexed { index, name ->
-            val on = index == chosen
-            Box(Modifier.weight(1f).heightIn(min = 38.dp).selectable(on, role = Role.Tab, interactionSource = remember { MutableInteractionSource() }, indication = null) { choose(index) }, Alignment.Center) {
-                Label(name, size = 14f, color = if (on) colors.action else colors.soft, weight = if (on) FontWeight.Bold else FontWeight.Medium, lines = 1)
-            }
-        }
-    }
-}
-
 /** A small plate with one or two words, such as "Closes in 3 h". */
 @Composable
 fun Tagged(text: String, modifier: Modifier = Modifier) = Label(text, modifier.clip(RoundedCornerShape(2.dp)).background(colors.track).padding(horizontal = 6.dp, vertical = 4.dp), 11.5f, colors.action, FontWeight.Bold, 1, height = 12f)

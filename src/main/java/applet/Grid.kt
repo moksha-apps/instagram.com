@@ -115,8 +115,7 @@ internal fun Peek(app: App, live: Live, post: Post, cover: Shot, place: Place, l
     if (post.author.handle.isNotEmpty()) MenuRow(app, "See profile", Icons.Person) { app.person(post.author.handle) }
     if (!post.noShare) MenuRow(app, "Share", Icons.Plane) { app.share(post) }
     if (place == Site.explore && !own) MenuRow(app, "Not interested", Icons.EyeOff) {
-        live.actions.unwanted(post, true, place)
-        app.tell("You’ll see fewer posts like this", "Undo") { live.actions.unwanted(post, false, place) }
+        app.finish(Effect.HIDE, Site.post(post.code))
     }
 }
 

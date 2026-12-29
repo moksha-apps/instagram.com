@@ -48,24 +48,9 @@ class Reel(val name: String, val face: String, val handle: String, val place: Pl
 class Looked {
     /** The time of the newest slide seen, for each person. */
     val seen = mutableStateMapOf<String, Long>()
-    val hearts = mutableStateMapOf<String, Boolean>()
     fun see(person: String, at: Long) { if (at > (seen[person] ?: 0)) seen[person] = at }
-    fun clear() { seen.clear(); hearts.clear() }
+    fun clear() { seen.clear() }
 }
-
-internal fun Actions.heart(slide: String, on: Boolean, place: Place) =
-    wish("story $slide", on, {}, { feeds.looked.hearts[slide] = it }, { now ->
-        web.at(place) {
-            when (find("story", slide)) {
-                0 -> Outcome.FAILED
-                if (now) 2 else 1 -> Outcome.DONE
-                else -> submit("setStoryLiked", "story $slide", JSONObject().put("id", slide).put("on", now))
-            }
-        } ?: Outcome.FAILED
-    }) { result, held ->
-        feeds.looked.hearts[slide] = held
-        tell(if (result == Outcome.FAILED) "Couldn’t ${if (on) "like" else "unlike"} this story" else "Not confirmed by Instagram", null) {}
-    }
 
 internal fun Sticker.middle(width: Int, height: Int, frame: Size) = Offset((width - frame.width) / 2 + x * frame.width, (height - frame.height) / 2 + y * frame.height)
 

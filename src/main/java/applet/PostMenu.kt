@@ -5,10 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
 
 /** Everything else that can be done with a post. */
 @Composable
@@ -26,37 +22,36 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place, reel: B
     if (own) {
         SheetRow("Edit", Icons.Edit) { app.hide(); app.edit(post) }
         if (post.id.all(Char::isDigit) && post.id.length in 1..30) SheetRow("View insights", Icons.Stats) { app.reveal(Site.insights(post.id), "Post insights") }
-        SheetRow(if (post.hidden) "Show like count" else "Hide like count", Icons.Heart) { app.hide(); live.actions.quiet(post, !post.hidden) }
-        SheetRow(if (post.noComments) "Turn on commenting" else "Turn off commenting", Icons.Comment) { app.hide(); live.actions.closed(post, !post.noComments) }
+        SheetRow(if (post.hidden) "Show like count" else "Hide like count", Icons.Heart) { app.own(live, post, if (post.hidden) "Unhide like count to others" else "Hide like count to others") }
+        SheetRow(if (post.noComments) "Turn on commenting" else "Turn off commenting", Icons.Comment) { app.own(live, post, if (post.noComments) "Turn on commenting" else "Turn off commenting") }
         SheetRow("Pin or archive on Instagram", Icons.Archive) { app.reveal(Site.post(post.code), "Post") }
         SheetRow("Copy link", Icons.Link, action = copy)
     } else if (away) {
-        if (from == Site.home || post.offer != null) SheetRow(if (post.offer != null) "Hide this ad" else "Not interested", Icons.EyeOff) { app.hide(); live.actions.unwanted(post, true, from) }
+        if (from == Site.home || post.offer != null) SheetRow(if (post.offer != null) "Hide this ad" else "Not interested", Icons.EyeOff) { app.hide(); live.actions.unwanted(post, true) }
         if (post.suggested && from == Site.home) SuggestionAction(app)
         if (post.offer == null) SheetRow("Copy link", Icons.Link, action = copy)
     } else {
         if (bond.following) SheetRow(if (bond.favorite) "Remove from favorites" else "Add to favorites", if (bond.favorite) Icons.StarFill else Icons.Star) {
             val on = !bond.favorite
-            app.hide()
-            live.actions.tie(who, Tie.FAVORITE, on, said = true)
+            app.tie(live, who, Tie.FAVORITE, on)
         }
         if (bond.following || bond.requested) SheetRow(if (bond.requested) "Cancel request" else "Unfollow ${who.handle}", Icons.PersonOff) { app.unfollow(live, who, bond) }
     }
     if (reel && !own && !away) SheetRow("Copy link", Icons.Link, action = copy)
-    SheetRow("Add to collection", Icons.Folder) { app.collect(post, from) }
+    SheetRow("Add to collection", Icons.Folder) { app.collect(post) }
     if (post.offer == null && post.likers.isEmpty() && !app.hideCounts(post) && mark.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.likers(post) }
     if (app.visits.top.key != "post:${post.code}" && post.offer == null) SheetRow("Go to post", Icons.Photo) { app.hide(); app.post(post) }
     if (!own && post.offer == null && !who.locked) SheetRow("Embed", Icons.Code) { app.show { EmbedSheet(app, post) } }
     if (!own) SheetRow(if (post.offer != null) "Report ad" else "Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(Site.post(post.code), "Report") }
     if (own) SheetRow("Delete", Icons.Trash, colors.danger) {
-        app.ask("Delete this ${if (post.film) "reel" else "post"}?", "You can restore it from Recently deleted on Instagram for 30 days.", "Delete") { live.actions.scope.launch { app.delete(live, post) } }
+        app.ask("Delete this ${if (post.film) "reel" else "post"}?", "You can restore it from Recently deleted on Instagram for 30 days.", OPEN) { app.own(live, post, "Delete", Site.profile(post.author.handle)) }
     }
 }
 
 /** Asks first, since someone with a private account has to be asked again. */
 fun App.unfollow(live: Live, who: Author, bond: Bond) =
-    if (bond.requested) ask("Cancel your request?", "You can ask again later.", "Cancel request", no = "Keep it") { live.actions.follow(who, false) }
-    else ask("Unfollow ${who.handle}?", "They aren’t told. If the account is private, you’d need to ask again.", "Unfollow") { live.actions.follow(who, false) }
+    if (bond.requested) ask("Cancel your request?", "You can ask again later.", "Cancel request", no = "Keep it") { follow(live, who, false) }
+    else ask("Unfollow ${who.handle}?", "They aren’t told. If the account is private, you’d need to ask again.", "Unfollow") { follow(live, who, false) }
 
 /** What a web page needs to show the post. It is written here, from the post's own address. */
 @Composable
@@ -76,51 +71,18 @@ fun App.repost(live: Live, post: Post, from: Place) {
         SheetTitle("Repost")
         ItemRow(post.author.handle, sub = post.caption.ifEmpty { if (post.film) "Video" else "Photo" }, lead = { Picture(post.cover?.url(160).orEmpty(), 160, Modifier.size(52.dp), Control) })
         Note("Your followers may see this in their feed. It’s also kept in your Reposts tab.")
-        Button("Repost", Modifier.fillMaxWidth().padding(horizontal = 16.dp), glyph = Icons.Repost, wide = true) {
+        Button(if (Effect.REPOST.on) "Repost" else OPEN, Modifier.fillMaxWidth().padding(horizontal = 16.dp), glyph = Icons.Repost, wide = true) {
             hide()
             live.actions.repost(post, from) { if (it == Outcome.DONE && live.feeds.mark(post).reposted) tell("Reposted", "Undo") { if (live.feeds.mark(post).reposted) live.actions.repost(post, from) } }
         }
     }
 }
 
-private fun Actions.quiet(post: Post, on: Boolean) = own(post, "ownQuiet", on) { copy(hidden = it) }
-private fun Actions.closed(post: Post, on: Boolean) = own(post, "ownClosed", on) { copy(noComments = it) }
-
-/** Shows the change at once, and takes it back when Instagram refuses. */
-private fun Actions.own(post: Post, command: String, on: Boolean, change: Post.(Boolean) -> Post) =
-    wish("$command ${post.id}", on, { }, { feeds.change(feeds.now(post).change(it)) }, { ask(post, command, it) }) { result, held ->
-        if (result == Outcome.FAILED) { feeds.change(feeds.now(post).change(held)); tell("Couldn’t change this post", null) {} }
-        else tell("Not confirmed by Instagram", null) {}
-    }
-
-/** A menu that did not open is tried again. */
-private suspend fun Actions.ask(post: Post, command: String, on: Boolean): Outcome {
-    var refused = false
-    val send = suspend { write(command, "$command ${post.id}", JSONObject().put("id", post.id).put("code", post.code).put("on", on), Site.post(post.code)) { refused = true } }
-    return send().takeIf { it != Outcome.FAILED || refused } ?: send()
-}
-
-private suspend fun App.delete(live: Live, post: Post) {
+/** What the reader changes on their own post, from the menu Instagram shows beside it. [also] shows the change too. */
+internal fun App.own(live: Live, post: Post, choice: String, also: Place? = null) {
     val place = Site.post(post.code)
-    if (!remove(live, "ownDelete", post.id, JSONObject().put("id", post.id).put("code", post.code), place) { reveal(place, "Post") }) return
-    live.web.outdate(Site.profile(post.author.handle))
-    if (visits.top.key == "post:${post.code}") visits.pop()
-    live.web.returned()
+    finish(Effect.OWN_POST, place, hint = "Open the three dots on this post, then $choice.") {
+        also?.let { live.actions.renew(live.feeds.follow(it.list), it) }
+        live.actions.again(Site.post(post.code, true))
+    }
 }
-
-/** Instagram leaves the page once something is deleted, so its own answer counts too, not only the end of the command. */
-suspend fun App.remove(live: Live, command: String, id: String, args: JSONObject, place: Place, look: () -> Unit): Boolean {
-    live.feeds.drop(GONE)
-    val since = System.currentTimeMillis()
-    tell("Deleting…")
-    val result = live.actions.write(command, "$command $id", args, place)
-    val gone = result == Outcome.DONE || withTimeoutOrNull(if (result == Outcome.FAILED) 1_500 else 15_000) {
-        snapshotFlow { live.feeds.info(GONE).value }.first { it != null && it.optString("id") == id && it.optLong("at") >= since }
-    }?.optBoolean("ok") == true
-    if (gone) { live.feeds.erase(id); tell("Deleted", glyph = Icons.Check) }
-    else if (result == Outcome.FAILED) tell("Couldn’t delete it")
-    else tell("Instagram didn’t confirm that it is deleted", "Check on Instagram", run = look)
-    return gone
-}
-
-private const val GONE = "gone"

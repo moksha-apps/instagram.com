@@ -132,7 +132,7 @@ class ProfileScreen(private val given: String = "") : Screen {
             } else Spacer(Modifier)
             Column(Modifier.background(colors.page).statusBarsPadding()) {
                 Strip(app, live, if (missing) null else who, own, missing)
-                if (who != null && !blocked) AnimatedVisibility(bond?.restricted == true, enter = Motion.open, exit = Motion.shut) { Banner("You restricted this account.", Icons.Info, action = "Undo") { live.actions.tie(who, Tie.RESTRICT, false) } }
+                if (who != null && !blocked) AnimatedVisibility(bond?.restricted == true, enter = Motion.open, exit = Motion.shut) { Banner("You restricted this account.", Icons.Info, action = "Undo") { app.tie(live, who, Tie.RESTRICT, false) } }
             }
         }, Modifier.fillMaxSize().nestedScroll(pull).nestedScroll(link)) { found, limits ->
             val wide = Constraints.fixedWidth(limits.maxWidth)

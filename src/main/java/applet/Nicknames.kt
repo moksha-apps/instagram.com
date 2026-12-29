@@ -36,8 +36,9 @@ class NicknamesScreen(private val chat: String) : Screen {
         failed = came != true
     }
 
-    private fun allow(live: Live, who: String) {
+    private fun allow(app: App, live: Live, who: String) {
         if (choosing != null) return
+        if (!Effect.NICKNAME.on) return leave(app, live, hint = "Open the details at the top of this chat, then Nicknames, and choose who can change yours.")
         choosing = who
         live.actions.scope.launch {
             val result = live.actions.write("setNicknameEditors", "nicknames $chat", JSONObject().put("chat", chat).put("who", who), Site.chat(chat))
@@ -45,6 +46,9 @@ class NicknamesScreen(private val chat: String) : Screen {
             if (result != Outcome.DONE) live.actions.tell(if (result == Outcome.FAILED) "Couldn’t change who can edit your nickname" else "Not confirmed by Instagram", null) {}
         }
     }
+
+    private fun leave(app: App, live: Live, words: String = "", hint: String) =
+        app.finish(Effect.NICKNAME, Site.chat(chat), words, hint) { live.feeds.info("nicknames:$chat").value = null; ask(live) }
 
     @Composable
     override fun Draw(app: App, live: Live) = Page(app, "Nicknames") {
@@ -65,7 +69,7 @@ class NicknamesScreen(private val chat: String) : Screen {
                 }
                 Section("Who can change your nickname")
                 val now = choosing ?: known.optString("setting")
-                for ((label, word) in listOf("Everyone in this chat" to "EVERYONE", "People you follow" to "PEOPLE_YOU_FOLLOW", "Only you" to "ONLY_YOU")) ChoiceRow(label, now == word, choosing == null) { if (now != word) allow(live, word) }
+                for ((label, word) in listOf("Everyone in this chat" to "EVERYONE", "People you follow" to "PEOPLE_YOU_FOLLOW", "Only you" to "ONLY_YOU")) ChoiceRow(label, now == word, choosing == null) { if (now != word) allow(app, live, word) }
             }
             failed -> Blank("The nicknames didn’t load", "Check your connection and try again.", action = AGAIN) { live.actions.scope.launch { ask(live) } }
             else -> Lines(face = 44.dp)
@@ -75,6 +79,7 @@ class NicknamesScreen(private val chat: String) : Screen {
     private fun name(app: App, live: Live, who: Author, old: String) {
         val words = TextFieldState(old)
         fun save(now: String) {
+            if (!Effect.NICKNAME.on) return leave(app, live, now, "Open the details at the top of this chat, then Nicknames and ${who.handle}. " + if (now.isEmpty()) "Clear the name there." else "Your nickname is copied.")
             live.actions.scope.launch {
                 val args = JSONObject().put("chat", chat).put("id", who.id).put("handle", who.handle).put("text", now)
                 val result = live.actions.write("setNickname", "nickname $chat ${who.id}", args, Site.chat(chat))
@@ -85,7 +90,7 @@ class NicknamesScreen(private val chat: String) : Screen {
                 }, null) {}
             }
         }
-        app.ask("Nickname for ${who.handle}", "Only people in this chat see it.", "Save", danger = false, other = if (old.isEmpty()) "" else "Clear", also = { save("") },
+        app.ask("Nickname for ${who.handle}", "Only people in this chat see it." + if (Effect.NICKNAME.on) "" else " The chat opens on Instagram to set it.", if (Effect.NICKNAME.on) "Save" else "Continue", danger = false, other = if (old.isEmpty()) "" else "Clear", also = { save("") },
             ready = { words.text.trim().let { it.isNotEmpty() && it.length <= LONGEST && it.toString() != old } }, body = {
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }

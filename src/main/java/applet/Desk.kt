@@ -14,7 +14,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONObject
 
 /** The second website page, laid out for a desktop. It exists only while something needs it. */
 const val DESK = "desk"
@@ -61,7 +60,6 @@ class Desk(private val session: Session, private val account: Account, private v
     internal fun lost() {
         generation++
         proven.value = 0
-        state.value = JSONObject()
     }
     private var open = false
     private var used = false
@@ -75,10 +73,6 @@ class Desk(private val session: Session, private val account: Account, private v
     private var watch: Job? = null
     /** Runs each time the page is open and proven, before anything is done on it. */
     var opened: suspend () -> Unit = {}
-    private val state = MutableStateFlow(JSONObject())
-    /** What the page last said about the post it is making. */
-    val upload: StateFlow<JSONObject> = state.asStateFlow()
-
     /**
      * Runs [work] with the page open at [place] and the same person signed in there. Null when it could not be opened.
      * What the last piece of work left on the page is gone after a reload. [keep] is for work that leaves nothing behind:
@@ -119,25 +113,19 @@ class Desk(private val session: Session, private val account: Account, private v
         } finally { dismissal = null }
     }
 
-    /** Says inside [use] that the page is about to go somewhere else. */
-    fun moves() { stays = false }
-
     /** Loads the page again, so that nothing half done is left on it. */
     suspend fun fresh(place: Place = Site.editProfile): Boolean {
         val loaded = try { session.loadPath(DESK, place.path) } catch (_: ClientFailure) { false }
-        state.value = JSONObject()
         return loaded && prove()
     }
 
-    /** Follows the page's word on the post. The watch ends whenever the proof does, and is then taken again. */
+    /** Follows the page's word on whose it is. The watch ends whenever the proof does, and is then taken again. */
     private suspend fun follow() {
         while (true) {
             proven.value = ++proofs
             try {
                 session.observeObjects(Query(DESK, "upload", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)).use { watch ->
-                    watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { now ->
-                        (now as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")?.let { state.value = it }
-                    }
+                    watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { }
                 }
             } catch (_: ClientFailure) { }
             lost()

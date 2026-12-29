@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.OutputStream
+import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
@@ -24,12 +25,15 @@ class Picker(activity: ComponentActivity) {
     private val many = activity.registerForActivityResult(PickMultipleVisualMedia(20)) { wait?.complete(it) }
     private val one = activity.registerForActivityResult(PickVisualMedia()) { wait?.complete(listOfNotNull(it)) }
 
+    /** Told how many files can be taken when the phone's picker hands over more. */
+    var excess: (Int) -> Unit = {}
+
     suspend fun pick(make: Make, most: Int): List<Uri> {
         wait?.cancel()
         val next = CompletableDeferred<List<Uri>>().also { wait = it }
         val type = when (make) { Make.POST -> PickVisualMedia.ImageAndVideo; Make.REEL -> PickVisualMedia.VideoOnly; Make.STORY -> PickVisualMedia.ImageOnly }
         if (make == Make.POST && most > 1) many.launch(PickVisualMediaRequest(type, most, isOrderedSelection = true)) else one.launch(PickVisualMediaRequest(type))
-        return next.await().take(most)
+        return next.await().also { if (it.size > most) excess(most) }.take(most)
     }
 
     private var answer: CompletableDeferred<Boolean>? = null
@@ -45,6 +49,13 @@ class Picker(activity: ComponentActivity) {
 
     suspend fun photo(): Uri? = pick(Make.STORY, 1).firstOrNull()
 
+    /** A new folder whose files another app can be given one by one. */
+    suspend fun folder(): File = withContext(Dispatchers.IO) { File(room, UUID.randomUUID().toString()).apply { mkdirs() } }
+
+    fun address(file: File): Uri = FileProvider.getUriForFile(context, authority, file)
+
+    fun drop(folder: File) { io.launch { folder.deleteRecursively() } }
+
     private val room = File(activity.cacheDir, "camera")
     private val authority = activity.packageName + ".camera"
     private val context = activity.applicationContext
@@ -54,32 +65,47 @@ class Picker(activity: ComponentActivity) {
     /** Whether the phone has a camera app that can take a picture for this one. */
     val camera = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
 
-    /** A picture from the phone's own camera app, which this app never sees through itself. The one before it is forgotten. */
+    /** A picture from the phone's own camera app, which this app never sees through itself. Each has a file of its own until [drop]. */
     suspend fun take(): Uri? {
         shot?.cancel()
-        val file = withContext(Dispatchers.IO) { room.deleteRecursively(); room.mkdirs(); File(room, "${System.currentTimeMillis()}.jpg") }
+        val file = withContext(Dispatchers.IO) { room.mkdirs(); File(room, "${UUID.randomUUID()}.jpg") }
         val uri = FileProvider.getUriForFile(context, authority, file)
         val next = CompletableDeferred<Boolean>().also { shot = it }
         try { snap.launch(uri) } catch (_: ActivityNotFoundException) { return null }
-        return uri.takeIf { next.await() }
+        val done = try { next.await() } catch (gone: CancellationException) { drop(uri); throw gone }
+        if (!done) drop(uri)
+        return uri.takeIf { done }
     }
+
+    /** Deletes a picture of the camera that nothing needs any more. */
+    fun drop(uri: Uri) { uri.lastPathSegment?.let { name -> io.launch { File(room, File(name).name).delete() } } }
+
+    /** Deletes every one. Nothing that is still open was made with them. */
+    /** What a day ago was given away or left behind. Anything newer may still be read by the app that got it. */
+    fun sweep() { io.launch { room.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.deleteRecursively() } } }
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 }
 
-/** Puts a picture among the phone's photos. False when the phone does not let the applet, or has no room. */
+/** Puts a finished picture or video in the phone's gallery. False when the phone does not let the applet, or has no room. */
+internal suspend fun Context.keep(file: File): Boolean =
+    keep("Instagram ${System.currentTimeMillis()}.${file.extension}", if (file.extension == "mp4") "video/mp4" else "image/jpeg") { to -> file.inputStream().use { it.copyTo(to) } == file.length() }
+
+/** [write] says whether all of it was written. The phone shows the file only once its row says that it is whole. */
 suspend fun Context.keep(name: String, type: String, write: (OutputStream) -> Boolean): Boolean = withContext(Dispatchers.IO) {
     if (Build.VERSION.SDK_INT < 29) return@withContext false
-    val about = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, name)
-        put(MediaStore.Images.Media.MIME_TYPE, type)
-        put(MediaStore.Images.Media.IS_PENDING, 1)
-    }
     val files = contentResolver
-    val file = try { files.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), about) } catch (_: Exception) { null } ?: return@withContext false
-    try {
-        val written = files.openOutputStream(file)?.use(write) == true
-        if (written) files.update(file, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) else files.delete(file, null, null)
-        written
-    } catch (_: Exception) { files.delete(file, null, null); false }
+    val about = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+        put(MediaStore.MediaColumns.MIME_TYPE, type)
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
+    val made = try { files.insert(if (type.startsWith("video/")) MediaStore.Video.Media.getContentUri(volume) else MediaStore.Images.Media.getContentUri(volume), about) } catch (_: Exception) { null } ?: return@withContext false
+    val done = try {
+        files.openOutputStream(made)?.use(write) == true && files.update(made, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1
+    } catch (_: Exception) { false }
+    if (!done) runCatching { files.delete(made, null, null) }
+    done
 }
 
 /** Everything that can be made. */
@@ -90,7 +116,6 @@ fun CreateSheet(app: App) {
     for (make in Make.entries) SheetRow(make.label, make.glyph) { app.make(make) }
     live.account.self?.let { self -> SheetRow("Highlight", Icons.Star, note = OPENS) { app.reveal(Site.profile(self.handle), "Instagram") } }
     SheetRow("Note", Icons.Chat) { app.hide(); app.note() }
-    SheetRow("Live", Icons.Globe, note = OPENS) { app.reveal(Site.home, "Instagram") }
     val drafts by produceState(0) { value = live.drafts.list()?.size ?: 0 }
     SheetRow("Drafts", Icons.Draft, value = if (drafts > 0) "$drafts" else "") { app.hide(); app.open(DraftsScreen(app)) }
 }
@@ -133,10 +158,7 @@ private suspend fun App.again(title: String, text: String): Boolean {
 
 fun App.make(make: Make) {
     hide()
-    outbox.current?.let { last ->
-        if (last.busy) return tell("Your last ${last.draft.name} is still being shared")
-        if (last.asked) return ask("Discard the ${last.draft.name} that isn’t shared?", "Its pictures and what you wrote will be lost.", "Discard") { outbox.discard(); make(make) }
-    }
+    outbox.current?.let { last -> return tell("Decide about your last ${last.draft.name} first. It is at the top of Home.") }
     if (make == Make.STORY) return show { StoryStart(this@make) }
     begin(make) { items(make, 20) }
 }

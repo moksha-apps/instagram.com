@@ -81,10 +81,10 @@ class InboxScreen : Screen {
         SheetTitle(talk.title)
         if (!talk.group) talk.mates.firstOrNull()?.let { mate -> SheetRow("View profile", Icons.Person) { app.hide(); app.person(mate.who.handle) } }
         if (talk.key in live.actions.talks) return
-        if (!talk.unread) SheetRow("Mark as unread", Icons.Mail) { app.hide(); live.actions.alter(talk, Alter.UNREAD) }
+        if (!talk.unread) SheetRow("Mark as unread", Icons.Mail) { app.hide(); app.alter(live, talk, Alter.UNREAD) }
         PinRow(app, live, talk)
-        if (talk.muted) SheetRow("Turn messages back on", Icons.Bell) { app.hide(); live.actions.alter(talk, Alter.UNMUTE) }
-        else SheetRow("Mute messages", Icons.BellOff) { app.show { MuteFor(app) { live.actions.alter(talk, Alter.MUTE, it) } } }
+        if (talk.muted) SheetRow("Turn messages back on", Icons.Bell) { app.hide(); app.alter(live, talk, Alter.UNMUTE) }
+        else SheetRow("Mute messages", Icons.BellOff) { app.show { MuteFor(app) { app.alter(live, talk, Alter.MUTE, it) } } }
         DeleteRow(app, live, talk) {}
     }
 }

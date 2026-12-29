@@ -1,7 +1,6 @@
 package applet
 
 import androidx.compose.runtime.*
-import java.io.File
 import java.util.Calendar
 import org.json.JSONObject
 
@@ -83,23 +82,26 @@ class Line(row: Entry) {
     } } }
 }
 
-/**
- * A message on its way: words, or one [item], recording or [tile]. [before] holds the messages that were there already when it was sent,
- * to tell the new one from them. It is null until then.
- */
-internal class Unsent(val key: String, val text: String, val to: Line?, val item: Item? = null, val spoken: Pair<Spoken, File>? = null, val tile: Tile? = null) {
+/** A message on its way. [before] holds the messages that were there already when it was sent, to tell the new one from them. */
+internal class Unsent(val key: String, val text: String, val to: Line?) {
     var before: Set<String>? = null
     var state by mutableStateOf(Outcome.CHANGED)
-    val first = if (item != null || spoken != null) "Waiting…" else "Sending…"
+    val first = "Sending…"
     var stage by mutableStateOf(first)
-    /** What its message is called when it comes back. */
-    val kind = if (item != null) "media" else if (spoken != null) "voice" else if (tile?.kind == Shelfful.SONG) "song" else if (tile != null) "moving" else "text"
 }
+
+/** One file chosen for a chat. [shot] is its own file from the camera. */
+internal data class Staged(val item: Item, val shot: android.net.Uri?)
+
+/** The most files a chat takes at once. */
+internal const val MOST = 10
 
 /** A message in its place: whether it opens or ends a run by one person, and the time above it. */
 internal class Held(val line: Line, val first: Boolean, val last: Boolean, val time: String)
 
 internal val FACES = listOf("❤️", "😂", "😮", "😢", "😡", "👍")
+/** What each of [FACES] is called aloud. */
+internal val WORDED = listOf("a heart", "laughter", "surprise", "tears", "anger", "a thumbs up")
 /** The longest message Instagram takes. */
 internal const val MESSAGE_MOST = 1_000
 private const val HOUR = 3_600_000L

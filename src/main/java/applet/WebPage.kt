@@ -203,6 +203,20 @@ class WebPage(private val session: Session, private val account: Account, privat
         shown
     }
 
+    private var visit: Pair<Place, CompletableDeferred<Unit>>? = null
+
+    /** The same for a change the reader makes there. Returns once they have closed it, and then what was read of [place] is out of date. */
+    suspend fun visit(place: Place, sheet: WebsiteSheet): Boolean {
+        val closed = CompletableDeferred<Unit>()
+        visit?.second?.cancel()
+        visit = place to closed
+        try {
+            if (!reveal(place, sheet)) return false
+            closed.await()
+            return true
+        } finally { if (visit?.second === closed) visit = null }
+    }
+
     /** Instagram first offers its own app, so the form is opened directly. A second try goes on where the first one stopped, such as at a code. */
     suspend fun signIn(sheet: WebsiteSheet): Boolean = lane.withLock {
         try {
@@ -213,6 +227,7 @@ class WebPage(private val session: Session, private val account: Account, privat
 
     /** The reader may have gone anywhere on the website, so its place is taken as unknown. */
     fun returned() {
+        visit?.let { (place, closed) -> stale += place.path; closed.complete(Unit) }
         scope.launch {
             lane.withLock {
                 trail.clear()

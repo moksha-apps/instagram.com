@@ -7,7 +7,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** What can be done to a chat without opening it, which would tell the others that it was read. */
-enum class Alter(val word: String, val doing: String, private val failed: String) {
+enum class Alter(val word: String, val doing: String, val failed: String) {
     PIN("pin", "Pinning…", "pin this chat"), UNPIN("unpin", "Unpinning…", "unpin this chat"),
     UNREAD("unread", "Marking as unread…", "mark this chat as unread"),
     MUTE("mute", "Muting…", "mute this chat"), UNMUTE("unmute", "Unmuting…", "unmute this chat"),
@@ -16,6 +16,12 @@ enum class Alter(val word: String, val doing: String, private val failed: String
 }
 
 private val list = Place("/direct/inbox/", desk = true)
+
+/** Changes a chat from its row, or opens Instagram's list of chats, where opening the menu does not mark it as read. */
+fun App.alter(live: Live, talk: Talk, how: Alter, seconds: Int = 0) {
+    if (Effect.CHAT.on) return live.actions.alter(talk, how, seconds)
+    finish(Effect.CHAT, list, hint = "Open the menu beside “${talk.title}” to ${how.failed}. Close to come back.") { live.actions.renew(live.feeds.follow(Site.inbox.list), Site.inbox) }
+}
 
 /** Uses the list of chats on the desktop page, whose rows have a menu. The row in the inbox says so meanwhile. */
 fun Actions.alter(talk: Talk, how: Alter, seconds: Int = 0) {
@@ -50,11 +56,12 @@ fun Actions.alter(talk: Talk, how: Alter, seconds: Int = 0) {
 
 @Composable
 fun PinRow(app: App, live: Live, talk: Talk) =
-    SheetRow(if (talk.pinned) "Unpin chat" else "Pin chat", Icons.Pin, note = if (talk.pinned) "" else "Up to 3 chats") { app.hide(); live.actions.alter(talk, if (talk.pinned) Alter.UNPIN else Alter.PIN) }
+    SheetRow(if (talk.pinned) "Unpin chat" else "Pin chat", Icons.Pin, note = if (talk.pinned) "" else "Up to 3 chats") { app.hide(); app.alter(live, talk, if (talk.pinned) Alter.UNPIN else Alter.PIN) }
 
 /** [leave] runs when the reader agreed. */
 @Composable
 fun DeleteRow(app: App, live: Live, talk: Talk, leave: () -> Unit) = SheetRow("Delete chat", Icons.Trash, colors.danger) {
+    if (!Effect.CHAT.on) return@SheetRow app.alter(live, talk, Alter.DELETE)
     val alone = talk.mates.singleOrNull()?.who?.id == live.account.self?.id
     val others = when {
         talk.group -> " The others still have it."

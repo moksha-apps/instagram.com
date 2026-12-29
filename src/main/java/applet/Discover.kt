@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -114,20 +113,19 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
             }
         }
         val recent = live.feeds.follow(Site.typing.list)
-        val gone = remember { mutableStateMapOf<String, Boolean>() }
         val scroll = remember { LazyListState() }
         LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = bottom)) {
             if (text.isEmpty()) {
-                val people = recent.rows.filter { it.key !in gone && it.person != null }
+                val people = recent.rows.filter { it.person != null }
                 val before = app.library.searched
-                if (people.isNotEmpty() || before.isNotEmpty()) item("recent") { Heading("Recent", moving(), "Clear all") { clear(app, live, people, gone) } }
+                if (people.isNotEmpty() || before.isNotEmpty()) item("recent") { Heading("Recent", moving(), "Clear all") { clear(app, live, people.isNotEmpty()) } }
                 items(before, { "words $it" }) { one ->
                     Plain(if (tagName(one) != null) Icons.Hash else Icons.Clock, one.removePrefix("#"), "", moving(), plain = tagName(one) == null, end = {
                         Tap(Icons.Close, "Remove $one", tint = colors.quiet) { app.library.unlook(one) }
                     }) { app.search(one) }
                 }
                 items(people, { it.key }) { row -> row.person?.let { who -> Box(moving()) {
-                    PersonRow(app, live, who, if (live.feeds.bond(who).following) "Following" else "") { Tap(Icons.Close, "Remove ${who.handle}", tint = colors.quiet) { live.actions.forgetRecent(who) { gone[row.key] = true } } }
+                    PersonRow(app, live, who, if (live.feeds.bond(who).following) "Following" else "") { Tap(Icons.Close, "Remove ${who.handle}", tint = colors.quiet) { app.forgetRecent(live, "Remove ${who.handle} here, then close to come back.") } }
                 } } }
                 if (!recent.known) item("bones") { Lines(count = 5, face = 46.dp) }
                 else if (people.isEmpty() && before.isEmpty()) item("none") { Blank("Nothing searched yet", "Look for people, places, sounds or a few words.", small = true) }
@@ -144,11 +142,10 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
         }
     }
 
-    private fun clear(app: App, live: Live, people: List<Entry>, gone: MutableMap<String, Boolean>) =
-        app.ask("Clear all recent searches?", "You won’t be able to get this list back.", "Clear all", "Not now") {
+    private fun clear(app: App, live: Live, people: Boolean) =
+        app.ask("Clear all recent searches?", "Words you searched for are cleared on this phone." + if (people) " People are cleared on Instagram’s own page, which opens next." else "", "Clear all", "Not now") {
             app.library.unlook()
-            // Each person is taken off by itself, as Instagram does. One that stays is still listed.
-            for (row in people) row.person?.let { who -> live.actions.forgetRecent(who) { gone[row.key] = true } }
+            if (people) app.forgetRecent(live)
         }
 }
 
@@ -170,10 +167,6 @@ private fun Plain(glyph: Glyph, title: String, under: String, modifier: Modifier
         if (plain) Box(Modifier.size(46.dp, 38.dp), Alignment.Center) { Icon(glyph, colors.quiet, size = 22.dp) } else Sign(glyph)
     }, end = end)
 
-/** Takes a name off the recent searches. */
-fun Actions.forgetRecent(who: Author, gone: () -> Unit) {
-    scope.launch {
-        val result = write("forgetRecent", "recent ${who.id}", JSONObject().put("id", who.id).put("handle", who.handle), Site.typing)
-        if (result == Outcome.DONE) gone() else tell("Couldn’t remove ${who.handle}", null) {}
-    }
-}
+/** People searched for are kept by Instagram, so they are taken off there. */
+private fun App.forgetRecent(live: Live, hint: String = Effect.RECENT.hint) =
+    finish(Effect.RECENT, Site.typing, hint = hint) { live.actions.renew(live.feeds.follow(Site.typing.list), Site.typing) }

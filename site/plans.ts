@@ -1,7 +1,3 @@
-import type { Command, CommandContext, Step } from "@moksha/page";
-import { LAST, press, word, work } from "./desk.ts";
-import type { Call } from "./evidence.ts";
-import { last, type Turn } from "./shelves.ts";
 import { accept, type Row } from "./store.ts";
 import { id, list, media, number, slim, text, type Json } from "./values.ts";
 
@@ -30,24 +26,3 @@ export function plans(data: Json) {
   const all = data.viewer?.xdt_user?.all_scheduled_ig_content;
   if (Array.isArray(all)) accept("planned", { rows: all.map(plan).filter(row => row !== null), append: false, more: false });
 }
-
-const WEEK = 604_800_000;
-/** The first moment of the week, which starts on Sunday in the calendar. */
-const sunday = (at: number) => { const day = new Date(at); return new Date(day.getFullYear(), day.getMonth(), day.getDate() - day.getDay()).getTime(); };
-
-export const planning: Record<string, Command<any>> = {
-  /** Goes to the week of [at] and opens the post there. An entry says nothing about its post but the picture it shows, so the name of that [file] finds it. */
-  planOpen: ({ document }: CommandContext, args: Call & { at: number; file: string }) => {
-    const entry = `main [role="button"]:has(img[src*="${CSS.escape(args.file)}"])`;
-    const weeks = Math.round((sunday(args.at * 1000) - sunday(Date.now())) / WEEK);
-    const steps: Step[] = document.querySelector(entry) ? [] : [
-      ...(document.querySelector('main [role="button"][aria-label="Previous week"]') ? [word("main", "Today")] : []),
-      ...Array.from({ length: Math.max(0, Math.min(5, weeks)) }, () => press('main [role="button"][aria-label="Next week"]')),
-    ];
-    return work(args, [...steps, press(entry)], () => !!document.querySelector(LAST));
-  },
-
-  planSave: (_: CommandContext, args: Turn) => last(args, [word(LAST, "Save")]),
-  planNow: (_: CommandContext, args: Turn) => last(args, [word(LAST, "Share"), word('[role="dialog"]', "Share now")]),
-  planDelete: (_: CommandContext, args: Turn) => last(args, [word(LAST, "Delete scheduled content"), word('[role="dialog"]', "Delete")]),
-};

@@ -141,7 +141,7 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
     val burst = remember(post.id) { Burst() }
     val scope = rememberCoroutineScope()
     val hidden = app.hideCounts(post)
-    val like = { at: Offset -> scope.launch { burst.play(at) }; if (!mark.liked) live.actions.like(post, from) else mark.burst++ }
+    val like = { at: Offset -> if (mark.liked || Effect.LIKE.on) { scope.launch { burst.play(at) }; if (!mark.liked) live.actions.like(post, from) else mark.burst++ } else app.offerLike(live, post, from) }
     val touch = Modifier.pointerInput(post.id, whole) { detectTapGestures(onDoubleTap = { like(it) }, onLongPress = { app.options(post, from) }, onTap = { if (whole) app.media(post, mark.slide) else app.post(post) }) }
         .semantics { onClick("Open") { if (whole) app.media(post, mark.slide) else app.post(post); true } }
     var names by remember(post.id) { mutableStateOf(false) }
@@ -227,6 +227,9 @@ private fun Dots(pager: PagerState, modifier: Modifier) {
     })
 }
 
+/** A double tap is easily made by accident, so it only offers the way to Instagram's own heart. */
+fun App.offerLike(live: Live, post: Post, from: Place) = tell("Likes are made on Instagram", "Open post") { live.actions.like(post, from) }
+
 /** The heart that jumps up where a double tap landed. */
 @Stable
 class Burst {
@@ -261,7 +264,7 @@ fun ActionBar(app: App, live: Live, post: Post, mark: Mark, from: Place, comment
         if (post.offer == null) Act(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", visibleCount(mark.reposts, hidden), if (mark.reposted) colors.action else colors.strong, touched = "setReposted" in mark.busy, on = mark.reposted) { app.repost(live, post, from) }
         if (!post.noShare) Act(Icons.Plane, "Share", visibleCount(post.shares, hidden)) { app.share(post) }
         Spacer(Modifier.weight(1f))
-        Act(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", 0, held = { app.collect(post, from) }, on = mark.saved) { app.save(post, from) }
+        Act(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", 0, held = { app.collect(post) }, on = mark.saved) { app.save(post, from) }
     }
 }
 
@@ -269,7 +272,7 @@ fun ActionBar(app: App, live: Live, post: Post, mark: Mark, from: Place, comment
 @Composable
 fun Act(glyph: Glyph, name: String, count: Long, tint: Color = colors.strong, modifier: Modifier = Modifier, size: Dp = 23.dp, touched: Boolean = false, held: (() -> Unit)? = null, on: Boolean = false, action: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    Row(modifier.fillMaxHeight().defaultMinSize(minWidth = 44.dp).combinedClickable(source, null, role = Role.Button, onLongClickLabel = held?.let { COLLECT }, onLongClick = held, onClick = action)
+    Row(modifier.fillMaxHeight().defaultMinSize(minWidth = 44.dp).combinedClickable(source, null, role = Role.Button, onLongClickLabel = held?.let { "Choose a collection" }, onLongClick = held, onClick = action)
         .semantics(mergeDescendants = true) { contentDescription = countLabel(name, count) }.padding(horizontal = 8.dp), Arrangement.Center, Alignment.CenterVertically) {
         Icon(glyph, tint, Modifier.give(source).hop(on), size)
         if (count > 0) Count(count, tint, touched, Modifier.padding(start = 6.dp).clearAndSetSemantics { }, 13.5f, if (on) FontWeight.Bold else FontWeight.Medium)

@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +35,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
 
 private const val PHOTO_MS = 5_000f
 
@@ -62,8 +59,6 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     private val pull = Animatable(0f)
     private var held by mutableStateOf(false)
     private var paused by mutableStateOf(false)
-    /** A slide that is being deleted stays on the screen until Instagram has answered. */
-    private var erasing by mutableStateOf(false)
     private var typing by mutableStateOf(false)
     private var bubble by mutableStateOf<Pair<Sticker, Offset>?>(null)
     /** What was begun for each slide. It belongs to that slide's owner and must never reach another. */
@@ -202,7 +197,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         }
         if (slide != null && active && !own) {
             val field = remember(reel.place.list, slide.id) { drafts.getOrPut("${reel.place.list}/${slide.id}") { TextFieldState() } }
-            Reply(paper, typing, reel.name, field, { typing = false }) { text, quick -> typing = false; answer(app, live, reel, slide, place, text, if (quick) null else field.also { it.clearText() }) }
+            Reply(paper, typing, reel.name, field, { typing = false }) { text -> typing = false; app.finish(Effect.STORY_REPLY, place, text) }
         }
     }
 
@@ -234,7 +229,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val film = if (slide.film) playback.slot(shot.id) else null
         val ready = if (slide.film) film?.drawn == true && !film.waiting else picture == true
         val failed = if (slide.film) film?.failed == true else picture == false
-        val still = held || paused || erasing || typing || bubble != null || app.sheet != null || app.question != null || pull.value != 0f || pager.isScrollInProgress
+        val still = held || paused || typing || bubble != null || app.sheet != null || app.question != null || pull.value != 0f || pager.isScrollInProgress
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val width = constraints.maxWidth
@@ -405,13 +400,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             if (!slide.noShare) SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
             if (!reel.highlight) SheetRow("Insights", Icons.Stats, note = OPENS) { app.reveal(Site.insights(slide.id), "Insights") }
             SheetRow("Story settings", Icons.Settings, note = OPENS) { app.reveal(place, "Your story") }
-            if (!reel.highlight) SheetRow("Delete", Icons.Trash, colors.danger) {
-                app.ask("Delete this ${if (slide.film) "video" else "picture"}?", "It disappears for everyone now.", "Delete") { live.actions.scope.launch {
-                    erasing = true
-                    try { if (app.remove(live, "deleteStory", slide.id, JSONObject().put("id", slide.id), place) { app.reveal(place, "Your story") }) live.web.outdate(reel.place) }
-                    finally { erasing = false }
-                } }
-            }
+            if (!reel.highlight) SheetRow("Delete", Icons.Trash, colors.danger, note = OPENS) { app.finish(Effect.STORY, place, hint = "Open the three dots on this story, then choose Delete.") { live.web.again(reel.place) } }
             return
         }
         // The story says whose it is by number. The handle may be somebody else's by now.
@@ -420,30 +409,13 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             val bond = remember(who.id, live) { live.feeds.bond(who) }
             // The row over Home only has people the reader follows, and only those can be muted.
             if (bond.following || !bond.known) {
-                if (bond.mutedStories) SheetRow("Unmute ${who.handle}", Icons.SoundOn) { app.hide(); live.actions.tie(who, Tie.STORIES, false) }
-                else SheetRow("Mute ${who.handle}", Icons.SoundOff) { app.mute(live, who, stories = true) }
+                if (bond.mutedStories) SheetRow("Unmute ${who.handle}", Icons.SoundOn) { app.tie(live, who, Tie.STORIES, false) }
+                else SheetRow("Mute ${who.handle}", Icons.SoundOff) { app.tie(live, who, Tie.STORIES, true) }
             }
         }
         if (reel.handle.isNotEmpty()) SheetRow("Go to profile", Icons.PersonTab) { app.hide(); app.person(reel.handle) }
         SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
         SheetRow("Answer polls and questions", Icons.Poll, note = OPENS) { app.reveal(place, reel.name) }
         SheetRow("Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(place, reel.name) }
-    }
-
-    private fun answer(app: App, live: Live, reel: Reel, slide: Slide, place: Place, text: String, draft: TextFieldState?) {
-        val quick = draft == null
-        live.actions.scope.launch {
-            val args = JSONObject().put("id", slide.id).put("text", text)
-            if (quick) args.put("quick", true)
-            when (live.actions.write("replyStory", "reply ${slide.id}", args, place)) {
-                Outcome.DONE -> {
-                    val id = reel.place.list.substringAfter(':')
-                    val who = live.feeds.person(reel.handle)?.takeIf { reel.highlight || it.id == id } ?: Author(id, reel.handle, reel.name, reel.face, false, false, 0, "", null).takeIf { !reel.highlight }
-                    app.tell("Sent to ${reel.handle}", if (who == null) null else "Open chat") { who?.let(app::message) }
-                }
-                Outcome.FAILED -> { if (draft?.text?.isEmpty() == true) draft.setTextAndPlaceCursorAtEnd(text); app.tell("Couldn’t send your reply") }
-                else -> app.tell("Not confirmed by Instagram", "Check on Instagram") { app.reveal(Site.inbox, "Messages") }
-            }
-        }
     }
 }
