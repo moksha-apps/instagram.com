@@ -17,6 +17,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -81,8 +84,13 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
     private fun Field(app: App) {
         val focus = remember { FocusRequester() }
         val keys = LocalFocusManager.current
-        val side by animateDpAsState(if (typing) 4.dp else 16.dp, Motion.quick(), label = "side")
-        Row(Modifier.fillMaxWidth().heightIn(min = BarHeight + 4.dp).padding(start = side, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        val side = animateDpAsState(if (typing) 4.dp else 16.dp, Motion.quick(), label = "side")
+        Row(Modifier.fillMaxWidth().heightIn(min = BarHeight + 4.dp).layout { row, room ->
+            // Read while placing, so the field is not built again on every frame.
+            val start = side.value.roundToPx()
+            val placed = row.measure(room.offset(horizontal = -start))
+            layout(room.constrainWidth(placed.width + start), placed.height) { placed.placeRelative(start, 0) }
+        }.padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             AnimatedVisibility(typing, enter = fadeIn(Motion.quick()) + expandHorizontally(Motion.quick()), exit = fadeOut(Motion.quick()) + shrinkHorizontally(Motion.quick())) {
                 Tap(Icons.Back, "Close search") { keys.clearFocus(); app.back() }
             }
@@ -130,7 +138,7 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                         Tap(Icons.Close, "Remove $one", tint = colors.quiet) { app.library.unlook(one) }
                     }) { app.search(one) }
                 }
-                items(people, { it.key }) { row -> row.person?.let { who -> Box(moving()) {
+                items(people, { it.key }, { "person" }) { row -> row.person?.let { who -> Box(moving()) {
                     PersonRow(app, live, who, if (live.feeds.bond(who).following) "Following" else "") { Tap(Icons.Close, "Remove ${who.handle}", tint = colors.quiet) { app.forgetRecent(live, "Remove ${who.handle} here, then close to come back.") } }
                 } } }
                 if (people.isEmpty() && (late.value || recent.problem.isNotEmpty())) item("late") { Blank("Recent searches didn’t load", "You can still search.", action = AGAIN, small = true) {
@@ -147,14 +155,14 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                 Plain(Icons.Clock, one, "", moving(), true, { Tap(Icons.ArrowUp, "Use $one", tint = colors.quiet) { words.setTextAndPlaceCursorAtEnd(one) } }) { app.search(one) }
             }
             val found = shown?.rows.orEmpty().filter { row -> text == answered || row.person?.let { it.handle.contains(text, true) || it.name.contains(text, true) } == true }
-            items(found, { it.key }) { row -> Proposed(app, live, row, moving()) }
+            items(found, { it.key }, { it.kind }) { row -> Proposed(app, live, row, moving()) }
             if (failed) item("failed") { Blank("Search didn’t answer", "Check the connection, then try again.", action = AGAIN, small = true) { again++ } }
             else if (found.isEmpty() && text != answered) item("bones") { Lines(count = 6, face = 46.dp) }
         }
     }
 
     private fun clear(app: App, live: Live, people: Boolean) =
-        app.ask("Clear all recent searches?", "Words you searched for are cleared on this phone." + if (people) " People are cleared on Instagram’s own page, which opens next." else "", "Clear all", "Not now") {
+        app.ask("Clear all recent searches?", "You won’t be able to get this list back. Words you searched for are cleared on this phone." + if (people) " People are cleared on Instagram’s own page, which opens next." else "", "Clear all", "Not now") {
             app.library.unlook()
             if (people) app.forgetRecent(live)
         }

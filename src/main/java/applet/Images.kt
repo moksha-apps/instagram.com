@@ -294,7 +294,7 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
         val late = picture.value == null
         if (late && url.isNotEmpty()) try { picture.value = images.load(url, width) } finally { if (picture.value == null) images.later(url) }
         done?.invoke(picture.value != null)
-        if (late && picture.value != null) shown.animateTo(1f, Motion.quick())
+        if (late && picture.value != null) shown.animateTo(1f, Motion.pick())
     }
     Canvas(modifier.then(if (label.isNullOrEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape)) {
         // A picture that hides all of its bed is drawn without one.

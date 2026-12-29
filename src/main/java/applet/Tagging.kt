@@ -94,7 +94,7 @@ fun People(found: Finding, most: Int, choose: (Author) -> Unit) = Column(Modifie
 @Composable
 private fun ColumnScope.Choosing(live: Live, words: TextFieldState, chosen: List<Author>, held: List<Author>, said: (Author) -> String, toggle: (Author) -> Unit) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(Motion.SLIDE.toLong()); runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { withFrameNanos { }; runCatching { focus.requestFocus() } }
     SearchField(words, "Search people", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), focus)
     val found = rememberPeople(live) { words.text.toString() }
     val rows = if (found.asked.isEmpty()) (held + chosen).distinctBy { it.id } else found.rows
@@ -163,7 +163,7 @@ class TagScreen(private val app: App, private val draft: Draft) : Screen {
         val words = TextFieldState()
         app.show {
             val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { delay(Motion.SLIDE.toLong()); runCatching { focus.requestFocus() } }
+            LaunchedEffect(Unit) { withFrameNanos { }; runCatching { focus.requestFocus() } }
             SheetTitle("Who is this?")
             SearchField(words, "Search people", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), focus)
             Box(Modifier.heightIn(min = 240.dp)) { People(rememberPeople(live) { words.text.toString() }, 8) { who ->

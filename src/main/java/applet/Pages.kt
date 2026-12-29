@@ -76,13 +76,13 @@ fun Pages(app: App, live: Live) {
                 val turn = visits.turn.value
                 val peek = app.peeked(Layer.PAGE)
                 when {
-                    old -> { alpha = 1f - turn; translationX = -visits.way * turn * 16.dp.toPx() }
+                    old -> { alpha = 1f - turn; translationX = -visits.way * turn * Motion.PASS.toPx() }
                     under -> if (!moving.clear && !moving.rises && moving.grows == null) {
                         // The page below steps back a little, and comes forward again with the finger.
                         val far = cover * (1f - peek * .6f)
                         scaleX = 1f - Motion.RECEDE * far; scaleY = scaleX
                     }
-                    !upper -> if (turn < 1f) { alpha = turn; translationX = visits.way * (1f - turn) * 16.dp.toPx() }
+                    !upper -> if (turn < 1f) { alpha = turn; translationX = visits.way * (1f - turn) * Motion.PASS.toPx() }
                     // A panel over the page below moves by itself, so that its shade can fade.
                     page.rises && page.clear -> Unit
                     else -> {
@@ -91,7 +91,7 @@ fun Pages(app: App, live: Live) {
                             page.rises -> translationY = (1f - cover) * size.height + peek * 48.dp.toPx()
                             from != null -> grow(from, cover, page.grows.orEmpty().startsWith("story:"))
                             page.clear || page.grows != null -> { alpha = cover; scaleX = .94f + .06f * cover; scaleY = scaleX }
-                            else -> { translationX = (1f - cover) * size.width * Motion.SLIDE; alpha = (cover * 1.6f).coerceAtMost(1f) }
+                            else -> { translationX = (1f - cover) * Motion.SLIDE.toPx(); alpha = cover }
                         }
                         if (peek > 0f) {
                             scaleX *= 1f - .08f * peek; scaleY *= 1f - .08f * peek

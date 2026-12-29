@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 
 /**
  * Every duration, curve and spring of the applet. Nothing else names a number of milliseconds for a movement.
@@ -17,25 +18,34 @@ object Motion {
     /** What leaves gathers speed. */
     val away = CubicBezierEasing(.4f, 0f, 1f, 1f)
 
-    private const val PRESS = 90
+    private const val PRESS = 100
     private const val RELEASE = 170
     private const val STATE = 180
-    private const val TAB = 170
-    private const val PAGE_IN = 320
-    private const val PAGE_OUT = 270
-    private const val SHEET_IN = 300
+    private const val PICK = 160
+    private const val LEAVE = 150
+    private const val TAB = 180
+    private const val PAGE_IN = 300
+    private const val PAGE_OUT = 240
+    private const val SHEET_IN = 280
     private const val SHEET_OUT = 200
 
-    /** How far a page comes in from its edge, and how far the one below steps back. */
-    const val SLIDE = .16f
+    /** How far a page comes in from its edge, how far the pages of two tabs pass each other, and how far the page below steps back. */
+    val SLIDE = 24.dp
+    val PASS = 8.dp
+    /** The size a menu or a question starts from. */
+    const val SMALL = .96f
     const val RECEDE = .03f
     const val HEART_MS = 760
 
     fun press(down: Boolean): TweenSpec<Float> = if (down) tween(PRESS, easing = LinearOutSlowInEasing) else tween(RELEASE, easing = LinearOutSlowInEasing)
     fun <T> quick(): TweenSpec<T> = tween(STATE, easing = ease)
+    /** A choice that changes its colour or its count, and content that takes the place of its bones. */
+    fun <T> pick(): TweenSpec<T> = tween(PICK, easing = ease)
+    /** A menu or a question that goes. */
+    fun <T> leave(): TweenSpec<T> = tween(LEAVE, easing = away)
     fun <T> tab(): TweenSpec<T> = tween(TAB, easing = ease)
     fun <T> page(): TweenSpec<T> = tween(PAGE_IN, easing = ease)
-    fun <T> back(): TweenSpec<T> = tween(PAGE_OUT, easing = ease)
+    fun <T> back(): TweenSpec<T> = tween(PAGE_OUT, easing = away)
     fun <T> rise(): TweenSpec<T> = tween(SHEET_IN, easing = ease)
     fun <T> fall(): TweenSpec<T> = tween(SHEET_OUT, easing = away)
     /** Ends a gesture without swinging past its place. Give it the finger's speed. */
@@ -52,10 +62,10 @@ object Motion {
     /** A number that rolls up when it grows and down when it shrinks. */
     fun roll(up: Boolean): ContentTransform {
         val way = if (up) 1 else -1
-        return ContentTransform(slideInVertically(quick()) { it * way } + fadeIn(quick()), slideOutVertically(quick()) { -it * way } + fadeOut(quick()), sizeTransform = SizeTransform(false))
+        return ContentTransform(slideInVertically(pick()) { it * way } + fadeIn(pick()), slideOutVertically(pick()) { -it * way } + fadeOut(pick()), sizeTransform = SizeTransform(false))
     }
 
-    fun swap(): ContentTransform = ContentTransform(fadeIn(quick()), fadeOut(quick()), sizeTransform = SizeTransform(false))
+    fun swap(): ContentTransform = ContentTransform(fadeIn(pick()), fadeOut(pick()), sizeTransform = SizeTransform(false))
     /** Something small that appears in its place, and goes from it. */
     val show: EnterTransition = fadeIn(quick()) + scaleIn(quick(), .9f)
     val hide: ExitTransition = fadeOut(tween(PRESS)) + scaleOut(tween(PRESS), .94f)

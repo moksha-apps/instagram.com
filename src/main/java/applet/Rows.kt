@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -125,8 +126,8 @@ fun Word(text: String, size: Float = 14f, modifier: Modifier = Modifier, color: 
 
 @Composable
 fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, glyph: Glyph? = null, drop: Boolean = false, cross: Boolean = false, action: () -> Unit) {
-    val fill by animateColorAsState(if (on) colors.action else if (colors.dark) Color.Transparent else colors.card, Motion.quick(), label = "chip")
-    val ink by animateColorAsState(if (on) colors.onAction else if (colors.dark) colors.text else colors.soft, Motion.quick(), label = "chip")
+    val fill by animateColorAsState(if (on) colors.action else if (colors.dark) Color.Transparent else colors.card, Motion.pick(), label = "chip")
+    val ink by animateColorAsState(if (on) colors.onAction else if (colors.dark) colors.text else colors.soft, Motion.pick(), label = "chip")
     val source = remember { MutableInteractionSource() }
     Box(modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClick = action).semantics { selected = on }, Alignment.Center) {
         Row(Modifier.heightIn(min = 36.dp).clip(Control).drawBehind { drawRect(fill) }.border(1.dp, if (on) Color.Transparent else colors.edge, Control).indication(source, LocalIndication.current).padding(horizontal = 13.dp, vertical = 6.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
@@ -157,18 +158,20 @@ fun Tabs(names: List<String>, chosen: Int, modifier: Modifier = Modifier, fit: B
         val width = wide[left] + (wide[right] - wide[left]) * part
         drawRect(mark, Offset(start, size.height - 2.dp.toPx()), Size(width, 2.dp.toPx()))
     }
+    // Three words side by side don't fit once the text is this large, so they scroll.
+    val even = fit && (names.size < 3 || glyphs != null || LocalDensity.current.fontScale < 1.5f)
     val row: @Composable RowScope.() -> Unit = {
         names.forEachIndexed { index, name ->
             val on = index == chosen
-            val ink by animateColorAsState(if (on) (if (colors.dark) colors.strong else colors.action) else colors.quiet, Motion.quick(), label = "tab")
-            Column((if (fit) Modifier.weight(1f) else Modifier).onPlaced { from[index] = it.positionInParent().x; wide[index] = it.size.width.toFloat() }.heightIn(min = if (glyphs == null) 44.dp else 52.dp)
+            val ink by animateColorAsState(if (on) (if (colors.dark) colors.strong else colors.action) else colors.quiet, Motion.pick(), label = "tab")
+            Column((if (even) Modifier.weight(1f) else Modifier).onPlaced { from[index] = it.positionInParent().x; wide[index] = it.size.width.toFloat() }.heightIn(min = if (glyphs == null) 44.dp else 52.dp)
                 .selectable(on, role = Role.Tab, interactionSource = remember { MutableInteractionSource() }, indication = null) { choose(index) }, Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                 if (glyphs != null) Icon(glyphs[index], ink, size = 20.dp)
                 Label(name, size = if (glyphs == null) 14.5f else 12f, color = ink, weight = if (on) FontWeight.Bold else FontWeight.Medium, lines = 1)
             }
         }
     }
-    if (fit) Row(modifier.fillMaxWidth().line().then(line), content = row)
+    if (even) Row(modifier.fillMaxWidth().line().then(line), content = row)
     else Box(modifier.fillMaxWidth().line().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) { Row(line, Arrangement.spacedBy(22.dp), content = row) }
 }
 

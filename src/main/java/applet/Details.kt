@@ -174,7 +174,7 @@ class SpotScreen(private val app: App, private val now: Venue?, override val dir
         val focus = remember { FocusRequester() }
         val keys = LocalFocusManager.current
         val text by remember { derivedStateOf { words.text.trim().toString().take(80) } }
-        LaunchedEffect(Unit) { delay(Motion.SLIDE.toLong()); runCatching { focus.requestFocus() } }
+        LaunchedEffect(Unit) { withFrameNanos { }; runCatching { focus.requestFocus() } }
         LaunchedEffect(live) {
             snapshotFlow { text to tries }.collectLatest { (want) ->
                 if (want.isEmpty()) { found = emptyList(); asked = ""; return@collectLatest }

@@ -122,14 +122,14 @@ fun AskHost(app: App) {
     val current = app.question
     LaunchedEffect(current) {
         if (current != null) { last = current; open.animateTo(1f, Motion.quick()) }
-        else if (last != null) { open.animateTo(0f, Motion.quick()); last = null }
+        else if (last != null) { open.animateTo(0f, Motion.leave()); last = null }
     }
     val question = last ?: return
     // Only the question that is being asked takes an answer, and only one.
     val answer = { run: () -> Unit -> if (app.question === question) { app.answered(); run() } }
     Box(Modifier.fillMaxSize().inert { app.question !== question }.drawBehind { drawRect(Scrim, alpha = open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
         .systemBarsPadding().imePadding().padding(24.dp).then(if (current == null) Modifier.clearAndSetSemantics { } else Modifier), Alignment.Center) {
-        Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().graphicsLayer { alpha = open.value * (1f - app.peeked(Layer.QUESTION) * .3f); scaleX = .95f + .05f * open.value - .05f * app.peeked(Layer.QUESTION); scaleY = scaleX }
+        Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().graphicsLayer { alpha = open.value * (1f - app.peeked(Layer.QUESTION) * .3f); scaleX = Motion.SMALL + (1f - Motion.SMALL) * open.value - .05f * app.peeked(Layer.QUESTION); scaleY = scaleX }
             .clip(RoundedCornerShape(4.dp)).background(colors.card).border(1.dp, colors.edge, RoundedCornerShape(4.dp)).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = question.title }) {
             Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 22.dp)) {
                 Label(question.title, Modifier.semantics { heading() }, 19, colors.strong, FontWeight.Bold, height = 24f)
@@ -159,11 +159,11 @@ fun MenuHost(app: App) {
     val open = remember { Animatable(0f) }
     val current = app.menu
     LaunchedEffect(current) {
-        if (current != null) { last = current; open.snapTo(0f); open.animateTo(1f, Motion.quick()) }
-        else if (last != null) { open.animateTo(0f, Motion.quick()); last = null }
+        if (current != null) { last = current; open.snapTo(0f); open.animateTo(1f, if (current.peek) Motion.page() else Motion.quick()) }
+        else if (last != null) { open.animateTo(0f, if (last?.peek == true) Motion.back() else Motion.leave()); last = null }
     }
     val menu = last ?: return
-    val small = if (menu.peek) .5f else .8f
+    val small = if (menu.peek) .5f else Motion.SMALL
     var origin by remember { mutableStateOf(TransformOrigin(0f, 0f)) }
     Box(Modifier.fillMaxSize().inert { app.menu !== menu }.then(if (current == null) Modifier.clearAndSetSemantics { } else Modifier).drawBehind { drawRect(Scrim, alpha = open.value) }.pointerInput(Unit) { detectTapGestures { app.shut() } }) {
         Column(Modifier.layout { measurable, room ->
