@@ -124,8 +124,10 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                     }
                     else if (listing.problem.isNotEmpty() || late.value || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(from) } } }
                     else Night { Ring(Modifier.align(Alignment.Center), 32.dp) }
-                } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films[it].id },
-                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page -> Reel(app, live, films[page], from, width, speed, linked[films[page].id], { app.show(about = films[page]) { Options(app, live, films[page]) } }) { pager.settledPage == page } }
+                } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films.getOrNull(it)?.id ?: it },
+                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page ->
+                    films.getOrNull(page)?.let { film -> Reel(app, live, film, from, width, speed, linked[film.id], { options(app, live, film) }) { pager.settledPage == page } }
+                }
                 if (friends && films.isNotEmpty() && pager.settledPage == films.lastIndex && listing.more) {
                     Button(if (listing.loading) "Loading…" else "Load more", Modifier.align(Alignment.TopCenter).offset { IntOffset(0, bar) }, enabled = !listing.loading, small = true) {
                         live.actions.more(listing, from)
@@ -148,6 +150,12 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 } }
             }
         }
+    }
+
+    /** They stay with [film], wherever the list puts it, and go when it leaves the list. */
+    private fun options(app: App, live: Live, film: Post) {
+        val now = { films.firstOrNull { it.id == film.id } }
+        app.show(about = film, still = { now() != null }) { now()?.let { Options(app, live, it) } }
     }
 
     /** What changes how the reel plays, then what every post offers. */
