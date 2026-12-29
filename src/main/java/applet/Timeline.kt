@@ -40,7 +40,7 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
         }
     }
     val aside = chronological || place == Site.home
-    val shown = remember(live, listing, aside) { derivedStateOf {
+    val shown = remember(live, all, aside) { derivedStateOf {
         if (!aside || app.library.away.isEmpty() && app.library.aside.isEmpty()) all else all.filter { row -> row.post?.let { app.gone(live, it) } != true }
     } }.value
     val fresh = remember(shown, chronological, hidden, paused) {
