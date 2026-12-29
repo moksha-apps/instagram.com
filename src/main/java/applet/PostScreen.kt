@@ -62,17 +62,19 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
             val about = more?.let { live.feeds.info(record(it).drop(5)) }?.value
             val profile = remember(about) { about?.let(::Profile) }
             if (more != null) SideEffect { live.feeds.hold(more.list, this@PostScreen); live.feeds.hold(record(more), this@PostScreen) }
-            val sure = author != null && profile != null && same(profile.who, author)
+            val wrong = author != null && profile != null && !same(profile.who, author)
             val bond = profile?.who?.let { who -> remember(who.id, live) { live.feeds.bond(who) } }
             val sight = sight(profile?.who, profile != null && profile.who.id == live.account.self?.id, bond)
             val shut = sight == Sight.SHUT
             val blocked = bond?.blocking == true
             // Only their own posts and those they made with others, and only as far as their profile shows them.
             val fresh = sight == Sight.OPEN || listing?.since(asked) == true
-            val open = sure && !shut && !blocked && fresh
-            Asked(live, more, listing != null && listing.rows.isNotEmpty() && !shut && !blocked && (profile == null || !fresh))
-            val rows = remember(listing, listing?.rows, post?.id, author, open) {
-                if (!open || author == null) emptyList() else listing?.rows.orEmpty().filter { row -> row.post?.let { other -> other.id != post.id && (same(other.author, author) || other.with.any { same(it, author) }) } == true }
+            // What Instagram sent for them after the reader asked is enough. Their record can come later, and then the rest may join.
+            val open = author != null && !wrong && !shut && !blocked && fresh
+            Asked(live, more, listing != null && listing.rows.isNotEmpty() && !wrong && !shut && !blocked && !fresh)
+            val seen = listing?.shown(sight == Sight.OPEN, asked).orEmpty()
+            val rows = remember(seen, post?.id, author, open) {
+                if (!open || author == null) emptyList() else seen.filter { row -> row.post?.let { other -> other.id != post.id && (same(other.author, author) || other.with.any { same(it, author) }) } == true }
             }
             val byKey = remember(rows) { rows.associate { it.key to it.post } }
             val viewer = autoPlay(app, live, scroll) { key -> if (key == "post") post else byKey[key]?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
@@ -93,7 +95,7 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
                 else if (listing != null && (shut || blocked)) item("closed") {
                     Label(if (blocked) "You blocked ${author?.handle}, so their other posts aren’t shown." else "This account is private. Follow it to see the other posts.", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), 15, colors.quiet)
                 }
-                else if (listing != null && about != null && !sure) item("other") {
+                else if (listing != null && wrong) item("other") {
                     Label("The other posts can’t be shown, because Instagram answered with another account.", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), 15, colors.quiet)
                 }
                 else if (listing != null) {

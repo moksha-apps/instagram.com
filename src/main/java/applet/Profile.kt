@@ -94,6 +94,10 @@ class ProfileScreen(private val given: String = "") : Screen {
     private val lists = Part.entries.associateWith { LazyListState() }
     private val fold = Fold()
     private val opened = System.currentTimeMillis()
+    /** Instagram said that the reader may see what this person posts. */
+    private var sure by mutableStateOf(false)
+    /** Until then only what came since this page was opened is shown, here and on the pages that a picture opens. */
+    private val sees = { listing: Listing -> listing.shown(sure, opened) }
     override val place get() = if (handle.isEmpty()) null else place(parts[pager.settledPage.coerceAtMost(parts.lastIndex)])
 
     private fun place(part: Part) = Site.profile(handle, part.path)
@@ -136,6 +140,7 @@ class ProfileScreen(private val given: String = "") : Screen {
         val missing = profile == null && late && parts.none { live.feeds.since(place(it).list, if (own) 0 else opened) }
         val again = { late = false; scope.launch { live.web.again(place(chosen)) }; Unit }
         val sight = sight(profile?.who, own, bond)
+        SideEffect { sure = sight == Sight.OPEN }
         val shut = sight == Sight.SHUT
         val blocked = bond?.blocking == true
         val open = !missing && !shut && !blocked
@@ -208,7 +213,7 @@ class ProfileScreen(private val given: String = "") : Screen {
             if (own && part == Part.POSTS) Button("New post", Modifier.padding(top = 10.dp), glyph = Icons.Plus) { app.make(Make.POST) }
         }
         Stated(live, listing, place, Modifier.verticalScroll(rememberScrollState()), empty, { Tiles(ratio = part.ratio) }) {
-            Mosaic(app, live, listing, lists.getValue(part), place, padding, if (part == Part.REPOSTS) part.label else handle, part.ratio, part == Part.REELS, part == Part.POSTS, badge = part.badge)
+            Mosaic(app, live, listing, lists.getValue(part), place, padding, if (part == Part.REPOSTS) part.label else handle, part.ratio, part == Part.REELS, part == Part.POSTS, badge = part.badge, sees = sees)
         }
     }
 

@@ -26,7 +26,7 @@ private const val AHEAD = 8
 
 /** A list of posts that asks the website for more as the reader nears the end. */
 @Composable
-fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, head: LazyListScope.() -> Unit = {}) {
+fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, all: List<Entry> = listing.rows, head: LazyListScope.() -> Unit = {}) {
     val chronological = place == Site.following || place == Site.favorites
     val hidden = if (chronological || place == Site.home) app.library.hidden else emptySet()
     val until = if (place == Site.home) app.library.pausedUntil else 0L
@@ -39,7 +39,7 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
     }
     val aside = chronological || place == Site.home
     val shown = remember(live, listing, aside) { derivedStateOf {
-        if (!aside || app.library.away.isEmpty() && app.library.aside.isEmpty()) listing.rows else listing.rows.filter { row -> row.post?.let { app.gone(live, it) } != true }
+        if (!aside || app.library.away.isEmpty() && app.library.aside.isEmpty()) all else all.filter { row -> row.post?.let { app.gone(live, it) } != true }
     } }.value
     val fresh = remember(shown, chronological, hidden, paused) {
         if (!chronological && hidden.isEmpty() && !paused) shown
@@ -56,9 +56,9 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
     val people = if (cut) live.feeds.follow(Site.home.list).rows.firstOrNull { it.kind == "people" } else null
     Ahead(live, listing, place) { !cut && rows.isNotEmpty() && rows.size - scroll.firstVisibleItemIndex < AHEAD }
     // Looked up for every frame of a fling, so never by walking the list.
-    val places = remember(listing.rows) { HashMap<Any, Int>(listing.rows.size * 2).apply { listing.rows.forEachIndexed { at, row -> put(row.key, at) } } }
-    val viewer = autoPlay(app, live, scroll) { key -> places[key]?.let(listing.rows::getOrNull)?.post?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
-    Coming(app, scroll, listing, places)
+    val places = remember(all) { HashMap<Any, Int>(all.size * 2).apply { all.forEachIndexed { at, row -> put(row.key, at) } } }
+    val viewer = autoPlay(app, live, scroll) { key -> places[key]?.let(all::getOrNull)?.post?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
+    Coming(app, scroll, all, places)
     CompositionLocalProvider(LocalViewer provides viewer) { LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
         if (cutoff < 0) posts(app, live, rows, place)
@@ -68,7 +68,7 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
             if (!cut) posts(app, live, fresh.subList(cutoff, fresh.size), place)
         }
         if (cut) { if (people != null) item("people", "people") { Suggested(app, live, people) } }
-        else if (rows.isEmpty() && listing.rows.isNotEmpty()) {
+        else if (rows.isEmpty() && all.isNotEmpty()) {
             item("filtered") {
                 if (paused) SuggestionAction(app)
                 Blank("No matching updates", if (hidden.isEmpty()) "There are no posts from this feed in the loaded results."
@@ -102,26 +102,26 @@ fun postList(first: Int = 0) = LazyListState(LazyLayoutCacheWindow(aheadFraction
 
 /** Fetches the pictures of the next two posts in the direction the reader goes, so they are there when the reader reaches them. */
 @Composable
-private fun Coming(app: App, scroll: LazyListState, listing: Listing, places: Map<Any, Int>) {
+private fun Coming(app: App, scroll: LazyListState, rows: List<Entry>, places: Map<Any, Int>) {
     val width = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
     val away = LocalAway.current
     val early = rememberEarly(app)
     val soon = { row: Entry -> row.post?.let { post -> post.shots.getOrNull(post.start)?.let { early.soon(it.url(app.wide(width)), width) } } }
-    LaunchedEffect(scroll, listing.rows, width) {
+    LaunchedEffect(scroll, rows, width) {
         snapshotFlow { if (away.value) null else scroll.layoutInfo.visibleItemsInfo.run { if (isEmpty()) null else lastOrNull { it.key in places }?.key ?: Unit } }.collectLatest { last ->
             // Before the first layout nothing says what is on screen, and that goes first. On a page out of sight nothing is to come.
             if (last == null) return@collectLatest
             // Without a post on screen the reader is above the first one, or at the end, where nothing is to come.
             if (last == Unit && scroll.firstVisibleItemIndex > 0) return@collectLatest
             val at = (places[last] ?: -1) + 1
-            for (row in listing.rows.subList(at, minOf(at + 2, listing.rows.size))) soon(row)
+            for (row in rows.subList(at, minOf(at + 2, rows.size))) soon(row)
         }
     }
     // On the way up only a few large pictures are still in memory, so the ones above are read again before they are seen.
-    LaunchedEffect(scroll, listing.rows, width) {
+    LaunchedEffect(scroll, rows, width) {
         snapshotFlow { if (away.value || !scroll.lastScrolledBackward) null else scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key in places }?.key }.collectLatest { first ->
             val at = places[first ?: return@collectLatest] ?: return@collectLatest
-            for (row in listing.rows.subList(maxOf(at - 2, 0), at).asReversed()) soon(row)
+            for (row in rows.subList(maxOf(at - 2, 0), at).asReversed()) soon(row)
         }
     }
 }

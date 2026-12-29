@@ -47,6 +47,10 @@ class Listing(val key: String) {
     /** These rows, or their absence, are what Instagram answered after [moment], in milliseconds. */
     fun since(moment: Long) = (run.substringBefore('-').toLongOrNull(36) ?: 0L) >= moment
     internal var held by mutableStateOf(0)
+    /** What the website's present reading brought so far. The other rows are from before. */
+    internal var brought by mutableStateOf<Set<String>>(emptySet())
+    /** What may be shown: every row once it is [sure] that the reader may see them, and until then only what Instagram sent after [moment]. */
+    fun shown(sure: Boolean, moment: Long) = if (sure) rows else if (since(moment)) rows.filter { it.key in brought } else emptyList()
 }
 
 /** One record the website keeps, such as a profile header. Null until it has been read. */
@@ -315,6 +319,7 @@ class Feeds(private val session: Session, private val account: Account, private 
             listing.stale = listing.problem.isNotEmpty()
             return true
         }
+        listing.brought = below.mapTo(if (fresh) HashSet() else HashSet(listing.brought)) { it.key }
         when {
             fresh && empty -> { listing.rows = emptyList(); listing.waiting = emptyList() }
             // The website started this list again by itself. The reader keeps their place and the new posts wait.

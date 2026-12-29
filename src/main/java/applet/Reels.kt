@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 
 /** One video at a time, filling the screen. Without arguments it is the Reels tab. */
 @Stable
-class ReelsScreen(private val list: String = Site.reels.list, private val from: Place = Site.reels, private val title: String = "", private val start: String = "", private val first: Post? = null) : Screen {
+class ReelsScreen(private val list: String = Site.reels.list, private val from: Place = Site.reels, private val title: String = "", private val start: String = "", private val first: Post? = null, private val sees: (Listing) -> List<Entry> = Listing::rows) : Screen {
     override val key = "reels:$list:$start"
     private val filler = Filler(from)
     override val place get() = filler.place
@@ -54,8 +54,9 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
     @Composable
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(list)
-        val loaded = remember(listing.rows, first) {
-            (listOfNotNull(first) + listing.rows.mapNotNull { it.post?.takeIf { post -> post.film } }).distinctBy { it.id }
+        val seen by remember(listing) { derivedStateOf { sees(listing) } }
+        val loaded = remember(seen, first) {
+            (listOfNotNull(first) + seen.mapNotNull { it.post?.takeIf { post -> post.film } }).distinctBy { it.id }
         }.let { all ->
             // One that the reader opened stays. The others go as soon as they are not wanted.
             remember(all, live) { derivedStateOf { all.filter { it.id == start || !app.gone(live, it) && live.feeds.mark(it).out == null } } }.value

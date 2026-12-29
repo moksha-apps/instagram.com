@@ -33,12 +33,13 @@ private fun blocks(rows: List<Entry>): List<Block> = rows.filter { it.post?.cove
 
 /** Posts as pictures, three to a line. [films] opens a video among the other videos of the list instead of among its posts. */
 @Composable
-fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, title: String, ratio: Float = 1f, films: Boolean = false, pins: Boolean = false, reelsOnly: Boolean = false, find: Boolean = false, badge: Glyph? = null, head: LazyListScope.() -> Unit = {}) {
+fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place: Place, padding: PaddingValues, title: String, ratio: Float = 1f, films: Boolean = false, pins: Boolean = false, reelsOnly: Boolean = false, find: Boolean = false, badge: Glyph? = null, sees: (Listing) -> List<Entry> = Listing::rows, head: LazyListScope.() -> Unit = {}) {
     // A post that is no longer saved, or that the reader did not want, leaves the grid. It comes back when that is undone.
     val saved = listing.key == "saved" || listing.key.startsWith("shelf:")
     val query = remember(listing) { TextFieldState() }
     val term = if (find) query.text.trim().toString() else ""
-    val source = if (!saved && place != Site.explore) listing.rows else remember(live, listing.rows) { derivedStateOf { listing.rows.filter { row -> row.post?.let { val mark = live.feeds.mark(it); if (saved) mark.saved else mark.out == null && !app.gone(live, it) } != false } } }.value
+    val all by remember(listing, sees) { derivedStateOf { sees(listing) } }
+    val source = if (!saved && place != Site.explore) all else remember(live, all) { derivedStateOf { all.filter { row -> row.post?.let { val mark = live.feeds.mark(it); if (saved) mark.saved else mark.out == null && !app.gone(live, it) } != false } } }.value
     val rows = remember(source, term, reelsOnly) {
         if (!reelsOnly && term.isEmpty()) source
         else source.filter { row -> row.post?.let { post ->
@@ -59,7 +60,7 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
             for (line in lines.subList(at, minOf(at + 4, lines.size))) for (tile in line.tiles) tile.post?.cover?.let { early.soon(it.url(width), width) }
         }
     }
-    val open = { post: Post -> if ((films || post.kind == "reel") && post.film) app.open(ReelsScreen(listing.key, place, title, post.id)) else app.open(PostsScreen(title, listing.key, place, post.id)) }
+    val open = { post: Post -> if ((films || post.kind == "reel") && post.film) app.open(ReelsScreen(listing.key, place, title, post.id, sees = sees)) else app.open(PostsScreen(title, listing.key, place, post.id, sees)) }
     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
         if (find) item("find") {
@@ -123,9 +124,9 @@ internal fun Peek(app: App, live: Live, post: Post, cover: Shot, place: Place, l
     }
 }
 
-/** The posts of a grid, one under the other, from the one that was tapped. */
+/** The posts of a grid, one under the other, from the one that was tapped. [sees] says which of them the reader may see. */
 @Stable
-class PostsScreen(private val title: String, private val list: String, private val from: Place, private val start: String) : Screen {
+class PostsScreen(private val title: String, private val list: String, private val from: Place, private val start: String, private val sees: (Listing) -> List<Entry> = Listing::rows) : Screen {
     override val key = "posts:$list:$start"
     private val filler = Filler(from)
     override val place get() = filler.place
@@ -137,19 +138,20 @@ class PostsScreen(private val title: String, private val list: String, private v
     @Composable
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(list)
-        val scroll = scroll ?: postList(listing.rows.indexOfFirst { it.key == start }.coerceAtLeast(0)).also { scroll = it }
+        val rows by remember(listing) { derivedStateOf { sees(listing) } }
+        val scroll = scroll ?: postList(rows.indexOfFirst { it.key == start }.coerceAtLeast(0)).also { scroll = it }
         // Fresh rows can replace the stored ones a few at a time. The tapped post stays in place until the reader scrolls.
         LaunchedEffect(listing) {
             if (moved) return@LaunchedEffect
-            val hold = launch { snapshotFlow { listing.rows.indexOfFirst { it.key == start } }.drop(1).collect { if (it >= 0) scroll.requestScrollToItem(it) } }
+            val hold = launch { snapshotFlow { rows.indexOfFirst { it.key == start } }.drop(1).collect { if (it >= 0) scroll.requestScrollToItem(it) } }
             snapshotFlow { scroll.isScrollInProgress }.first { it }
             moved = true
             hold.cancel()
         }
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         Headed({ TopBar(app, title) }) { above ->
-            filler.Fill(live, scroll) { listing.rows.getOrNull(scroll.firstVisibleItemIndex)?.post }
-            Timeline(app, live, listing, scroll, from, above.space(bottom))
+            filler.Fill(live, scroll) { rows.getOrNull(scroll.firstVisibleItemIndex)?.post }
+            Timeline(app, live, listing, scroll, from, above.space(bottom), rows)
         }
     }
 }
