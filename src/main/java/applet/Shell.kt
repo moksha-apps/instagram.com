@@ -137,7 +137,7 @@ private fun Signed(app: App, live: Live) {
         if (!visits.top.bare && !visits.top.tall) Spacer(Modifier.fillMaxWidth().height(status).background(colors.page))
         val hidden by remember(visits) { derivedStateOf { visits.sunk() == 1f } }
         if (!hidden) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
-            Themed(if (visits.top.dark && !visits.top.bare) colors.night else colors) { BottomBar(app, live.account.self, Modifier.graphicsLayer { translationY = visits.sunk() * size.height }) }
+            Themed(if (visits.top.dark && !visits.top.bare) colors.night else colors) { BottomBar(app, live.account.self.takeUnless { covered }, Modifier.graphicsLayer { translationY = visits.sunk() * size.height }) }
         }
         if (!covered && app.fronted) {
             val low = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = if (visits.top.bare) 56.dp else DockHeight)
@@ -157,7 +157,7 @@ private fun Signed(app: App, live: Live) {
 
 /**
  * Over the pages while the account is proven again. The bars stand where they stood, so only what is private goes and comes back.
- * Nothing here says who is signed in or what they were reading.
+ * Nothing here says who is signed in, what they were reading or whether something is new, and nothing here can be pressed.
  */
 @Composable
 private fun Cover(app: App) = Box(Modifier.fillMaxSize().background(colors.page).clearAndSetSemantics { }) {
@@ -179,14 +179,14 @@ private fun Cover(app: App) = Box(Modifier.fillMaxSize().background(colors.page)
     }
     if (!page.tall || first && visits.tab == Tab.ME) Column(Modifier.fillMaxWidth().graphicsLayer { if (first && visits.tab == Tab.HOME) translationY = -app.bars.level * BarHeight.toPx() }.background(colors.page).statusBarsPadding()) {
         when {
-            !first -> TopBar(app, "", close = page.rises)
-            visits.tab == Tab.HOME -> Box(Modifier.graphicsLayer { alpha = (1f - app.bars.level * Bars.FADE).coerceAtLeast(0f) }) { HomeBar(app, checking = true) }
-            visits.tab == Tab.DISCOVER -> Box(Modifier.fillMaxWidth().heightIn(min = BarHeight + 4.dp).padding(horizontal = 16.dp), Alignment.CenterStart) { SearchLink("Search", Modifier.fillMaxWidth()) { } }
-            visits.tab == Tab.INBOX -> BigBar(visits.tab.label) { Tap(Icons.Edit, "New message") { } }
-            else -> BigBar("") { Tap(Icons.Plus, "New") { }; Tap(Icons.Menu, "Menu") { } }
+            !first -> Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { Still(if (page.rises) Icons.Close else Icons.Back) }
+            visits.tab == Tab.HOME -> Box(Modifier.graphicsLayer { alpha = (1f - app.bars.level * Bars.FADE).coerceAtLeast(0f) }) { HomeBar(app, still = true) }
+            visits.tab == Tab.DISCOVER -> Box(Modifier.fillMaxWidth().heightIn(min = BarHeight + 4.dp).padding(horizontal = 16.dp), Alignment.CenterStart) { SearchLink("Search", Modifier.fillMaxWidth(), null) }
+            visits.tab == Tab.INBOX -> BigBar(visits.tab.label) { Still(Icons.Edit) }
+            else -> BigBar("") { Still(Icons.Plus); Still(Icons.Menu) }
         }
     }
-    if (!page.bare) BottomBar(app, null, Modifier.align(Alignment.BottomCenter))
+    if (!page.bare) BottomBar(app, null, Modifier.align(Alignment.BottomCenter), still = true)
 }
 
 /** The pages and the tabs. While something asks for an answer above them, and until it has left, a screen reader and the cursor stay with that. Its own shade takes the touches. */
@@ -303,15 +303,16 @@ private fun Opening(app: App) = Box(Modifier.fillMaxSize()) {
     BottomBar(app, null, Modifier.align(Alignment.BottomCenter), enabled = false)
 }
 
-/** The bar of Home before anybody is proven. What needs a person keeps its place and is disabled, but does not turn pale during a short check of the same person. For somebody [known] the account can't be changed under the cover, so Moksha's settings stand there. */
+/** The bar of Home before anybody is proven. What needs a person keeps its place and is disabled. During a short check of the same person it is [still]: not pale, and only a drawing. For somebody [known] the account can't be changed under the cover, so Moksha's settings stand there. */
 @Composable
-private fun HomeBar(app: App, known: Boolean = false, checking: Boolean = false) = Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun HomeBar(app: App, known: Boolean = false, still: Boolean = false) = Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
     Row(Modifier.weight(1f), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
         Label("Instagram", Modifier.weight(1f, false).semantics { heading() }, 24, colors.strong, FontWeight.Bold, 1, height = 28f, tracking = (-.02).em)
-        Icon(Icons.Down, if (checking) colors.quiet else colors.quiet.copy(alpha = OFF), size = 18.dp)
+        Icon(Icons.Down, if (still) colors.quiet else colors.quiet.copy(alpha = OFF), size = 18.dp)
     }
-    Tap(Icons.Plus, "New", enabled = checking) { }
-    Tap(Icons.Heart, "Notifications", enabled = checking) { }
+    if (still) { Still(Icons.Plus); Still(Icons.Heart); return@Row Still(Icons.Person, size = 24.dp) }
+    Tap(Icons.Plus, "New", enabled = false) { }
+    Tap(Icons.Heart, "Notifications", enabled = false) { }
     if (known) Tap(Icons.Settings, "Moksha Settings") { MokshaSettings.show(app.context) }
     else Tap(Icons.Person, "Accounts", size = 24.dp) { app.accountsMenu() }
 }

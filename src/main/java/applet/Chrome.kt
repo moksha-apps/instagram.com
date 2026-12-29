@@ -68,10 +68,10 @@ class Bars : NestedScrollConnection {
     companion object { /** It is away before the end of its way. */ const val FADE = 1.6f }
 }
 
-/** The five tabs. The line above the chosen one glides to the next, and the bar turns dark with a dark page. Until somebody is proven it is not [enabled]: the tabs hold their places and lead nowhere. */
+/** The five tabs. The line above the chosen one glides to the next, and the bar turns dark with a dark page. Until somebody is proven it is not [enabled]: the tabs hold their places and lead nowhere. [still] is only a drawing of it, for the cover. Only for a proven [self] does it say that something is new. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier, enabled: Boolean = true, still: Boolean = false) {
     val back by animateColorAsState(if (colors.dark) colors.page else colors.card, Motion.tab(), label = "dock")
     val edge by animateColorAsState(colors.divider, Motion.tab(), label = "edge")
     val mark by animateColorAsState(colors.action, Motion.tab(), label = "mark")
@@ -83,14 +83,14 @@ fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier, enabled: Boo
             drawRect(edge, size = Size(size.width, 1.dp.toPx()))
             val cell = size.width / Tab.entries.size
             drawRect(mark, Offset(at * cell, 0f), Size(cell, 2.dp.toPx()))
-        }.pointerInput(Unit) { detectTapGestures { } }.navigationBarsPadding().height(DockHeight).selectableGroup()) {
+        }.then(if (still) Modifier else Modifier.pointerInput(Unit) { detectTapGestures { } }).navigationBarsPadding().height(DockHeight).then(if (still) Modifier else Modifier.selectableGroup())) {
             for (tab in Tab.entries) {
                 val chosen = app.visits.tab == tab
                 val count = if (tab == Tab.INBOX) self?.messages ?: 0 else 0
-                val dot = enabled && tab == Tab.HOME && app.live?.feeds?.waiting == true
+                val dot = self != null && tab == Tab.HOME && app.live?.feeds?.waiting == true
                 val source = remember { MutableInteractionSource() }
                 val tint = animateColorAsState(if (chosen) (if (colors.dark) colors.strong else colors.action) else if (enabled) colors.quiet else colors.quiet.copy(alpha = OFF), Motion.tab(), label = "ink")
-                Column(Modifier.weight(1f).fillMaxHeight().combinedClickable(source, null, enabled, role = Role.Tab,
+                Column(Modifier.weight(1f).fillMaxHeight().then(if (still) Modifier else Modifier.combinedClickable(source, null, enabled, role = Role.Tab,
                     onLongClick = if (tab == Tab.ME) ({ app.accountsMenu() }) else null) { app.choose(tab) }
                     .clearAndSetSemantics {
                         selected = chosen
@@ -99,7 +99,7 @@ fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier, enabled: Boo
                         if (!enabled) disabled()
                         else onClick { app.choose(tab); true }
                         if (enabled && tab == Tab.ME) onLongClick("Switch account") { app.accountsMenu(); true }
-                    }, Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                    }), Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                     Box(Modifier.give(source), Alignment.Center) {
                         Icon(if (chosen) tab.fill else tab.line, { tint.value }, size = 23.dp)
                         if (dot) Spacer(Modifier.offset(13.dp, (-9).dp).size(8.dp).background(colors.mark, CircleShape))

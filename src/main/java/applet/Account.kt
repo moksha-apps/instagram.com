@@ -135,8 +135,6 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         }
         if (verified == null) {
             if (phase == Phase.READY && !visiting && !stopped) {
-                // The applet's own move broke off with the connection. Nobody can sign in without one, so what is shown may stay.
-                if (!net.on && !covered) return false
                 // A busy phone gets a second chance, but nothing private stays on screen meanwhile.
                 if (covered) phase = Phase.STUCK else { hide(); scope.launch { delay(1_000); prove() } }
             }

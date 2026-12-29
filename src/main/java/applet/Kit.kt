@@ -177,6 +177,10 @@ fun Tap(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint: Color 
     Box(modifier.size(48.dp).clip(Control).clickable(source, LocalIndication.current, enabled, role = Role.Button, onClick = action), Alignment.Center) { Icon(glyph, if (enabled) tint else tint.copy(tint.alpha * OFF), Modifier.give(source), size, label) }
 }
 
+/** The same icon in the same place, for a bar that only holds its shape. Nothing in it can be pressed or reached. */
+@Composable
+fun Still(glyph: Glyph, tint: Color = colors.strong, size: Dp = 22.dp) = Box(Modifier.size(48.dp), Alignment.Center) { Icon(glyph, tint, size = size) }
+
 enum class Kind { WINE, LINE, GOLD, TEXT, DANGER, DARK }
 
 /** A button with words: 46 dp high, 36 inside a row, or 44 across a profile when [tall]. Its touch target is never lower than 48. */
@@ -377,8 +381,8 @@ fun SearchField(text: TextFieldState, hint: String, modifier: Modifier = Modifie
 
 /** Looks like the search field and opens the page that has it. */
 @Composable
-fun SearchLink(hint: String, modifier: Modifier = Modifier, action: () -> Unit) =
-    Row(modifier.heightIn(min = 44.dp).clip(Control).background(colors.card).border(1.dp, colors.edge, Control).clickable(role = Role.Button, onClick = action).padding(horizontal = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+fun SearchLink(hint: String, modifier: Modifier = Modifier, action: (() -> Unit)?) =
+    Row(modifier.heightIn(min = 44.dp).clip(Control).background(colors.card).border(1.dp, colors.edge, Control).then(if (action == null) Modifier else Modifier.clickable(role = Role.Button, onClick = action)).padding(horizontal = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Icon(Icons.Search, colors.quiet, size = 19.dp)
         Label(hint, size = 15, color = colors.quiet, lines = 1)
     }
