@@ -1,6 +1,6 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
 import { chatOf, isEmpty, noteKeys, ordered, others, outdated, ownNote, translated, type Chat, type Message } from "./direct.ts";
-import { keptNumber, locate } from "./dom.ts";
+import { keptNumber, locate, onlyField } from "./dom.ts";
 import { already, begin, became, made, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { replies } from "./store.ts";
@@ -344,9 +344,10 @@ export const chat: Record<string, Command<any>> = {
   },
 
   /** Looks for someone to write to, on the page for a new chat. */
-  findPeople: (_: CommandContext, args: Call & { query: string }) => {
+  findPeople: ({ document }: CommandContext, args: Call & { query: string }) => {
     const list = `recipients:${args.query}`;
-    return { steps: [{ op: "fill", target: { css: 'input[type="text"],input[type="search"],input:not([type])' }, value: args.query }], until: () => replies(list) > 0, deadlineMs: 10_000 };
+    const field = 'input[type="text"],input[type="search"],input:not([type])';
+    return { steps: [{ op: "fill", target: { css: field }, value: args.query }], guard: onlyField(document, /^\/direct\/new\/?$/, field), until: () => replies(list) > 0, deadlineMs: 10_000 };
   },
 
   /** Brings a message into the page, which keeps only a screen or two of them. */
@@ -424,37 +425,6 @@ export const chat: Record<string, Command<any>> = {
     };
   },
 
-  /** Shares a note. [note] is the one it takes the place of, which has to be the one the reader was shown, or "" when they have none. */
-  saveNote: ({ document }: CommandContext, args: Call & { text: string; close: boolean; note: string }) => {
-    const tile = noteTile(document, args.note);
-    if (!tile) throw new Error("This note is not on the page");
-    const text = args.text.trim();
-    const box = '[role="textbox"][contenteditable="true"],textarea';
-    const change = args.note ? 1 : 0;
-    const steps = [press(tile), ...(change ? [{ op: "click" as const, target: { css: '[role="button"],button', text: "Leave a new note", exact: true }, ...SOON }] : []),
-      ...write(box, text),
-      ...(args.close ? [{ op: "click" as const, target: { css: '[role="button"]', text: AUDIENCE.all, exact: true }, ...SOON }, { op: "click" as const, target: { css: `${DIALOG} input[type="radio"][aria-label="1"]` }, ...SOON }] : []),
-      { op: "click" as const, target: { css: '[role="button"]', text: "Share", exact: true }, ...SOON }];
-    return {
-      steps,
-      guard: (element: Element | null, completed: number) => {
-        if ((ownNote()?.key ?? "") !== args.note) return false;
-        if (completed === 0) return element === noteTile(document, args.note);
-        if (completed < steps.length - 1) return completed !== change || !change || noteOf(element) === args.note;
-        const shown = document.querySelector<HTMLElement>(box);
-        if (plain(shown instanceof HTMLTextAreaElement ? shown.value : shown?.innerText ?? "") !== plain(text)) return false;
-        // Choosing an audience closes its dialog, and the button then names the choice. Nothing else may be named there.
-        const named = [...document.querySelectorAll('[role="button"],button')].map(button => button.textContent?.trim() ?? "").filter(word => /^Shared? with /i.test(word));
-        if (named.length !== 1 || !(args.close ? AUDIENCE.close.test(named[0]!) : named[0] === AUDIENCE.all)) return false;
-        begin({ ...pick(args), question: /CreateInboxTrayItem\w*Mutation$/, proof: reply => !!reply.data?.xdt_create_inbox_tray_item?.inbox_tray_item,
-          names: ({ input }) => plain(input?.additional_params?.note_create_params?.text ?? "") === plain(text) && Number(input?.audience) === (args.close ? 1 : 0) });
-        return true;
-      },
-      until: () => settled(args.submissionId),
-      deadlineMs: 14_000,
-    };
-  },
-
   /** Opens the reader's own note, without changing it. It has worked only when the open part is about this very note. */
   noteMenu: ({ document }: CommandContext, args: Call & { note: string }) => {
     const tile = noteTile(document, args.note);
@@ -486,8 +456,6 @@ export const chat: Record<string, Command<any>> = {
   },
 };
 
-/** What the button under a note says about who sees it. */
-const AUDIENCE = { all: "Shared with followers you follow back", close: /^Shared with (?:your )?close friends$/i };
 /** The one note that a part of the page is about, going by what the website itself keeps for it. */
 const noteOf = (element: Element | null) => { const keys = noteKeys().filter(key => /^\w+$/.test(key)); return keys.length ? keptNumber(element, new RegExp(`^(?:${keys.join("|")})$`)) : ""; };
 

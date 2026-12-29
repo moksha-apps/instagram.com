@@ -1,6 +1,6 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { followed } from "./bonds.ts";
-import { followButton, isHolder, locate, mentions } from "./dom.ts";
+import { followButton, isHolder, locate, mentions, onlyField } from "./dom.ts";
 import { begin, pick, settled, type Call } from "./evidence.ts";
 import { replies } from "./store.ts";
 
@@ -24,9 +24,10 @@ export const people: Record<string, Command<any>> = {
   },
 
   /** Types into Instagram's own search field. */
-  search: (_: CommandContext, args: Call & { query: string }) => {
+  search: ({ document }: CommandContext, args: Call & { query: string }) => {
     const list = `search:${args.query}`;
     if (replies(list) > 0) return { satisfied: true };
-    return { steps: [{ op: "fill", target: { css: 'input[type="search"],input[placeholder="Search"]' }, value: args.query }], until: () => replies(list) > 0, deadlineMs: 10_000 };
+    const field = 'input[type="search"],input[placeholder="Search"]';
+    return { steps: [{ op: "fill", target: { css: field }, value: args.query }], guard: onlyField(document, /^\/explore\/search\/?$/, field), until: () => replies(list) > 0, deadlineMs: 10_000 };
   },
 };

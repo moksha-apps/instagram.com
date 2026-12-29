@@ -146,3 +146,9 @@ export function scroller(doc: Document): Element {
   }
   return best;
 }
+
+/** Allows typing only on the page that [path] names, and only while it shows a single field like [css]. With two, none is known to be the right one. */
+export const onlyField = (doc: Document, path: RegExp, css: string) => (element: Element | null) => {
+  const shown = [...doc.querySelectorAll(css)].filter(field => field.getClientRects().length > 0 && !field.closest('[hidden],[aria-hidden="true"]'));
+  return path.test(doc.location.pathname) && shown.length === 1 && shown[0] === element;
+};

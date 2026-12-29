@@ -2,7 +2,6 @@ import type { Command, CommandContext } from "@moksha/page";
 import { chat } from "./chat.ts";
 import { control, locate, mentions, scroller, type Button } from "./dom.ts";
 import { comments, deskComments } from "./comments.ts";
-import { compose } from "./compose.ts";
 import { begin, became, made, names, pick, settled, type Call } from "./evidence.ts";
 import { deskChats } from "./chats.ts";
 import { nicknames } from "./nicknames.ts";
@@ -64,7 +63,6 @@ export const commands: Record<string, Command<any>> = {
   ...comments,
   ...deskComments,
   ...people,
-  ...compose,
   setLiked: toggle("like", /LikeMutation$/, /UnlikeMutation$/, on => became("has_liked", on)),
   setSaved: toggle("save", /SaveMutation$|SavePostMutation$/, /UnsaveMutation$|UnsavePostMutation$/, (on, id) => made(on ? /media_save$/ : /media_unsave$/, names(id))),
   setReposted: toggle("repost", /CreateMediaRepostMutation$/, /DeleteMediaRepost\w*Mutation$/, (on, id) => made(on ? /create_media_note/ : /delete_repost$/, names(id))),
