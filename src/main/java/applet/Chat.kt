@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import org.json.JSONObject
 
 /** One chat. [address] is any number Instagram opens it by. */
@@ -63,6 +64,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     override fun close(live: Live) {
         closed = true
         leave()
+        packet(live.app)?.takeIf { it.stage == Stage.PREPARING }?.let { finish(live.app, it) }
         if (editing != null) settle()
         live.feeds.mute("chat:$real")
         live.feeds.forget("chat:$real")
@@ -135,46 +137,84 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         if (items.isNotEmpty() && live.actions.same()) staged += items.map { Staged(it, null) }
     }
 
-    /** A new picture keeps its own file, so the one before it stays whole. */
+    /** A new picture keeps its own file, in this chat's own folder, until the reader sends or discards it. */
     internal fun snap(app: App, live: Live) = live.actions.scope.launch {
         if (staged.size >= MOST) return@launch app.tell("A chat takes $MOST files at a time")
-        val uri = app.picker.take() ?: return@launch
-        val item = readItem(context, uri)
-        if (item == null) { app.picker.drop(uri); return@launch app.tell("That picture couldn’t be read") }
-        if (live.actions.same()) staged += Staged(item, uri) else app.picker.drop(uri)
+        val folder = app.shots(real) ?: return@launch
+        val file = app.picker.take(folder) ?: return@launch
+        val item = readItem(context, android.net.Uri.fromFile(file), false) ?: return@launch app.tell("That picture couldn’t be read. It is kept on this phone.")
+        if (live.actions.same() && staged.none { it.shot == file }) staged += Staged(item, file)
+    }
+
+    /** Camera pictures that were still waiting here when the applet was closed. */
+    private suspend fun restore(app: App) {
+        val folder = app.shots(real) ?: return
+        for (file in taken(folder)) {
+            if (staged.size >= MOST) return
+            val item = readItem(context, android.net.Uri.fromFile(file), false) ?: continue
+            if (staged.none { it.shot == file }) staged += Staged(item, file)
+        }
     }
 
     internal fun remove(app: App, file: Staged) {
+        packet(app)?.takeIf { file in it.files }?.let { finish(app, it) }
         staged -= file
         file.shot?.let(app.picker::drop)
     }
 
-    /** Instagram's page can't open the phone's files here, so its app gets them. They stay in the chat until the reader has decided. */
-    internal fun hand(app: App, live: Live) = live.actions.scope.launch {
-        val files = staged.toList()
-        if (files.isEmpty() || handing) return@launch
-        handing = true
-        val folder = app.picker.folder()
-        try {
-            val export = Export(context)
-            val ready = files.map { (item) ->
-                if (item.film) withContext(Dispatchers.IO) { File(folder, "${item.key}.mp4").also { to -> requireNotNull(context.contentResolver.openInputStream(item.uri)).use { from -> to.outputStream().use { from.copyMedia(it) } } } }
-                else export.photo(item, item.width.toFloat() / item.height.coerceAtLeast(1), 0, Export.POST, folder)
-            }
-            if (!live.actions.same() || !app.fronted) return@launch app.picker.drop(folder)
-            val gave = app.give(ready)
-            if (gave == Gave.NOWHERE) { app.picker.drop(folder); return@launch app.tell("Instagram’s app isn’t on this phone, and the gallery didn’t take the files. They’re still here.") }
-            val many = files.size > 1
-            app.ask(if (many) "Did you send the files?" else "Did you send it?", gave.said(many).ifEmpty { "${if (many) "They stay" else "It stays"} ready in this chat until you say so." },
-                if (many) "Yes, remove them" else "Yes, remove it", "Not yet", danger = false) { files.forEach { remove(app, it) }; app.picker.drop(folder) }
-        } catch (gone: CancellationException) { app.picker.drop(folder); throw gone }
-        catch (_: Exception) { app.picker.drop(folder); app.tell("A file couldn’t be read. Remove it and choose it again.") }
-        catch (_: OutOfMemoryError) { app.picker.drop(folder); app.tell("There was not enough memory for these files") }
-        finally { handing = false }
+    internal fun packet(app: App) = app.live?.feeds?.packets?.get(address)
+
+    /** Ends [which]. Its files were copies, and what the reader chose stays in the chat. */
+    internal fun finish(app: App, which: Packet) {
+        which.end(app.picker)
+        app.live?.feeds?.packets?.let { if (it[address] === which) it.remove(address) }
     }
 
-    internal var handing by mutableStateOf(false)
-        private set
+    internal fun sent(app: App, which: Packet) { finish(app, which); which.files.forEach { remove(app, it) } }
+
+    /** Instagram's page can't open the phone's files here, so its app gets them. It says first whose they are and where they belong. */
+    internal fun offer(app: App, live: Live, talk: Talk?) {
+        val files = staged.toList()
+        val scope = live.account.verifiedScope ?: return
+        val self = live.account.self ?: return
+        if (files.isEmpty() || packet(app)?.stage == Stage.PREPARING) return
+        app.ask("Send ${if (files.size == 1) "it" else "these ${files.size}"} in Instagram’s app?", "For the chat with ${talk?.title ?: "this person"}, from ${self.handle}. Choose that account and that chat there. " +
+            "Instagram’s app decides where ${if (files.size == 1) "it goes" else "they go"}.", "Open Instagram’s app", "Not now", danger = false) {
+            if (app.live === live && live.account.verifiedScope == scope && staged.toList() == files) hand(app, live, Packet(files, scope)) else app.tell("Something changed. Try again.")
+        }
+    }
+
+    private fun hand(app: App, live: Live, packet: Packet) {
+        packet(app)?.let { if (it.stage == Stage.PREPARING) return; finish(app, it) }
+        live.feeds.packets[address] = packet
+        packet.job = live.actions.scope.launch {
+            var why = "A file couldn’t be read. Remove it and choose it again."
+            var done = false
+            try {
+                val folder = app.picker.folder().also { packet.folder = it }
+                val export = Export(context)
+                packet.made = packet.files.map { (item) ->
+                    if (item.film) withContext(Dispatchers.IO) { File(folder, "${item.key}.mp4").also { to -> requireNotNull(context.contentResolver.openInputStream(item.uri)).use { from -> to.outputStream().use { from.copyMedia(it) } } } }
+                    else export.photo(item, item.width.toFloat() / item.height.coerceAtLeast(1), 0, Export.POST, folder)
+                }
+                val proof = live.pair(packet.scope)
+                yield()
+                // Nothing waits between this look and the handoff.
+                why = "Something changed before they were handed over. Try again."
+                if (proof == null || !live.holds(proof, packet.scope) || !app.fronted || app.visits.top !== this@ChatScreen || packet(app) !== packet || !staged.containsAll(packet.files)) return@launch
+                packet.refused = !app.give(packet.made)
+                packet.stage = Stage.GIVEN
+                done = true
+            } catch (gone: CancellationException) { why = ""; throw gone }
+            catch (_: Exception) { }
+            catch (_: OutOfMemoryError) { why = "There was not enough memory for these files" }
+            finally { if (!done) { finish(app, packet); if (why.isNotEmpty()) app.tell(why) } }
+        }
+    }
+
+    internal fun gallery(app: App, live: Live, packet: Packet) = live.actions.scope.launch {
+        if (live.pair(packet.scope) != null && packet(app) === packet) app.toGallery(packet.made)
+    }
 
     /** GIFs, stickers and songs are chosen with Instagram's own tools, which its wide page has. */
     internal fun tool(app: App, hint: String) = app.finish(Effect.MESSAGE_FILE, Place(place.path, desk = true), "", hint)
@@ -297,6 +337,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                 real = it
             }
         }
+        LaunchedEffect(real) { restore(app) }
         val talk = talk(live)
         val older = live.feeds.follow("chat:$real")
         val lines = lines(live)

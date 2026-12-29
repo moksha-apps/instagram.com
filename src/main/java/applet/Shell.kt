@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.animation.core.animateFloatAsState
+import java.io.File
 import kotlinx.coroutines.flow.first
 
 /** The page is the top one, or lies under a panel. Films play only there. */
@@ -112,8 +113,8 @@ private fun Signed(app: App, live: Live) {
         val covered = live.account.covered
         LaunchedEffect(covered) { if (covered) keys.clearFocus() }
         // Covered, none of it can be seen or reached, and a screen reader does not find it either.
-        Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)) {
-        Box(Modifier.fillMaxSize().nestedScroll(app.bars)) { CompositionLocalProvider(LocalOwners provides owners) { Pages(app, live) } }
+        CompositionLocalProvider(LocalOwners provides owners) { Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)) {
+        Box(Modifier.fillMaxSize().nestedScroll(app.bars)) { Pages(app, live) }
         val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         if (!visits.top.bare && !visits.top.tall) Spacer(Modifier.fillMaxWidth().height(status).background(colors.page))
         val hidden by remember(visits) { derivedStateOf { visits.sunk() == 1f } }
@@ -124,7 +125,7 @@ private fun Signed(app: App, live: Live) {
             Doubt(app, it, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = if (visits.top.bare) 56.dp else DockHeight))
         }
         if (known) { MenuHost(app); SheetHost(app); AskHost(app) }
-        }
+        } }
         // The tabs keep their place while the account is proven again, so coming back to the applet does not flash.
         if (covered) Box(Modifier.fillMaxSize().background(colors.page), Alignment.Center) {
             Ring()
@@ -152,23 +153,27 @@ fun Departing(app: App) {
                     Stage.GIVEN -> "Did you share your ${draft.name}?"
                     else -> "Getting your ${draft.name} ready"
                 }, size = 14.5f, color = if (now.stage == Stage.FAILED) colors.danger else colors.strong, weight = FontWeight.Bold)
-                val more = if (owners.failed) "Couldn’t check whose draft this is." else now.problem.ifEmpty { if (now.stage == Stage.READY) "You share it in Instagram’s app." else "" }
+                val more = if (owners.failed) "Couldn’t check whose draft this is." else now.problem.ifEmpty { if (now.refused) REFUSED else if (now.stage == Stage.READY) "You share it in Instagram’s app." else "" }
                 if (now.stage == Stage.PREPARING) Progress(Modifier.padding(top = 8.dp, end = 12.dp)) { part.value }
                 else if (more.isNotEmpty()) Label(more, size = 13, color = colors.quiet)
             }
-            Tap(Icons.More, "More about this ${draft.name}") { app.show { ParcelSheet(app) } }
+            Tap(Icons.More, "More about this ${draft.name}", enabled = owners.matched) { app.show { ParcelSheet(app) } }
         }
         if (owners.failed) Button(AGAIN, Modifier.padding(top = 8.dp), small = true) { owners.tries++ }
-        else if (now.stage != Stage.PREPARING) FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+        else if (now.stage != Stage.PREPARING) { val able = owners.matched && !app.outbox.busy; FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             when (now.stage) {
-                Stage.FAILED -> Button(AGAIN, small = true) { now.start() }
-                Stage.READY -> Button("Open Instagram", enabled = owners.matched, small = true) { app.outbox.give() }
+                Stage.FAILED -> Button(AGAIN, enabled = able, small = true) { now.start() }
+                Stage.READY -> {
+                    Button(if (now.refused) AGAIN else "Continue in Instagram’s app", kind = if (now.refused) Kind.LINE else Kind.WINE, enabled = able, small = true) { app.outbox.give() }
+                    now.ready?.takeIf { now.refused }?.let { files -> Button("Save ${items(files.size)} to gallery", enabled = able, small = true) { app.outbox.save(now, files) } }
+                }
                 else -> {
-                    Button("Yes, remove the draft", small = true) { app.outbox.shared() }
-                    Button("No, keep it", kind = Kind.LINE, small = true) { app.outbox.keep() }
+                    Button("Yes, remove the draft", enabled = able, small = true) { app.outbox.shared() }
+                    now.ready?.takeIf { now.refused }?.let { files -> Button("Save ${items(files.size)} to gallery", kind = Kind.LINE, enabled = able, small = true) { app.outbox.save(now, files) } }
+                    Button("No, keep it", kind = Kind.LINE, enabled = able, small = true) { app.outbox.keep(sure = true) }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -178,12 +183,32 @@ private fun ParcelSheet(app: App) {
     val now = app.outbox.current ?: return
     val draft = now.draft
     SheetTitle("Your ${draft.name}")
-    if (now.stage == Stage.GIVEN) SheetRow("Open Instagram again", Icons.Share) { app.hide(); app.outbox.give() }
+    val owners = LocalOwners.current
+    if (!owners.matched) return Checking(owners)
+    if (now.stage == Stage.GIVEN) SheetRow("Open Instagram’s app again", Icons.Share) { app.outbox.give() }
+    now.ready?.let { files -> SheetRow("Save ${items(files.size)} to gallery", Icons.Download) { app.hide(); app.outbox.save(now, files) } }
+    now.cover?.let { cover -> SheetRow("Save the cover to gallery", Icons.Photo) { app.hide(); app.outbox.save(now, listOf(cover)) } }
     SheetRow("Go on editing", Icons.Edit) { app.hide(); app.outbox.reopen() }
     SheetRow("Keep it in Drafts", Icons.Draft) { app.hide(); app.outbox.keep() }
     SheetRow("Delete it", Icons.Trash, colors.danger) {
         app.ask("Delete this ${draft.name}?", "Its pictures, your edits and what you wrote are only kept here.", "Delete", no = "Keep it") { app.outbox.discard() }
     }
+}
+
+/** What the reader agrees to before anything leaves: whose it is, what goes along, and what they do there themselves. */
+@Composable
+internal fun GiveSheet(app: App, now: Parcel, files: List<File>) {
+    val owners = LocalOwners.current
+    val self = app.live?.account?.self
+    val draft = now.draft
+    SheetTitle("Share in Instagram’s app")
+    if (!owners.matched || self == null) return Checking(owners)
+    if (now.ready !== files) return Note("These files were replaced. Close this and try again.")
+    ItemRow("Share it as ${self.handle}", sub = "Instagram’s app can be signed in as someone else. Look there first.", subLines = 3, lead = { Avatar(self.avatar, 40.dp) })
+    ItemRow("Your ${draft.name}, ${items(files.size)}", sub = if (draft.words.text.isBlank()) "" else "The caption is copied when it opens, ready to paste.", subLines = 3, lead = { Icon(Icons.Photo, colors.quiet, size = 22.dp) })
+    now.cover?.let { cover -> SheetRow("Save the cover to gallery", Icons.Download, note = "To choose there") { app.outbox.save(now, listOf(cover)) } }
+    Note("Instagram’s app decides where it goes. Nothing here can see or undo what you do there.")
+    Button("Open Instagram’s app", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), enabled = !app.outbox.busy, wide = true) { app.hide(); app.outbox.give(now, files) }
 }
 
 /** The first moment, before the session answers. It already looks like Home. */

@@ -91,7 +91,20 @@ internal class Unsent(val key: String, val text: String, val to: Line?) {
 }
 
 /** One file chosen for a chat. [shot] is its own file from the camera. */
-internal data class Staged(val item: Item, val shot: android.net.Uri?)
+internal data class Staged(val item: Item, val shot: java.io.File?)
+
+/** One set of files of one chat on its way to Instagram's app. [files] stays as the reader agreed to it: taking one away ends it. */
+@androidx.compose.runtime.Stable
+internal class Packet(val files: List<Staged>, val scope: String) {
+    var stage by mutableStateOf(Stage.PREPARING)
+    /** Instagram's app was not there, or took nothing. */
+    var refused by mutableStateOf(false)
+    var folder: java.io.File? = null
+    var made = emptyList<java.io.File>()
+    var job: kotlinx.coroutines.Job? = null
+
+    fun end(picker: Picker) { job?.cancel(); folder?.let(picker::drop); folder = null; made = emptyList() }
+}
 
 /** The most files a chat takes at once. */
 internal const val MOST = 10

@@ -68,14 +68,13 @@ internal fun LinkPage(app: App, owner: String) {
     Toggle("Show the post under the page", "When this is off, the post starts as one line at the bottom", app.library.showSource) { if (app.fronted) app.library.showSource(owner, it) }
 }
 
-private class Sizes(val media: Long, val drafts: Long, val left: Long)
-
-/** Camera pictures and prepared files that no post took with it. They go only when the reader says so. */
-private fun App.leftovers() = listOf(context.cacheDir.resolve("camera"), context.cacheDir.resolve("outgoing"))
+private class Sizes(val media: Long, val drafts: Long, val shots: Long, val left: Long)
 
 private suspend fun App.sizes(): Sizes = withContext(Dispatchers.IO) {
     fun File.total() = walkBottomUp().filter { it.isFile }.sumOf { it.length() }
-    Sizes(context.cacheDir.resolve("pictures").total() + context.cacheDir.resolve("clips").total(), (live?.account?.verifiedScope?.let { context.draftFolder(accounts.current, it).total() } ?: 0), leftovers().sumOf { it.total() })
+    val owner = live?.account?.verifiedScope
+    Sizes(context.cacheDir.resolve("pictures").total() + context.cacheDir.resolve("clips").total(), owner?.let { context.draftFolder(accounts.current, it).total() } ?: 0,
+        owner?.let { context.shotFolder(accounts.current, it).total() } ?: 0, picker.loose().sumOf { it.total() })
 }
 
 private fun megabytes(bytes: Long) = if (bytes in 1..<1_048_576) "Under 1 MB" else "${bytes / 1_048_576} MB"
@@ -96,15 +95,29 @@ internal fun StoragePage(app: App) {
     }
     Line("Pictures and video") { Label(sizes?.let { megabytes(it.media) } ?: "…", size = 13.5f, color = colors.quiet) }
     Go("Drafts", sizes?.let { megabytes(it.drafts) } ?: "…") { app.open(DraftsScreen(app)) }
-    val left = sizes?.left ?: 0
-    if (left > 0) Go("Camera pictures and prepared files", megabytes(left)) {
+    val shots = sizes?.shots ?: 0
+    if (shots > 0) Go("Camera pictures not sent", megabytes(shots)) {
         val live = app.live ?: return@Go
-        if (app.outbox.current != null || live.actions.busy || live.feeds.staged.values.any { it.isNotEmpty() }) return@Go app.tell("Finish what you are about to send first")
-        app.ask("Delete ${megabytes(left)} of leftovers?", "Pictures you took here and files made ready to share. If you never saved or shared one, this may be the only copy.", "Delete", no = "Keep them") {
-            app.scope.launch {
-                val gone = withContext(Dispatchers.IO) { app.leftovers().map { it.deleteRecursively() }.all { it } }
+        val owner = live.account.verifiedScope ?: return@Go
+        app.ask("Delete ${megabytes(shots)} of camera pictures?", "You took them here for a chat or a story and haven’t sent them. This may be the only copy.", "Delete", no = "Keep them") {
+            live.actions.scope.launch {
+                if (live.pair(owner) == null) return@launch app.tell("Couldn’t check whose pictures these are. Try again.")
+                live.feeds.run {
+                    for ((chat, files) in staged) if (files.any { it.shot != null }) { packets.remove(chat)?.end(app.picker); files.removeAll { it.shot != null } }
+                }
+                val gone = withContext(Dispatchers.IO) { app.context.shotFolder(app.accounts.current, owner).deleteRecursively() }
                 sizes = app.sizes()
-                app.tell(if (gone) "Leftovers deleted" else "Couldn’t delete all of them")
+                app.tell(if (gone) "Camera pictures deleted" else "Couldn’t delete all of them")
+            }
+        }
+    }
+    val left = sizes?.left ?: 0
+    if (left > 0) Go("Prepared copies", megabytes(left)) {
+        app.ask("Delete ${megabytes(left)} of prepared copies?", "These were made for Instagram’s app earlier. Your drafts and camera pictures stay. If Instagram’s app is still sending something, let it finish first.", "Delete", no = "Keep them", danger = false) {
+            app.scope.launch {
+                val gone = withContext(Dispatchers.IO) { app.picker.loose().map { it.deleteRecursively() }.all { it } }
+                sizes = app.sizes()
+                app.tell(if (gone) "Copies deleted" else "Couldn’t delete all of them")
             }
         }
     }

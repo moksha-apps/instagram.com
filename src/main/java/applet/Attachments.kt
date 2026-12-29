@@ -181,6 +181,13 @@ fun paint(canvas: Canvas, picture: Bitmap, item: Item, ratio: Float, wide: Float
 @Stable
 class Draft(val make: Make, items: List<Item>) {
     internal var saved: java.io.File? = null
+    /** It went to Instagram's app, and nobody has said since whether it was shared. */
+    internal var unsure = false
+    /** The camera's own file behind it. It stays until there is a copy of the draft or the reader discards it. */
+    internal var shot: java.io.File? = null
+    /** It comes from what this phone kept, so it shows only once both pages are proven. */
+    internal var held = false
+    internal val private get() = held || saved != null
     val items = mutableStateListOf<Item>().apply { addAll(items) }
     var current by mutableIntStateOf(0)
     var shape by mutableStateOf(Format.ORIGINAL)

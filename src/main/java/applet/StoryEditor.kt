@@ -59,13 +59,16 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
     private var typing by mutableStateOf(false)
     private val field = TextFieldState(art.words)
     private var storing = false
+    /** A copy of it is being made, which has to have everything. */
+    private var sending by mutableStateOf(false)
 
     override fun back(): Boolean {
         when {
+            sending -> Unit
             typing -> place()
             drawing -> drawing = false
             art.empty && item.zoom == 1f && draft.saved == null -> return false
-            else -> app.ask("Discard this story?", if (draft.saved == null) "Your text and drawing will be lost." else "What you changed will be lost. The saved draft stays.", "Discard", no = "Keep editing") { if (app.visits.top === this) app.visits.pop() }
+            else -> app.ask("Discard this story?", if (draft.saved == null) "Your text and drawing will be lost." else "What you changed will be lost. The saved draft stays.", "Discard", no = "Keep editing") { discard() }
         }
         return true
     }
@@ -75,8 +78,9 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
     private fun place() { art.words = field.text.toString().trim(); typing = false }
 
     private fun share(live: Live) {
-        if (!app.fronted || app.visits.top !== this) return
-        app.outbox.begin(live, draft) { if (app.visits.top === this) app.visits.pop() }
+        if (sending || !app.fronted || app.visits.top !== this) return
+        sending = true
+        app.outbox.begin(live, draft, { sending = false }) { if (app.visits.top === this) app.visits.pop() }
     }
 
     private fun store(live: Live) {
@@ -89,7 +93,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
             val room = export.room()
             try {
                 val file = export.photo(item, draft.ratio, draft.back, Export.STORY, room, art)
-                val kept = app.context.keep(file)
+                val kept = app.context.keepAll(listOf(file))
                 app.tell(if (kept) "Saved to your photos" else "Couldn’t save the picture. Check the storage.", glyph = if (kept) Icons.Check else null)
             } catch (gone: CancellationException) { throw gone }
             catch (_: Exception) { app.tell("Couldn’t save the picture") }
@@ -100,7 +104,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
 
     @Composable
     override fun Draw(app: App, live: Live) = Night {
-        Box(Modifier.fillMaxSize().background(colors.page)) {
+        Box(Modifier.fillMaxSize().background(colors.page).inert { sending }) {
             Column(Modifier.fillMaxSize()) {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
                     val wide = minOf(maxWidth, maxHeight * draft.ratio)
@@ -124,7 +128,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
             .then(if (drawing) Modifier.sketch(art) else Modifier.arrange(item, draft.ratio, { held = it }, { haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }, ::write))
             .semantics {
                 contentDescription = if (art.words.isEmpty()) "Story preview" else "Story preview. ${art.words}"
-                if (art.words.isNotEmpty()) customActions = listOf(
+                if (art.words.isNotEmpty() && !sending) customActions = listOf(
                     CustomAccessibilityAction("Edit the text") { write(); true },
                     CustomAccessibilityAction("Move the text up") { art.position = (art.position - .08f).coerceAtLeast(.04f); true },
                     CustomAccessibilityAction("Move the text down") { art.position = (art.position + .08f).coerceAtMost(.96f); true },
@@ -150,7 +154,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
 
     @Composable
     private fun Send(live: Live) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Button("Continue", Modifier.fillMaxWidth(), Kind.GOLD, wide = true) { share(live) }
+        Button(if (sending) "Saving…" else "Continue", Modifier.fillMaxWidth(), Kind.GOLD, enabled = !sending, wide = true) { share(live) }
     }
 
     @Composable

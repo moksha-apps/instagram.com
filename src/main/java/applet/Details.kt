@@ -22,14 +22,17 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
     override val key = "details"
     override val place = null
     override val bare = true
-    override val direct = draft.saved != null
+    override val direct = draft.private
     private var storing by mutableStateOf(false)
+
+    /** Until the copy is made nothing may be changed that it would not have. */
+    override fun back() = storing
 
     private fun share(live: Live) {
         if (storing || !app.fronted || app.visits.top !== this) return
-        if (app.outbox.current == null) storing = true
+        storing = true
         app.rest()
-        app.outbox.begin(live, draft) {
+        app.outbox.begin(live, draft, { storing = false }) {
             // The editor below is done too. Going back from here leads to where the reader started.
             if (app.visits.top === this) { app.visits.stack.removeAll { it is Making }; app.visits.pop() }
         }
@@ -38,10 +41,9 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
     @Composable
     override fun Draw(app: App, live: Live) {
         val long by remember { derivedStateOf { draft.words.text.trim().length > WORDS } }
-        LaunchedEffect(app.outbox.current) { if (app.outbox.current == null) storing = false }
         Page(app, if (draft.reel) "New reel" else "New post", { Button(if (storing) "Saving…" else "Continue", Modifier.padding(end = 8.dp), enabled = !long && !storing, small = true) { share(live) } }) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                val finding = CaptionBox(live, draft.words) {
+                val finding = CaptionBox(live, draft.words, !storing) {
                     val item = draft.items[0]
                     Box {
                         Small(item, if (draft.reel) Modifier.size(72.dp, 110.dp) else Modifier.size(72.dp), if (draft.reel) 72f / 110 else 1f)

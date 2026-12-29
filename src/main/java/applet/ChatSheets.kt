@@ -85,8 +85,30 @@ private fun ChatScreen.Tray(app: App, live: Live, talk: Talk?) = Column(Modifier
             }
         } }
     }
-    Label("You send these in Instagram’s app. Choose the same chat there.", Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), 13, colors.quiet)
-    Button(if (handing) "Getting them ready…" else "Open Instagram’s app", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp), enabled = !handing, wide = true) { hand(app, live) }
+    val packet = packet(app)
+    val inset = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+    val count = packet?.files?.size ?: staged.size
+    when {
+        packet == null || packet.stage == Stage.PREPARING -> {
+            Label("You send ${if (staged.size == 1) "it" else "these"} in Instagram’s app.", inset.padding(top = 8.dp), 13, colors.quiet)
+            Button(if (packet != null) "Getting ${if (count == 1) "it" else "them"} ready…" else "Open Instagram’s app", inset.padding(top = 10.dp), enabled = packet == null, wide = true) { offer(app, live, talk) }
+        }
+        packet.refused -> {
+            Label(REFUSED, inset.padding(top = 8.dp), 13, colors.quiet)
+            FlowRow(inset.padding(top = 10.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                Button("Save ${items(count)} to gallery", small = true) { gallery(app, live, packet) }
+                Button(AGAIN, kind = Kind.LINE, small = true) { offer(app, live, talk) }
+            }
+        }
+        else -> {
+            Label(if (count == 1) "Did you send it?" else "Did you send all $count?", inset.padding(top = 8.dp), 14.5f, colors.strong, FontWeight.Bold)
+            Label("Instagram’s app doesn’t say what became of ${if (count == 1) "it" else "them"}.", inset.padding(top = 2.dp), 13, colors.quiet)
+            FlowRow(inset.padding(top = 10.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                Button(if (count == 1) "Yes, remove it" else "Yes, remove them", small = true) { sent(app, packet) }
+                Button("Not yet", kind = Kind.LINE, small = true) { finish(app, packet) }
+            }
+        }
+    }
 }
 
 /** The message box, with what is being answered or edited above it. */

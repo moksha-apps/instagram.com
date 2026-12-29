@@ -73,6 +73,8 @@ class Feeds(private val session: Session, private val account: Account, private 
     val drafts = HashMap<String, androidx.compose.foundation.text.input.TextFieldState>()
     /** Files chosen for a chat and not sent yet. */
     internal val staged = HashMap<String, androidx.compose.runtime.snapshots.SnapshotStateList<Staged>>()
+    /** Files of a chat that went to Instagram's app, by chat, until the reader says what became of them. */
+    internal val packets = androidx.compose.runtime.mutableStateMapOf<String, Packet>()
 
     /** New Home posts are waiting, for the dot on the Home tab. */
     val waiting: Boolean get() = home.any { it.waiting.isNotEmpty() }
@@ -186,6 +188,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         gone.clear()
         looked.clear()
         staged.clear()
+        packets.clear()
     }
 
     fun show(listing: Listing) {

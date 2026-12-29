@@ -57,8 +57,11 @@ private fun Context.drafts() = noBackupFilesDir.resolve("drafts")
 internal fun Context.draftFolder(profile: String, owner: String): File = draftRoot(drafts(), profile, owner)
 
 internal suspend fun Context.removeDrafts(profile: String, owner: String) = withContext(Dispatchers.IO) {
-    draftLock.withLock { draftFolder(profile, owner).deleteRecursively() }
+    draftLock.withLock { draftFolder(profile, owner).deleteRecursively() and shotFolder(profile, owner).deleteRecursively() }
 }
+
+/** Whether [owner] has camera pictures in this account's place that were neither sent nor discarded. */
+internal suspend fun Context.hasShots(profile: String, owner: String): Boolean = withContext(Dispatchers.IO) { shotFolder(profile, owner).walk().any { it.isFile } }
 
 /** How many drafts [owner] has in this account's place. Null when they could not be counted. */
 internal suspend fun Context.countDrafts(profile: String, owner: String): Int? = withContext(Dispatchers.IO) {
@@ -110,7 +113,7 @@ private fun Draft.record() = JSONObject().apply {
     at?.let { put("at", it) }
     place?.let { put("place", JSONObject().put("id", it.id).put("name", it.name).put("note", it.note).put("words", it.words)) }
     put("mates", JSONArray(mates.map { it.identity() }))
-    put("submitting", false)
+    put("submitting", unsure)
 }
 
 private fun Item.restore(data: JSONObject) {
@@ -136,8 +139,11 @@ internal class DraftStore(private val context: Context, private val profile: Str
         return account.verifiedScope?.let { draftRoot(context.drafts(), profile, it) }
     }
 
-    /** The new revision, once it is written and read back. Only then does the one before it go. */
-    suspend fun save(draft: Draft): File? {
+    /** The draft on its way to Instagram. Nothing opens, replaces or deletes it from elsewhere. */
+    var reserved by mutableStateOf<File?>(null)
+
+    /** The new revision, opened again from its own files. Only then does the one before it go. */
+    suspend fun save(draft: Draft): Draft? {
         val parent = root() ?: return null
         val previous = draft.saved
         val inputs = draft.items.map { it.uri }
@@ -166,13 +172,15 @@ internal class DraftStore(private val context: Context, private val profile: Str
                         currentCoroutineContext().ensureActive()
                         check(pending.renameTo(committed))
                         check(committed.resolve("edit").readText() == record && committed.listFiles()?.count { it.length() > 0 } == inputs.size + 1 + if (poster == null) 0 else 1)
-                        previous?.deleteRecursively()
                         committed
                     } finally { if (pending.exists()) pending.deleteRecursively() }
                 }
             }
+            // One that does not open stays beside the older one, since it may hold more.
+            val whole = load(folder)?.first ?: return null
+            if (previous != null && previous != reserved) withContext(Dispatchers.IO + NonCancellable) { draftLock.withLock { previous.deleteRecursively() } }
             draft.saved = folder
-            folder
+            whole
         } catch (gone: CancellationException) { throw gone }
         catch (_: Exception) { null }
     }
@@ -241,6 +249,7 @@ internal class DraftStore(private val context: Context, private val profile: Str
             if (withContext(Dispatchers.IO) { poster.isFile }) items[0].poster = readItem(context, Uri.fromFile(poster), false)?.let { Poster(it.uri, it.thumb) }
             val draft = Draft(Make.valueOf(data.getString("make")), items).apply {
                 saved = folder
+                unsure = data.getBoolean("submitting")
                 shape = Format.valueOf(data.getString("shape"))
                 current = data.getInt("current").coerceIn(items.indices)
                 words.setTextAndPlaceCursorAtEnd(data.getString("words"))
@@ -282,6 +291,8 @@ internal class DraftStore(private val context: Context, private val profile: Str
 @Immutable
 internal class Glance(val folder: File, val name: String, val words: String, val at: Long, val back: Int, val picture: Item?)
 
+private const val DEPARTING = "This one is on its way to Instagram. Decide about it at the top of Home."
+
 /** What was begun and is kept on this phone. */
 @Stable
 class DraftsScreen(private val app: App) : Screen {
@@ -294,6 +305,7 @@ class DraftsScreen(private val app: App) : Screen {
 
     private fun open(live: Live, row: Glance) {
         if (busy) return
+        if (row.folder == live.drafts.reserved) return app.tell(DEPARTING)
         busy = true
         live.actions.scope.launch {
             try {
@@ -308,9 +320,10 @@ class DraftsScreen(private val app: App) : Screen {
         }
     }
 
-    private fun delete(live: Live, row: Glance) = app.ask("Delete this draft?", "Its copy on this phone and your edits will be lost.", "Delete", no = "Keep it") {
+    private fun delete(live: Live, row: Glance) = if (row.folder == live.drafts.reserved) app.tell(DEPARTING) else app.ask("Delete this draft?", "Its copy on this phone and your edits will be lost.", "Delete", no = "Keep it") {
         live.actions.scope.launch {
-            if (live.drafts.remove(row.folder)) { rows = rows?.filter { it !== row }; app.tell("Draft deleted") } else app.tell("Couldn’t delete the draft")
+            if (row.folder == live.drafts.reserved) app.tell(DEPARTING)
+            else if (live.drafts.remove(row.folder)) { rows = rows?.filter { it !== row }; app.tell("Draft deleted") } else app.tell("Couldn’t delete the draft")
         }
     }
 
@@ -335,7 +348,7 @@ class DraftsScreen(private val app: App) : Screen {
             shown.isEmpty() -> Blank("No drafts", "Leave a post, a reel or a story before you share it, and you can keep it here.")
             else -> LazyColumn(Modifier.weight(1f)) {
                 items(shown, { it.folder.name }) { row ->
-                    ItemRow(if (row.name.isEmpty()) "This draft can’t be read" else row.words.ifEmpty { "No caption yet" }, moving(Modifier).clickable(enabled = !busy, role = Role.Button) { open(live, row) }, listOf(row.name, whenKept(app, row.at)).filter(String::isNotEmpty).joinToString(" · "), subLines = 1, lead = {
+                    ItemRow(if (row.name.isEmpty()) "This draft can’t be read" else row.words.ifEmpty { "No caption yet" }, moving(Modifier).clickable(enabled = !busy, role = Role.Button) { open(live, row) }, listOf(row.name, if (row.folder == live.drafts.reserved) "On its way to Instagram" else whenKept(app, row.at)).filter(String::isNotEmpty).joinToString(" · "), subLines = 1, lead = {
                         val ground = colors.fog
                         Spacer(Modifier.size(48.dp).clip(Control).drawBehind { drawRect(ground); row.picture?.let { picture -> drawIntoCanvas { picture.small(it.nativeCanvas, 1f, size.width, row.back) } } })
                     }) { Tap(Icons.Trash, "Delete this draft") { delete(live, row) } }

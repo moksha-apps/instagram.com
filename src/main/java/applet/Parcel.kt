@@ -10,33 +10,38 @@ import kotlinx.coroutines.*
 /** Instagram's own app. Its page can't open the phone's files inside the applet, so finished pictures and videos go there. */
 private const val INSTAGRAM = "com.instagram.android"
 
-enum class Gave {
-    /** Instagram's app has the files. What the reader does with them there is not known here. */
-    APP,
-    /** There is no such app on this phone, so the files are in the gallery instead. */
-    GALLERY,
-    NOWHERE
-}
-
-/** Offers finished [files] to Instagram's app, where the reader shares them. Each is a file of [Picker.folder]. */
-internal suspend fun App.give(files: List<File>): Gave {
+/**
+ * Offers finished [files] to Instagram's app, where the reader shares them. Each is a file of [Picker.folder]. False when the
+ * phone has no such app, or it takes nothing. They go nowhere else then: only the reader puts anything in the gallery.
+ */
+internal fun App.give(files: List<File>): Boolean {
     val uris = ArrayList(files.map(picker::address))
+    if (uris.isEmpty()) return false
     val films = files.count { it.extension == "mp4" }
     val type = if (films == 0) "image/jpeg" else if (films == files.size) "video/mp4" else "*/*"
     val send = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).setType(type).setPackage(INSTAGRAM)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     if (uris.size == 1) send.putExtra(Intent.EXTRA_STREAM, uris[0]) else send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
     send.clipData = ClipData.newRawUri("", uris[0]).also { clip -> uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) } }
-    try { context.startActivity(send); return Gave.APP } catch (_: ActivityNotFoundException) { } catch (_: SecurityException) { }
-    return if (files.all { context.keep(it) }) Gave.GALLERY else Gave.NOWHERE
+    return try { context.startActivity(send); true } catch (_: ActivityNotFoundException) { false } catch (_: SecurityException) { false }
 }
 
-/** What to say when the files went to the gallery, or nowhere. */
-internal fun Gave.said(many: Boolean) = when (this) {
-    Gave.APP -> ""
-    Gave.GALLERY -> "Instagram’s app isn’t on this phone. ${if (many) "The files are" else "The file is"} in your gallery, to share from instagram.com in a browser."
-    Gave.NOWHERE -> "Instagram’s app isn’t on this phone, and the gallery didn’t take ${if (many) "the files" else "the file"}. Your draft is kept."
+/** Both pages prove again that they belong to the person of [scope]. Null when either does not. */
+internal suspend fun Live.pair(scope: String?): OwnerProof? {
+    if (scope == null || !actions.same() || !desk.matchReader()) return null
+    return OwnerProof(account.proof.value, desk.proof.value).takeIf { holds(it, scope) }
 }
+
+/** Whether [proof] still stands at this very moment. */
+internal fun Live.holds(proof: OwnerProof, scope: String?) =
+    proof.current(account.proof.value, desk.proof.value) && account.verifiedScope == scope && !account.covered
+
+internal fun items(count: Int) = if (count == 1) "1 item" else "$count items"
+internal const val REFUSED = "Instagram’s app isn’t on this phone, or it didn’t take the files. They’re still here."
+
+/** Puts all of [files] in the gallery, or none of them, because the reader asked for it. */
+internal suspend fun App.toGallery(files: List<File>) =
+    if (context.keepAll(files)) tell("${items(files.size)} saved to your photos", glyph = Icons.Check) else tell("Couldn’t save to the gallery. Nothing was added to it.")
 
 enum class Stage { STORING, PREPARING, READY, GIVEN, FAILED }
 
@@ -60,6 +65,14 @@ class Parcel internal constructor(private val app: App, private val live: Live, 
     /** Why it failed, or what else has to be known, in words. */
     var problem by mutableStateOf("")
         private set
+    /** Instagram's app was not there, or took nothing. */
+    var refused by mutableStateOf(false)
+        private set
+    /** The chosen cover of a video. Instagram's app takes the video alone, so the reader can save this and pick it there. */
+    var cover: File? = null
+        private set
+    /** Whose this is. */
+    internal val scope = live.account.verifiedScope
     internal var folder: File? = null
         private set
     private var room: File? = null
@@ -68,9 +81,9 @@ class Parcel internal constructor(private val app: App, private val live: Live, 
 
     /** True once the draft is stored whole, and only then may its editor close. */
     internal suspend fun store(): Boolean {
-        val kept = live.drafts.save(draft) ?: return false
-        draft = live.drafts.load(kept)?.first ?: return false
-        folder = kept
+        draft = live.drafts.save(draft) ?: return false
+        folder = draft.saved
+        live.drafts.reserved = folder
         return true
     }
 
@@ -78,6 +91,7 @@ class Parcel internal constructor(private val app: App, private val live: Live, 
     fun start() {
         if (job?.isActive == true || folder == null) return
         problem = ""
+        refused = false
         progress = 0f
         stage = Stage.PREPARING
         job = live.actions.scope.launch {
@@ -94,25 +108,33 @@ class Parcel internal constructor(private val app: App, private val live: Live, 
         }
     }
 
-    /** Hands the finished files over. It can be done again, since only the reader shares them. */
-    internal suspend fun give() {
+    /** The files as they are now. What the reader agreed to is this very list, and a list made since is another one. */
+    internal val ready get() = made.takeIf { it.isNotEmpty() && (stage == Stage.READY || stage == Stage.GIVEN) }
+
+    /** Hands [files] over. It can be done again, since only the reader shares them. */
+    internal suspend fun give(files: List<File>) {
         val folder = folder ?: return
-        if (stage != Stage.READY && stage != Stage.GIVEN) return
-        if (!live.desk.matchReader() || !live.actions.same()) return app.tell("Couldn’t check whose draft this is. Try again.")
-        // From here on it may be public, which a restart has to know.
+        val proof = live.pair(scope)
+        if (proof == null || ready !== files) return app.tell("Couldn’t check whose draft this is. Try again.")
+        // From here on it may be public, which a restart has to know. An earlier handoff that nobody answered for stays noted.
+        val before = draft.unsure
         if (!live.drafts.mark(folder, true)) return app.tell("Couldn’t note this on the phone. Check the storage.")
-        val gave = app.give(made)
-        problem = gave.said(made.size > 1)
-        if (gave == Gave.NOWHERE) { live.drafts.mark(folder, false); return app.tell(problem) }
-        app.carry(draft.words.text.trim().toString())
-        stage = Stage.GIVEN
+        var went = false
+        try {
+            currentCoroutineContext().ensureActive()
+            // Nothing waits between this look and the handoff.
+            if (!live.holds(proof, scope) || !app.fronted || ready !== files) return app.tell("Something changed before it was handed over. Try again.")
+            went = app.give(files)
+            refused = !went
+            if (went) { app.carry(draft.words.text.trim().toString()); draft.unsure = true; stage = Stage.GIVEN }
+        } finally { if (!went && !before) live.drafts.mark(folder, false) }
     }
 
     fun cancel() { job?.cancel(); tidy() }
 
     private fun fail(why: String) { problem = why; stage = Stage.FAILED; tidy() }
 
-    private fun tidy() { room?.let(app.picker::drop); room = null; made = emptyList() }
+    private fun tidy() { room?.let(app.picker::drop); room = null; made = emptyList(); cover = null }
 
     private suspend fun files(room: File): List<File> {
         val export = Export(app.context)
@@ -129,12 +151,7 @@ class Parcel internal constructor(private val app: App, private val live: Live, 
         }
         if (withContext(Dispatchers.IO) { files.any { it.length() !in 1L..MAX_UPLOAD_BYTES } })
             throw Stop("Each edited file must be between 1 byte and 100 MB. Try trimming the video.")
-        // Instagram's app takes the video alone, so a chosen cover goes to the gallery, where it can be picked.
-        items.singleOrNull()?.takeIf { it.film && (it.cover >= 0 || it.poster != null) }?.let { film ->
-            val cover = export.cover(film, ratio, app.picker.folder())
-            try { app.tell(if (app.context.keep(cover)) "Your cover is in the gallery, to choose on Instagram" else "The cover couldn’t be saved to the gallery. Choose one on Instagram.") }
-            finally { cover.parentFile?.let(app.picker::drop) }
-        }
+        cover = items.singleOrNull()?.takeIf { it.film && (it.cover >= 0 || it.poster != null) }?.let { export.cover(it, ratio, room) }
         return files
     }
 }
@@ -144,28 +161,50 @@ class Parcel internal constructor(private val app: App, private val live: Live, 
 class Outbox(private val app: App) {
     var current by mutableStateOf<Parcel?>(null)
         private set
+    /** One thing is done to it at a time. */
+    var busy by mutableStateOf(false)
+        private set
 
-    /** Stores [draft] and starts on its files. [stored] runs once the copy is safe; until then its editor stays open. */
-    fun begin(live: Live, draft: Draft, stored: () -> Unit) {
-        if (current != null) return app.tell("Decide about your last ${current?.draft?.name} first. It is at the top of Home.")
+    /**
+     * Stores [draft] and starts on its files. [stored] runs once the copy is safe, and [failed] when there is none. Until then
+     * its editor stays open and takes no changes, so nothing is written that the copy does not have.
+     */
+    fun begin(live: Live, draft: Draft, failed: () -> Unit, stored: () -> Unit) {
+        current?.let { failed(); return app.tell("Decide about your last ${it.draft.name} first. It is at the top of Home.") }
         val next = Parcel(app, live, draft).also { current = it }
         live.actions.scope.launch {
             var safe = false
-            try { safe = next.store() } finally { if (!safe && current === next) current = null }
-            if (current !== next) return@launch
+            try { safe = next.store() } finally { if (!safe) { if (current === next) current = null; failed() } }
             if (!safe) return@launch app.tell("Couldn’t keep a copy on this phone, so nothing was started. Check the storage.")
+            if (current !== next) return@launch
             stored()
+            draft.shot?.let(app.picker::drop)
             next.start()
         }
     }
 
+    /** Both pages have to be the reader's before anything is done with what they made. */
     private fun act(work: suspend (Parcel, Live) -> Unit) {
         val now = current ?: return
         val live = app.live ?: return
-        live.actions.scope.launch { if (current === now) work(now, live) }
+        if (busy) return
+        busy = true
+        live.actions.scope.launch {
+            try { if (live.pair(now.scope) == null) app.tell("Couldn’t check whose draft this is. Try again.") else if (current === now) work(now, live) }
+            finally { busy = false }
+        }
     }
 
-    fun give() = act { now, _ -> now.give() }
+    /** Says first whose it is and where it goes. */
+    fun give() {
+        val now = current ?: return
+        val files = now.ready ?: return
+        app.show { GiveSheet(app, now, files) }
+    }
+
+    internal fun give(which: Parcel, files: List<File>) = act { now, _ -> if (now === which) now.give(files) }
+
+    internal fun save(which: Parcel, files: List<File>) = act { now, _ -> if (now === which) app.toGallery(files) }
 
     /** The reader saw it on Instagram, so the copy has done its work. */
     fun shared() = act { now, live ->
@@ -175,9 +214,12 @@ class Outbox(private val app: App) {
         live.account.self?.let { live.web.outdate(Site.profile(it.handle)) }
     }
 
-    /** It was not shared. Its copy is an ordinary draft again. */
-    fun keep(then: (Draft) -> Unit = { app.tell("It is in your drafts", glyph = Icons.Check) }) = act { now, live ->
-        now.folder?.let { if (!live.drafts.mark(it, false)) return@act app.tell("Couldn’t change the draft. Check the storage.") }
+    /** It is an ordinary draft again. Only when the reader said that it was not shared, [sure], does the doubt about that go. */
+    fun keep(sure: Boolean = false, then: (Draft) -> Unit = { app.tell("It is in your drafts", glyph = Icons.Check) }) = act { now, live ->
+        if (sure) {
+            now.folder?.let { if (!live.drafts.mark(it, false)) return@act app.tell("Couldn’t change the draft. Check the storage.") }
+            now.draft.unsure = false
+        }
         end(now)
         then(now.draft)
     }
@@ -191,8 +233,8 @@ class Outbox(private val app: App) {
         app.tell("Draft deleted")
     }
 
-    private fun end(which: Parcel) { which.cancel(); if (current === which) current = null }
+    private fun end(which: Parcel) { which.cancel(); app.live?.drafts?.reserved = null; if (current === which) current = null }
 
     /** Another person is signed in, or nobody. The stored copy stays with its owner. */
-    fun clear() { current?.cancel(); current = null }
+    fun clear() { current?.let(::end); busy = false }
 }

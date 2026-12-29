@@ -232,13 +232,14 @@ class Accounts(private val context: Context) {
         val name = title(current)
         app.scope.launch {
             val drafts = app.context.countDrafts(asked.place, asked.owner)
+            val shots = app.context.hasShots(asked.place, asked.owner)
             if (leaving(app) != asked) return@launch
             app.ask("Remove $name?", "What the applet keeps for $name on this phone is deleted: the sign-in, the settings and " + when (drafts) {
                 null -> "any drafts. They couldn’t be counted, so there may be some."
                 0 -> "the history here. There are no drafts."
                 1 -> "1 draft."
                 else -> "$drafts drafts."
-            } + " If anyone else used this account’s place here, their drafts stay on this phone. The Instagram account itself stays as it is.", "Remove") {
+            } + (if (shots) " Camera pictures you haven’t sent are deleted too." else "") + " If anyone else used this account’s place here, their drafts stay on this phone. The Instagram account itself stays as it is.", "Remove") {
                 if (removable(app) && leaving(app) == asked) go(app, order.singleOrNull { it != current }, asked) else app.tell(CHANGED)
             }
         }

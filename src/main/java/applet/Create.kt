@@ -44,16 +44,19 @@ abstract class Making(protected val app: App, val draft: Draft, private val firs
     final override val place = null
     final override val bare = true
     /** What was kept on this phone shows only to the person who kept it. */
-    final override val direct = draft.saved != null
+    final override val direct = draft.private
     override val rises get() = first
     override val inner get() = first
     private var saving by mutableStateOf(false)
 
     override fun back(): Boolean {
         if (!first) return false
-        if (!saving) app.ask("Keep this as a draft?", "Drafts stay on this phone only.", "Save draft", no = "", danger = false, other = "Discard", also = { leave() }, loss = true) { save() }
+        if (!saving) app.ask("Keep this as a draft?", "Drafts stay on this phone only.", "Save draft", no = "", danger = false, other = "Discard", also = { discard() }, loss = true) { save() }
         return true
     }
+
+    /** The reader said that nothing of it is to stay. */
+    protected fun discard() { leave(); draft.shot?.let(app.picker::drop) }
 
     protected fun leave() { if (app.visits.top === this) app.visits.pop() }
 
@@ -65,7 +68,7 @@ abstract class Making(protected val app: App, val draft: Draft, private val firs
         live.actions.scope.launch {
             try {
                 val kept = live.drafts.save(draft)
-                if (kept == null) app.tell("Couldn’t save the draft. Check storage and file access.") else { leave(); app.tell("Draft saved", glyph = Icons.Check) }
+                if (kept == null) app.tell("Couldn’t save the draft. Check storage and file access.") else { leave(); draft.shot?.let(app.picker::drop); app.tell("Draft saved", glyph = Icons.Check) }
             } finally { saving = false }
         }
     }

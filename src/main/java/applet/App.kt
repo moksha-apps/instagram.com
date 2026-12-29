@@ -300,7 +300,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         mediaSettings.bind(null)
         outbox.clear()
         live?.actions?.stop()
-        live?.feeds?.run { for (file in staged.values.flatten()) file.shot?.let(picker::drop); clear() }
+        live?.feeds?.run { packets.values.forEach { it.end(picker) }; clear() }
         live?.web?.drop()
         live?.desk?.retire()
         speaker.stop()
