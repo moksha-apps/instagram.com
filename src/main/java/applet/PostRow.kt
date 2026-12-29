@@ -12,6 +12,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.CornerRadius
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.text.BasicText
@@ -38,7 +40,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 
 /** How high the line that names a post is, and the reason that may stand over it. [autoPlay] needs both to find the film. */
 val HeadHeight = 56.dp
@@ -144,10 +148,10 @@ private fun LikedBy(app: App, post: Post, mark: Mark) {
 private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, frame: Float, whole: Boolean) {
     val first = remember(post.id) { if (mark.slide in 1..post.shots.lastIndex) mark.slide else post.start.also { mark.slide = it } }
     val burst = remember(post.id) { Burst() }
+    val nudge = remember(post.id) { Nudge() }
     val scope = rememberCoroutineScope()
     val hidden = app.hideCounts(post)
-    val like = { at: Offset -> if (mark.liked) { scope.launch { burst.play(at) }; mark.burst++ } else app.offerLike(live, post) }
-    Offered(app, post, LocalFront.current)
+    val like = { at: Offset -> if (mark.liked) { scope.launch { burst.play(at) }; mark.burst++ } else nudge.make() }
     val taps = remember(post.id) { Taps(app.gestures) }
     val touch = Modifier.noted(taps).pointerInput(post.id, whole) { detectTapGestures(onDoubleTap = { if (taps.twice()) like(it) }, onLongPress = { app.options(post, from) }, onTap = { if (taps.once()) { if (whole) app.media(post, mark.slide) else app.post(post) } }) }
         .semantics { onClick("Open") { if (whole) app.media(post, mark.slide) else app.post(post); true } }
@@ -182,6 +186,7 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
                 Dots(pager, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
             }
             Burst(burst)
+            Offered(live, post, nudge)
         }
     }
 }
@@ -246,18 +251,25 @@ private fun Dots(pager: PagerState, modifier: Modifier) {
     })
 }
 
-/** A double tap is easily made by accident, so it only offers the way to Instagram's own heart. */
-fun App.offerLike(live: Live, post: Post) {
-    // Only the post that was pressed last is on offer.
-    offered?.takeIf { it != post.id }?.let { withdraw("like:$it") }
-    offered = post.id
-    warn("Likes are made on Instagram", "Open post", key = "like:${post.id}") { live.actions.like(post) }
+/** A double tap is easily made by accident, so it only offers the way to Instagram's own heart. The offer lies on the picture that was pressed and goes where that goes. */
+@Stable
+class Nudge {
+    internal var made by mutableIntStateOf(0)
+    fun make() { made++ }
 }
 
-/** An offer to open [post] ends once the post isn't [there] in front any more. */
+/** Shows [nudge] for [post], while [there]. */
 @Composable
-internal fun Offered(app: App, post: Post, there: Boolean) {
-    if (there) DisposableEffect(app, post.id) { onDispose { app.withdraw("like:${post.id}") } }
+fun BoxScope.Offered(live: Live, post: Post, nudge: Nudge, there: () -> Boolean = { true }) {
+    val made = nudge.made
+    if (made == 0) return
+    val front = LocalFront.current
+    LaunchedEffect(nudge, made, front) { if (front) withTimeoutOrNull(8_000) { snapshotFlow(there).first { !it } }; nudge.made = 0 }
+    // Above the middle, where a third tap doesn't land on it.
+    Column(Modifier.align(BiasAlignment(0f, -.6f)).padding(16.dp).clip(Control).background(Plate).padding(horizontal = 16.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Label("Likes are made on Instagram", size = 14, color = OnPlate, align = TextAlign.Center)
+        Button("Open post", Modifier.padding(top = 8.dp), Kind.GOLD, small = true) { nudge.made = 0; if (there()) live.actions.like(post) }
+    }
 }
 
 /** The heart that jumps up where a double tap landed. */

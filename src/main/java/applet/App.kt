@@ -438,8 +438,6 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         if (notice?.text?.endsWith("…") == true) notice = null
     }
     fun quiet(which: Toast) { if (warnings.remove(which)) return; if (undone === which) undone = null else if (notice === which) notice = null }
-    /** Which post the reader was last offered to open for a like. */
-    internal var offered: String? = null
     /** What the messages with [key] act on is not there any more. Their buttons do nothing, also while they leave. */
     internal fun withdraw(key: String) {
         warnings.removeAll { it.key == key }

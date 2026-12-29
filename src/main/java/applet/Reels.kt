@@ -195,7 +195,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
     val hidden = app.hideCounts(post)
     val mark = remember(post.id, live) { live.feeds.mark(post) }
     val burst = remember(post.id) { Burst() }
-    Offered(app, post, LocalFront.current && settled())
+    val nudge = remember(post.id) { Nudge() }
     val scope = rememberCoroutineScope()
     val slot = viewer.slot(shot.id)
     val active = viewer.film == shot.id
@@ -218,7 +218,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
         Box(Modifier.fillMaxSize().noted(taps).pointerInput(post.id, viewer) {
             detectTapGestures(
                 onPress = { val held = scope.launch { delay(250); if (settled() && viewer.film == shot.id) viewer.hold(true) }; tryAwaitRelease(); held.cancel(); if (viewer.film == shot.id) viewer.hold(false) },
-                onDoubleTap = { if (!taps.twice()) Unit else if (mark.liked) { scope.launch { burst.play(it) }; mark.burst++ } else app.offerLike(live, post) },
+                onDoubleTap = { if (!taps.twice()) Unit else if (mark.liked) { scope.launch { burst.play(it) }; mark.burst++ } else nudge.make() },
                 onLongPress = { },
                 onTap = { if (taps.once()) toggle() })
         }.semantics { contentDescription = "Reel by ${post.author.handle}. " + mediaDescription(shot.alt, hidden); onClick("Play or pause") { toggle(); true } }) {
@@ -227,6 +227,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
             if (slot != null) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill)
             Burst(burst)
         }
+        Offered(live, post, nudge, settled)
         // It turns until the first frame is drawn. Over a still picture it waits a moment first, and over nothing it is there at once.
         val bare = remember(shot.id) { app.images.ready(shot.url(app.wide(width)), width) == null }
         val coming = app.autoplay && LocalFront.current && shot.video.isNotEmpty() && slot?.drawn != true
