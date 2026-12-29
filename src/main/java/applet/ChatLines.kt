@@ -205,5 +205,5 @@ internal fun ChatScreen.Asked(app: App, talk: Talk?) = Foot {
     val who = talk?.title ?: "This person"
     Label("$who wants to write to you", Modifier.fillMaxWidth(), 14, colors.strong, FontWeight.Bold, align = TextAlign.Center)
     Label("They won’t know you’ve read this until you accept. Accept, delete or block on the original page.", Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp), 13, colors.quiet, align = TextAlign.Center)
-    Button("Answer on Instagram", Modifier.fillMaxWidth(), wide = true) { app.reveal(place, talk?.title ?: "Request") }
+    Button("Answer on Instagram", Modifier.fillMaxWidth(), wide = true) { app.reveal(place, talk?.title ?: "Request", "Accept, Delete and Block are at the bottom of this chat.") }
 }

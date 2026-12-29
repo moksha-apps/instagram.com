@@ -59,7 +59,7 @@ enum class Topic(val title: String, val glyph: Glyph, val settings: List<Setting
     ARCHIVE("Archiving and downloading", Icons.Archive, listOf(
         Setting(Sheaf.ARCHIVE, "archive", "Save stories to your archive", "Only you can see them there")), "highlights live download"),
     ACCESS("Accessibility", Icons.Access, listOf(
-        Setting(Sheaf.MOTION, "motion", "Reduce motion on Instagram’s pages", "The applet itself follows Android", "Movement")), "autoplay video text size quality wifi wi-fi mobile data captions");
+        Setting(Sheaf.MOTION, "motion", "Reduce motion on Instagram’s pages", "The applet has its own switch above")), "autoplay video text size quality wifi wi-fi mobile data captions");
 
     val forms = settings.map { it.form }.distinct()
 }
@@ -164,11 +164,11 @@ class SettingScreen(private val topic: Topic) : Screen {
     private fun After(app: App, live: Live) {
         val owner = live.account.verifiedScope ?: return
         @Composable
-        fun site(label: String, path: String) = Go(label, note = OPENS) { app.reveal(Place(path), label) }
+        fun site(label: String, path: String, words: String) = Go(label, note = OPENS) { app.reveal(Place(path), label, words) }
         when (topic) {
             Topic.PRIVACY -> Note("People who follow you now keep following you.")
-            Topic.CONTACT -> site("Story replies and read receipts", "/accounts/messages_and_story_replies/")
-            Topic.WORDS -> { site("Your word list on Instagram", "/accounts/hide_custom_words/"); WordList(app, owner) }
+            Topic.CONTACT -> site("Story replies and read receipts", "/accounts/messages_and_story_replies/", "Choose who can answer your stories, and whether others see that you read a message.")
+            Topic.WORDS -> { site("Your word list on Instagram", "/accounts/hide_custom_words/", "Words you add here work wherever you use Instagram. The list below is for this phone."); WordList(app, owner) }
             Topic.CONTENT -> {
                 Section("More")
                 Go("Hidden words and tags", app.library.words.entries.size.let { if (it > 0) "$it" else "" }) { app.open(SettingScreen(Topic.WORDS)) }
@@ -179,13 +179,19 @@ class SettingScreen(private val topic: Topic) : Screen {
                 } }
             }
             Topic.COUNTS -> Note("You can still see who liked a post. To hide counts on your own post, use its menu.")
-            Topic.ARCHIVE -> { site("Story archive", "/archive/stories/"); site("Download your information", "/your_activity/") }
+            Topic.ARCHIVE -> { site("Story archive", "/archive/stories/", "Only you can see these. A story moves here after 24 hours."); site("Download your information", "/your_activity/", "Choose Download your information. Instagram writes to you when the copy is ready.") }
             else -> { }
         }
     }
 
-    /** Instagram's own page makes the change. What it says afterwards is what is shown here. */
+    /** Closing the account has consequences that its page does not say in one place, so those come first. */
     private fun change(app: App, live: Live, setting: Setting, answer: String = "") =
+        if (setting.key == "private" && now(live, setting) == false)
+            app.ask("Switch to a private account?", "New followers will need your OK. Your posts won’t show in search or on Explore. You confirm it on Instagram.", "Go private", danger = false) { there(app, live, setting, answer) }
+        else there(app, live, setting, answer)
+
+    /** Instagram's own page makes the change. What it says afterwards is what is shown here. */
+    private fun there(app: App, live: Live, setting: Setting, answer: String) =
         app.finish(Effect.SETTING, setting.form.place, hint = if (answer.isEmpty()) "Change “${setting.label}” here, then close to come back." else "Set “${setting.label}” to “$answer” here, then close to come back.") {
             live.said(setting.form).value = null
             at = topic.forms.indexOf(setting.form)

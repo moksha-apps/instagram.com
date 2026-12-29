@@ -38,6 +38,10 @@ internal class MediaSettings(context: Context, profile: String) {
     var fullOnWifi by mutableStateOf(false)
         private set
 
+    /** Whether the applet's own movements are left out, whatever the phone is set to. */
+    var calm by mutableStateOf(false)
+        private set
+
     fun bind(owner: String?) {
         key = owner?.let(::ownerKey).orEmpty()
         autoplay = Autoplay.entries.firstOrNull { it.name == kept(null) { store.getString("$key.autoplay", null) } } ?: Autoplay.ALWAYS
@@ -45,16 +49,18 @@ internal class MediaSettings(context: Context, profile: String) {
         textScale = kept(100) { store.getInt("$key.text", 100) }.coerceIn(100, 130)
         cacheMiB = kept(64) { store.getInt("$key.pictures", 64) }.coerceIn(16, 128)
         fullOnWifi = kept(false) { store.getBoolean("$key.wifiPictures", false) }
+        calm = kept(false) { store.getBoolean("$key.calm", false) }
     }
 
-    fun choose(auto: Autoplay = autoplay, rate: Quality = quality, scale: Int = textScale, cache: Int = cacheMiB, wifi: Boolean = fullOnWifi) {
+    fun choose(auto: Autoplay = autoplay, rate: Quality = quality, scale: Int = textScale, cache: Int = cacheMiB, wifi: Boolean = fullOnWifi, still: Boolean = calm) {
         if (key.isEmpty()) return
         autoplay = auto
         quality = rate
         textScale = scale
         cacheMiB = cache
         fullOnWifi = wifi
+        calm = still
         store.edit().putString("$key.autoplay", auto.name).putString("$key.quality", rate.name)
-            .putInt("$key.text", scale).putInt("$key.pictures", cache).putBoolean("$key.wifiPictures", wifi).apply()
+            .putInt("$key.text", scale).putInt("$key.pictures", cache).putBoolean("$key.wifiPictures", wifi).putBoolean("$key.calm", still).apply()
     }
 }

@@ -36,6 +36,8 @@ internal fun Playing(app: App) {
         for (scale in listOf(100, 115, 130)) ChoiceRow(sized(scale), settings.textScale == scale) { settings.choose(scale = scale) }
         Note("This is on top of the text size set for the phone.")
     } }
+    Section("Movement")
+    Toggle("Reduce motion", if (settings.calm) "Pages and sheets change at once" else "Follows Android unless you change it", settings.calm) { settings.choose(still = it) }
 }
 
 private fun sized(scale: Int) = if (scale == 100) "Same as phone" else "$scale%"
@@ -63,7 +65,7 @@ internal fun SuggestionPause(app: App) {
 /** What follows a tap on a link to another website. */
 @Composable
 internal fun LinkPage(app: App, owner: String) {
-    Go("Apps and websites", note = OPENS) { app.reveal(Place("/accounts/website_permissions/"), "Apps and websites") }
+    Go("Apps and websites", note = OPENS) { app.reveal(Place("/accounts/website_permissions/"), "Apps and websites", "Here you see which apps and sites can use your account, and can remove them.") }
     Section("Links to other sites")
     Toggle("Show the post under the page", "When this is off, the post starts as one line at the bottom", app.library.showSource) { if (app.fronted) app.library.showSource(owner, it) }
 }
@@ -78,6 +80,10 @@ private suspend fun App.sizes(): Sizes = withContext(Dispatchers.IO) {
 }
 
 private fun megabytes(bytes: Long) = if (bytes in 1..<1_048_576) "Under 1 MB" else "${bytes / 1_048_576} MB"
+
+/** What pictures, video and drafts take up now, for the line that leads to their page. */
+@Composable
+internal fun stored(app: App): String = produceState("", app.visits.top) { delay(100); value = app.sizes().let { megabytes(it.media + it.drafts) } }.value
 
 @Composable
 internal fun StoragePage(app: App) {
@@ -148,10 +154,10 @@ internal fun StoragePage(app: App) {
 @Composable
 internal fun HelpPage(app: App) {
     @Composable
-    fun site(label: String, glyph: Glyph, path: String) = Go(label, note = OPENS, glyph = glyph) { app.reveal(Place(path), label) }
-    site("Account status", Icons.Check, "/settings/help/account_status/")
-    site("Help and support requests", Icons.Flag, "/settings/help/")
-    site("Privacy, terms and more", Icons.Help, "/accounts/more/")
+    fun site(label: String, glyph: Glyph, path: String, words: String) = Go(label, note = OPENS, glyph = glyph) { app.reveal(Place(path), label, words) }
+    site("Account status", Icons.Check, "/settings/help/account_status/", "Here Instagram says whether something you posted was removed or limits your account.")
+    site("Help and support requests", Icons.Flag, "/settings/help/", "Support requests has the answers to what you reported.")
+    site("Privacy, terms and more", Icons.Help, "/accounts/more/", "Instagram’s own help, rules and terms are here.")
     Go("A problem with this applet", note = "Record what goes wrong, on this phone", glyph = Icons.Warn) { MokshaSettings.show(app.context) }
 }
 
@@ -189,9 +195,29 @@ internal fun App.logOut() {
     val handle = live?.account?.self?.handle ?: return
     show {
         SheetTitle("Log out of $handle?")
-        Note("Instagram finishes this on its own page: choose Log out there." + (if (accounts.order.size > 1) " Your other accounts on this phone aren’t touched." else "") + " Drafts for $handle are kept on this phone.")
+        Note("Instagram finishes this on its own page: choose Log out there." + (if (accounts.order.size > 1) " Your other accounts on this phone aren’t touched." else "") + " Drafts for $handle are kept" + (if (accounts.current == ORIGINAL) " on this phone." else " until you remove the account."))
         Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(10.dp)) {
-            Button("Continue on instagram.com", kind = Kind.DANGER, wide = true) { reveal(Site.settings, "Log out") }
+            Button("Continue on instagram.com", kind = Kind.DANGER, wide = true) { reveal(Site.settings, "Log out", LEAVING) }
+            if (accounts.order.size > 1) Button("Log out of all accounts", kind = Kind.LINE, wide = true) { logOutAll() }
+            Button("Cancel", kind = Kind.LINE, wide = true) { hide() }
+        }
+    }
+}
+
+private const val LEAVING = "Choose Log out at the end of this list."
+
+/** Every account has a sign-in of its own, and Instagram ends each on its own page. So this starts with the open one and says what comes next. */
+internal fun App.logOutAll() {
+    val handle = live?.account?.self?.handle ?: return
+    show {
+        SheetTitle("Log out of all ${accounts.order.size} accounts?")
+        Note("Instagram logs out one account at a time, on its own page. Start with $handle. Then open the next account from this list and log out there. Drafts stay on this phone.")
+        for (id in accounts.order) key(id) {
+            val open = id == accounts.current
+            ItemRow(accounts.title(id), Modifier.clickable(enabled = !open, role = Role.Button) { accounts.switch(this@logOutAll, id) }, if (open) "Open now" else accounts.state(id), chosen = open) { if (!open) Icon(Icons.Right, colors.quiet, size = 20.dp) }
+        }
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(10.dp)) {
+            Button("Start with $handle", kind = Kind.DANGER, wide = true) { reveal(Site.settings, "Log out", LEAVING) }
             Button("Cancel", kind = Kind.LINE, wide = true) { hide() }
         }
     }

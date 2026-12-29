@@ -21,14 +21,14 @@ internal class SettingSearch(label: String, words: String) {
 }
 
 /** A line of the settings. [now] says how it is set, but only when that is really known. */
-private class Way(val label: String, val glyph: Glyph, val words: String = "", val note: String = "", val tint: Boolean = false, val now: (App) -> String = { "" }, val go: (App) -> Unit) {
+private class Way(val label: String, val glyph: Glyph, val words: String = "", val note: String = "", val tint: Boolean = false, val now: @Composable (App) -> String = { "" }, val go: (App) -> Unit) {
     private val search = SettingSearch(label, words)
     fun found(asked: String) = search.found(asked)
 }
 
-private fun way(topic: Topic, now: (App) -> String = { "" }) = Way(topic.title, topic.glyph, topic.words, now = now) { it.open(SettingScreen(topic)) }
-private fun site(label: String, glyph: Glyph, path: String, words: String = "") = Way(label, glyph, words, OPENS) { it.reveal(Place(path), label) }
-private fun local(label: String, glyph: Glyph, words: String, now: (App) -> String = { "" }, draw: @Composable ColumnScope.(App, String) -> Unit) = Way(label, glyph, words, now = now) { it.open(OwnScreen(label, draw)) }
+private fun way(topic: Topic, now: @Composable (App) -> String = { "" }) = Way(topic.title, topic.glyph, topic.words, now = now) { it.open(SettingScreen(topic)) }
+private fun site(label: String, glyph: Glyph, path: String, words: String, hint: String) = Way(label, glyph, words, OPENS) { it.reveal(Place(path), label, hint) }
+private fun local(label: String, glyph: Glyph, words: String, now: @Composable (App) -> String = { "" }, draw: @Composable ColumnScope.(App, String) -> Unit) = Way(label, glyph, words, now = now) { it.open(OwnScreen(label, draw)) }
 private fun chosen(tie: Tie): (App) -> Unit = { app -> app.live?.account?.self?.let { app.open(ChosenScreen(it, tie)) } }
 
 private val GROUPS = listOf(
@@ -39,29 +39,29 @@ private val GROUPS = listOf(
     "Who can see and reach you" to listOf(
         way(Topic.PRIVACY) { app -> when (app.live?.feeds?.info("form:${Sheaf.PRIVACY.slug}")?.value?.opt("private")) { true -> "Private"; false -> "Public"; else -> "" } },
         Way("Close friends", Icons.Star, "stories list", go = chosen(Tie.CLOSE)),
-        site("Blocked", Icons.Block, "/accounts/blocked_accounts/", "block people unblock"),
-        site("Story and live", Icons.EyeOff, "/accounts/hide_story_and_live/", "hide story from replies"),
+        site("Blocked", Icons.Block, "/accounts/blocked_accounts/", "block people unblock", "People you block can’t find you or see what you post. Unblock someone here."),
+        site("Story and live", Icons.EyeOff, "/accounts/hide_story_and_live/", "hide story from replies", "Choose who can’t see your stories and live videos."),
         way(Topic.CONTACT), way(Topic.TAGS),
-        site("Comments", Icons.Comment, "/accounts/comments/", "who can comment gif block"),
+        site("Comments", Icons.Comment, "/accounts/comments/", "who can comment gif block", "Choose who can comment on your posts, and whose comments nobody else sees."),
         way(Topic.SHARING),
-        site("Restricted accounts", Icons.PersonOff, "/accounts/restricted_accounts/", "restrict people"),
+        site("Restricted accounts", Icons.PersonOff, "/accounts/restricted_accounts/", "restrict people", "Restricting limits someone without blocking them. They aren’t told."),
         way(Topic.WORDS) { app -> app.library.words.entries.size.let { if (it > 0) "$it" else "" } }),
     "What you see" to listOf(
         Way("Favorites", Icons.StarFill, "feed people first", go = chosen(Tie.FAVORITE)),
-        site("Muted accounts", Icons.Mute, "/accounts/muted_accounts/", "mute accounts unmute"),
+        site("Muted accounts", Icons.Mute, "/accounts/muted_accounts/", "mute accounts unmute", "You still follow the people you mute. They aren’t told."),
         way(Topic.CONTENT), way(Topic.COUNTS),
         Way("Places and tags", Icons.Location, "saved locations bookmarks hidden hashtags following") { app -> app.show { LibrarySheet(app) } },
-        site("Subscriptions", Icons.Seal, "/accounts/subscriptions/", "creators")),
+        site("Subscriptions", Icons.Seal, "/accounts/subscriptions/", "creators", "Here are the creators you pay each month.")),
     "Notifications and app" to listOf(
         local("Notifications", Icons.Bell, "alerts banners comments likes messages mentions followers pause quiet sleep mode push email") { app, owner -> AlertPage(app, owner) },
         Way("Appearance", Icons.Moon, "theme dark light moksha colours colors", now = { it.appearance.look.label }) { app -> app.show { LookSheet(app) } },
         way(Topic.ARCHIVE), way(Topic.ACCESS),
-        site("Language", Icons.Globe, "/language/preferences/"),
+        site("Language", Icons.Globe, "/language/preferences/", "translation english", "This changes the language of Instagram’s own pages."),
         local("Website permissions", Icons.Link, "apps websites access links other sites post") { app, owner -> LinkPage(app, owner) },
-        local("Storage on this phone", Icons.Download, "clear free space cache pictures video drafts limit") { app, _ -> StoragePage(app) }),
+        local("Storage on this phone", Icons.Download, "clear free space cache pictures video drafts limit", now = { stored(it) }) { app, _ -> StoragePage(app) }),
     "More" to listOf(
-        site("Account type", Icons.Swap, "/accounts/convert_to_professional_account/", "professional creator business personal switch"),
-        site("Supervision", Icons.Shield, "/accounts/supervision/?supervision_entrypoint=main_settings_screen", "parents family center teens"),
+        Way("Account type", Icons.Swap, "professional creator business personal switch") { app -> app.show { TypeSheet(app) } },
+        site("Supervision", Icons.Shield, "/accounts/supervision/?supervision_entrypoint=main_settings_screen", "parents family center teens", "A parent and a teen can share some settings here. Both have to agree."),
         local("Help and account status", Icons.Help, "support report a problem requests removed content limits") { app, _ -> HelpPage(app) },
         local("About this applet", Icons.Info, "version reader updates software licences licenses moksha browser diagnostics debug webview geckoview") { app, _ -> AboutPage(app) },
         Way("Log out", Icons.Logout, "sign out leave", tint = true) { it.logOut() }),
@@ -72,11 +72,22 @@ private val INSIDE = Topic.entries.flatMap { topic -> topic.settings.map { one -
     Way("Your activity", Icons.Clock, "likes comments history time interactions download", "Profile") { it.open(HistoryScreen()) },
     Way("Saved", Icons.Bookmark, "collections saved audio sounds music tracks", "Profile") { it.shelves() },
     Way("Scheduled posts", Icons.Calendar, "schedule planned later calendar reels", "Profile") { it.planned() },
-    Way("Insights", Icons.Stats, "views followers statistics analytics professional", "Profile. $OPENS") { it.reveal(INSIGHTS, "Insights") },
+    Way("Insights", Icons.Stats, "views followers statistics analytics professional", "Profile. $OPENS") { it.reveal(INSIGHTS, "Insights", MEASURED) },
     Way("Sleep mode", Icons.Moon, "quiet hours notifications", "Notifications") { app -> app.open(OwnScreen("Notifications") { it, owner -> AlertPage(it, owner) }) },
     Way("Text size", Icons.Text, "large small font", "Accessibility") { it.open(SettingScreen(Topic.ACCESS)) },
+    Way("Reduce motion in the applet", Icons.Speed, "animation movement", "Accessibility") { it.open(SettingScreen(Topic.ACCESS)) },
     Way("Play videos by themselves", Icons.Play, "autoplay", "Accessibility") { it.open(SettingScreen(Topic.ACCESS)) },
     Way("Your QR code", Icons.Qr, "share profile scan", "Profile") { app -> app.live?.account?.self?.let { me -> app.open(CodeScreen(Author(me.id, me.handle, me.name, me.avatar, false, null, 0, "", null), true)) } })
+
+/** The kinds of account. Which one this is has not been told, so none is marked. */
+@Composable
+private fun TypeSheet(app: App) {
+    SheetTitle("Account type")
+    SheetRow("Personal", Icons.Person) { app.reveal(Site.settings, "Personal account", "Open Account type and tools, then switch to a personal account.") }
+    for ((name, note, glyph) in listOf(Triple("Creator", "Insights and scheduling", Icons.Star), Triple("Business", "Contact buttons and shop", Icons.Tag)))
+        SheetRow(name, glyph, note = note) { app.reveal(Place("/accounts/convert_to_professional_account/"), "$name account", "Choose $name here. Instagram asks a few questions first.") }
+    Note("Changing the type finishes on the original page.")
+}
 
 /** Every setting in one place, with a field that also finds what is inside the pages. */
 @Stable

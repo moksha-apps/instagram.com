@@ -12,12 +12,14 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import computer.nirvana.moksha.client.SessionSignal
 import computer.nirvana.moksha.runtime.DebugControls
 import computer.nirvana.moksha.sdk.Session
@@ -28,7 +30,9 @@ import androidx.core.view.isVisible
 /** Draws the applet, opens its session and passes on what happens to the website and the account. */
 class MainActivity : ComponentActivity() {
     /** The speed the phone is set to for animations. Off means every change is immediate. */
-    private val pace = object : MotionDurationScale { override var scaleFactor = 1f }
+    private var speed = 1f
+    /** The same, unless the reader asked this applet to move less. Nobody's settings are read before it is known whose they are. */
+    private val pace = object : MotionDurationScale { override val scaleFactor get() = if (::app.isInitialized && app.accounts.loaded && app.mediaSettings.calm) 0f else speed }
     // Compose's own dispatcher, because the pages animate from here.
     private val scope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.Main + pace)
     private lateinit var app: App
@@ -91,11 +95,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalComposeUiApi::class)
     private fun compose(screen: FrameLayout, appearance: Appearance) {
         var opening = screen.getChildAt(0)
         val content = ComposeView(this).apply {
             // Opening the session moves this view. Its pages must survive that.
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            // The window's own recomposer only knows the speed of the phone. This one hangs on the window, because the session moves the view itself.
+            setParentCompositionContext(window.decorView.createLifecycleAwareWindowRecomposer(pace, lifecycle))
             setContent {
                 // Whose settings apply is not known before that.
                 if (!app.accounts.loaded) return@setContent
@@ -195,7 +202,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        pace.scaleFactor = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        speed = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         app.resumed = true
         app.playback.awake = true
     }

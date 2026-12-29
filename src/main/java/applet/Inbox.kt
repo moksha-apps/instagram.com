@@ -237,7 +237,7 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
         val who = row.person ?: return
         val known = live.feeds.live("inbox").rows.map(::Talk).find { talk -> !talk.group && talk.mates.any { it.who.id == who.id } }
         val fbid = row.data.optString("fbid")
-        if (known == null && fbid.isEmpty()) return app.reveal(Site.profile(who.handle), who.handle)
+        if (known == null && fbid.isEmpty()) return app.reveal(Site.profile(who.handle), who.handle, "Tap Message at the top of this profile, if they take messages.")
         val seed = known ?: Talk(fbid, JSONObject().put("users", org.json.JSONArray().put(JSONObject(row.data.toString()).put("id", who.id))))
         val screen = ChatScreen(seed.key, seed)
         if (swap) { app.visits.swap(screen); close(live) } else app.open(screen)
@@ -281,7 +281,7 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (to != null) {
                 TopBar(app, to.handle)
-                if (failed) Blank("Couldn’t open this chat", "Instagram didn’t offer ${to.handle} as someone to write to.", site = { app.reveal(Site.profile(to.handle), to.handle) }) else Lines(count = 5)
+                if (failed) Blank("Couldn’t open this chat", "Instagram didn’t offer ${to.handle} as someone to write to.", site = { app.reveal(Site.profile(to.handle), to.handle, "Tap Message at the top of this profile, if they take messages.") }) else Lines(count = 5)
                 return@Column
             }
             TopBar(app, "New message", close = true) { Button("Chat", Modifier.padding(end = 10.dp), enabled = chosen != null, small = true) { chosen?.let { open(app, live, it, true) } } }

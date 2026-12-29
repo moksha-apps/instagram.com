@@ -4,15 +4,16 @@ import androidx.compose.runtime.Composable
 
 /** How the reader’s posts did lately. Instagram shows it to professional accounts. */
 internal val INSIGHTS = Place("/accounts/insights/?timeframe=30")
+internal const val MEASURED = "This covers the last 30 days. Instagram has it for creator and business accounts."
 
 /** Everything of the reader's own that has a page. */
 @Composable
 internal fun MineSheet(app: App, self: Author?) {
     SheetRow("Saved", Icons.Bookmark) { app.shelves() }
     SheetRow("Your activity", Icons.Clock) { app.open(HistoryScreen()) }
-    SheetRow("Archive", Icons.Archive, note = OPENS) { app.reveal(Place("/archive/stories/"), "Archive") }
+    SheetRow("Archive", Icons.Archive, note = OPENS) { app.reveal(Place("/archive/stories/"), "Archive", "Only you can see these. A story moves here after 24 hours.") }
     SheetRow("Scheduled posts", Icons.Calendar) { app.planned() }
-    SheetRow("Insights", Icons.Stats, note = OPENS) { app.reveal(INSIGHTS, "Insights") }
+    SheetRow("Insights", Icons.Stats, note = OPENS) { app.reveal(INSIGHTS, "Insights", MEASURED) }
     app.live?.account?.self?.let { me ->
         SheetRow("Close friends", Icons.People) { app.open(ChosenScreen(me, Tie.CLOSE)) }
         SheetRow("Favorites", Icons.Star) { app.open(ChosenScreen(me, Tie.FAVORITE)) }

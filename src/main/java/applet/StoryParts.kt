@@ -56,7 +56,7 @@ internal fun OwnBar(app: App, reel: Reel, slide: Slide, place: Place, more: () -
         val one: @Composable RowScope.(String, Glyph, () -> Unit) -> Unit = { name, glyph, run ->
             Column(Modifier.weight(1f).clip(Control).clickable(role = Role.Button, onClick = run).padding(vertical = 8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
                 Icon(glyph, colors.text, size = 22.dp)
-                Label(name, size = 12, color = colors.text, lines = 1)
+                Tight { Label(name, size = 12, color = colors.text, lines = 1) }
             }
         }
         if (!reel.highlight) one("Viewers", Icons.Eye) { app.reveal(place, "Viewers", "Tap Seen by under this story to see who looked.") }

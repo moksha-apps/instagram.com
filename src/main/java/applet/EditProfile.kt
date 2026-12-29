@@ -146,11 +146,11 @@ class EditProfileScreen(private val app: App) : Screen {
                 }
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     Field(name.text, "Name", hint = "Your name")
-                    Elsewhere("Username", self?.handle.orEmpty()) { app.reveal(Site.settings, "Username") }
+                    Elsewhere("Username", self?.handle.orEmpty()) { app.reveal(Site.settings, "Username", "Open Edit profile or Accounts Center. If the name is taken, Instagram offers others.") }
                     Field(bio.text, "Bio", hint = "Say something about yourself", most = BIO, lines = 6)
                     if (pronouns.before != null) Field(pronouns.text, "Pronouns", hint = "Optional")
-                    else Elsewhere("Pronouns", "See on Instagram") { app.reveal(Site.settings, "Pronouns") }
-                    Elsewhere("Links", said?.optJSONArray("links")?.optJSONObject(0)?.optString("url")?.let(::plain).orEmpty()) { app.reveal(Site.settings, "Links") }
+                    else Elsewhere("Pronouns", "See on Instagram") { app.reveal(Site.settings, "Pronouns", "Open Edit profile to set them. Some countries don’t have this.") }
+                    Elsewhere("Links", said?.optJSONArray("links")?.optJSONObject(0)?.optString("url")?.let(::plain).orEmpty()) { app.reveal(Site.settings, "Links", "Open Edit profile. If links can’t be changed here, Instagram’s app does it.") }
                     Elsewhere("Gender", form.optString("gender")) { change("your gender") }
                     (form.opt("suggest") as? Boolean)?.let { Elsewhere("Account suggestions", if (it) "On" else "Off") { change("account suggestions") } }
                     (form.opt("ai") as? Boolean)?.let { Elsewhere("AI label", if (it) "On" else "Off") { change("the AI label") } }

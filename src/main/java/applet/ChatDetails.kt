@@ -47,8 +47,9 @@ class ChatDetailsScreen(private val chat: ChatScreen, private val seed: Talk) : 
                 Go("Photos, reels and links", glyph = Icons.Grid) { app.open(ChatSharedScreen(chat)) }
                 Go("Nicknames", glyph = Icons.Edit) { app.open(NicknamesScreen(chat.real)) }
                 Toggle("Mute messages", "", talk.muted, glyph = Icons.BellOff) { on -> if (on) app.show { MuteFor(app) { chat.mute(live, it) } } else chat.mute(live, 0) }
-                Go("Calls and disappearing messages", glyph = Icons.Clock) { app.elsewhere("Calls and disappearing messages",
-                    "Muting calls and choosing when messages disappear is only in Instagram’s app. Open the chat there and tap the name at the top. Disappearing messages change the chat for ${if (talk.group) "everyone" else "both of you"}.", place) }
+                Go("Mute calls", note = "In Instagram’s app", glyph = Icons.Phone) { app.elsewhere("Mute calls", "Calls from this chat can be silenced in Instagram’s app. Open the chat there, tap the name at the top, then Mute.", place) }
+                Go("Disappearing messages", note = "In Instagram’s app", glyph = Icons.Clock) { app.elsewhere("Disappearing messages",
+                    "Messages can disappear a while after they are sent. Open the chat in Instagram’s app and tap the name at the top to choose how long. This changes the chat for ${if (talk.group) "everyone in it" else "both of you"}.", place) }
                 Pinned(app, live, lines)
                 PinRow(app, live, talk)
                 if (talk.group) {
@@ -58,7 +59,7 @@ class ChatDetailsScreen(private val chat: ChatScreen, private val seed: Talk) : 
                         Triple("Approve new members", Icons.PersonTab, "Approval required to join, if you run this group"), Triple("Invite link", Icons.Link, "Invite link")))
                         SheetRow(label, glyph, note = OPENS) { group(app, talk, label, words) }
                     SheetRow("Leave chat", Icons.Logout, colors.danger) {
-                        app.ask("Leave this chat?", "You won’t get its messages any more. Someone in the group has to add you back. You confirm it on Instagram.", "Leave") { group(app, talk, "Leave chat", "Leave chat") }
+                        app.ask("Leave ${talk.title}?", "You won’t get messages from it unless someone adds you back. You confirm it on Instagram.", "Leave") { group(app, talk, "Leave chat", "Leave chat") }
                     }
                 }
                 val self = live.account.self?.id

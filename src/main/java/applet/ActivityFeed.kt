@@ -74,7 +74,7 @@ class ActivityScreen : Screen {
 }
 
 /** Whether somebody the reader follows did this, as far as Instagram has said whom they follow. */
-private fun known(live: Live, row: Entry): Boolean = (row.data.optJSONArray("links").items { it.optString("handle") } + row.data.optString("person"))
+internal fun known(live: Live, row: Entry): Boolean = (row.data.optJSONArray("links").items { it.optString("handle") } + row.data.optString("person"))
     .any { name -> name.isNotEmpty() && live.feeds.person(name)?.let { live.feeds.bond(it).following } == true }
 
 /** Ticks change nothing until Apply. */
@@ -158,7 +158,7 @@ private fun Event(app: App, live: Live, row: Entry, modifier: Modifier) {
             Site.inside(destination) != null -> app.link(destination)
             Site.isCode(code) -> app.link("$ORIGIN/p/$code/")
             Site.isName(person) -> app.person(person)
-            else -> app.reveal(Site.activity, "Activity on Instagram")
+            else -> app.reveal(Site.activity, "Activity on Instagram", "Open the heart to find this one. Close to come back.")
         }
     }
     val fresh = data.optBoolean("fresh")

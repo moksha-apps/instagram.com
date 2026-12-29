@@ -58,7 +58,7 @@ internal class AccountsScreen : Screen {
     override val place = null
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Accounts") {
+    override fun Draw(app: App, live: Live) = Page(app, "Manage accounts") {
         val accounts = app.accounts
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Eyebrow("On this phone", Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp))
@@ -130,7 +130,7 @@ private fun Orderly(app: App) {
         ItemRow(accounts.title(id), Modifier.onSizeChanged { sizes[id] = it.height }.zIndex(if (held == id) 1f else 0f).graphicsLayer { if (held == id) { translationY = away.floatValue; alpha = .94f } }
             .clickable(role = Role.Button) { app.show { AccountSheet(app, id) } }
             .semantics { if (movable) customActions = listOf(CustomAccessibilityAction("Move up") { accounts.move(id, -1) }, CustomAccessibilityAction("Move down") { accounts.move(id, 1) }) },
-            app.accounts.state(id), chosen = active || held == id, lead = { Holding(app, id) }) {
+            listOf(accounts.who(id)?.name.orEmpty(), app.accounts.state(id).let { if (active && accounts.who(id) != null) "in use" else it }).filter(String::isNotEmpty).joinToString(" · ").replaceFirstChar(Char::uppercase), chosen = active || held == id, lead = { Holding(app, id) }) {
             if (movable) Box(Modifier.size(48.dp).pointerInput(id) {
                 detectVerticalDragGestures({
                     settling?.cancel()

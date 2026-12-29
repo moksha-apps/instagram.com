@@ -47,11 +47,14 @@ fun SheetRow(label: String, glyph: Glyph? = null, tint: Color = colors.strong, n
 
 /** A line that leads to another page. [value] says how it is set now. */
 @Composable
-fun Go(label: String, value: String = "", note: String = "", glyph: Glyph? = null, tint: Color = colors.strong, action: () -> Unit) =
-    Line(label, Modifier.clickable(role = Role.Button, onClick = action), note, glyph, tint) {
-        if (value.isNotEmpty()) Label(value, Modifier.widthIn(max = 150.dp), 13.5f, colors.quiet, lines = 3)
+fun Go(label: String, value: String = "", note: String = "", glyph: Glyph? = null, tint: Color = colors.strong, action: () -> Unit) {
+    // Beside a label there is no room for a long value in large text, so it goes below.
+    val below = value.length > 12 && note.isEmpty() && LocalDensity.current.fontScale > 1.3f
+    Line(label, Modifier.clickable(role = Role.Button, onClick = action), if (below) value else note, glyph, tint) {
+        if (value.isNotEmpty() && !below) Label(value, Modifier.widthIn(max = 150.dp), 13.5f, colors.quiet, lines = 3)
         Icon(Icons.Right, colors.quiet, Modifier.offset(x = 4.dp), 18.dp)
     }
+}
 
 @Composable
 fun Toggle(label: String, detail: String, on: Boolean, enabled: Boolean = true, glyph: Glyph? = null, change: (Boolean) -> Unit) =

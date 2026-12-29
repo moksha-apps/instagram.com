@@ -21,10 +21,11 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place, reel: B
     }
     if (own) {
         SheetRow("Edit", Icons.Edit) { app.hide(); app.edit(post) }
-        if (post.id.all(Char::isDigit) && post.id.length in 1..30) SheetRow("View insights", Icons.Stats) { app.reveal(Site.insights(post.id), "Post insights") }
+        if (post.id.all(Char::isDigit) && post.id.length in 1..30) SheetRow("View insights", Icons.Stats) { app.reveal(Site.insights(post.id), "Post insights", "Here is who this post reached and what they did.") }
         SheetRow(if (post.hidden) "Show like count" else "Hide like count", Icons.Heart) { app.own(live, post, if (post.hidden) "Unhide like count to others" else "Hide like count to others") }
         SheetRow(if (post.noComments) "Turn on commenting" else "Turn off commenting", Icons.Comment) { app.own(live, post, if (post.noComments) "Turn on commenting" else "Turn off commenting") }
-        SheetRow("Pin or archive on Instagram", Icons.Archive) { app.reveal(Site.post(post.code), "Post") }
+        SheetRow("Pin to your profile", Icons.Pin, note = OPENS) { app.reveal(Site.post(post.code), "Pin to your profile", "Open the three dots on this post. If Pin isn’t there, Instagram’s app has it.") }
+        SheetRow("Archive", Icons.Archive, note = OPENS) { app.reveal(Site.post(post.code), "Archive", "Open the three dots on this post. Archived posts are off your profile, and you can show them again.") }
         SheetRow("Copy link", Icons.Link, action = copy)
     } else if (away) {
         if (from == Site.home || post.offer != null) SheetRow(if (post.offer != null) "Hide this ad" else "Not interested", Icons.EyeOff) { app.hide(); app.unwanted(live, post, true) }

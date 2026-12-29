@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
@@ -137,7 +138,7 @@ class ShelvesScreen(private val handle: String) : Screen {
                         if (listing.rows.size > 8 || query.text.isNotEmpty()) whole("search") { SearchField(query, "Search collections", Modifier.fillMaxWidth()) }
                         if (term.isEmpty()) item("all") {
                             val covers = remember(saved.rows) { saved.rows.mapNotNull { it.post?.small?.ifEmpty { null } }.take(4) }
-                            Card("All posts", if (saved.known && saved.rows.isEmpty()) "Nothing yet" else "Everything you saved", covers, width) { app.open(SavedScreen(handle)) }
+                            Card("All posts", if (!saved.known || saved.more) "Everything you saved" else if (saved.rows.isEmpty()) "Nothing yet" else size(saved.rows.count { it.post != null }), covers, width) { app.open(SavedScreen(handle)) }
                         }
                         if (term.isNotEmpty() && rows.isEmpty()) whole("none") { Blank(if (listing.more) "No matches loaded" else "No matching collections", action = "Clear search") { query.clearText() } }
                         items(rows, { it.key }) { row ->
@@ -196,7 +197,10 @@ abstract class Kept : Screen {
     protected fun Posts(app: App, live: Live, listing: Listing, title: String, sub: String, empty: Pair<String, String>, act: String = "", run: () -> Unit = {}, end: @Composable RowScope.() -> Unit) {
         val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val full = listing.rows.isNotEmpty()
-        val top = if (full) bar + 45.dp else bar
+        val density = LocalDensity.current
+        // The bar grows with the text, and the first row must not lie under it.
+        var head by remember { mutableIntStateOf(0) }
+        val top = maxOf(if (full) bar + 45.dp else bar, with(density) { head.toDp() })
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
         Box(Modifier.fillMaxSize()) {
@@ -205,7 +209,7 @@ abstract class Kept : Screen {
                     Mosaic(app, live, listing, scroll, place, PaddingValues(top = top, bottom = bottom), title, reelsOnly = part == 1, find = finding)
                 }
             }
-            Column(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) {
+            Column(Modifier.fillMaxWidth().onSizeChanged { head = it.height }.background(colors.page).statusBarsPadding()) {
                 TopBar(app, title, sub, line = !full, end = end)
                 if (full) Tabs(listOf("All", "Reels"), part, fit = true) { part = it }
             }
@@ -259,7 +263,7 @@ class ShelfScreen(private val handle: String, private val folder: Folder) : Kept
         if (full) SheetRow("Search posts", Icons.Search) { app.hide(); finding = true }
         SheetRow("Invite people", Icons.People, note = OPENS) { app.shelve(place, "Open the menu of this collection to invite people.") }
         SheetRow("Delete collection", Icons.Trash, colors.danger) {
-            app.ask("Delete “${now.name}”?", "The posts in it stay in All posts. You confirm it on Instagram.", "Delete") { app.shelve(place, "Open the menu of this collection, then choose Delete collection.") }
+            app.ask("Delete “${now.name}”?", (if (now.count == 1) "The post stays" else "The ${size(now.count)} stay") + " in All posts. You confirm it on Instagram.", "Delete") { app.shelve(place, "Open the menu of this collection, then choose Delete collection.") }
         }
     }
 }

@@ -23,12 +23,17 @@ internal fun activityAlert(name: String): Alert? = when (eventType(name)) {
     else -> null
 }
 
+/** The kinds of news that can be left to the people the reader follows. */
+private val CLOSER = listOf(Alert.LIKES, Alert.COMMENTS)
+
 internal data class AlertRules(
     val enabled: Set<Alert> = emptySet(),
     val quiet: Boolean = false,
     val until: Long = 0,
     val start: Int = 22 * 60,
-    val end: Int = 8 * 60
+    val end: Int = 8 * 60,
+    /** Kinds that only count when somebody the reader follows did it. */
+    val near: Set<Alert> = emptySet()
 ) {
     // Local minutes since midnight. The end is the first minute with alerts.
     fun allows(kind: Alert, hour: Int, now: Long, minute: Int = 0): Boolean {
@@ -57,7 +62,8 @@ internal class Alerts(private val store: SharedPreferences) {
         rules = if (key.isEmpty()) AlertRules() else AlertRules(
             Alert.entries.filterTo(mutableSetOf()) { it.name in choices },
             kept(false) { store.getBoolean("$key.quiet", false) }, kept(0L) { store.getLong("$key.paused", 0) },
-            kept(22 * 60) { store.getInt("$key.quietStart", 22 * 60) }, kept(8 * 60) { store.getInt("$key.quietEnd", 8 * 60) }
+            kept(22 * 60) { store.getInt("$key.quietStart", 22 * 60) }, kept(8 * 60) { store.getInt("$key.quietEnd", 8 * 60) },
+            kept(null) { store.getStringSet("$key.near", emptySet()) }.orEmpty().let { names -> CLOSER.filterTo(mutableSetOf()) { it.name in names } }
         ).let { if (it.validWindow()) it else it.copy(start = 22 * 60, end = 8 * 60) }
     }
 
@@ -67,6 +73,7 @@ internal class Alerts(private val store: SharedPreferences) {
         offered = true
         store.edit().putBoolean("$key.offered", true)
             .putStringSet("$key.alerts", next.enabled.map { it.name }.toSet())
+            .putStringSet("$key.near", next.near.map { it.name }.toSet())
             .putInt("$key.quietStart", next.start).putInt("$key.quietEnd", next.end)
             .putBoolean("$key.quiet", next.quiet).putLong("$key.paused", next.until).apply()
     }
@@ -115,21 +122,44 @@ internal fun AlertPage(app: App, owner: String) {
             paused = false
         }
     }
-    Toggle("Pause for one hour", if (paused) "Nothing shows until ${clocked(app, java.time.Instant.ofEpochMilli(rules.until).atZone(java.time.ZoneId.systemDefault()).toLocalTime())}" else "", paused) {
-        settings.save(owner, rules.copy(until = if (it) System.currentTimeMillis() + 3_600_000L else 0L))
-    }
+    Go("Pause all", if (paused) "Until ${clocked(app, java.time.Instant.ofEpochMilli(rules.until).atZone(java.time.ZoneId.systemDefault()).toLocalTime())}" else "Off") { app.show { PauseSheet(app, owner, paused) } }
     Go("Sleep mode", if (rules.quiet) "${clocked(app, rules.start)} to ${clocked(app, rules.end)}" else "Off") { app.show { SleepSheet(app, owner) } }
     Section("Tell me about")
-    for (kind in Alert.entries) Toggle(kind.label, "", kind in rules.enabled) { on ->
-        settings.save(owner, rules.copy(enabled = if (on) rules.enabled + kind else rules.enabled - kind))
+    for (kind in Alert.entries) {
+        if (kind in CLOSER) Go(kind.label, if (kind !in rules.enabled) "Off" else if (kind in rules.near) "People you follow" else "Everyone") { app.show { FromSheet(app, owner, kind) } }
+        else Toggle(kind.label, "", kind in rules.enabled) { on -> settings.save(owner, rules.copy(enabled = if (on) rules.enabled + kind else rules.enabled - kind)) }
     }
     Note("These show at the bottom of the screen while this account is open, without the text of a message. Some news arrives only when you open Notifications or Messages.")
     Section("When the applet is closed")
-    Go("Push and email from Instagram", note = OPENS) { app.reveal(Place("/accounts/notifications/"), "Notifications") }
+    Go("Push and email from Instagram", note = OPENS) { app.reveal(Place("/accounts/notifications/"), "Notifications", "These come from Instagram’s own app and by email, also while this applet is closed.") }
 }
 
 private fun clocked(app: App, time: LocalTime): String = time.format(java.time.format.DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(app.context)) "HH:mm" else "h:mm a"))
 private fun clocked(app: App, minutes: Int) = clocked(app, LocalTime.ofSecondOfDay(minutes * 60L))
+
+@Composable
+private fun PauseSheet(app: App, owner: String, paused: Boolean) {
+    fun until(time: Long) { app.alerts.save(owner, app.alerts.rules.copy(until = time)); app.hide() }
+    SheetTitle("Pause all")
+    if (paused) SheetRow("Turn back on", Icons.Bell) { until(0L) }
+    SheetRow("For one hour", Icons.Clock) { until(System.currentTimeMillis() + 3_600_000L) }
+    SheetRow("Until ${clocked(app, 8 * 60)} tomorrow", Icons.Moon) { until(java.time.LocalDate.now().plusDays(1).atTime(8, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()) }
+}
+
+/** Whose likes or comments show. */
+@Composable
+private fun FromSheet(app: App, owner: String, kind: Alert) {
+    val rules = app.alerts.rules
+    val now = if (kind !in rules.enabled) 0 else if (kind in rules.near) 1 else 2
+    SheetTitle(kind.label)
+    listOf("Off", "From people I follow", "From everyone").forEachIndexed { at, label ->
+        ChoiceRow(label, at == now) {
+            app.alerts.save(owner, rules.copy(enabled = if (at == 0) rules.enabled - kind else rules.enabled + kind, near = if (at == 1) rules.near + kind else rules.near - kind))
+            app.hide()
+        }
+    }
+    Note("Someone counts as followed once Instagram has said so in this session. Until then their news waits in Notifications.")
+}
 
 @Composable
 private fun SleepSheet(app: App, owner: String) {
@@ -199,7 +229,7 @@ internal fun WatchAlerts(app: App, live: Live) {
                 rows.firstNotNullOfOrNull { row ->
                     if (row.kind != "event" || !row.data.optBoolean("fresh") || row.key in seen ||
                         row.data.optLong("at") < started) null
-                    else activityAlert(row.data.optString("name"))?.takeIf { it in rules.enabled }
+                    else activityAlert(row.data.optString("name"))?.takeIf { it in rules.enabled && (it !in rules.near || known(live, row)) }
                 }?.let(::banner)
                 seen = rows.mapTo(hashSetOf()) { it.key }
             }

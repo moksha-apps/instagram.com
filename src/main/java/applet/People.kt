@@ -163,7 +163,7 @@ open class PeopleScreen(private val title: String, override val place: Place, pr
 @Stable
 class ChosenScreen(self: Self, private val tie: Tie, private val feed: Place? = null) : PeopleScreen(if (tie == Tie.CLOSE) "Close friends" else "Favorites", Site.follows(self.handle, self.id, "following"), "You don’t follow anyone yet",
     if (tie == Tie.CLOSE) "People you follow show up here, so you can pick who sees your close-friends stories." else "People you follow show up here, so you can pick your favorites.",
-    if (tie == Tie.CLOSE) "They aren’t told when you add or remove them." else "Their posts show higher in your feed. They aren’t told.", true) {
+    if (tie == Tie.CLOSE) "Share stories and notes with only these people. They aren’t told when you add or remove them." else "Their posts show higher in your feed, and on their own in Favorites. Up to 50. They aren’t told.", true) {
     override val key = "chosen:${tie.word}"
     private var changed = false
 
