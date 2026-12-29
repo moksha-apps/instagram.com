@@ -133,9 +133,13 @@ private fun Signed(app: App, live: Live) {
         // Whoever left, or had to ask again, puts the cursor back themselves.
         val left = !app.shown || app.away || stuck
         LaunchedEffect(left) { if (left) { keys.clearFocus(); typing.drop() } }
-        val waits = covered || left || visits.top.direct && !owners.matched
-        val shut by rememberUpdatedState(waits)
-        androidx.compose.runtime.SideEffect { typing.shut = { live.account.covered || shut } }
+        val checks = covered || visits.top.direct && !owners.matched
+        val waits = checks || left
+        val shut by rememberUpdatedState(checks)
+        androidx.compose.runtime.SideEffect {
+            typing.shut = { live.account.covered || shut }
+            typing.told = { app.tell("Your last typing came too late and was left out. Look at your last words.") }
+        }
         LaunchedEffect(waits, typing.cuts) { if (!waits && !live.account.covered && typing.mend()) app.tell("Typing stopped while your account was checked. Look at your last words.") }
         // Covered, none of it can be seen or reached, and a screen reader does not find it either.
         CompositionLocalProvider(LocalOwners provides owners, LocalKeys provides typing, LocalGestures provides app.gestures) { Reach({ live.account.covered || live.account.phase == Phase.STUCK || !app.shown || app.away }) { Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)

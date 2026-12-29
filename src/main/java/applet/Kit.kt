@@ -222,6 +222,9 @@ fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, 
  * When the pages are hidden while someone types, typing ends first, so what was typed until then is whole and the keyboard goes.
  * The reader hears about it only when words may be missing: they wrote in the field while it had the cursor, or something they typed
  * was refused. How long ago they wrote says nothing, since the next letter can come just as the pages are hidden.
+ *
+ * A field can also be out of reach because something opened over it or another page came. What it refuses then is noted with the field,
+ * and the reader hears about it when they see that field again.
  */
 @Stable
 class Keys {
@@ -243,6 +246,10 @@ class Keys {
     private var lost = false
     /** The pages are hidden, or wait for a proof. */
     internal var shut: () -> Boolean = { false }
+    /** The fields that refused something because the reader had just gone on to something else. */
+    private var late by mutableStateOf<Set<TextFieldState>>(emptySet())
+    /** Tells the reader that the field they look at now left something out. */
+    internal var told: () -> Unit = {}
 
     internal suspend fun begin(text: TextFieldState, visit: Any, wait: Long, on: Boolean) {
         if (begun.put(text, visit) == visit || !on) return
@@ -260,8 +267,12 @@ class Keys {
     internal fun moved(text: TextFieldState, here: Boolean) {
         if (here) { if (at !== text) wrote = false; at = text } else if (at === text) at = null
     }
-    /** The reader changed the words. [refused] when the field was out of reach and kept what it had. */
-    internal fun wrote(refused: Boolean) { if (!refused) wrote = true else if (cut != null || shut()) { lost = true; cuts++ } }
+    /** The reader changed the words in [text]. [refused] when the field was out of reach and kept what it had. */
+    internal fun wrote(text: TextFieldState, refused: Boolean) { if (!refused) wrote = true else if (cut != null || shut()) { lost = true; cuts++ } else late = late + text }
+    /** Whether [text] refused something the reader doesn't know of yet. */
+    internal fun owes(text: TextFieldState) = text in late
+    /** The reader can see [text]. */
+    internal fun seen(text: TextFieldState) { if (owes(text)) { late = late - text; told() } }
 
     /** The pages are about to be hidden. [end] takes the cursor away while the field can still finish its last word. Whoever [left] by themselves had stopped typing. */
     internal fun cut(left: Boolean, end: () -> Unit) {
@@ -324,15 +335,16 @@ fun Modifier.typed(text: TextFieldState): Modifier {
 
 /** Refuses what a keyboard still sends to a field that is out of reach. Typing has ended before that, so this only catches what was late. */
 @Composable
-fun rememberShut(): InputTransformation {
+fun rememberShut(text: TextFieldState): InputTransformation {
     val gone = LocalGone.current
     val keys = LocalKeys.current
-    return remember(gone, keys) {
+    LaunchedEffect(keys, text, gone) { snapshotFlow { keys.owes(text) && !gone() }.collect { if (it) keys.seen(text) } }
+    return remember(gone, keys, text) {
         InputTransformation {
             if (originalText.contentEquals(asCharSequence())) return@InputTransformation
             val shut = gone()
             if (shut) revertAllChanges()
-            keys.wrote(shut)
+            keys.wrote(text, shut)
         }
     }
 }
@@ -342,7 +354,7 @@ fun rememberShut(): InputTransformation {
 fun Typing(text: TextFieldState, hint: String, modifier: Modifier = Modifier, lines: Int = 1, action: ImeAction = ImeAction.Default, enabled: Boolean = true, size: Int = 15, top: Boolean = false, ink: Color = colors.text, faint: Color = colors.quiet, send: () -> Unit = {}) {
     val empty by remember(text) { derivedStateOf { text.text.isEmpty() } }
     val gone = LocalGone.current
-    BasicTextField(text, modifier.typed(text).semantics { contentDescription = hint }, enabled, inputTransformation = rememberShut(),
+    BasicTextField(text, modifier.typed(text).semantics { contentDescription = hint }, enabled, inputTransformation = rememberShut(text),
         textStyle = style(size.toFloat(), ink, height = size * 1.45f), cursorBrush = SolidColor(colors.action),
         lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(1, lines),
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences.takeIf { lines > 1 } ?: KeyboardCapitalization.None, imeAction = action),

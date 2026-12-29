@@ -184,7 +184,7 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
             val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 1.5.dp.toPx() }
             val plate = if (deep(art.textColor) && art.hand != Hand.OUTLINE) Modifier.clip(Control).background(Color(0xf2fbf7ef)) else Modifier
             BasicTextField(field, plate.padding(horizontal = 12.dp, vertical = 6.dp).widthIn(min = 40.dp).typed(field).semantics { contentDescription = "Text on the story" },
-                inputTransformation = rememberShut().maxLength(MAX_TEXT),
+                inputTransformation = rememberShut(field).maxLength(MAX_TEXT),
                 textStyle = TextStyle(ink, 28.sp, weight, fontFamily = family, textAlign = TextAlign.Center, lineHeight = 36.sp, drawStyle = if (art.hand == Hand.OUTLINE) Stroke(edge) else null),
                 cursorBrush = SolidColor(colors.note), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences))
         }
