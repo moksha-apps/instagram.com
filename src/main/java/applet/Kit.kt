@@ -204,6 +204,8 @@ fun Button(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.WINE, 
  *
  * Each visit asks once. The cursor is given once, as soon as the field is placed, nothing hides it and the window takes keys.
  * Whatever the reader does before that ends the request, and nothing asks again. A cursor the reader put somewhere is never moved.
+ *
+ * When the pages are hidden while someone types, typing ends first, so what was typed until then is whole and the keyboard goes.
  */
 @Stable
 class Keys {
@@ -212,6 +214,10 @@ class Keys {
     private var moves = 0
     /** For which visit each field asked last. A page that is built again within the same visit doesn't ask a second time. */
     private val begun = java.util.WeakHashMap<TextFieldState, Any>()
+    /** The field with the cursor. */
+    private var at: TextFieldState? = null
+    /** The field in which typing was cut short, and what [moves] was then. */
+    private var cut: Pair<TextFieldState, Int>? = null
 
     internal suspend fun begin(text: TextFieldState, visit: Any, wait: Long, on: Boolean) {
         if (begun.put(text, visit) == visit || !on) return
@@ -226,6 +232,22 @@ class Keys {
     internal fun take(text: TextFieldState) = wants(text).also { if (it) wanted = null }
     /** The reader did something else, or can't see the field anymore. */
     fun drop() { moves++; wanted = null }
+    internal fun moved(text: TextFieldState, here: Boolean) { if (here) at = text else if (at === text) at = null }
+
+    /** The pages are about to be hidden. [end] takes the cursor away while the field can still finish its last word. */
+    internal fun cut(end: () -> Unit) {
+        val field = at
+        end()
+        drop()
+        if (field != null) cut = field to moves
+    }
+    /** The pages are back. Says whether typing was cut short, and gives the cursor back unless the reader did something else meanwhile. */
+    internal fun mend(): Boolean {
+        val (field, then) = cut ?: return false
+        cut = null
+        if (moves == then) wanted = field
+        return true
+    }
 }
 
 val LocalKeys = staticCompositionLocalOf { Keys() }
@@ -265,10 +287,11 @@ fun Modifier.typed(text: TextFieldState): Modifier {
         // A field that loses the cursor because something came over it says nothing about what the reader wants there.
         if (it.isFocused != here && (it.isFocused || !gone())) keys.drop()
         here = it.isFocused
+        keys.moved(text, here)
     }.onPreviewKeyEvent { it.key != Key.Back && gone() }
 }
 
-/** Refuses what a keyboard still sends to a field that is out of reach. */
+/** Refuses what a keyboard still sends to a field that is out of reach. Typing has ended before that, so this only catches what was late. */
 @Composable
 fun rememberShut(): InputTransformation {
     val gone = LocalGone.current

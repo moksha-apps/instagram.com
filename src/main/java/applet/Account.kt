@@ -56,6 +56,15 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** The applet is not on screen. Nothing is proven until it is, because that would uncover it for nobody. */
     var stopped = false
 
+    /** Called just before what is shown gets covered, while it can still be used. */
+    var hiding: () -> Unit = {}
+
+    private fun hide() {
+        if (covered) return
+        hiding()
+        covered = true
+    }
+
     fun start() {
         // This watch says nothing about the person. While it is open the host also reports moves the website makes.
         scope.launch {
@@ -85,7 +94,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
 
     fun cover() {
         epoch++
-        covered = true
+        hide()
         current.value = 0
     }
 
@@ -93,7 +102,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     fun doubt() {
         epoch++
         current.value = 0
-        if (phase == Phase.READY) covered = true
+        if (phase == Phase.READY) hide()
     }
 
     fun lost() {
@@ -124,7 +133,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                 // The applet's own move broke off with the connection. Nobody can sign in without one, so what is shown may stay.
                 if (!net.on && !covered) return false
                 // A busy phone gets a second chance, but nothing private stays on screen meanwhile.
-                if (covered) phase = Phase.STUCK else { covered = true; scope.launch { delay(1_000); prove() } }
+                if (covered) phase = Phase.STUCK else { hide(); scope.launch { delay(1_000); prove() } }
             }
             return false
         }

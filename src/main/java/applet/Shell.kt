@@ -56,7 +56,8 @@ fun Shell(app: App, reconnect: () -> Unit) {
             app.ended -> Blank("Instagram was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", run = reconnect)
             live == null || live.account.phase == Phase.STARTING -> Opening()
             live.account.phase == Phase.SIGN_IN -> SignIn(app)
-            live.account.phase == Phase.STUCK -> Stuck(app, live)
+            // Once somebody is proven their pages stay beneath, with what they typed, until the same person is proven again or another one is.
+            live.account.phase == Phase.STUCK && live.account.self == null -> Stuck(app, live)
             else -> Signed(app, live)
         }
         if (!app.away && (live?.account?.phase != Phase.READY || live.account.covered)) {
@@ -113,14 +114,18 @@ private fun Signed(app: App, live: Live) {
         val keys = androidx.compose.ui.platform.LocalFocusManager.current
         val typing = remember { Keys() }
         androidx.compose.runtime.SideEffect { app.rest = { typing.drop(); keys.clearFocus() } }
-        val covered = live.account.covered
-        // The website's own moves cover the applet too. A field that has the cursor keeps it then, but takes nothing. Only leaving ends typing.
-        val left = covered && (!app.shown || app.away)
-        LaunchedEffect(left) { if (left) keys.clearFocus() }
-        val hidden = covered || !app.shown || app.away
-        LaunchedEffect(hidden) { if (hidden) typing.drop() }
+        val stuck = live.account.phase == Phase.STUCK
+        val covered = live.account.covered || stuck
+        DisposableEffect(typing) {
+            live.account.hiding = { typing.cut { keys.clearFocus() } }
+            onDispose { live.account.hiding = {} }
+        }
+        // Whoever left, or had to ask again, puts the cursor back themselves.
+        val left = !app.shown || app.away || stuck
+        LaunchedEffect(left) { if (left) { keys.clearFocus(); typing.drop() } }
+        LaunchedEffect(covered || left) { if (!covered && !left && typing.mend()) app.tell("Typing stopped while your account was checked. Look at your last words.") }
         // Covered, none of it can be seen or reached, and a screen reader does not find it either.
-        CompositionLocalProvider(LocalOwners provides owners, LocalKeys provides typing) { Reach({ live.account.covered || !app.shown || app.away }) { Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)) {
+        CompositionLocalProvider(LocalOwners provides owners, LocalKeys provides typing) { Reach({ live.account.covered || live.account.phase == Phase.STUCK || !app.shown || app.away }) { Box(Modifier.fillMaxSize().then(if (covered) Modifier.drawWithContent { }.clearAndSetSemantics { } else Modifier)) {
         Beneath(app, known) {
         Box(Modifier.fillMaxSize().nestedScroll(app.bars)) { Pages(app, live) }
         val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -139,9 +144,12 @@ private fun Signed(app: App, live: Live) {
         } } }
         // The tabs keep their place while the account is proven again, so coming back to the applet does not flash.
         if (covered) Box(Modifier.fillMaxSize().background(colors.page), Alignment.Center) {
-            Ring()
-            if (!visits.top.bare) BottomBar(app, null, Modifier.align(Alignment.BottomCenter))
-            Spacer(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }.clearAndSetSemantics { contentDescription = "Checking your account" })
+            if (!stuck) {
+                Ring()
+                if (!visits.top.bare) BottomBar(app, null, Modifier.align(Alignment.BottomCenter))
+            }
+            Spacer(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }.clearAndSetSemantics { if (!stuck) contentDescription = "Checking your account" })
+            if (stuck) Stuck(app, live)
         }
     }
 }
