@@ -292,10 +292,17 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
             drive()
         }
 
-        /** The reader's press on the sound button of [run]. Nothing else lets a film be heard. A press that began on another film does nothing. */
-        fun press(run: Run) {
-            if (!has || run !== this.run || !awake || Hold.PANEL in holds) return
-            if (loud || pending) return voice.end()
+        /** The request that [run] has, for [Meant]. */
+        internal fun request(run: Run?) = voice.request(run)
+
+        /**
+         * The reader's press on the sound button of [run]. Nothing else lets a film be heard. A press that began on another film does
+         * nothing. One that [ends] a request does only that, and nothing once that request is over.
+         */
+        internal fun press(run: Run, ends: Int, pressed: () -> Unit) {
+            if (ends != 0) return if (ends == voice.request(run)) { pressed(); voice.end() } else Unit
+            pressed()
+            if (!has || run !== this.run || !awake || Hold.PANEL in holds || loud || pending) return
             voice.give(run, { held(run) }) { taken ->
                 if (!taken) return@give
                 if (run === own) lost() else if (run === this.run) { this@Playback.stopped = true; drive() }
@@ -469,8 +476,9 @@ fun SoundTap(viewer: Playback.Viewer, id: String, modifier: Modifier = Modifier,
         val modifier = if (run == null) modifier else modifier.grip(viewer, run, moving)
         val on = viewer.loud
         val name = soundName(on, viewer.pending)
-        if (waits(viewer.pending)) Box(modifier.size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { if (run != null) viewer.press(run) }.semantics { contentDescription = name }, Alignment.Center) { Ring(Modifier.clearAndSetSemantics { }, 20.dp, colors.strong) }
-        else Tap(if (on) Icons.SoundOn else Icons.SoundOff, name, modifier, enabled = run != null) { if (run != null) { pressed(); viewer.press(run) } }
+        val meant = rememberMeant { viewer.request(run) }
+        // It stays the same button while it waits, so a finger that is on it when that ends still counts.
+        Tap(if (on) Icons.SoundOn else Icons.SoundOff, name, modifier.meant(meant), enabled = run != null, busy = waits(viewer.pending)) { if (run != null) viewer.press(run, meant.take(), pressed) }
     }
 }
 
@@ -491,7 +499,8 @@ fun SoundPlate(viewer: Playback.Viewer, run: Run, modifier: Modifier, moving: ()
     val on = mine && viewer.loud
     val pending = mine && viewer.pending
     val name = soundName(on, pending)
-    Box(modifier.grip(viewer, run, moving).size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { pressed(); viewer.press(run) }, Alignment.Center) {
+    val meant = rememberMeant { viewer.request(run) }
+    Box(modifier.grip(viewer, run, moving).meant(meant).size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { viewer.press(run, meant.take(), pressed) }, Alignment.Center) {
         if (waits(pending)) Box(Modifier.background(Plate, Control).padding(6.dp).clearAndSetSemantics { contentDescription = name }) { Ring(size = 16.dp, color = OnPlate) }
         else Icon(if (on) Icons.SoundOn else Icons.SoundOff, OnPlate, Modifier.background(Plate, Control).padding(6.dp), 16.dp, name)
     }

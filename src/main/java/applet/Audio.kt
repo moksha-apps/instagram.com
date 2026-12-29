@@ -79,7 +79,8 @@ class SoundScreen(private val seed: Sound) : Screen {
                     if (file.isNotEmpty()) {
                         val on = app.speaker.on(key)
                         val failed = app.speaker.failed && app.speaker.id == key
-                        Button(if (failed) AGAIN else if (on) "Pause" else "Play", Modifier.padding(top = 8.dp).heard(app.speaker, key, bar, moves = true), Kind.LINE, if (failed) Icons.Reload else if (on) Icons.Pause else Icons.Play, small = true) { app.speaker.press(key, file) }
+                        val meant = rememberMeant { app.speaker.request(key) }
+                        Button(if (failed) AGAIN else if (on) "Pause" else "Play", Modifier.padding(top = 8.dp).heard(app.speaker, key, bar, moves = true).meant(meant), Kind.LINE, if (failed) Icons.Reload else if (on) Icons.Pause else Icons.Play, small = true) { app.speaker.press(key, file, meant.take()) }
                     }
                 }
             }

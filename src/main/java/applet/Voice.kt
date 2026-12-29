@@ -7,7 +7,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -32,6 +37,8 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
     /** What the reader asked to hear, also while that is being arranged. */
     var asked by mutableStateOf<Run?>(null)
         private set
+    /** Which press [asked] came from. Each has its own number, also when it is for the same film again. */
+    private var request = 0
     private var asking: Job? = null
     private var ended: (Boolean) -> Unit = {}
     private var focus: AudioFocusRequest? = null
@@ -58,6 +65,7 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
         val due = SystemClock.elapsedRealtime() + LIMIT
         end()
         asked = run
+        request++
         this.ended = ended
         asking = scope.launch {
             // The clock of a timeout stands still while the phone sleeps, so the time is asked for as well.
@@ -93,6 +101,9 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
         addListener(listener)
         try { done.await() } finally { removeListener(listener) }
     }
+
+    /** The request that [run] is heard by or waits with, or 0 when it has none. */
+    fun request(run: Run?) = if (run != null && run === asked) request else 0
 
     /** Takes the sound away at once, from [run] only when it is given. */
     fun end(run: Run? = null, taken: Boolean = false) {
@@ -156,5 +167,33 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
     private companion object {
         /** From the press to the first sound. */
         const val LIMIT = 5_000L
+    }
+}
+
+/**
+ * What a press on a sound button is for: to end the request that was there when the finger went down, or to ask for sound. The sound can
+ * come, go or be given up before the finger leaves, and a press never turns into the other one. [going] is the request there is now, or 0.
+ */
+@Stable
+internal class Meant {
+    var going: () -> Int = { 0 }
+    private var at: Int? = null
+
+    /** The request to end, or 0 to ask for sound. A keyboard and a screen reader have no finger, so for them it is as it is now. */
+    fun take() = at ?: going()
+    fun down() { at = going() }
+    fun up() { at = null }
+}
+
+/** Put on a sound button, outside of what answers the press. */
+@Composable
+internal fun rememberMeant(going: () -> Int) = remember { Meant() }.also { it.going = going }
+
+internal fun Modifier.meant(meant: Meant) = pointerInput(meant) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        meant.down()
+        // The press has been answered when the last pass comes.
+        try { do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed }) } finally { meant.up() }
     }
 }

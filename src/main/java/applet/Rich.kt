@@ -92,12 +92,17 @@ class Speaker(playback: () -> Playback) {
     /** [what] plays, or will as soon as it can. A press stops either. */
     fun on(what: String) = id == what && wanted
 
-    fun press(what: String, url: String) {
+    /** The request that [what] has, for [Meant]. */
+    internal fun request(what: String) = if (on(what)) playback.voice.request(run) else 0
+
+    /** One that [ends] a request does only that, and nothing once that request is over. */
+    internal fun press(what: String, url: String, ends: Int) {
+        if (ends != 0) return if (ends == request(what)) pause() else Unit
         if (closed || !playback.awake) return
         failed = false
         val now = player
         val same = id == what && file == Images.name(url) && now != null && now.playerError == null
-        if (same && wanted) return pause()
+        if (same && wanted) return
         playback.leave()
         val next = now ?: playback.sounds().also { fresh ->
             player = fresh
@@ -168,8 +173,9 @@ fun Modifier.heard(speaker: Speaker, what: String, under: Int = 0, moves: Boolea
 @Composable
 fun SpokenRow(speaker: Speaker, id: String, spoken: Spoken, ink: Color, modifier: Modifier = Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
     val on = speaker.on(id)
+    val meant = rememberMeant { speaker.request(id) }
     val far = progress(speaker, id)
-    Tap(if (on) Icons.Pause else Icons.Play, if (on) "Pause voice message" else "Play voice message, ${length(spoken.ms / 1_000.0)}", Modifier.heard(speaker, id), tint = ink, size = 22.dp) { speaker.press(id, spoken.url) }
+    Tap(if (on) Icons.Pause else Icons.Play, if (on) "Pause voice message" else "Play voice message, ${length(spoken.ms / 1_000.0)}", Modifier.heard(speaker, id).meant(meant), tint = ink, size = 22.dp) { speaker.press(id, spoken.url, meant.take()) }
     // Without levels the bars are all alike, which reads as a line of time.
     val wave = spoken.wave.ifEmpty { List(28) { 24 } }
     Canvas(Modifier.weight(1f).height(28.dp)) {
@@ -186,6 +192,7 @@ fun SpokenRow(speaker: Speaker, id: String, spoken: Spoken, ink: Color, modifier
 @Composable
 fun SongRow(speaker: Speaker, id: String, song: Song, modifier: Modifier = Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
     val on = speaker.on(id)
+    val meant = rememberMeant { speaker.request(id) }
     val far = progress(speaker, id)
     val ring = colors.action
     Picture(song.cover, 144, Modifier.size(48.dp), Control)
@@ -195,7 +202,7 @@ fun SongRow(speaker: Speaker, id: String, song: Song, modifier: Modifier = Modif
     }
     if (song.url.isNotEmpty()) Box(contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(40.dp)) { if (far.value > 0f) drawArc(ring, -90f, 360f * far.value, false, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())) }
-        Tap(if (on) Icons.Pause else Icons.Play, if (on) "Pause ${song.title}" else "Play a part of ${song.title}", Modifier.heard(speaker, id), size = 20.dp) { speaker.press(id, song.url) }
+        Tap(if (on) Icons.Pause else Icons.Play, if (on) "Pause ${song.title}" else "Play a part of ${song.title}", Modifier.heard(speaker, id).meant(meant), size = 20.dp) { speaker.press(id, song.url, meant.take()) }
     }
 }
 

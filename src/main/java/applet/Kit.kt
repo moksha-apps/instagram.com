@@ -170,11 +170,13 @@ fun Modifier.line(top: Boolean = false, color: Color = colors.divider): Modifier
 /** How much of its colour an icon keeps while it can't be pressed. */
 internal const val OFF = .4f
 
-/** An icon button. Its touch target is 44 dp wide and the whole bar high. */
+/** An icon button. Its touch target is 44 dp wide and the whole bar high. While [busy], a ring stands in for the icon. */
 @Composable
-fun Tap(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint: Color = colors.strong, size: Dp = 22.dp, enabled: Boolean = true, action: () -> Unit) {
+fun Tap(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint: Color = colors.strong, size: Dp = 22.dp, enabled: Boolean = true, busy: Boolean = false, action: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    Box(modifier.size(48.dp).clip(Control).clickable(source, LocalIndication.current, enabled, role = Role.Button, onClick = action), Alignment.Center) { Icon(glyph, if (enabled) tint else tint.copy(tint.alpha * OFF), Modifier.give(source), size, label) }
+    Box(modifier.size(48.dp).clip(Control).clickable(source, LocalIndication.current, enabled, role = Role.Button, onClick = action), Alignment.Center) {
+        if (busy) Ring(Modifier.clearAndSetSemantics { contentDescription = label }, 20.dp, tint) else Icon(glyph, if (enabled) tint else tint.copy(tint.alpha * OFF), Modifier.give(source), size, label)
+    }
 }
 
 /** The same icon in the same place, for a bar that only holds its shape. Nothing in it can be pressed or reached. */
