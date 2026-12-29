@@ -227,7 +227,7 @@ class Accounts(private val context: Context) {
         if (damaged) return app.tell(PARTLY)
         if (app.outbox.current != null) return app.tell("Finish your upload before adding an account")
         switching = true
-        app.playback.stop()
+        app.playback.leave()
         app.scope.launch {
             // Only a place whose sign-in page was certainly never shown is used again.
             val spare = order.find { it != current && it != ORIGINAL && it !in signed && flag("unshown.$it") }
@@ -351,7 +351,7 @@ class Accounts(private val context: Context) {
         app.hide()
         if (app.outbox.current != null) return app.tell("Finish your upload or reopen the draft before switching")
         switching = true
-        app.playback.stop()
+        app.playback.leave()
         app.scope.launch { leave(app, id, whose, detach) }
     }
 

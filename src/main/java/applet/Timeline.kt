@@ -183,7 +183,7 @@ fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) 
             }
         }.collectLatest { found ->
             // Behind another page, that page decides what plays.
-            if (found == Unit) { delay(200); if (!front && app.playback.owner === scroll) app.playback.stop(); return@collectLatest }
+            if (found == Unit) return@collectLatest app.playback.left(scroll)
             app.playback.owner = scroll
             val shot = found as? Shot
             if (shot == null) return@collectLatest app.playback.stop()

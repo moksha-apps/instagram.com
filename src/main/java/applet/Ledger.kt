@@ -62,7 +62,7 @@ internal fun App.review(one: Attempt) {
     val owner = live.account.verifiedScope ?: return tell("Couldn’t open Instagram")
     fun current() = this.live === live && live.account.verifiedScope == owner
     if (away || live.desk.visiting) return
-    playback.stop()
+    playback.leave()
     scope.launch {
         val sheet = website("Check your ${one.word}", "See whether it’s there, then close to come back.")
         val shown = if (place.desk) live.desk.visit(place, sheet, ::current) else live.web.visit(place) { sheet }

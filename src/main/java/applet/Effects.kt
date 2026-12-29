@@ -90,7 +90,7 @@ fun App.finish(effect: Effect, place: Place, text: String = "", hint: String = e
     rest()
     hide()
     shut()
-    playback.stop()
+    playback.leave()
     carry(text)
     scope.launch {
         val shown = if (place.desk) live.desk.visit(place, website(effect.title, hint), ::current)

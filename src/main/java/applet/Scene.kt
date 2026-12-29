@@ -2,7 +2,10 @@ package applet
 
 import android.view.TextureView
 import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,25 +21,36 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import kotlinx.coroutines.delay
 
-/** A video of the reader's own, playing only the part that will be shared and cut the way it will be cut. A tap stops it. */
+/** A video of the reader's own, playing only the part that will be shared and cut the way it will be cut. A tap stops it.
+ * It plays without sound until the reader turns that on, which says nothing about whether the shared video has sound. */
 @OptIn(UnstableApi::class)
 @Composable
 fun BoxScope.Scene(app: App, item: Item, ratio: Float, still: Boolean) {
     var broken by remember { mutableStateOf(false) }
     var drawn by remember { mutableStateOf(false) }
     var stopped by remember { mutableStateOf(false) }
+    /** The video has a sound track. */
+    var voiced by remember { mutableStateOf(false) }
+    var heard by remember { mutableStateOf(false) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
-    val front = LocalFront.current && app.fronted && app.sheet == null && app.question == null
+    val here = LocalFront.current && app.fronted
+    val front = here && app.sheet == null && app.question == null
     val awake by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     DisposableEffect(item) {
         val made = app.playback.local(item.uri) { broken = true }
-        made.addListener(object : Player.Listener { override fun onRenderedFirstFrame() { drawn = true } })
+        made.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() { drawn = true }
+            override fun onTracksChanged(tracks: Tracks) { voiced = tracks.containsType(C.TRACK_TYPE_AUDIO) }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { if (!playWhenReady && reason in Playback.TAKEN) stopped = true }
+        })
         player = made
         onDispose { player = null; made.release() }
     }
@@ -47,7 +61,9 @@ fun BoxScope.Scene(app: App, item: Item, ratio: Float, still: Boolean) {
         now.setSeekParameters(if (item.scrub >= 0) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT)
         now.seekTo(point)
     }
-    LaunchedEffect(now, item.sound) { now?.volume = if (item.sound) 1f else 0f }
+    LaunchedEffect(here) { if (!here) heard = false }
+    val loud = heard && here && item.sound
+    LaunchedEffect(now, loud) { if (now != null) app.playback.voice(now, loud) }
     LaunchedEffect(now, stopped, front, awake, point >= 0) {
         if (now == null) return@LaunchedEffect
         now.playWhenReady = !stopped && front && point < 0 && awake.isAtLeast(Lifecycle.State.RESUMED)
@@ -75,5 +91,8 @@ fun BoxScope.Scene(app: App, item: Item, ratio: Float, still: Boolean) {
         if (touch.value) Spacer(Modifier.fillMaxSize().drawBehind { thirds() })
         if (broken) Label("This video can’t be shown here, but it can still be shared.", Modifier.align(Alignment.Center).padding(24.dp), 15, Color.White)
         else if (stopped) Icon(Icons.Play, Color.White, Modifier.align(Alignment.Center), 56.dp)
+    }
+    if (item.sound && voiced && !still && !broken) Box(Modifier.align(Alignment.BottomEnd).size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { heard = !heard }, Alignment.Center) {
+        Icon(if (heard) Icons.SoundOn else Icons.SoundOff, OnPlate, Modifier.background(Plate, Control).padding(6.dp), 16.dp, if (heard) "Turn sound off" else "Turn sound on")
     }
 }

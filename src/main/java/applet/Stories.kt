@@ -200,18 +200,17 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     @Composable
     private fun Player(app: App, live: Live, paper: Palette) {
         val back = colors.page
-        LaunchedEffect(this) { if (!app.playback.muted) app.playback.sound() }
         // Putting the keyboard away puts the reply away as well.
         val keys = WindowInsets.isImeVisible
         var had by remember { mutableStateOf(false) }
         LaunchedEffect(keys) { if (keys) had = true else if (had) { had = false; typing = false } }
         LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { bubble = null; paused = false; typing = false; rested = null } }
         val front = LocalFront.current && app.fronted
-        LaunchedEffect(front) { if (!front) { delay(200); if (app.playback.owner === this@StoriesScreen) app.playback.stop() } }
+        LaunchedEffect(front) { if (!front) app.playback.left(this@StoriesScreen) }
         // Under another page nobody looks at the story, so a visit on its way is given up.
         val top = LocalFront.current
         LaunchedEffect(top) { if (!top) visiting?.cancel() }
-        DisposableEffect(this) { onDispose { if (app.playback.owner === this@StoriesScreen) app.playback.stop() } }
+        DisposableEffect(this) { onDispose { app.playback.leave(this@StoriesScreen) } }
         Box(Modifier.fillMaxSize().drawBehind { drawRect(back, alpha = 1f - (abs(pull.value) / size.height * 1.6f).coerceIn(0f, 1f)) }) {
             CompositionLocalProvider(LocalOverscrollFactory provides null) {
                 HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer {

@@ -190,7 +190,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         rest()
         when {
             tab.make == null -> reveal(tab.place, tab.label)
-            tab != visits.tab -> { bars.show(); playback.stop(); visits.select(tab) }
+            tab != visits.tab -> { bars.show(); playback.leave(); visits.select(tab) }
             visits.stack.size > 1 -> { bars.show(); visits.reset().forEach(::closed) }
             else -> scope.launch { bars.show(); visits.top.top(this@App) }
         }
@@ -295,7 +295,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         rest()
         sheet = null
         if (place.over) return tell("This story has ended")
-        playback.stop()
+        playback.leave()
         scope.launch { if (!live.web.reveal(place) { website(title, detail) }) tell("Couldn’t open Instagram") }
     }
 
@@ -398,7 +398,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         live = null
         websiteContext = null
         ended = true
-        playback.stop()
+        playback.leave()
     }
 }
 

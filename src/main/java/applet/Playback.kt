@@ -35,7 +35,8 @@ import kotlinx.coroutines.*
 
 /**
  * Plays one film at a time and keeps a second one ready, so the next clip starts at once.
- * Films start without sound until the reader turns it on, and the choice then holds for all of them.
+ * Films start without sound until the reader turns it on. That holds for the page it was done on, and ends when the page or
+ * the applet is left.
  */
 @Stable
 @OptIn(UnstableApi::class)
@@ -117,7 +118,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
     companion object {
         private val DECODER = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
 
-        private val TAKEN = listOf(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+        internal val TAKEN = listOf(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
 
         /** The phone's decoders, with those that need no special hardware first when it is [soft]. */
         fun decoders(soft: Boolean) = MediaCodecSelector { type, secure, tunnel ->
@@ -131,9 +132,9 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         decoders(soft).getDecoderInfos(type, secure, tunnel)
     })
 
-    /** A player for a video on the phone. Whoever asks for it releases it. */
+    /** A player for a video on the phone, silent until [voice] says otherwise. Whoever asks for it releases it. */
     fun local(uri: Uri, failed: () -> Unit): ExoPlayer {
-        stop()
+        leave()
         return builder().build().apply {
             var tries = 0
             addListener(object : Player.Listener {
@@ -141,7 +142,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
             })
             repeatMode = Player.REPEAT_MODE_ONE
             setHandleAudioBecomingNoisy(true)
-            setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            voice(this, false)
             setMediaItem(MediaItem.fromUri(uri))
             prepare()
         }
@@ -183,13 +184,14 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
 
     /** The page that chose what plays. A page that goes out of sight stops only its own film. */
     var owner: Any? = null
+        set(who) { if (field !== who) mute(); field = who }
     /** A finger holds the film. */
     private var held = false
     /** A panel or a menu lies over the film. */
     private var veiled = false
     /** The activity has the reader's attention. Nothing starts without it, also not what was asked for a moment before. */
     var awake = true
-        set(on) { field = on; drive() }
+        set(on) { field = on; if (!on) mute(); drive() }
     /** The film the reader had stopped when everything stopped. */
     private var resting = ""
 
@@ -236,11 +238,17 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
 
     fun pause(on: Boolean) { paused = on; drive() }
 
+    /** The reader's own press on the sound button. Nothing else turns sound on. */
     fun sound() { muted = !muted; slot(current)?.let(::sound) }
 
-    private fun sound(slot: Slot) {
-        slot.player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), !muted)
-        slot.player.volume = if (muted) 0f else 1f
+    private fun mute() { if (!muted) { muted = true; slot(current)?.let(::sound) } }
+
+    private fun sound(slot: Slot) = voice(slot.player, !muted)
+
+    /** Lets a film be heard, and takes the phone's sound for it only then. */
+    fun voice(player: ExoPlayer, on: Boolean) {
+        player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), on)
+        player.volume = if (on) 1f else 0f
     }
 
     /** From 0 to 1. Read it while drawing. */
@@ -252,6 +260,17 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
     fun rewind(id: String) { places.remove(id); slot(id)?.player?.seekTo(0) }
 
     fun ended(id: String, limit: Long): Boolean = slot(id)?.player?.let { it.duration > 0 && it.currentPosition >= minOf(it.duration, limit) - 80 } ?: false
+
+    /** [who] was left, so its film stops and what comes next starts without sound. A page that no longer has the screen changes nothing. */
+    fun leave(who: Any? = owner) { if (owner === who) { mute(); stop() } }
+
+    /** The same for a page that another one may only pass over. It is silent at once and stops a moment later. */
+    suspend fun left(who: Any) {
+        if (owner !== who) return
+        mute()
+        delay(200)
+        if (owner === who) stop()
+    }
 
     /** Nothing plays, and the film decoders are free for others. */
     fun stop() {
@@ -270,7 +289,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
 
     /** Nothing that one account saw may stay for the next. */
     fun forget() {
-        stop()
+        leave()
         places.clear()
         resting = ""
         val (last, open) = synchronized(this) { shelf.renew() to cache.also { cache = null } }

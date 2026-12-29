@@ -156,18 +156,18 @@ class MainActivity : ComponentActivity() {
                 live.desk.lost()
                 if (app.visits.stack.any { it.direct }) {
                     app.speaker.pause()
-                    if (app.visits.top.direct) app.playback.stop()
+                    if (app.visits.top.direct) app.playback.leave()
                 }
             } else if (signal.context == PRIMARY && !signal.verified) {
                 app.speaker.pause()
-                app.playback.stop()
+                app.playback.leave()
                 live.account.lost()
             }
             is SessionSignal.Website -> if (signal.context == PRIMARY || signal.context == DESK && live.desk.visiting) {
                 if (!signal.visible && app.websiteContext != signal.context) return
                 app.websiteContext = signal.context.takeIf { signal.visible }
                 live.account.visiting = signal.visible
-                if (signal.visible) { live.web.departed(); app.speaker.pause(); app.playback.stop() }
+                if (signal.visible) { live.web.departed(); app.speaker.pause(); app.playback.leave() }
                 when (live.account.phase) {
                     Phase.READY -> {
                         live.account.cover()
@@ -217,7 +217,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         app.shown = false
         app.speaker.pause()
-        app.playback.stop()
+        app.playback.leave()
         app.live?.let { live ->
             live.account.stopped = true
             if (live.account.phase == Phase.READY) { live.account.cover(); live.web.shelter() }

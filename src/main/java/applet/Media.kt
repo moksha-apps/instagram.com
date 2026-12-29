@@ -54,7 +54,7 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
         val playback = app.playback
         val front = LocalFront.current && app.fronted
         LaunchedEffect(front) {
-            if (!front) { delay(200); if (playback.owner === pager) playback.stop(); return@LaunchedEffect }
+            if (!front) return@LaunchedEffect playback.left(pager)
             snapshotFlow { pager.settledPage }.collect { page ->
                 mark.slide = page
                 playback.owner = pager
@@ -63,7 +63,7 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
                 post.shots.getOrNull(page + 1)?.let { app.images.soon(it.url(width * 2), width * 2) }
             }
         }
-        DisposableEffect(pager) { onDispose { if (playback.owner === pager) playback.stop() } }
+        DisposableEffect(pager) { onDispose { playback.leave(pager) } }
         Night {
             val back = colors.page
             Box(Modifier.fillMaxSize().drawBehind { drawRect(back, alpha = (1f - abs(pull.value) / size.height * 1.6f).coerceIn(0f, 1f)) }) {

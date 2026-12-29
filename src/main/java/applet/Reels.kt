@@ -77,7 +77,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         val quality = app.mediaSettings.quality
         LaunchedEffect(front, live, automatic, quality, pager) {
             if (films.isEmpty() && app.playback.owner === pager) app.playback.stop()
-            if (!front) { delay(200); if (app.playback.owner === pager) app.playback.stop(); return@LaunchedEffect }
+            if (!front) return@LaunchedEffect app.playback.left(pager)
             // The next film is loaded once the one on screen plays, so a fast flick costs nothing.
             // Halfway through a swipe the film that comes in is loaded, and it plays once the swipe has settled on it.
             if (automatic) launch { snapshotFlow { films.getOrNull(pager.currentPage)?.takeIf { pager.currentPage != pager.settledPage } }.collect { post -> post?.shots?.firstOrNull()?.let { app.playback.prepare(it.id, quality.choose(it.video, it.qualities), true) } } }
@@ -99,7 +99,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 snapshotFlow { app.playback.slot(shot.id)?.let { it.drawn && !it.waiting } == true }.collect { if (it) app.playback.prepare(next.id, quality.choose(next.video, next.qualities), true) }
             }
         }
-        DisposableEffect(pager) { onDispose { if (app.playback.owner === pager) app.playback.stop() } }
+        DisposableEffect(pager) { onDispose { app.playback.leave(pager) } }
         // Lists that mix photos with videos may have to be read far for the next video.
         Ahead(live, listing, from) { !friends && films.size - pager.currentPage < 4 }
         filler.Fill(live, pager) { films.getOrNull(pager.currentPage) }
