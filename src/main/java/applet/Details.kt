@@ -124,7 +124,8 @@ private fun Small(item: Item, modifier: Modifier, ratio: Float) {
 @Composable
 fun ColumnScope.CaptionBox(live: Live, words: TextFieldState, enabled: Boolean = true, picture: @Composable () -> Unit): Boolean {
     val size by remember(words) { derivedStateOf { words.text.trim().length } }
-    val name by remember(words) { derivedStateOf { words.mention() } }
+    // Words that were here already may end in a name. Nobody is looked for until something is typed.
+    val name by remember(words) { val first = words.text.toString(); derivedStateOf { if (words.text.contentEquals(first)) null else words.mention() } }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp), Arrangement.spacedBy(12.dp)) {
         picture()
         Typing(words, "Write a caption", Modifier.weight(1f).padding(top = 2.dp).heightIn(min = 72.dp), lines = 9, enabled = enabled, top = true)
