@@ -51,6 +51,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
             return@Box
         }
         when {
+            app.accounts.unsure == Unsure.NEW -> First { app.accounts.choose(app, ORIGINAL) }
             app.accounts.unsure != null -> Choosing(app)
             app.ended -> Blank("Instagram was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", run = reconnect)
             live == null || live.account.phase == Phase.STARTING -> Opening()
@@ -289,10 +290,14 @@ private fun Adding(app: App, from: String) {
 }
 
 @Composable
-private fun SignIn(app: App) = app.accounts.from.let { if (it != null) Adding(app, it) else First(app) }
+private fun SignIn(app: App) = app.accounts.from.let { if (it != null) Adding(app, it) else {
+    LaunchedEffect(Unit) { snapshotFlow { app.shown && !app.away }.first { it }; if (app.accounts.begun()) app.signIn() }
+    First { app.signIn() }
+} }
 
+/** The welcome. It names nobody, so it also stands before anything was opened. */
 @Composable
-private fun First(app: App) = Column(Modifier.fillMaxSize()) {
+private fun First(start: () -> Unit) = Column(Modifier.fillMaxSize()) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         Welcome()
         Column(Modifier.padding(horizontal = 24.dp).padding(top = 28.dp, bottom = 28.dp)) {
@@ -302,7 +307,7 @@ private fun First(app: App) = Column(Modifier.fillMaxSize()) {
             Label("You sign in on instagram.com itself. Your password goes only to them, and the session stays on this phone.", Modifier.padding(top = 14.dp), 16, colors.soft, height = 24f)
         }
     }
-    Foot { Button("Sign in on instagram.com", Modifier.fillMaxWidth(), wide = true) { app.signIn() } }
+    Foot { Button("Sign in on instagram.com", Modifier.fillMaxWidth(), wide = true, action = start) }
 }
 
 // The welcome illustration. A layered, translucent flower on a warm gradient, drawn in Compose so

@@ -83,7 +83,7 @@ internal fun Choosing(app: App) = Column(Modifier.fillMaxSize().statusBarsPaddin
         Label(if (unread) "Couldn’t read your accounts" else "Choose an account", Modifier.padding(top = 14.dp).semantics { heading() }, 32, colors.strong, FontWeight.Bold, height = 37f)
         Label(if (unread) "The list of accounts on this phone can’t be read. No account was opened, and nothing was changed or deleted."
             else if (accounts.damaged) "Part of the list can’t be read, so some accounts may be missing here. Nothing was changed or deleted. Your choice lasts until you close Instagram."
-            else "Nothing opens until you choose. You can change it later in Accounts.", Modifier.padding(top = 14.dp), 16, colors.soft, height = 24f)
+            else "Nothing opens until you choose. Your choice is kept, and you can change it later in Accounts.", Modifier.padding(top = 14.dp), 16, colors.soft, height = 24f)
         if (unread) Button(AGAIN, Modifier.padding(top = 24.dp).fillMaxWidth(), wide = true) { app.context.recreate() }
     }
     if (!unread) for (id in accounts.order) key(id) { ItemRow(accounts.title(id), Modifier.clickable(role = Role.Button) { accounts.choose(app, id) }, "Open to see who is signed in", lead = { Holding(app, id) }) { Icon(Icons.Right, colors.quiet, size = 20.dp) } }

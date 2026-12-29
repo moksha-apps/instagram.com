@@ -22,8 +22,11 @@ internal fun newProfile(): String = ByteArray(16).also { SecureRandom().nextByte
 internal fun profileOrder(stored: String, removing: Set<String>): List<String> =
     (stored.split(',') + ORIGINAL).filter { it == ORIGINAL || handlePattern.matches(it) && it !in removing }.distinct()
 
-/** Why it is not known which account to open. Nothing is opened, written or deleted until that is known. */
-enum class Unsure { CHOICE, LIST }
+/**
+ * Why it is not known which account to open. Nothing is opened, written or deleted until that is known. With [NEW] nothing is
+ * stored at all. Somebody may still be signed in to the browser then, so it opens only when the reader asks for it.
+ */
+enum class Unsure { NEW, CHOICE, LIST }
 
 /**
  * What was read of the list of accounts. [closed] were taken off it and are never opened, named or offered again. With [damaged]
@@ -35,16 +38,17 @@ private val UNREAD = Roll(emptyList(), null, emptySet(), Unsure.LIST, true)
 private val nothing = Regex("""\s*(<\?xml[^>]*\?>)?\s*<map\s*(/>|>\s*</map>)\s*""")
 private val parts = setOf("number", "who", "gone", "from", "unshown", "opened")
 
-private fun place(id: Any?) = id == ORIGINAL || id is String && handlePattern.matches(id)
+private fun added(id: Any?) = id is String && handlePattern.matches(id)
+private fun place(id: Any?) = id == ORIGINAL || added(id)
 
 /**
  * Reads what says that an account was removed before anything else, and then offers only the accounts that nothing contradicts.
- * The whole list is unreadable when it is not clear which accounts were removed, or which ones there are. A hint that is only
- * shown, such as whether somebody signed out, is ignored when it is broken. [raw] is the text of a stored list in which the
- * phone found nothing. An account is never looked for in that text.
+ * The whole list is unreadable when it is not clear which accounts were removed, or which ones there are. Only a stored choice
+ * says which account to open, also when there is just one. [raw] is the text of a stored list in which the phone found nothing.
+ * An account is never looked for in that text.
  */
 internal fun roll(all: Map<String, *>, raw: String?): Roll {
-    if (all.isEmpty()) return if (raw == null || nothing.matches(raw)) Roll(listOf(ORIGINAL), ORIGINAL, emptySet(), null) else UNREAD
+    if (all.isEmpty()) return if (raw == null || nothing.matches(raw)) Roll(listOf(ORIGINAL), null, emptySet(), Unsure.NEW) else UNREAD
     val closed = mutableSetOf<String>()
     for (name in listOf("removing", "removed")) if (name in all) for (id in all[name] as? Set<*> ?: return UNREAD) closed += id.takeIf { it != ORIGINAL && place(it) } as? String ?: return UNREAD
     // That the note is there is what counts, whatever it says.
@@ -53,7 +57,7 @@ internal fun roll(all: Map<String, *>, raw: String?): Roll {
     val doubted = mutableSetOf<String>()
     var damaged = false
     // The one account of a phone that never had another needs no list.
-    val order = if ("order" !in all && all.keys.all { it == "asks" || it == "who.$ORIGINAL" || it == "number.$ORIGINAL" }) listOf(ORIGINAL)
+    val order = if ("order" !in all && all.keys.all { it == "asks" || it == "who.$ORIGINAL" || it == "number.$ORIGINAL" || it == "current" && !added(all[it]) }) listOf(ORIGINAL)
         else (all["order"] as? String ?: return UNREAD).split(',')
     for ((id, times) in order.groupingBy { it }.eachCount()) if (times > 1 || !place(id) || id in closed) { doubted += id; damaged = true }
     if (ORIGINAL !in order) damaged = true
@@ -72,8 +76,7 @@ internal fun roll(all: Map<String, *>, raw: String?): Roll {
     if (sound.isEmpty()) return UNREAD
     val chosen = all["current"]
     if (chosen != null && chosen !in sound) damaged = true
-    // Only a whole list of one says by itself which account was open.
-    val current = if (chosen == null && !damaged) sound.singleOrNull() else (chosen as? String)?.takeIf { it in sound }
+    val current = (chosen as? String)?.takeIf { it in sound }
     return Roll(sound, current, closed, Unsure.CHOICE.takeIf { current == null }, damaged)
 }
 
@@ -109,8 +112,6 @@ class Accounts(private val context: Context) {
         private set
     /** Who is proven to be signed in here now. */
     internal var self: () -> Self? = { null }
-    /** What to say once about a removal that ended while the applet was opening. */
-    private var news = ""
     /** The places somebody signed in to, and whether Instagram has asked them to sign in since. */
     private val signed = mutableStateMapOf<String, Boolean>()
 
@@ -161,7 +162,7 @@ class Accounts(private val context: Context) {
     val staying get() = "Sign in with the other account. The one you came from stays as it is."
 
     /** Instagram proved that somebody is signed in here. */
-    fun known() = keep(false) { remove("from.$current").remove("unshown.$current") }
+    fun known() { eager = false; keep(false) { remove("from.$current").remove("unshown.$current") } }
 
     /** Instagram asks this place to sign in. */
     fun out() { if (current in signed) keep(true) }
@@ -194,10 +195,11 @@ class Accounts(private val context: Context) {
 
     /** Opens the account the reader chose when the list does not say which. A damaged list stays as it was, and then the choice is for now only. */
     fun choose(app: App, id: String) {
-        if (unsure != Unsure.CHOICE || id !in order || switching) return
+        if (unsure == null || unsure == Unsure.LIST || id !in order || switching) return
         switching = true
+        eager = unsure == Unsure.NEW
         if (damaged) { passing = id; return app.context.recreate() }
-        app.scope.launch { if (stored { putString("current", id) }) app.context.recreate() else { switching = false; app.tell(UNSTORED) } }
+        app.scope.launch { if (stored { putString("current", id).putString("order", order.joinToString(",")) }) app.context.recreate() else { switching = false; app.tell(UNSTORED) } }
     }
 
     fun add(app: App) {
@@ -222,6 +224,9 @@ class Accounts(private val context: Context) {
             leave(app, id)
         }
     }
+
+    /** True once after the reader asked to sign in on a phone where nothing was stored, when nobody turned out to be signed in. */
+    fun begun() = eager.also { eager = false }
 
     /** True for a place whose sign-in page was never opened, so that the page opens by itself only the first time. */
     fun opening() = from != null && flag("unshown.$current")
@@ -262,7 +267,7 @@ class Accounts(private val context: Context) {
                 1 -> "1 draft."
                 else -> "$drafts drafts."
             } + (if (shots) " Camera pictures you haven’t sent are deleted too." else "") + " If anyone else used this account’s place here, their drafts stay on this phone. The Instagram account itself stays as it is.", "Remove") {
-                if (removable(app) && leaving(app) == asked) go(app, order.singleOrNull { it != current }, asked) else app.tell(CHANGED)
+                if (removable(app) && leaving(app) == asked) go(app, null, asked) else app.tell(CHANGED)
             }
         }
     }
@@ -394,7 +399,11 @@ class Accounts(private val context: Context) {
         /** The account that is open while the list is [damaged]. It outlives a new start of the screen and nothing else. */
         private var passing: String? = null
         /** The applet was closed. */
-        fun closed() { passing = null }
+        fun closed() { passing = null; eager = false; news = "" }
+        /** What to say once about a removal that ended while the applet was opening. It waits while the reader chooses an account. */
+        private var news = ""
+        /** The reader asked to sign in before the browser was open. */
+        private var eager = false
         private const val CHANGED = "Instagram couldn’t confirm the account. Nothing was removed."
         /** What the reader confirmed removing, with the owner of what is deleted. Lives as long as the process that got the tap, and no longer. */
         private val confirmed = mutableMapOf<String, String>()
