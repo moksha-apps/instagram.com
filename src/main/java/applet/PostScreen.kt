@@ -9,7 +9,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /** One post, and under it the other posts of the same person. [seed] is the row it was opened from, so it is drawn at once. A post from a link is read first. */
@@ -17,7 +16,7 @@ import kotlinx.coroutines.launch
 class PostScreen(private val code: String, private val seed: Post?) : Screen {
     override val key = "post:$code"
     private val here = Site.post(code, seed == null || seed.scant)
-    /** Where the person's other posts are, once the reader has come to the end of this one. The website stays with this post until then. */
+    /** Where the person's other posts are, once the reader has asked for them. The website stays with this post until then. */
     private var next by mutableStateOf<Place?>(null)
     override val place get() = next ?: here
     private val scroll = LazyListState()
@@ -76,13 +75,6 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
             val viewer = autoPlay(app, live, scroll) { key -> if (key == "post") post else byKey[key]?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
             if (listing != null && open) Ahead(live, listing, more) { rows.size - scroll.firstVisibleItemIndex < 8 }
             val front = LocalFront.current
-            LaunchedEffect(front, from) {
-                if (!front || from == null || next != null) return@LaunchedEffect
-                snapshotFlow { !scroll.isScrollInProgress && scroll.layoutInfo.run { visibleItemsInfo.any { it.key == "post" && it.offset + it.size <= viewportEndOffset - afterContentPadding } } }.collectLatest { end ->
-                    // The page comes to rest first, and somebody who only looks in and leaves asks for nothing more.
-                    if (end) { delay(600); next = from }
-                }
-            }
             var late by remember { mutableStateOf(false) }
             LaunchedEffect(post == null, front) { late = false; if (front && post == null) { delay(20_000); late = true } }
             CompositionLocalProvider(LocalViewer provides viewer) { LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(top = top, bottom = bottom + 16.dp)) {
@@ -91,7 +83,11 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
                     else if (late) Blank("This post isn’t here", "It was deleted, or the account is private and you don’t follow it.", action = "Back to Home", broken = true, site = { app.reveal(here, "Post") }) { app.choose(Tab.HOME) }
                     else Bones(count = 1)
                 }
-                if (listing != null && (shut || blocked)) item("closed") {
+                // They need a visit to the person's profile, so nothing goes there before the reader asks.
+                if (more == null && from != null && author != null) item("more") {
+                    Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { Button("More posts from ${author.handle}", kind = Kind.LINE, small = true) { next = from } }
+                }
+                else if (listing != null && (shut || blocked)) item("closed") {
                     Label(if (blocked) "You blocked ${author?.handle}, so their other posts aren’t shown." else "This account is private. Follow it to see the other posts.", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), 15, colors.quiet)
                 }
                 else if (listing != null && about != null && !sure) item("other") {
@@ -103,7 +99,7 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
                     else if (!open || !listing.known || listing.more) item("coming") { Coming(live, more, listing) }
                 }
             } }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Posts", post?.author?.handle.orEmpty()) }
+            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, if (more == null) "Post" else "Posts", post?.author?.handle.orEmpty()) }
         }
     }
 }
