@@ -121,8 +121,10 @@ private fun Signed(app: App, live: Live) {
         if (!hidden) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
             Themed(if (visits.top.dark && !visits.top.bare) colors.night else colors) { BottomBar(app, live.account.self, Modifier.graphicsLayer { translationY = visits.sunk() * size.height }) }
         }
-        if (!covered && app.fronted) live.actions.pending?.let {
-            Doubt(app, it, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = if (visits.top.bare) 56.dp else DockHeight))
+        if (!covered && app.fronted) {
+            val low = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = if (visits.top.bare) 56.dp else DockHeight)
+            val pending = live.actions.pending
+            if (pending != null) Doubt(app, pending, low) else if (live.actions.damaged) Damaged(live, low)
         }
         if (known) { MenuHost(app); SheetHost(app); AskHost(app) }
         } }

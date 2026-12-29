@@ -58,7 +58,8 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         val linked by remember(loaded, bonds) {
             derivedStateOf {
                 loaded.mapNotNull { post ->
-                    friendContext(post.author.handle, bonds.getValue(post.id).following, post.followedLikers, app.hideCounts(post))?.let { post.id to it }
+                    friendContext(post.author.handle, // A reel that is here for a friend's like says so, also when the reader follows whoever posted it.
+                        bonds.getValue(post.id).following && !(friends && post.followedLikers.isNotEmpty()), post.followedLikers, app.hideCounts(post))?.let { post.id to it }
                 }.toMap()
             }
         }

@@ -55,8 +55,12 @@ private val effects = Effect.entries.flatMap { effect -> effect.commands.map { i
 
 /** Whether the website may be asked for [command]. One that no effect names changes something nobody has looked at. */
 internal fun allowed(command: String) = effects[command]?.on == true
-/** The same for a step that only leads to a change, such as opening a menu. Reading is always allowed. */
-internal fun leads(command: String) = effects[command]?.on != false
+
+/** The steps that change nothing on Instagram: moving through a list or a chat, searching, translating and unfolding. */
+private val READS = setOf("loadMore", "loadOlder", "deskMore", "openReplies", "deskReplies", "search", "findPeople", "showMessage", "translate", "translateMessage", "openNicknames")
+
+/** Whether [command] may run as a look. A step that opens the menu of a change is no look: it needs that change to be on. */
+internal fun readable(command: String) = command in READS || allowed(command)
 
 /** Puts what the reader wrote where Instagram's page can paste it. Marked, so that Android does not show it. */
 fun App.carry(text: String) {

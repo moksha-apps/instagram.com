@@ -32,7 +32,7 @@ fun BoxScope.Scene(app: App, item: Item, ratio: Float, still: Boolean) {
     var drawn by remember { mutableStateOf(false) }
     var stopped by remember { mutableStateOf(false) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
-    val front = LocalFront.current && app.sheet == null
+    val front = LocalFront.current && app.fronted && app.sheet == null && app.question == null
     val awake by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     DisposableEffect(item) {
         val made = app.playback.local(item.uri) { broken = true }
@@ -50,7 +50,7 @@ fun BoxScope.Scene(app: App, item: Item, ratio: Float, still: Boolean) {
     LaunchedEffect(now, item.sound) { now?.volume = if (item.sound) 1f else 0f }
     LaunchedEffect(now, stopped, front, awake, point >= 0) {
         if (now == null) return@LaunchedEffect
-        now.playWhenReady = !stopped && front && point < 0 && awake.isAtLeast(Lifecycle.State.STARTED)
+        now.playWhenReady = !stopped && front && point < 0 && awake.isAtLeast(Lifecycle.State.RESUMED)
         if (now.playWhenReady) while (true) {
             if (now.currentPosition >= item.until || now.currentPosition < item.from - 250) { now.setSeekParameters(SeekParameters.EXACT); now.seekTo(item.from); delay(300) }
             delay(40)

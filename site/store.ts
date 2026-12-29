@@ -110,7 +110,9 @@ export function accept(key: string, batch: Batch) {
   const named = new Map(batch.append ? holders.get(key) : []);
   for (const { kind, data } of batch.rows) if (kind === "person" && data?.handle) named.set(String(data.handle).toLowerCase(), String(data.id));
   let current = lists.get(key);
-  if (!current || !batch.append && current.first !== head) current = open(key, head);
+  // A list that began with a failure has no rows either, so an empty answer has to start it anew to take the old rows away.
+  const emptied = !!current && !batch.append && !batch.rows.length && !batch.more && current.more;
+  if (!current || emptied || !batch.append && current.first !== head) current = open(key, head);
   else if (!batch.append) { current.replies++; current.problem = ""; holders.set(key, named); return announce(key, current); }
   holders.set(key, named);
   const fresh = batch.rows.filter(row => !current.known.has(row.key) && current.known.add(row.key));

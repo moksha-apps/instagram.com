@@ -1,5 +1,6 @@
 package applet
 
+import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
 import computer.nirvana.moksha.client.ClientFailure
@@ -48,6 +49,8 @@ class Desk(private val session: Session, private val account: Account, private v
 
     /** Only verify. Do not replace the document supporting an active operation. */
     internal suspend fun matchReader(): Boolean {
+        // The page kept closing its own answer. Whoever waits is told once, and may then ask for another round.
+        if (worn) { worn = false; return false }
         if (open && watch?.isActive == true) return prove()
         return lane.withLock {
             if (!net.on || !enter()) return@withLock false
@@ -61,6 +64,7 @@ class Desk(private val session: Session, private val account: Account, private v
         generation++
         proven.value = 0
     }
+    private var worn = false
     private var open = false
     private var used = false
     /** Where the page was left as it was found, so that it can be used there again without loading it. */
@@ -121,15 +125,20 @@ class Desk(private val session: Session, private val account: Account, private v
 
     /** Follows the page's word on whose it is. The watch ends whenever the proof does, and is then taken again. */
     private suspend fun follow() {
+        var short = 0
         while (true) {
             proven.value = ++proofs
+            val since = SystemClock.elapsedRealtime()
             try {
                 session.observeObjects(Query(DESK, "upload", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)).use { watch ->
                     watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { }
                 }
             } catch (_: ClientFailure) { }
             lost()
-            delay(400)
+            // A watch that ends at once each time would prove and lose the page for ever.
+            short = if (SystemClock.elapsedRealtime() - since < 5_000) short + 1 else 0
+            if (short == 5) { worn = true; return }
+            delay(400L * (short + 1))
             // Whoever needs the page next opens it again, so this does not ask forever.
             var proved = false
             for (wait in longArrayOf(0, 1_000, 3_000, 10_000, 30_000)) { delay(wait); if (prove()) { proved = true; break } }

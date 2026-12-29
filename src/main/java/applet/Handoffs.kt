@@ -6,16 +6,23 @@ package applet
  * and says what to tap.
  */
 
-internal fun said(text: String) = text.replace(Regex("\\s+"), " ").trim().let { if (it.length > 40) "“${it.take(40).trim()}…”" else "“$it”" }
+/**
+ * After a visit to Instagram, only the reader knows whether what they wrote went out. [clear] runs when they say that it may go,
+ * and only while the words are the [same] as before.
+ */
+internal fun App.release(from: Screen, word: String, same: () -> Boolean, clear: () -> Unit) {
+    if (visits.top !== from || !fronted || !same()) return
+    ask("Clear your $word here?", "The applet can’t tell whether Instagram sent it. Keep it if you’re not sure.", "Clear it", "Keep it", danger = false) { if (same()) clear() }
+}
 
-/** [word] is what the reader chose for [line]. Its chat opens, with what to do there. */
+/** [word] is what the reader chose for [line]. Its chat opens, with what to do there. The bar over Instagram's page never repeats a message. */
 internal fun App.changeMessage(chat: ChatScreen, line: Line, word: String) = finish(Effect.MESSAGE_CHANGE, chat.place,
-    hint = "Find ${said(line.brief)} and press and hold it" + if (word == "react to") " to react." else ", then choose ${word.replaceFirstChar(Char::uppercase)}.")
+    hint = "Find the message from ${moment(line.at / 1000)} and press and hold it" + if (word == "react to") " to react." else ", then choose ${word.replaceFirstChar(Char::uppercase)}.")
 
-/** The same for a note. [words] go along as a copy, since they were written here. */
+/** Instagram's page of [post], opened at one comment. */
 internal fun App.revealComment(post: Post, comment: String, title: String = "Comment", detail: String = "This comment is shown first on Instagram’s own page.") =
     reveal(Site.comment(post.code, comment), title, detail)
 
 /** [title] is what the reader chose: to edit, pin or delete one comment. */
 internal fun App.changeComment(post: Post, comment: Said, title: String) = revealComment(post, comment.id, title,
-    "Press and hold ${if (comment.text.isBlank()) "the first comment" else said(comment.text)}, then choose ${title.substringBefore(' ')}. Close to come back.")
+    "Look for the comment by ${comment.by.handle} from ${moment(comment.at)}. Press and hold it, then choose ${title.substringBefore(' ')}. Close to come back.")

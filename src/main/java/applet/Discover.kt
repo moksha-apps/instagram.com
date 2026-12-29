@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -117,6 +118,7 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
             }
         }
         val recent = live.feeds.follow(Site.typing.list)
+        val late = late(recent)
         val scroll = remember { LazyListState() }
         LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = bottom)) {
             if (text.isEmpty()) {
@@ -131,7 +133,11 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                 items(people, { it.key }) { row -> row.person?.let { who -> Box(moving()) {
                     PersonRow(app, live, who, if (live.feeds.bond(who).following) "Following" else "") { Tap(Icons.Close, "Remove ${who.handle}", tint = colors.quiet) { app.forgetRecent(live, "Remove ${who.handle} here, then close to come back.") } }
                 } } }
-                if (!recent.known) item("bones") { Lines(count = 5, face = 46.dp) }
+                if (people.isEmpty() && (late.value || recent.problem.isNotEmpty())) item("late") { Blank("Recent searches didn’t load", "You can still search.", action = AGAIN, small = true) {
+                    late.value = false; recent.problem = ""; recent.known = false
+                    live.actions.scope.launch { live.actions.again(Site.typing) }
+                } }
+                else if (!recent.known) item("bones") { Lines(count = 5, face = 46.dp) }
                 else if (people.isEmpty() && before.isEmpty()) item("none") { Blank("Nothing searched yet", "Look for people, places, sounds or a few words.", small = true) }
                 return@LazyColumn
             }

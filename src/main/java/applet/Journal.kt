@@ -6,6 +6,7 @@ import computer.nirvana.moksha.sdk.Session
 import java.security.MessageDigest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONException
 import org.json.JSONObject
 
 /** A name for what is stored for one account, which does not say whose it is. */
@@ -45,23 +46,46 @@ class Journal(private val session: Session, private val profile: String?) {
         } && present
     }
 
-    class Left(val identity: Submission, val reviewing: Boolean, val quiet: Boolean, val hidden: Boolean = false)
+    /** [old] says that it was read back and not made just now. */
+    class Left(val identity: Submission, val reviewing: Boolean, val quiet: Boolean, val hidden: Boolean = false, val old: Boolean = false)
 
-    suspend fun left(owner: String): List<Left> = lock.withLock {
-        listOf(OPERATIONS, VIEWS).flatMap { collection ->
-            val stored = read(collection, owner) ?: return@flatMap emptyList()
-            stored.keys().asSequence().map { id ->
-                val entry = stored.getJSONObject(id)
-                Left(Submission(entry.optString("context", PRIMARY), entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision")),
-                    entry.optBoolean("review"), collection == VIEWS, entry.optBoolean("hidden"))
-            }.toList()
+    /** Every entry that can be read, and whether some could not. Those stay as they are and never keep the others back. */
+    suspend fun left(owner: String): Pair<List<Left>, Boolean> = lock.withLock {
+        var broken = false
+        val found = ArrayList<Left>()
+        for (collection in listOf(OPERATIONS, VIEWS)) {
+            val quiet = collection == VIEWS
+            val stored = read(collection, owner) { if (!quiet) broken = true } ?: continue
+            for (id in stored.keys()) {
+                val one = entry(id, stored.opt(id), quiet)
+                if (one != null) found += one else if (!quiet) broken = true
+            }
         }
+        found to broken
+    }
+
+    private fun entry(id: String, stored: Any?, quiet: Boolean): Left? {
+        val entry = stored as? JSONObject ?: return null
+        fun word(name: String) = (entry.opt(name) as? String)?.takeIf(String::isNotEmpty)
+        val identity = runCatching { Submission(word("context") ?: PRIMARY, word("command") ?: return null, word("target") ?: return null, id, word("attempt") ?: return null, word("revision") ?: return null) }.getOrNull()
+        return identity?.let { Left(it, entry.optBoolean("review"), quiet, entry.optBoolean("hidden"), true) }
     }
 
     /** What an earlier build was making public and never got an answer for, by identifier: the word for each, such as "post". */
-    suspend fun pledges(owner: String): Map<String, String> = lock.withLock { read(PLEDGES, owner)?.let { stored -> stored.keys().asSequence().associateWith(stored::getString).filterValues { !it.startsWith(HIDDEN) } }.orEmpty() }
+    suspend fun pledges(owner: String): Pair<Map<String, String>, Boolean> = lock.withLock {
+        var broken = false
+        val stored = read(PLEDGES, owner) { broken = true }
+        val found = HashMap<String, String>()
+        if (stored != null) for (id in stored.keys()) {
+            val word = (stored.opt(id) as? String)?.takeIf(String::isNotBlank)
+            if (word == null) broken = true else if (!word.startsWith(HIDDEN)) found[id] = word
+        }
+        found to broken
+    }
 
-    private suspend fun read(collection: String, owner: String) = try { session.get(collection, key(owner), Json)?.value } catch (_: ClientFailure) { null }
+    private suspend fun read(collection: String, owner: String, broken: () -> Unit) = try { session.get(collection, key(owner), Json)?.value }
+        catch (_: ClientFailure) { null }
+        catch (_: JSONException) { broken(); null }
 
     private suspend fun change(collection: String, owner: String, edit: (JSONObject) -> Unit): Boolean = lock.withLock {
         try {
@@ -71,6 +95,8 @@ class Journal(private val session: Session, private val profile: String?) {
             session.put(collection, key(owner), value, stored?.revision, Json)
             true
         } catch (_: ClientFailure) { false }
+        // A record that can't be read is never written over. A look changes nothing on Instagram, so it may go on without its note.
+        catch (_: JSONException) { collection == VIEWS }
     }
 
     private companion object {

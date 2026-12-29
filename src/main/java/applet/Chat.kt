@@ -101,24 +101,13 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         add(live, Unsent("sending ${count++}", text, to).also { it.before = held(live).keys.toSet() })
     }
 
-    /** Instagram sends it. The words stay in the box until they are in the chat as the reader's own message. */
+    /** Instagram sends it. A message like it in the chat may be an older one, so the words and what they answer stay until the reader lets go of them. */
     private fun hand(live: Live, text: String) {
         val answered = to
-        offered = Offer(text, held(live).keys.toSet())
         live.app.finish(Effect.MESSAGE, place, text, if (answered == null) Effect.MESSAGE.hint
-            else "Your reply is copied. Hold ${said(answered.brief)}, choose Reply, then paste it.")
-    }
-
-    /** What went to Instagram's page to be sent, and the messages that were here before. */
-    private class Offer(val text: String, val before: Set<String>)
-    private var offered: Offer? = null
-
-    private fun taken(lines: List<Line>) {
-        val gone = offered ?: return
-        if (lines.none { it.mine && it.id !in gone.before && it.text.trim() == gone.text }) return
-        offered = null
-        to = null
-        if (draft.text.trim().toString() == gone.text) draft.clearText()
+            else "Your reply is copied. Hold the message from ${live.app.moment(answered.at / 1000)}, choose Reply, then paste it.") {
+            live.app.release(this, "message", { draft.text.trim().toString() == text && to?.id == answered?.id }) { draft.clearText(); to = null }
+        }
     }
 
     internal fun add(live: Live, item: Unsent) {
@@ -341,7 +330,6 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val talk = talk(live)
         val older = live.feeds.follow("chat:$real")
         val lines = lines(live)
-        LaunchedEffect(lines) { taken(lines) }
         val mailbox = mailbox(live)
         val request = mailbox == Mailbox.REQUEST
         val left = gone.keys.toSet()

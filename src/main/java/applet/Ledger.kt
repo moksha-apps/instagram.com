@@ -56,8 +56,9 @@ internal fun App.review(one: Attempt) {
     val live = live ?: return
     val self = live.account.self ?: return
     val place = one.place(self)
-    fun settle() = ask("Hide this reminder?", if (place == null) "This phone didn’t keep which page your ${one.word} was on, so look for it on Instagram. It stays noted as not confirmed, and nothing is sent again."
-        else "Your ${one.word} stays noted as not confirmed, and nothing is sent again from here. You can still change it on Instagram’s own page.", "Hide it", "Keep it", danger = false) { live.actions.dismiss(one) }
+    val both = if (live.actions.twin(one) != null) " It was noted here twice, and both notes are hidden." else ""
+    fun settle() = ask("Hide this reminder?", (if (place == null) "This phone didn’t keep which page your ${one.word} was on, so look for it on Instagram. It stays noted as not confirmed, and nothing is sent again."
+        else "Your ${one.word} stays noted as not confirmed, and nothing is sent again from here. You can still change it on Instagram’s own page.") + both, "Hide it", "Keep it", danger = false) { live.actions.dismiss(one) }
     if (place == null) return settle()
     val owner = live.account.verifiedScope ?: return tell("Couldn’t open Instagram")
     fun current() = this.live === live && live.account.verifiedScope == owner
@@ -77,4 +78,12 @@ internal fun Doubt(app: App, one: Attempt, modifier: Modifier) = Row(modifier.fi
     .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
     Label("Instagram didn’t confirm your ${one.word}. Look at it there first.", Modifier.weight(1f).padding(vertical = 11.dp), 13.5f, colors.soft)
     Word("Check") { app.review(one) }
+}
+
+/** Shown once when part of what was noted about earlier changes can't be read. Nothing of it is removed. */
+@Composable
+internal fun Damaged(live: Live, modifier: Modifier) = Row(modifier.fillMaxWidth().background(colors.cream).line(top = true).padding(start = 16.dp, end = 6.dp)
+    .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+    Label("Some notes about earlier changes can’t be read. They are kept. Look on Instagram before you repeat a change.", Modifier.weight(1f).padding(vertical = 11.dp), 13.5f, colors.soft)
+    Word("OK") { live.actions.warned() }
 }

@@ -3,6 +3,7 @@ package applet
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import computer.nirvana.moksha.client.ClientFailure
@@ -207,6 +208,17 @@ class Actions(val session: Session, private val account: Account, private val ne
     /** The first change that Instagram never confirmed. The journal keeps each of them, so a restart brings them back. */
     val pending get() = unresolved.firstOrNull()
 
+    /** An earlier build noted one post twice, as what it made public and as the press that did it. They are shown together. */
+    internal fun twin(one: Attempt) = unresolved.firstOrNull { it !== one && (it.identity == null) != (one.identity == null) && it.word == one.word }
+
+    /** Some notes about earlier changes can't be read. They are kept, and the others are still looked at. */
+    var damaged by mutableStateOf(false)
+        private set
+    private var seen = false
+    /** Hides that warning until the applet starts again. */
+    fun warned() { seen = true; damaged = false }
+    private fun unreadable(found: Boolean) { if (found && !seen) damaged = true }
+
     private fun doubt(one: Attempt) { if (unresolved.none { it.id == one.id }) unresolved += one }
 
     /**
@@ -218,8 +230,10 @@ class Actions(val session: Session, private val account: Account, private val ne
             val owner = owner() ?: return@launch
             tidying.withLock {
                 if (one !in unresolved || !proven(owner, PRIMARY)) return@withLock
-                if (!journal.hide(owner, one.id, one.identity == null)) return@withLock tell("Couldn’t hide this. Try again.", null) {}
-                unresolved.remove(one)
+                for (each in listOfNotNull(one, twin(one))) {
+                    if (!journal.hide(owner, each.id, each.identity == null)) return@withLock tell("Couldn’t hide this. Try again.", null) {}
+                    unresolved.remove(each)
+                }
             }
         }
     }
@@ -279,7 +293,8 @@ class Actions(val session: Session, private val account: Account, private val ne
                 return Outcome.FAILED
             }
             args.put("owner", owner)
-            val outcome = when (cleanly(owner, identity) { answer(identity, args) }) {
+            val status = cleanly(owner, identity) { answer(identity, args) }
+            val outcome = when (status) {
                 "confirmed" -> Outcome.DONE
                 "cancelled", "rejected" -> { refused(); Outcome.FAILED }
                 BLOCKED, FULL -> Outcome.FAILED
@@ -290,8 +305,8 @@ class Actions(val session: Session, private val account: Account, private val ne
             if (outcome == Outcome.UNSURE && lateAnswer != null && proof != null) {
                 val accepted = lateAnswer()
                 if (owner() == owner && proof.current(account.proof.value, desk.proof.value)) {
-                    val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) { null }
-                    val result = lateOutcome(status, accepted)
+                    val late = try { session.lookup(identity)?.status } catch (_: ClientFailure) { null }
+                    val result = lateOutcome(late, accepted)
                     if (result != Outcome.UNSURE && owner() == owner && proof.current(account.proof.value, desk.proof.value)) {
                         review(owner, identity, false)
                         return result
@@ -299,6 +314,8 @@ class Actions(val session: Session, private val account: Account, private val ne
                 }
             }
             if (outcome == Outcome.DONE) review(owner, identity, false)
+            // Moksha never took it, so there is nothing to remember.
+            else if (status == FULL) journal.close(owner, identity)
             else reconcile(owner, Journal.Left(identity, false, false))
             return outcome
         } finally { running -= identity.submissionId }
@@ -330,7 +347,9 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     private suspend fun tidy(owner: String, context: String) = tidying.withLock {
         if (!proven(owner, context)) return@withLock
-        for (one in journal.left(owner)) {
+        val (found, broken) = journal.left(owner)
+        unreadable(broken)
+        for (one in found) {
             if (one.identity.context != context || one.identity.submissionId in running) continue
             reconcile(owner, one)
         }
@@ -342,7 +361,13 @@ class Actions(val session: Session, private val account: Account, private val ne
         if (one.reviewing) return finishReview(owner, identity, one.quiet)
         val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) { return }
         if (!proven(owner, identity.context)) return
-        when (receiptStep(status, one.quiet)) {
+        // Without its receipt nobody knows how a change ended, and an earlier build took a press on Share for a post that is out.
+        val step = when {
+            one.quiet -> receiptStep(status, true)
+            status == null || one.old && status == "confirmed" && identity.command in PUBLISHED -> ReceiptStep.ASK
+            else -> receiptStep(status, false)
+        }
+        when (step) {
             ReceiptStep.REMOVE -> journal.close(owner, identity, one.quiet)
             ReceiptStep.WAIT -> Unit
             ReceiptStep.ASK -> if (!one.hidden) doubt(Attempt(identity.submissionId, identity.command, identity.target, identity))
@@ -374,7 +399,7 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     /** Moves the website without changing anything there, so a lost answer needs no care. */
     suspend fun view(command: String, target: String, args: JSONObject, context: String = PRIMARY): Boolean {
-        if (!leads(command)) return false
+        if (!readable(command)) return false
         val owner = owner() ?: return false
         val before = revision(command, target, context).ifEmpty { return false }
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
@@ -458,8 +483,10 @@ class Actions(val session: Session, private val account: Account, private val ne
         val owner = owner() ?: return
         account.proof.filter { it != 0L }.collect {
             tidy(owner, PRIMARY)
-            val left = journal.pledges(owner)
-            if (proven(owner, PRIMARY)) left.forEach { (id, word) -> doubt(Attempt(id, Attempt.PUBLICATION, word, null)) }
+            val (left, broken) = journal.pledges(owner)
+            if (!proven(owner, PRIMARY)) return@collect
+            unreadable(broken)
+            left.forEach { (id, word) -> doubt(Attempt(id, Attempt.PUBLICATION, word, null)) }
         }
     }
 
@@ -468,6 +495,8 @@ class Actions(val session: Session, private val account: Account, private val ne
         const val BLOCKED = "blocked"
         /** Moksha keeps no more results until some are cleared, and nothing was sent. */
         const val FULL = "full"
+        /** What an earlier build made public by pressing a button that named nothing. */
+        val PUBLISHED = setOf("storyShare", "deskShare", "storyAttach", "share", "replyStory", "sendMedia", "deskFileSend", "deskTile")
     }
 
     /** Somebody else, or nobody, is signed in. Nothing that was started may go on. */
@@ -476,6 +505,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         works = null
         wishes.clear()
         unresolved.clear()
+        damaged = false
         talks.clear()
     }
 }

@@ -143,13 +143,10 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false)
         if (!Effect.COMMENT.on) {
             val under = to
             val where = if (under == null) place else Site.comment(post.code, under.id)
-            return live.app.finish(Effect.COMMENT, where, text, if (under == null) Effect.COMMENT.hint else "Your reply is copied. Tap Reply under this comment and paste it.") {
+            return live.app.finish(Effect.COMMENT, where, text, if (under == null) Effect.COMMENT.hint else "Your reply is copied. Tap Reply under the comment by ${under.by.handle} and paste it.") {
                 live.actions.renew(live.feeds.follow(place.list), place)
-                // The words stay in the field until Instagram lists them as the reader's own.
-                val mine = live.account.self?.id
-                val lists = listOfNotNull(place.list, under?.let { "thread:${it.thread.ifEmpty { it.id }}" })
-                val there = lists.any { list -> live.feeds.follow(list).rows.any { row -> said(row, "").let { it.by.id == mine && it.text.trim() == text } } }
-                if (there && field.text.trim().toString() == text) { field.clearText(); to = null }
+                // The same words may stand there from an earlier time, so only the reader lets go of these.
+                live.app.release(this, if (under == null) "comment" else "reply", { field.text.trim().toString() == text && to?.id == under?.id }) { field.clearText(); to = null }
             }
         }
         val item = Sending("sending ${count++}", text, to)
