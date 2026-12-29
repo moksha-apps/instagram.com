@@ -29,7 +29,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** How far ahead a time can be noted. */
-private const val DAYS = 30L
+private const val DAYS = 75L
 
 /** A moment in seconds as this phone writes it, such as "Wed 20 Jan, 20:15". */
 fun App.moment(at: Long) = "${date("EEEdMMM", at * 1000)}, ${clock(at)}"
@@ -95,7 +95,7 @@ fun ColumnScope.LaterSheet(app: App, start: Long?, none: String? = null, choose:
     }
     AnimatedVisibility(turning, enter = Motion.open, exit = Motion.shut) { Clock(app, hour, minute, { hour = it }) { minute = it } }
     val good = at * 1000 > System.currentTimeMillis()
-    Label(if (good) "This is a note for you. To have Instagram share it then, set this time in its app." else "This time has passed. Choose a later one.", Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, 13.5f, if (good) colors.quiet else colors.danger)
+    Label(if (good) "This is a note for you. To have Instagram share it then, set this time in its app. That works up to 75 days ahead and needs a professional account." else "This time has passed. Choose a later one.", Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, 13.5f, if (good) colors.quiet else colors.danger)
     Button("Note ${day.said("dMMMM")}, ${app.clock(at)}", Modifier.fillMaxWidth().padding(horizontal = 16.dp), enabled = good, wide = true) { if (at * 1000 > System.currentTimeMillis()) { app.hide(); choose(at) } }
     if (none != null) Button(none, Modifier.fillMaxWidth().padding(horizontal = 16.dp), Kind.TEXT) { app.hide(); choose(null) }
 }

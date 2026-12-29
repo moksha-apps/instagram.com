@@ -191,8 +191,9 @@ fun CreateSheet(app: App) {
     SheetTitle("New")
     val live = app.live ?: return
     for (make in Make.entries) SheetRow(make.label, make.glyph) { app.make(make) }
-    live.account.self?.let { self -> SheetRow("Highlight", Icons.Star, note = OPENS) { app.reveal(Site.profile(self.handle), "Instagram") } }
+    live.account.self?.let { self -> SheetRow("Highlight", Icons.Star, note = OPENS) { app.reveal(Site.profile(self.handle), "New highlight", "Press New under your profile details to start a highlight.") } }
     SheetRow("Note", Icons.Chat) { app.hide(); app.note() }
+    SheetRow("Live", Icons.Video, note = "In Instagram’s app") { app.elsewhere("Go live", "A live video needs the camera window of Instagram’s own app. Press the plus there, then Live.", Site.home) }
     // How many there are says something about the reader too, so it waits for both pages, as the drafts themselves do.
     val owners = rememberOwners(app, live)
     var kept by remember(live, owners.matched) { mutableStateOf<Int?>(0) }

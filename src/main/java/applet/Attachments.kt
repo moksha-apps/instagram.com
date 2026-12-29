@@ -200,6 +200,15 @@ class Draft(val make: Make, items: List<Item>) {
     var captions by mutableStateOf(false)
     /** When Instagram shares it, in seconds. Null for at once. */
     var at by mutableStateOf<Long?>(null)
+    /** The song to look for in Instagram's app, in words. */
+    var music by mutableStateOf("")
+    /** What a reel's own sound is called. Empty for the name Instagram gives it. */
+    var title by mutableStateOf("")
+    /** Only close friends see it. */
+    var near by mutableStateOf(false)
+    /** A reel also stands on the profile's grid, and others may use it. Both hold until the reader says no. */
+    var grid by mutableStateOf(true)
+    var reuse by mutableStateOf(true)
     /** Around a story's photo when it does not fill the screen. */
     var back by mutableIntStateOf(Color.BLACK)
 
@@ -213,8 +222,6 @@ class Draft(val make: Make, items: List<Item>) {
         shape != Format.ORIGINAL -> shape.ratio
         else -> items[0].let { (it.across.toFloat() / it.down).coerceIn(if (reel) 9f / 16 else .8f, 1.91f) }
     }
-
-    val shapes get() = Format.entries.filter { it != Format.TALL || reel }
 
     /** What Instagram would refuse, in words, or null. */
     val problem: String? get() {

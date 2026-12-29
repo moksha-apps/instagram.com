@@ -129,7 +129,7 @@ class FrameScreen(app: App, draft: Draft, private val item: Item = draft.items[0
             Preview(app, draft, item, Modifier.aspectRatio(1f), false) {
                 if (!item.film) Spacer(Modifier.fillMaxSize().framing(item, draft.ratio, 1f) { touched = it }.drawBehind { thirds(if (touched) .9f else .5f) })
             }
-            Chips { for (shape in draft.shapes) Chip(shape.label, draft.shape == shape) { draft.shape = shape; draft.items.forEach { it.move(draft.ratio, 0f, 0f, 1f, 1f) } } }
+            Chips { for (shape in Format.entries) Chip(shape.label, draft.shape == shape) { draft.shape = shape; draft.items.forEach { it.move(draft.ratio, 0f, 0f, 1f, 1f) } } }
             Amount("Zoom", "${(item.zoom * 10).roundToInt() / 10f}x", item.zoom, 1f..5f) { item.move(draft.ratio, 0f, 0f, it / item.zoom, 1f) }
             Label("Drag the ${if (item.film) "video" else "picture"} to move it.", Modifier.padding(16.dp), 13.5f, colors.quiet)
             if (!nested && draft.make == Make.POST) Row(Modifier.padding(start = 4.dp)) { More(app, draft, this@FrameScreen) }

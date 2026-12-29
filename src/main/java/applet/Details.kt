@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -75,21 +76,62 @@ class DetailsScreen(private val app: App, val draft: Draft) : Screen {
         if (draft.reel) Step("Tag people", if (tagged == 0) "" else "$tagged", Icons.Person) { go { NamesScreen(app, draft.items[0].people, draft.private) } }
         else if (photos.isNotEmpty()) Step("Tag people", if (tagged == 0) "" else "$tagged", Icons.Person) { go { TagScreen(app, draft) } }
         Step("Add a place", draft.place?.name.orEmpty(), Icons.Location) { go { SpotScreen(app, draft.place, draft.private) { draft.place = it } } }
+        if (draft.reel) Step("Rename audio", draft.title.ifEmpty { "Original audio" }, Icons.Music) { if (!storing) app.named("Rename audio", "Note it", draft.title, "You set this name on Instagram.") { draft.title = it } }
+        else Step("Add music", draft.music, Icons.Music) { if (!storing) app.show { MusicSheet(app, draft) } }
         Step("Invite collaborators", draft.mates.joinToString { it.handle }, Icons.PersonAdd) { go { MatesScreen(app, draft.mates, direct = draft.private) } }
         if (photos.isNotEmpty()) Step("Alt text", photos.count { it.alt.text.isNotBlank() }.let { if (it == 0) "" else if (photos.size == 1) "Written" else "$it of ${photos.size}" }, Icons.Access) {
             go { AltScreen(app, photos.map { item -> Described(item.alt, draft.ratio) { Small(item, it, draft.ratio) } }, draft.private) }
         }
         Step("Plan a time", draft.at?.let(app::moment).orEmpty(), Icons.Calendar) { if (!storing) app.show { LaterSheet(app, draft.at, if (draft.at == null) null else "No planned time") { draft.at = it } } }
+        if (!draft.reel) Step("Audience", if (draft.near) "Close friends" else "Everyone", Icons.People) { if (!storing) app.show { AudienceSheet(app, draft) } }
         Toggle("AI label", "Say if AI made or changed this", draft.ai, !storing) { draft.ai = it }
         Toggle("Hide like count", "Only you will see the likes and views", draft.quiet, !storing) { draft.quiet = it }
         Toggle("Turn off commenting", "", draft.closed, !storing) { draft.closed = it }
         if (draft.reel) Toggle("Captions", "Instagram writes down what is said", draft.captions, !storing) { draft.captions = it }
+        if (draft.reel) {
+            Toggle("Also show on your profile grid", "", draft.grid, !storing) { draft.grid = it }
+            Toggle("Let others reuse this reel", "", draft.reuse, !storing) { draft.reuse = it }
+        }
         Note("Instagram’s app takes your files and the caption. The rest becomes a list to follow there.")
     }
 }
 
+/** A song to add there. The ones saved here are offered, and any other goes by its name. */
+@Composable
+private fun MusicSheet(app: App, draft: Draft) {
+    val sounds = app.library.sounds
+    fun use(song: String) { draft.music = song; app.hide() }
+    SheetTitle("Add music")
+    if (draft.music.isNotEmpty()) SheetRow("Remove ${draft.music}", Icons.Close) { use("") }
+    SheetRow("Write a song’s name", Icons.Edit) { app.hide(); app.named("Add music", "Note it", draft.music, "You look for it in Instagram’s app.") { draft.music = it } }
+    if (sounds.isEmpty()) Note("Audio you save here shows up in this list.")
+    else {
+        Eyebrow("Saved", Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp))
+        for (sound in sounds) {
+            val song = listOf(sound.title, sound.artist).filter(String::isNotEmpty).joinToString(", ")
+            ChoiceRow(sound.title, draft.music == song, note = sound.artist) { use(song) }
+        }
+    }
+}
+
+@Composable
+private fun AudienceSheet(app: App, draft: Draft) {
+    SheetTitle("Who can see this")
+    ChoiceRow("Everyone", !draft.near) { draft.near = false; app.hide() }
+    ChoiceRow("Close friends", draft.near) { draft.near = true; app.hide() }
+    app.live?.account?.self?.let { self -> SheetRow("Change close friends", Icons.Star) { app.hide(); app.open(ChosenScreen(self, Tie.CLOSE)) } }
+    Note("You choose the audience again on Instagram.")
+}
+
 /** Everything of a draft that Instagram's app can't be given. The reader sets it there from this list. */
-internal fun Draft.dues(app: App): List<Due> = if (make == Make.STORY) emptyList() else buildList {
+internal fun Draft.dues(app: App): List<Due> = if (make == Make.STORY) buildList {
+    if (near) add(Due("Share it with", "Close friends"))
+    if (closed) add(Due("Switch off", "Replies"))
+    if (ai) add(Due("Switch on", "AI label"))
+} else buildList {
+    if (near && !reel) add(Due("Audience", "Close friends"))
+    if (music.isNotEmpty() && !reel) add(Due("Add music", music, music))
+    if (title.isNotEmpty() && reel) add(Due("Rename audio", title, title))
     items.forEachIndexed { index, item ->
         val which = if (items.size == 1) "" else ", picture ${index + 1}"
         if (item.people.isNotEmpty()) add(Due("Tag people$which", item.people.joinToString("\n") { if (item.film) it.who.handle else "${it.who.handle}, ${it.where}" }))
@@ -99,6 +141,7 @@ internal fun Draft.dues(app: App): List<Due> = if (make == Make.STORY) emptyList
     if (mates.isNotEmpty()) add(Due("Invite collaborators", mates.joinToString("\n") { it.handle }))
     at?.let { add(Due("Time you planned", app.moment(it) + if (it * 1000 < System.currentTimeMillis()) ". This has passed." else ". Nothing shares it by itself.")) }
     listOfNotNull("AI label".takeIf { ai }, "Hide like count".takeIf { quiet }, "Turn off commenting".takeIf { closed }, "Captions".takeIf { captions }).takeIf { it.isNotEmpty() }?.let { add(Due("Switch on", it.joinToString("\n"))) }
+    if (reel) listOfNotNull("Also show on your profile grid".takeIf { !grid }, "Let others reuse this reel".takeIf { !reuse }).takeIf { it.isNotEmpty() }?.let { add(Due("Switch off", it.joinToString("\n"))) }
 }
 
 /** Where someone stands on a picture, in words. */
@@ -110,8 +153,11 @@ private val Face.where: String get() {
 
 /** A row that leads to a page of its own, with what is chosen there now. */
 @Composable
-fun Step(title: String, value: String, glyph: Glyph, action: () -> Unit) =
-    Line(title, Modifier.clickable(role = Role.Button, onClick = action), glyph = glyph) { if (value.isNotEmpty()) Label(value, Modifier.widthIn(max = 170.dp), 14, colors.quiet, lines = 1) }
+fun Step(title: String, value: String, glyph: Glyph, action: () -> Unit) {
+    // Large text leaves no room for both beside each other.
+    val large = LocalDensity.current.fontScale >= 1.5f
+    Line(title, Modifier.clickable(role = Role.Button, onClick = action), if (large) value else "", glyph) { if (value.isNotEmpty() && !large) Label(value, Modifier.widthIn(max = 170.dp), 14, colors.quiet, lines = 1) }
+}
 
 /** The small picture of what is being shared. */
 @Composable

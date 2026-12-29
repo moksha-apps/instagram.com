@@ -99,6 +99,11 @@ private fun Draft.record() = JSONObject().apply {
     put("closed", closed)
     put("captions", captions)
     put("back", back)
+    put("music", music)
+    put("title", title)
+    put("near", near)
+    put("grid", grid)
+    put("reuse", reuse)
     if (make == Make.STORY) {
         val art = item.art
         put("text", art.words)
@@ -266,6 +271,11 @@ internal class DraftStore(private val context: Context, private val profile: Str
                 closed = data.getBoolean("closed")
                 captions = data.getBoolean("captions")
                 back = data.getInt("back")
+                music = data.optString("music")
+                title = data.optString("title")
+                near = data.optBoolean("near")
+                grid = data.optBoolean("grid", true)
+                reuse = data.optBoolean("reuse", true)
                 if (make == Make.STORY) {
                     require(items.size == 1 && !item.film)
                     val art = item.art

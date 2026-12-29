@@ -152,8 +152,10 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
     }
 
     @Composable
-    private fun Send(live: Live) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Button(if (sending) "Saving…" else "Continue", Modifier.fillMaxWidth(), Kind.GOLD, enabled = !sending, wide = true) { share(live) }
+    private fun Send(live: Live) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
+        fun give(near: Boolean) { if (!sending) { draft.near = near; share(live) } }
+        Button(if (sending) "Saving…" else "Your story", Modifier.weight(1f), Kind.GOLD, enabled = !sending, wide = true) { give(false) }
+        Button("Close friends", Modifier.weight(1f), Kind.LINE, Icons.Star, enabled = !sending, wide = true) { give(true) }
     }
 
     @Composable
@@ -197,9 +199,10 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
     @Composable
     private fun ColumnScope.More(live: Live) {
         if (android.os.Build.VERSION.SDK_INT >= 29) SheetRow("Save picture", Icons.Download) { store(live) }
-        SheetRow(if (draft.ai) "Remove AI label" else "Add AI label", Icons.Robot) { draft.ai = !draft.ai; app.hide(); app.tell(if (draft.ai) "It will say that AI made or changed this" else "AI label removed") }
+        SheetRow(if (draft.closed) "Turn replies back on" else "Turn off replies", Icons.Reply) { draft.closed = !draft.closed; app.hide(); app.tell(if (draft.closed) "Noted. You switch replies off on Instagram." else "Replies stay on") }
+        SheetRow(if (draft.ai) "Remove AI label" else "Add AI label", Icons.Robot) { draft.ai = !draft.ai; app.hide(); app.tell(if (draft.ai) "Noted. You switch the AI label on there." else "AI label removed") }
         SheetRow("Rotate the picture", Icons.Turn) { item.turn(); item.move(draft.ratio, 0f, 0f, 1f, .4f) }
-        SheetRow("Story settings", Icons.Settings, note = OPENS) { app.reveal(Place("/accounts/hide_story_and_live/"), "Story settings") }
+        SheetRow("Story settings", Icons.Settings, note = OPENS) { app.reveal(Place("/accounts/hide_story_and_live/"), "Story settings", "Choose who can’t see your stories, then close this page.") }
         SheetRow("Save draft", Icons.Draft) { app.hide(); save() }
         Label("Color behind the picture", Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), 15, colors.strong, FontWeight.Medium)
         Swatches(BACKS, draft.back) { draft.back = it }
