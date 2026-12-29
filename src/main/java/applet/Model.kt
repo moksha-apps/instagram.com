@@ -177,6 +177,9 @@ class Mark {
     /** Null while the post is in the feed. Empty once the reader does not want it, and then why. */
     var out by mutableStateOf<String?>(null)
 
+    /** Instagram says so now, on the post's own page or in its answer to the reader. */
+    fun saved(on: Boolean) { saved = on; decided = true; recent.set(listOf(SAVED), false) }
+
     fun take(post: Post) {
         if (post.hidden) restricted = true
         comments = maxOf(comments, post.comments)
@@ -187,7 +190,7 @@ class Mark {
             return
         }
         if (!recent.beats("setLiked", post.asked)) { liked = post.liked; likes = post.likes }
-        if (!recent.beats("setSaved", post.asked)) saved = post.saved
+        if (!recent.beats(SAVED, post.asked)) saved = post.saved
         if (!recent.beats("setReposted", post.asked)) { reposted = post.reposted; reposts = post.reposts }
     }
 }

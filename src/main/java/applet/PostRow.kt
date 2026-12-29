@@ -141,7 +141,7 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
     val burst = remember(post.id) { Burst() }
     val scope = rememberCoroutineScope()
     val hidden = app.hideCounts(post)
-    val like = { at: Offset -> if (mark.liked || Effect.LIKE.on) { scope.launch { burst.play(at) }; if (!mark.liked) live.actions.like(post, from) else mark.burst++ } else app.offerLike(live, post, from) }
+    val like = { at: Offset -> if (mark.liked) { scope.launch { burst.play(at) }; mark.burst++ } else app.offerLike(live, post) }
     val touch = Modifier.pointerInput(post.id, whole) { detectTapGestures(onDoubleTap = { like(it) }, onLongPress = { app.options(post, from) }, onTap = { if (whole) app.media(post, mark.slide) else app.post(post) }) }
         .semantics { onClick("Open") { if (whole) app.media(post, mark.slide) else app.post(post); true } }
     var names by remember(post.id) { mutableStateOf(false) }
@@ -230,7 +230,7 @@ private fun Dots(pager: PagerState, modifier: Modifier) {
 }
 
 /** A double tap is easily made by accident, so it only offers the way to Instagram's own heart. */
-fun App.offerLike(live: Live, post: Post, from: Place) = tell("Likes are made on Instagram", "Open post") { live.actions.like(post, from) }
+fun App.offerLike(live: Live, post: Post) = tell("Likes are made on Instagram", "Open post") { live.actions.like(post) }
 
 /** The heart that jumps up where a double tap landed. */
 @Stable
@@ -261,12 +261,12 @@ fun Burst(burst: Burst) {
 fun ActionBar(app: App, live: Live, post: Post, mark: Mark, from: Place, comments: () -> Unit = { app.comments(post) }) {
     Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         val hidden = app.hideCounts(post)
-        Heart(mark, visibleCount(mark.likes, hidden), colors.strong) { live.actions.like(post, from) }
+        Heart(mark, visibleCount(mark.likes, hidden), colors.strong) { live.actions.like(post) }
         if (!post.noComments) Act(Icons.Comment, "Comments", mark.comments, action = comments)
         if (post.offer == null) Act(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", visibleCount(mark.reposts, hidden), if (mark.reposted) colors.action else colors.strong, on = mark.reposted) { app.repost(live, post) }
         if (!post.noShare) Act(Icons.Plane, "Share", visibleCount(post.shares, hidden)) { app.share(post) }
         Spacer(Modifier.weight(1f))
-        Act(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", 0, held = { app.collect(post) }, on = mark.saved) { app.save(post, from) }
+        Act(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", 0, held = { app.collect(post) }, on = mark.saved) { app.save(post) }
     }
 }
 
@@ -313,7 +313,7 @@ fun Heart(mark: Mark, count: Long, quiet: Color, modifier: Modifier = Modifier, 
         Icon(if (mark.liked) Icons.HeartFill else Icons.Heart, tint, Modifier.drawBehind {
             if (ring.value < 1f) drawCircle(burst, this.size.width * (.3f + ring.value * .7f), alpha = 1f - ring.value, style = Stroke(this.size.width * .16f * (1f - ring.value)))
         }.give(source).graphicsLayer { scaleX = swell.value; scaleY = swell.value }, size)
-        if (count > 0) Count(count, tint, mark.burst != seen || "setLiked" in mark.busy, Modifier.padding(start = 6.dp).clearAndSetSemantics { }, 13.5f, if (mark.liked) FontWeight.Bold else FontWeight.Medium)
+        if (count > 0) Count(count, tint, mark.burst != seen, Modifier.padding(start = 6.dp).clearAndSetSemantics { }, 13.5f, if (mark.liked) FontWeight.Bold else FontWeight.Medium)
     }
 }
 

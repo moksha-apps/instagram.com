@@ -43,8 +43,6 @@ const LIVE_MAX = 100;
 const chats = new Map<string, Chat>();
 /** Instagram calls the same chat by four numbers. */
 const names = new Map<string, string>();
-/** The addresses of people with whom there is no chat yet. */
-const empty = new Set<string>();
 /** What people are called in the chats whose nicknames were asked for. */
 const calls = new Map<string, { setting: string; people: Json[] }>();
 /** The words that the translation of each message is of, since its writer may change them. */
@@ -57,11 +55,7 @@ let page: PageRuntime | null = null;
 export const chatOf = (name: unknown): Chat | undefined => chats.get(names.get(text(name, 60)) ?? "");
 /** Every other chat known here. */
 export const others = (chat: Chat) => [...chats.values()].filter(other => other !== chat);
-export const isEmpty = (name: string) => empty.has(name) && !chatOf(name);
 export const ordered = (chat: Chat) => [...chat.messages.values()].sort((a, b) => a.at - b.at);
-/** The numbers of all the notes shown now. */
-export const noteKeys = () => notes.map(one => String(one.key));
-export const ownNote = () => notes.find(note => note.mine === true);
 
 const nodes = (connection: Json) => list(connection?.edges).map(edge => edge.node).filter(Boolean) as Json[];
 
@@ -363,7 +357,6 @@ export const directAnswers = {
 /** Someone with whom there is no chat yet. */
 export function emptyChat(variables: Json) {
   const name = id(variables.thread_fbid);
-  if (name && !chatOf(name)) empty.add(name);
   if (name && !chatOf(name)) accept(`chat:${name}`, { rows: [], append: false, more: false });
 }
 
@@ -381,8 +374,8 @@ function publishNotes() {
   publish("notes", notes.filter(one => one.who).slice(0, 100).map(one => ({ key: one.key, value: { kind: "note", data: one } })));
 }
 
-/** What a finished change of ours means for the chats here. The socket says the same, and only while it is connected. What only the question says counts once the change is [proven]. */
-export function directWrote(name: string, variables: Json, reply: Json | null, proven: boolean) {
+/** What a finished change of ours means for the chats here. The socket says the same, and only while it is connected. */
+export function directWrote(name: string, variables: Json, reply: Json | null) {
   const data = reply?.data;
   const chat = chatOf(variables.metadata?.ig_thread_igid ?? variables.ig_thread_igid ?? variables.thread_fbid ?? variables.thread_id ?? variables.input?.thread_id ?? variables.send_data?.thread_id);
   if (/^IGDirect\w*SendMutation$/.test(name) && chat) {
@@ -394,18 +387,7 @@ export function directWrote(name: string, variables: Json, reply: Json | null, p
     notes = [...note(data.xdt_create_inbox_tray_item.inbox_tray_item), ...notes.filter(one => !one.mine)];
     publishNotes();
   }
-  if (proven && name === "usePolarisDeleteInboxTrayItemSubmitMutation") { notes = notes.filter(one => one.key !== text(variables.inbox_tray_item_id, 60)); publishNotes(); }
   if (!chat) return;
-  const sent = data.xig_direct_text_send_with_slide_messaging_response;
-  if (proven && sent?.message_id && !chat.messages.has(sent.message_id)) {
-    const words = text(variables.text?.sensitive_string_value, 4000);
-    const to = chat.messages.get(text(variables.reply_to_message_id, 200));
-    fresh(chat, { message_id: sent.message_id, timestamp_ms: sent.timestamp_ms, sender_fbid: chat.me, text_body: words, igd_snippet: `You: ${words}`, content: { __typename: "SlideMessageText" },
-      offline_threading_id: variables.offline_threading_id, replied_to_message_id: to?.id, replied_to_message: to && { sender_fbid: to.row.by, text_body: to.face } });
-  }
-  if (proven && name === "IGDirectReactionSendMutation") react(chat, variables.input?.message_id, chat.me, variables.input?.reaction_status === "created" ? text(variables.input?.emoji, 20) : "");
-  if (proven && name === "IGDirectEditMessageMutation") reword(chat, variables.target_message_id, text(variables.body?.sensitive_string_value, 4000));
-  if (proven && /UnsendDialog\w*Mutation$/.test(name)) remove(chat, variables.message_id);
   const nicknames = data.xig_direct_change_nickname_with_validated_nickname?.nicknames;
   if (Array.isArray(nicknames)) {
     const called = new Map(list(nicknames).map(one => [text(one.eimu_id, 40), text(one.nickname, 80)]));
@@ -414,7 +396,7 @@ export function directWrote(name: string, variables: Json, reply: Json | null, p
     publishHead(chat);
     publishChats();
   }
-  if (proven && data.xig_direct_change_nickname_settings_with_validated_setting) recall(chat, known => ({ ...known, setting: text(variables.data?.nickname_setting, 40) }));
+  if (data.xig_direct_change_nickname_settings_with_validated_setting) recall(chat, known => ({ ...known, setting: text(variables.data?.nickname_setting, 40) }));
   if (data.xig_direct_mute_thread_with_fbid) mute(chat, data.xig_direct_mute_thread_with_fbid.is_muted === true);
 }
 

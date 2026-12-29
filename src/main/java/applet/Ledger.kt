@@ -65,7 +65,7 @@ internal fun App.review(one: Attempt) {
     playback.stop()
     scope.launch {
         val sheet = website("Check your ${one.word}", "See whether it’s there, then close to come back.")
-        val shown = if (place.desk) live.desk.visit(place, sheet, ::current) else live.web.visit(place, sheet)
+        val shown = if (place.desk) live.desk.visit(place, sheet, ::current) else live.web.visit(place) { sheet }
         if (!current()) return@launch
         if (shown) { if (live.actions.same() && current()) settle() } else tell("Couldn’t open Instagram")
     }

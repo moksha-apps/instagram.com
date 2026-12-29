@@ -8,8 +8,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 private const val LONGEST = 80
 private const val HOUR = 3_600_000L
@@ -42,7 +40,7 @@ class NoteScreen : Screen {
                     Label("$size/$LONGEST", Modifier.padding(top = 8.dp), 13, if (size > LONGEST) colors.danger else colors.quiet)
                     Avatar(live.account.self?.avatar.orEmpty(), 80.dp, Modifier.padding(vertical = 14.dp))
                 }
-                Copying(Effect.NOTE, size > 0, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), "share")
+                Copying(size > 0, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), "share")
                 Go("Add a song", glyph = Icons.Music) { app.elsewhere("Add a song", "Songs in a note are only in Instagram’s app. Tap your picture at the top of the messages there.", place) }
                 Section("Who can see it")
                 for ((label, on) in listOf("Followers you follow back" to false, "Close friends" to true)) ChoiceRow(label, close == on) { close = on }
@@ -67,17 +65,9 @@ fun NoteSheet(app: App, live: Live, row: Entry) {
     }
     if (mine) {
         SheetRow("Leave a new note", Icons.Edit) { app.note() }
-        SheetRow("Delete note", Icons.Trash, colors.danger, note = if (Effect.NOTE.on) "" else OPENS) { if (!Effect.NOTE.on) app.finish(Effect.NOTE, Site.inbox, hint = "Tap your note, then choose Delete note. Close to come back.") { live.actions.renew(live.feeds.follow(Site.inbox.list), Site.inbox) } else app.ask("Delete this note?", "People will no longer see it.", "Delete") {
-            live.actions.scope.launch {
-                val note = { JSONObject().put("note", row.key) }
-                val result = live.web.at(Site.inbox) {
-                    if (live.actions.view("noteMenu", "open note", note())) live.actions.submit("deleteNote", "note ${live.account.self?.id}", note()) else Outcome.FAILED
-                } ?: Outcome.FAILED
-                if (result != Outcome.DONE) live.web.outdate(Site.inbox)
-                if (result == Outcome.FAILED) app.tell("Nothing was deleted")
-                else app.tell(when (result) { Outcome.DONE -> "Note deleted"; else -> "Not confirmed by Instagram" })
-            }
-        } }
+        SheetRow("Delete note", Icons.Trash, colors.danger, note = OPENS) {
+            app.finish(Effect.NOTE, Site.inbox, hint = "Tap your note, then choose Delete note. Close to come back.") { live.actions.renew(live.feeds.follow(Site.inbox.list), Site.inbox) }
+        }
     } else {
         SheetRow("Send a message", Icons.Comment) { app.hide(); app.write(who) }
         SheetRow("View profile", Icons.Person) { app.hide(); app.person(who.handle) }

@@ -16,7 +16,7 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place, reel: B
     val copy = { app.hide(); app.copy(Site.address(Site.post(post.code))) }
     val away = post.offer != null || post.suggested
     if (!own && !away && !reel) Row(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
-        Button(if (mark.saved) "Saved" else "Save", Modifier.weight(1f), Kind.LINE, if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, wide = true) { app.hide(); app.save(post, from) }
+        Button(if (mark.saved) "Saved" else "Save", Modifier.weight(1f), Kind.LINE, if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, wide = true) { app.hide(); app.save(post) }
         Button("Copy link", Modifier.weight(1f), Kind.LINE, Icons.Link, wide = true, action = copy)
     }
     if (own) {

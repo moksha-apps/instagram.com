@@ -61,12 +61,12 @@ internal fun ChatScreen.Message(app: App, live: Live, talk: Talk?, spot: Held, r
                 if (line.replyTo.isNotEmpty()) Quote(line.replyBy, line.replyText.ifEmpty { held(live)[line.replyTo]?.brief.orEmpty() }, talk) { jump(line.replyTo) }
                 val menu = { if (!request) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); app.show { Options(app, live, talk, line, answer) } } }
                 Bubble(app, line) { tap -> Modifier.combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Message options", onLongClick = menu,
-                    onDoubleClick = { if (!request) { haptic.performHapticFeedback(HapticFeedbackType.Confirm); feel(live, line, FACES[0]) } }) { tap?.invoke() ?: line.card?.to?.takeIf(String::isNotEmpty)?.let(app::link) ?: if (line.kind == "other") app.reveal(place, talk?.title ?: "Chat") else Unit } }
+                    onDoubleClick = { if (!request) { haptic.performHapticFeedback(HapticFeedbackType.Confirm); app.changeMessage(this@Message, line, "react to") } }) { tap?.invoke() ?: line.card?.to?.takeIf(String::isNotEmpty)?.let(app::link) ?: if (line.kind == "other") app.reveal(place, talk?.title ?: "Chat") else Unit } }
                 Felt(app, talk, line)
                 val version = version(live, line)
                 Column(Modifier.animateContentSize(Motion.quick()), horizontalAlignment = if (line.mine) Alignment.End else Alignment.Start) {
                     if (version.shown) version.text?.let { Label(it, Modifier.padding(top = 3.dp).clip(Control).border(1.dp, colors.divider, Control).padding(horizontal = 13.dp, vertical = 9.dp), 15.5f, colors.text) }
-                    val note = when { line.id in reworded -> "Saving…"; version.busy -> "Translating…"; version.shown -> "Translated by Instagram"; line.edited -> "Edited"; else -> "" }
+                    val note = when { version.busy -> "Translating…"; version.shown -> "Translated by Instagram"; line.edited -> "Edited"; else -> "" }
                     if (note.isNotEmpty()) Label(note, Modifier.padding(top = 3.dp), 12.5f, colors.quiet)
                 }
             }
@@ -79,7 +79,7 @@ private fun ChatScreen.Bubble(app: App, line: Line, touching: @Composable ((() -
     val touch = touching(null)
     val shape = if (line.mine) Mine else Theirs
     val fill = if (line.mine) colors.action else colors.field
-    val text = reworded[line.id] ?: line.text
+    val text = line.text
     val card = line.card
     val pic = line.files?.optString("u").orEmpty()
     when {
@@ -111,7 +111,7 @@ private fun ChatScreen.Bubble(app: App, line: Line, touching: @Composable ((() -
         big(text) -> Label(text, touch.padding(vertical = 2.dp), 40)
         else -> Box(Modifier.clip(shape).background(fill).then(touch).padding(horizontal = 13.dp, vertical = 9.dp)) {
             if (line.mine) Label(text.ifEmpty { "Open this message on Instagram" }, size = 15.5f, color = colors.onAction, height = 22f)
-            else Linked(if (text == line.text && text.isNotEmpty()) line.words else Words.of(text.ifEmpty { "Open this message on Instagram" }), 15.5f, 22f) { app.link(it) }
+            else Linked(if (text.isNotEmpty()) line.words else Words.of("Open this message on Instagram"), 15.5f, 22f) { app.link(it) }
         }
     }
 }
@@ -146,7 +146,7 @@ private fun ChatScreen.Quote(by: String, text: String, talk: Talk?, open: () -> 
 /** The reactions, over the lower edge of their message. */
 @Composable
 private fun ChatScreen.Felt(app: App, talk: Talk?, line: Line) {
-    val all = feelings(line)
+    val all = line.reactions
     var last by remember { mutableStateOf(all) }
     if (all.isNotEmpty()) last = all
     AnimatedVisibility(all.isNotEmpty(), enter = Motion.show + Motion.open, exit = Motion.hide + Motion.shut) {
@@ -155,26 +155,6 @@ private fun ChatScreen.Felt(app: App, talk: Talk?, line: Line) {
             Label(last.map { it.first }.distinct().take(3).joinToString(""), size = 12.5f)
             Label(last.size.toString(), size = 12.5f, color = colors.strong, weight = FontWeight.Bold)
         }
-    }
-}
-
-/** The reader's own message until Instagram has it. One that was not sent goes again when it is tapped. */
-@Composable
-internal fun ChatScreen.Waiting(app: App, live: Live, item: Unsent, talk: Talk?, modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp)) {
-    val failed = item.state == Outcome.FAILED
-    val soft by animateFloatAsState(if (item.state == Outcome.CHANGED) .7f else 1f, Motion.quick(), label = "sending")
-    val touch = Modifier.combinedClickable(remember { MutableInteractionSource() }, null, enabled = failed || item.state == Outcome.UNSURE, onLongClickLabel = "More", onLongClick = { app.show { Unsaid(app, live, item) } }) {
-        if (failed) push(live, item) else app.show { Unsaid(app, live, item) }
-    }
-    Column(Modifier.align(Alignment.CenterEnd).fillMaxWidth(WIDE).then(touch), horizontalAlignment = Alignment.End) {
-        item.to?.let { Quote(it.by, it.brief, talk) {} }
-        val base = Modifier.graphicsLayer { alpha = soft }
-        when {
-            big(item.text) -> Label(item.text, base.padding(vertical = 2.dp), 40)
-            else -> Box(base.clip(Mine).background(colors.action).padding(horizontal = 13.dp, vertical = 9.dp)) { Label(item.text, size = 15.5f, color = colors.onAction, height = 22f) }
-        }
-        val note = when (item.state) { Outcome.CHANGED -> item.stage; Outcome.DONE -> "Sent"; Outcome.UNSURE -> "Not confirmed. Check the chat before you send it again."; Outcome.FAILED -> "Not sent. Tap to try again." }
-        Label(note, Modifier.padding(top = 4.dp), 12.5f, if (failed) colors.note else colors.quiet, if (failed) FontWeight.Bold else FontWeight.Normal, align = TextAlign.End)
     }
 }
 

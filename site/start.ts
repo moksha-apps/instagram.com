@@ -1,5 +1,4 @@
 import { feed, readBatch, type PageRuntime } from "@moksha/page";
-import { whenComposing } from "./compose.ts";
 import { isDesk, startDesk } from "./desk.ts";
 import { startDirect } from "./direct.ts";
 import { viewer } from "./identity.ts";
@@ -24,7 +23,7 @@ export const feeds = {
   /** The same as `timeline` and `batch`, for the desktop page. */
   deskTimeline: feed({ shape: "value", keyed: true }),
   deskBatch: feed({ keyed: true }),
-  /** How far a post is on its way to Instagram. */
+  /** Whose the desktop page is. The applet holds it against its own person. */
   upload: feed({ shape: "value" }),
 };
 
@@ -60,16 +59,14 @@ export function start(page: PageRuntime) {
   if (isDesk()) return startDesk(page);
   connect(page);
   let open = false;
-  let composing = false;
   let still = false;
   images(page, open);
-  whenComposing((on = true) => { composing = on; images(page, open = on); });
   page.net.holdMedia(true);
   startNetwork(page);
   startDirect(page);
 
   gate = () => {
-    const now = composing || !!allowed.path && page.location.pathname === allowed.path && Date.now() < allowed.until;
+    const now = !!allowed.path && page.location.pathname === allowed.path && Date.now() < allowed.until;
     if (now !== open) images(page, open = now);
   };
 

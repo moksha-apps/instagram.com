@@ -1,6 +1,6 @@
 import { definePageModule, value, type Command, type Step } from "@moksha/page";
 import { commands } from "./commands.ts";
-import { buttonEvidence, viewEvidence, writeEvidence } from "./evidence.ts";
+import { pageEvidence, viewEvidence, writeEvidence } from "./evidence.ts";
 import { account } from "./identity.ts";
 import { feeds, pictures, start } from "./start.ts";
 
@@ -17,7 +17,7 @@ export default definePageModule({
     ...feeds,
     account: value(account),
     writeEvidence: value(writeEvidence),
-    buttonEvidence: value(buttonEvidence),
+    pageEvidence: value(pageEvidence),
     viewEvidence: value(viewEvidence),
   },
   controls: { pictures },

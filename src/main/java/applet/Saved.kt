@@ -44,16 +44,26 @@ fun App.shelves() { live?.account?.self?.let { open(ShelvesScreen(it.handle)) } 
 internal fun App.shelf(folder: Folder) { live?.account?.self?.let { open(ShelfScreen(it.handle, folder)) } }
 
 /** Saves [post], or takes it out of everything saved. */
-fun App.save(post: Post, from: Place) {
+fun App.save(post: Post) {
     val live = live ?: return
-    val saved = live.feeds.mark(post).saved
-    if (!Effect.SAVE.on) return live.actions.save(post, !saved, from) { }
-    val go: () -> Unit = { live.actions.save(post, !saved, from) {
+    val mark = live.feeds.mark(post)
+    val on = !mark.saved
+    if (!Effect.SAVE.on) return finish(Effect.SAVE, Site.post(post.code), look = {
+        // What the page shows is newer than what was read before, and the words over it have to stay true after the press as well.
+        val now = live.actions.bookmark(post, 2_500)?.also(mark::saved)
+        when {
+            now == on -> if (on) "This post is saved already: its bookmark is filled." else "This post isn’t saved any more: its bookmark is empty."
+            now == null -> "The bookmark under this post is filled when it’s saved. Tap it to change that."
+            on -> "Tap the bookmark under this post. It’s saved once the bookmark is filled."
+            else -> "Tap the bookmark under this post. It’s out of your saved posts once the bookmark is empty."
+        }
+    })
+    val go: () -> Unit = { live.actions.save(post, on) {
         if (it != Outcome.DONE) return@save
-        if (saved) live.feeds.shelved(post.id).forEach { list -> live.feeds.unshelve(list, post) }
-        else if (live.feeds.mark(post).saved) tell("Saved to All posts", "Add to collection") { collect(post) }
+        if (!on) live.feeds.shelved(post.id).forEach { list -> live.feeds.unshelve(list, post) }
+        else if (mark.saved) tell("Saved to All posts", "Add to collection") { collect(post) }
     } }
-    if (saved && live.feeds.shelved(post.id).isNotEmpty()) ask("Remove from saved?", "It leaves your collections too.", "Remove", run = go) else go()
+    if (!on && live.feeds.shelved(post.id).isNotEmpty()) ask("Remove from saved?", "It leaves your collections too.", "Remove", run = go) else go()
 }
 
 internal fun Feeds.unshelve(list: Listing, post: Post) {

@@ -7,27 +7,27 @@ import kotlinx.coroutines.launch
 /**
  * Everything the applet can change on Instagram.
  *
- * One that is on is made by the applet itself with its [commands]. One that is off is finished by the reader on Instagram,
- * at the exact post, person or chat: [title] names the page and [hint] says what to press there.
+ * One that is on is made by the applet itself with its [commands]. One that is off, or has none, is finished by the reader on
+ * Instagram, at the exact post, person or chat: [title] names the page and [hint] says what to press there.
  */
 enum class Effect(val title: String, val hint: String, vararg val commands: String) {
-    LIKE("Like on Instagram", "Tap the heart under this post.", "setLiked"),
+    LIKE("Like on Instagram", "Tap the heart under this post."),
     SAVE("Save on Instagram", "Tap the bookmark under this post.", "setSaved"),
     REPOST("Repost on Instagram", "Tap the repost arrows under this post."),
     SHARE("Send on Instagram", "Tap the paper plane under this post, then choose who gets it."),
-    FOLLOW("Follow on Instagram", "Use the button at the top of this profile.", "setFollowed"),
+    FOLLOW("Follow on Instagram", "Use the button at the top of this profile."),
     TIE("Change on Instagram", "Open the menu at the top of this profile."),
     HIDE("Tell Instagram", "Open the three dots on this post and choose Not interested."),
     OWN_POST("Your post on Instagram", "Open the three dots on this post."),
-    COMMENT("Comment on Instagram", "Your comment is copied. Paste it in the comment field.", "addComment"),
-    COMMENT_LIKE("Like on Instagram", "Tap the heart beside this comment.", "setCommentLiked"),
-    COMMENT_EDIT("Your comment on Instagram", "Hold the comment to see what you can do with it.", "deskSay", "deskHeart"),
-    MESSAGE("Send on Instagram", "Your message is copied. Paste it in the message field.", "sendMessage"),
-    MESSAGE_FILE("Send on Instagram", "Choose it beside the message field.", "attachMedia", "sendMedia", "deskFile", "deskFileSend"),
-    MESSAGE_CHANGE("Message on Instagram", "Hold the message to see what you can do with it.", "messageMenu", "editMessage", "unsendMessage", "pinMessage", "unpinMessage", "setReaction"),
-    CHAT("Chat on Instagram", "Open the details at the top of this chat.", "muteChat", "deskChat"),
+    COMMENT("Comment on Instagram", "Your comment is copied. Paste it in the comment field."),
+    COMMENT_LIKE("Like on Instagram", "Tap the heart beside this comment."),
+    COMMENT_EDIT("Your comment on Instagram", "Hold the comment to see what you can do with it."),
+    MESSAGE("Send on Instagram", "Your message is copied. Paste it in the message field."),
+    MESSAGE_FILE("Send on Instagram", "Choose it beside the message field."),
+    MESSAGE_CHANGE("Message on Instagram", "Hold the message to see what you can do with it."),
+    CHAT("Chat on Instagram", "Open the details at the top of this chat."),
     NICKNAME("Nicknames on Instagram", "Open the details at the top of this chat, then Nicknames."),
-    NOTE("Note on Instagram", "Tap your picture above the chats. Anything you wrote is copied.", "deleteNote", "noteMenu"),
+    NOTE("Note on Instagram", "Tap your picture above the chats. Anything you wrote is copied."),
     STORY("Story on Instagram", "Use the buttons under this story."),
     STORY_REPLY("Reply on Instagram", "Your reply is copied. Paste it in the field under this story."),
     /** Instagram's page can't take files of the phone here, so a story and a post are finished in its app. See [App.give]. */
@@ -70,8 +70,9 @@ fun App.carry(text: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }
 
-/** Opens Instagram at [place], where the reader makes this change themselves. [text] is copied first. [back] runs after they return. */
-fun App.finish(effect: Effect, place: Place, text: String = "", hint: String = effect.hint, back: suspend () -> Unit = {}) {
+/** Opens Instagram at [place], where the reader makes this change themselves. [text] is copied first. [back] runs after they return.
+ * The line over that page can't change once it is open, so [look] may read the page first and choose better words than [hint]. */
+fun App.finish(effect: Effect, place: Place, text: String = "", hint: String = effect.hint, look: (suspend () -> String)? = null, back: suspend () -> Unit = {}) {
     val live = live ?: return
     if (away || live.desk.visiting) return
     if (place.over) { hide(); return tell("This story has ended") }
@@ -83,8 +84,8 @@ fun App.finish(effect: Effect, place: Place, text: String = "", hint: String = e
     playback.stop()
     carry(text)
     scope.launch {
-        val sheet = website(effect.title, hint)
-        val shown = if (place.desk) live.desk.visit(place, sheet, ::current) else live.web.visit(place, sheet)
+        val shown = if (place.desk) live.desk.visit(place, website(effect.title, hint), ::current)
+            else live.web.visit(place) { website(effect.title, look?.invoke() ?: hint) }
         if (!shown) { if (current()) tell("Couldn’t open Instagram"); return@launch }
         // The page may have changed what the applet read before.
         if (live.actions.same() && current()) back()

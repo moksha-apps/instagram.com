@@ -1,6 +1,5 @@
 import type { NetResponse } from "@moksha/page";
-import { blockedNow } from "./bonds.ts";
-import { BUTTONS, commentHeart, control, followButton, isHolder, type Button } from "./dom.ts";
+import { bookmark } from "./dom.ts";
 import { replies } from "./store.ts";
 import type { Json } from "./values.ts";
 
@@ -50,8 +49,6 @@ export const names = (id: string) => (value: any) => {
   const all: Json[] = Array.isArray(value) ? value : [value];
   return all.length > 0 && all.every(one => String(one?.media_id ?? one?.media?.id ?? one?.id ?? "").split("_")[0] === id);
 };
-/** For a part that holds nothing but the name Instagram gives to an answer that went well. */
-export const typed = (name: string) => (value: any) => value?.__typename === name;
 /** Whether an answer says anywhere that something went wrong, whatever else it holds. */
 export const denies = (value: unknown): boolean => value !== null && typeof value === "object" && Object.entries(value).some(([name, part]) =>
   part === false && /^(success|ok|did_\w+)$/.test(name) || name === "status" && part === "fail" || name === "__typename" && /error|fail/i.test(String(part))
@@ -119,25 +116,16 @@ export function viewEvidence(_: Document, args: unknown) {
 }
 
 /**
- * What one button says now, for a target like `like <code>`, `comment <id>` or `follow <handle>`. The revision is 0 when it is not on the
- * page, 1 when the button is off and 2 when it is on. Kotlin asks before a write, so a post that is already as wanted
- * never becomes a write.
+ * What the page shows now. `document` tells which document this is, since the one before a reload can still answer for a moment.
+ * `save <code>` tells about the bookmark of a post: 0 when this page can't prove it, 1 when the post is not saved and 2 when it is.
  */
-export function buttonEvidence(doc: Document, args: unknown) {
+export function pageEvidence(doc: Document, args: unknown) {
   const { target, submissionId, attemptId } = (args ?? {}) as Json;
   if (typeof target !== "string") return null;
-  // Which document this is. The one before a reload can still answer for a moment.
-  if (target === "document") return { target, submissionId, attemptId, revision: String(Math.round(performance.timeOrigin)), accepted: true };
-  const [button = "", name = ""] = target.split(" ");
-  // Whether someone is blocked, as `blocked:<id> <handle>`, and whether they are followed, as `follow:<id> <handle>`.
-  const [about, id = ""] = button.split(":");
-  const follow = about === "follow";
-  if (about === "blocked") {
-    const on = /^[\w.]{1,40}$/.test(name) ? blockedNow(doc, id, name) : null;
-    return { target, submissionId, attemptId, revision: on === null ? "0" : on ? "2" : "1", accepted: on !== null };
-  }
-  if (!follow && button !== "comment" && !Object.hasOwn(BUTTONS, button) || !/^[\w.-]{1,40}$/.test(name)) return null;
-  const found = follow ? isHolder(name, id) ? followButton(doc, name) : null : button === "comment" ? commentHeart(doc, name) : control(doc, name, button as Button);
-  const revision = found ? (found.on ? 2 : 1) : 0;
-  return { target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 };
+  const said = (revision: number) => ({ target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 });
+  if (target === "document") return said(Math.round(performance.timeOrigin));
+  const code = /^save ([\w-]{1,40})$/.exec(target)?.[1];
+  if (!code) return null;
+  const found = bookmark(doc, code);
+  return said(found ? found.on ? 2 : 1 : 0);
 }

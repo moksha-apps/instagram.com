@@ -280,7 +280,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         sheet = null
         if (place.over) return tell("This story has ended")
         playback.stop()
-        scope.launch { if (!live.web.reveal(place, website(title, detail))) tell("Couldn’t open Instagram") }
+        scope.launch { if (!live.web.reveal(place) { website(title, detail) }) tell("Couldn’t open Instagram") }
     }
 
     /** Opens [place] in Instagram's own app, for what its website doesn't have. The reader is told when the phone lacks that app. */

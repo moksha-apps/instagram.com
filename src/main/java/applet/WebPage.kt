@@ -360,17 +360,19 @@ class WebPage(private val session: Session, private val account: Account, privat
         return false
     }
 
-    /** Shows the real website at [place] until the reader closes it. */
-    suspend fun reveal(place: Place, sheet: WebsiteSheet): Boolean {
+    /** Shows the real website at [place] until the reader closes it. [sheet] is asked for once the website is there. */
+    suspend fun reveal(place: Place, sheet: suspend () -> WebsiteSheet): Boolean {
         // The reader asked for the real page, which is leave enough for the one story on it.
         val claim = claim(if (place.story) open(place.list) else null)
         return lane.withLock {
             if (place.story) { if (!arrive(place, claim, 0)) { claim.pass?.end(); resume(); return false } }
             else if (!cleared(place, claim)) return false
             else if ((place.path != trail.last() || place.path in stale) && !(move(place.path, claim) && proven(claim))) return false
+            val words = sheet()
+            if (!holds(claim) || account.visiting) { claim.pass?.end(); return false }
             departed()
             account.visiting = true
-            val shown = try { session.showWebsite(PRIMARY, sheet) }
+            val shown = try { session.showWebsite(PRIMARY, words) }
                 catch (_: ClientFailure) { false }
             account.visiting = shown
             if (!shown) left = null
@@ -384,7 +386,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     private var visit: Pair<Place, CompletableDeferred<Unit>>? = null
 
     /** The same for a change the reader makes there. Returns once they have closed it, and then what was read of [place] is out of date. */
-    suspend fun visit(place: Place, sheet: WebsiteSheet): Boolean {
+    suspend fun visit(place: Place, sheet: suspend () -> WebsiteSheet): Boolean {
         val closed = CompletableDeferred<Unit>()
         visit?.second?.cancel()
         visit = place to closed

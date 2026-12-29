@@ -82,14 +82,6 @@ class Line(row: Entry) {
     } } }
 }
 
-/** A message on its way. [before] holds the messages that were there already when it was sent, to tell the new one from them. */
-internal class Unsent(val key: String, val text: String, val to: Line?) {
-    var before: Set<String>? = null
-    var state by mutableStateOf(Outcome.CHANGED)
-    val first = "Sending…"
-    var stage by mutableStateOf(first)
-}
-
 /** One file chosen for a chat. [shot] is its own file from the camera. */
 internal data class Staged(val item: Item, val shot: java.io.File?)
 

@@ -45,7 +45,7 @@ class ChatDetailsScreen(private val chat: ChatScreen, private val seed: Talk) : 
                 Go("Photos, reels and links", glyph = Icons.Grid) { app.open(ChatSharedScreen(chat)) }
                 Go("Call", note = "In Instagram’s app", glyph = Icons.Phone) { app.elsewhere("Call", "Calls need a microphone and a camera, and Instagram’s pages get neither here. Open the chat in Instagram’s app and tap the phone or the camera at the top.", place) }
                 Go("Nicknames", glyph = Icons.Edit) { app.open(NicknamesScreen(chat.real)) }
-                Toggle("Mute messages", "", talk.muted, glyph = Icons.BellOff) { on -> if (on) app.show { MuteFor(app) { chat.mute(live, it) } } else chat.mute(live, 0) }
+                Toggle("Mute messages", OPENS, talk.muted, glyph = Icons.BellOff) { chat.mute(live) }
                 Go("Mute calls", note = "In Instagram’s app", glyph = Icons.Phone) { app.elsewhere("Mute calls", "Calls from this chat can be silenced in Instagram’s app. Open the chat there, tap the name at the top, then Mute.", place) }
                 Go("Disappearing messages", note = "In Instagram’s app", glyph = Icons.Clock) { app.elsewhere("Disappearing messages",
                     "Messages can disappear a while after they are sent. Open the chat in Instagram’s app and tap the name at the top to choose how long. This changes the chat for ${if (talk.group) "everyone in it" else "both of you"}.", place) }
@@ -66,8 +66,7 @@ class ChatDetailsScreen(private val chat: ChatScreen, private val seed: Talk) : 
                     TieRows(app, live, other.who)
                     SheetRow("Report", Icons.Flag, colors.danger, OPENS) { app.reveal(place, "Report", "Open the i beside the name, then Report. Instagram asks for the reason next.") }
                 }
-                // The chat itself is gone as well, so the reader is taken back to their inbox.
-                DeleteRow(app, live, talk) { app.back(); if (app.visits.top === chat) app.back() }
+                DeleteRow(app, live, talk)
             }
         }
     }
@@ -128,7 +127,7 @@ class ChatFindScreen(private val chat: ChatScreen) : Screen {
         val lines = chat.lines(live)
         val talk = chat.talk(live)
         val rules = chat.mailbox(live).rules(app.library.words)
-        val found = remember(lines, term, rules) { if (term.isEmpty()) emptyList() else lines.filter { line -> line.kind != "system" && line.brief.contains(term, true) && with(chat) { line.id !in gone && !line.filtered(live, rules) } }.take(100) }
+        val found = remember(lines, term, rules) { if (term.isEmpty()) emptyList() else lines.filter { line -> line.kind != "system" && line.brief.contains(term, true) && with(chat) { !line.filtered(live, rules) } }.take(100) }
         SearchField(words, "Search messages", Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         LazyColumn(Modifier.weight(1f).imePadding(), scroll, PaddingValues(bottom = 24.dp)) {
             items(found, { it.id }) { line ->
@@ -158,7 +157,7 @@ class ChatSharedScreen(private val chat: ChatScreen) : Screen {
     override fun Draw(app: App, live: Live) = Page(app, "Shared") {
         val rules = chat.mailbox(live).rules(app.library.words)
         val all = chat.lines(live)
-        val lines = remember(all, rules) { all.filter { line -> with(chat) { line.id !in gone && !line.filtered(live, rules) } } }
+        val lines = remember(all, rules) { all.filter { line -> with(chat) { !line.filtered(live, rules) } } }
         val shots = remember(lines) { lines.flatMap { line -> line.shots.mapIndexed { at, shot -> Piece("${line.id} $at", shot.url(480), shot.video.isNotEmpty(), if (shot.video.isEmpty()) "Photo" else "Video") { it.open(MediaScreen(asPost(line.id, line.shots), at, direct = true)) } } } }
         val reels = remember(lines) { lines.filter { it.card?.to?.contains("/reel") == true && it.card.pic.isNotEmpty() }.map { line -> Piece(line.id, line.card!!.pic, true, line.card.title.ifEmpty { "Reel" }) { it.link(line.card.to) } } }
         val links = remember(lines) { lines.mapNotNull { line ->

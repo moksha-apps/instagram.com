@@ -56,11 +56,6 @@ export function info(key: string, { rest, ...value }: Json) {
 /** Whether this record was published on this page before. */
 export const knows = (key: string) => told.has(key);
 
-/** Whose each handle was in the last answer of a list. */
-const holders = new Map<string, Map<string, string>>();
-/** Whether the last answer of list [key] gave [handle] to [id]. A row on the page shows a handle and no id, and a handle can pass to somebody else. */
-export const isListed = (key: string, handle: string, id: string) => !!id && holders.get(key)?.get(handle.toLowerCase()) === id;
-
 export const replies = (key: string) => lists.get(key)?.replies ?? 0;
 export const hasMore = (key: string) => lists.get(key)?.more ?? true;
 
@@ -70,7 +65,7 @@ function open(key: string, first = ""): List {
   lists.set(key, fresh);
   // Stories and searches come in numbers and are read once, so they go before the lists of a whole page.
   const old = lists.size > LISTS_MAX && ([...lists.keys()].find(name => name !== key && /^(story|highlight|search|thread|recipients|tiles):/.test(name)) ?? lists.keys().next().value!);
-  if (old) { lists.delete(old); holders.delete(old); }
+  if (old) lists.delete(old);
   return fresh;
 }
 
@@ -107,14 +102,11 @@ function send(key: string, current: List, rows: Row[]) {
 export function accept(key: string, batch: Batch) {
   // A list with no more to come is compared whole, so a story with one more slide is a new list.
   const head = (batch.more ? batch.rows.slice(0, 3) : batch.rows).map(row => row.key).join(" ");
-  const named = new Map(batch.append ? holders.get(key) : []);
-  for (const { kind, data } of batch.rows) if (kind === "person" && data?.handle) named.set(String(data.handle).toLowerCase(), String(data.id));
   let current = lists.get(key);
   // A list that began with a failure has no rows either, so an empty answer has to start it anew to take the old rows away.
   const emptied = !!current && !batch.append && !batch.rows.length && !batch.more && current.more;
   if (!current || emptied || !batch.append && current.first !== head) current = open(key, head);
-  else if (!batch.append) { current.replies++; current.problem = ""; holders.set(key, named); return announce(key, current); }
-  holders.set(key, named);
+  else if (!batch.append) { current.replies++; current.problem = ""; return announce(key, current); }
   const fresh = batch.rows.filter(row => !current.known.has(row.key) && current.known.add(row.key));
   current.replies++;
   current.problem = "";

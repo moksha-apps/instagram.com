@@ -94,7 +94,7 @@ class SettingScreen(private val topic: Topic) : Screen {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Before(app, live)
             for (setting in shown) Row(app, live, setting)
-            if (shown.isNotEmpty() && !Effect.SETTING.on) Note("Instagram’s own page opens to change ${if (shown.size == 1) "this" else "these"}.")
+            if (shown.isNotEmpty()) Note("Instagram’s own page opens to change ${if (shown.size == 1) "this" else "these"}.")
             After(app, live)
             Spacer(Modifier.height(DockHeight + 24.dp))
         }

@@ -1,7 +1,4 @@
 import type { Json } from "./values.ts";
-/** The words on Instagram's own buttons, off and then on. */
-export const BUTTONS = { like: ["Like", "Unlike"], save: ["Save", "Remove"] } as const;
-export type Button = keyof typeof BUTTONS;
 
 const CODE = /^\/(?:[\w.]+\/)?(?:p|reel|reels)\/([\w-]+)/;
 export const codeOf = (path: string) => CODE.exec(path)?.[1] ?? "";
@@ -24,34 +21,22 @@ export function holder(doc: Document, code: string): Element | null {
   }));
 }
 
-/** The button of a post and what it says now. Comments and badges have the same words on a smaller drawing. */
-export function control(doc: Document, code: string, button: Button): { element: Element; on: boolean } | null {
-  const [off, on] = BUTTONS[button];
-  const drawing = sole([...holder(doc, code)?.querySelectorAll("svg[aria-label]") ?? []].filter(one =>
-    (one.getAttribute("aria-label") === off || one.getAttribute("aria-label") === on) && Number(one.getAttribute("height")) >= 24));
-  const element = drawing?.closest('[role="button"],button');
-  return element ? { element, on: drawing!.getAttribute("aria-label") === on } : null;
+/**
+ * The bookmark of post [code] at the post's own address, and whether it is saved. The control carries no number. What ties it to the post is the
+ * page: exactly this address, one article on it, and no link in that article to another post. So this reads nothing in a list, on Home or in Reels,
+ * where that does not hold, and nothing when the parts around the drawing are not the ones seen on 2026-12-29.
+ */
+export function bookmark(doc: Document, code: string): { element: Element; on: boolean } | null {
+  if (!/^[\w-]{1,40}$/.test(code) || doc.location.pathname !== `/p/${code}/`) return null;
+  const articles = doc.querySelectorAll("article");
+  if (articles.length !== 1 || articles[0] !== holder(doc, code)) return null;
+  const drawings = articles[0]!.querySelectorAll('svg[aria-label="Save"],svg[aria-label="Remove"]');
+  const element = drawings.length === 1 ? drawings[0]!.closest('[role="button"]') : null;
+  const around = element?.parentElement;
+  if (!element?.matches("div[tabindex]") || !around?.matches('div[role="button"][aria-disabled]') || around.getAttribute("aria-disabled") === "true") return null;
+  const section = around.parentElement?.closest("div[data-visualcompletion]")?.closest("section");
+  return section && articles[0]!.contains(section) ? { element, on: drawings[0]!.getAttribute("aria-label") === "Remove" } : null;
 }
-
-/** The header that names [handle]. The page shown just before may still have its own. */
-export function header(doc: Document, handle: string): Element | null {
-  const wanted = handle.toLowerCase();
-  if (doc.location.pathname.toLowerCase() !== `/${wanted}/`) return null;
-  return sole([...doc.querySelectorAll("main header")].filter(one => [...one.querySelectorAll("h1,h2")].some(name => name.textContent?.trim().toLowerCase() === wanted)));
-}
-
-const holders = new Map<string, string>();
-const handles = new Map<string, string>();
-/** The profile of this handle has just been answered, and it is this person’s. The last answer counts, and whoever moved to another handle no longer has the old one. */
-export function holds(handle: string, id: string) {
-  const name = handle.toLowerCase();
-  const before = handles.get(id);
-  if (before && before !== name && holders.get(before) === id) holders.delete(before);
-  handles.set(id, name);
-  holders.set(name, id);
-}
-/** Whether the profile of [handle] is still [id]'s. A handle can pass to somebody else while the applet remembers who had it. */
-export const isHolder = (handle: string, id: string) => !!id && holders.get(handle.toLowerCase()) === id;
 
 /** Whether what was asked of Instagram names exactly this number, and not a longer one that contains it. */
 export const mentions = (value: unknown, id: string): boolean => value !== null && typeof value === "object"
@@ -74,36 +59,6 @@ export function commentRow(doc: Document, id: string): Element | null {
   const found = rows.size === 1 ? [...rows][0]! : null;
   return found && [...found.querySelectorAll<HTMLAnchorElement>('a[href*="/c/"]')].every(link => commentOf(link) === id)
     && found.querySelectorAll("time").length <= 1 && found.querySelectorAll('svg[aria-label="Like"],svg[aria-label="Unlike"]').length === 1 ? found : null;
-}
-
-/** The heart of comment [id] and what it says now. */
-export function commentHeart(doc: Document, id: string): { element: Element; on: boolean } | null {
-  const row = commentRow(doc, id);
-  const drawing = row?.querySelector('svg[aria-label="Like"],svg[aria-label="Unlike"]');
-  const element = drawing?.closest('[role="button"],button');
-  return element && row!.contains(element) && element !== row ? { element, on: drawing!.getAttribute("aria-label") === "Unlike" } : null;
-}
-
-/** The follow button of [handle]. The people suggested below the header have the same one. */
-export function followButton(doc: Document, handle: string): { element: Element; on: boolean } | null {
-  const said = (element: Element) => element.textContent?.trim() ?? "";
-  const element = sole([...header(doc, handle)?.querySelectorAll("button,[role=button]") ?? []].filter(one => /^(Following|Requested)|^Follow( back)?$/i.test(said(one))));
-  return element && { element, on: /^(Following|Requested)/i.test(said(element)) };
-}
-
-/**
- * What the website itself keeps for a part of the page: the first thing [read] finds in the parts around [element]. Two rows can show the same words,
- * and only this says for certain whom or what each stands for. Nothing is found when the website stops keeping it, and then nothing may be pressed.
- */
-export function kept(element: Element | null, read: (props: Json) => unknown, far = 200): string {
-  const name = element && Object.keys(element).find(key => key.startsWith("__reactFiber$"));
-  let part: Json | null = name ? (element as unknown as Json)[name] : null;
-  for (; part && far > 0; part = part.return, far--) {
-    const props = part.memoizedProps;
-    const value = props && typeof props === "object" ? read(props) : null;
-    if (typeof value === "string" && value) return value;
-  }
-  return "";
 }
 
 /**

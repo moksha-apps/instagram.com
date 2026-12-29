@@ -59,7 +59,7 @@ private class SelectScreen(private val app: App, private val handle: String, pri
 
     private fun available(live: Live, post: Post): Boolean {
         val mark = live.feeds.mark(post)
-        return selectable(post.id, post.code, post.file, mark.saved, "setSaved" in mark.busy) && mark.out == null
+        return selectable(post.id, post.code, post.file, mark.saved, SAVED in mark.busy) && mark.out == null
     }
 
     private fun title() = when (val now = plan ?: given) {

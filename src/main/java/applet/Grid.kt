@@ -111,7 +111,7 @@ internal fun Peek(app: App, live: Live, post: Post, cover: Shot, place: Place, l
         Label(post.author.handle, Modifier.weight(1f), 14.5f, colors.strong, FontWeight.Bold, 1)
     }
     Picture(cover.url(1080), 1080, Modifier.fillMaxWidth().aspectRatio(cover.ratio.coerceIn(.9f, 1.91f)).clickable { app.shut(); open(post) }, label = label)
-    MenuRow(app, if (mark.liked) "Unlike" else "Like", if (mark.liked) Icons.HeartFill else Icons.Heart) { live.actions.like(post, place) }
+    MenuRow(app, if (mark.liked) "Unlike" else "Like", if (mark.liked) Icons.HeartFill else Icons.Heart) { live.actions.like(post) }
     if (post.author.handle.isNotEmpty()) MenuRow(app, "See profile", Icons.Person) { app.person(post.author.handle) }
     if (!post.noShare) MenuRow(app, "Share", Icons.Plane) { app.share(post) }
     if (place == Site.explore && !own) MenuRow(app, "Not interested", Icons.EyeOff) {

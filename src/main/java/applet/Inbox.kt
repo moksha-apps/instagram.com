@@ -53,7 +53,7 @@ class InboxScreen : Screen {
                     item("find") { SearchLink("Search people and messages", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)) { app.open(ChatSearchScreen()) } }
                     item("notes") { Notes(app, live, notes.rows) }
                     item("title") { Heading("Chats", action = if (asks == 0) "Requests" else "Requests ($asks)") { app.asks() } }
-                    items(talks, { it.key }, { "chat" }) { TalkRow(app, it, moving(), doing = live.actions.talks[it.key]) { app.show { Options(app, live, it) } } }
+                    items(talks, { it.key }, { "chat" }) { TalkRow(app, it, moving()) { app.show { Options(app, live, it) } } }
                     when {
                         talks.isNotEmpty() -> if (listing.more && listing.known) item("foot") { Foot(live, listing, place) }
                         listing.problem.isNotEmpty() || late.value -> item("blank") { Blank("Your messages didn’t load", problem(listing), action = AGAIN) { late.value = false; pull.run() } }
@@ -80,26 +80,25 @@ class InboxScreen : Screen {
     private fun Options(app: App, live: Live, talk: Talk) {
         SheetTitle(talk.title)
         if (!talk.group) talk.mates.firstOrNull()?.let { mate -> SheetRow("View profile", Icons.Person) { app.hide(); app.person(mate.who.handle) } }
-        if (talk.key in live.actions.talks) return
-        if (!talk.unread) SheetRow("Mark as unread", Icons.Mail) { app.hide(); app.alter(live, talk, Alter.UNREAD) }
+        if (!talk.unread) SheetRow("Mark as unread", Icons.Mail, note = OPENS) { app.hide(); app.alter(live, talk, Alter.UNREAD) }
         PinRow(app, live, talk)
-        if (talk.muted) SheetRow("Turn messages back on", Icons.Bell) { app.hide(); app.alter(live, talk, Alter.UNMUTE) }
-        else SheetRow("Mute messages", Icons.BellOff) { app.show { MuteFor(app) { app.alter(live, talk, Alter.MUTE, it) } } }
+        if (talk.muted) SheetRow("Turn messages back on", Icons.Bell, note = OPENS) { app.hide(); app.alter(live, talk, Alter.UNMUTE) }
+        else SheetRow("Mute messages", Icons.BellOff, note = OPENS) { app.hide(); app.alter(live, talk, Alter.MUTE) }
         SheetRow("Move to General", Icons.Folder, note = OPENS) { app.reveal(Site.chat(talk.key), "Move to General", "Open the i beside “${talk.title}”, then Move to General, if Instagram offers it for your account.") }
-        DeleteRow(app, live, talk) {}
+        DeleteRow(app, live, talk)
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TalkRow(app: App, talk: Talk, modifier: Modifier = Modifier, ask: Boolean = false, doing: Alter? = null, closed: Boolean = false, options: (() -> Unit)? = null) {
+private fun TalkRow(app: App, talk: Talk, modifier: Modifier = Modifier, ask: Boolean = false, closed: Boolean = false, options: (() -> Unit)? = null) {
     val rules = app.library.words
     val preview = remember(ask, talk, rules, closed) {
         if (closed) "Message hidden. Tap to see it." else mailbox(talk.folder, ask).preview(rules, talk.mine, talk.text) ?: "Message hidden by your word list"
     }
     ItemRow(talk.title, modifier.combinedClickable(onLongClickLabel = if (options == null) null else "Chat options", onLongClick = options, role = Role.Button) { app.chat(talk, ask) }
         .semantics(mergeDescendants = true) { stateDescription = if (talk.unread) "Unread" else "Read" },
-        (doing?.doing ?: preview).ifEmpty { "Say hello" }.replace('\n', ' '), if (talk.at > 0) ago(talk.at) else "", talk.unread, subLines = 1, lead = { Faces(talk.faces, 48.dp) }) {
+        preview.ifEmpty { "Say hello" }.replace('\n', ' '), if (talk.at > 0) ago(talk.at) else "", talk.unread, subLines = 1, lead = { Faces(talk.faces, 48.dp) }) {
         if (talk.pinned) Icon(Icons.Pin, colors.quiet, size = 17.dp, label = "Pinned")
         if (talk.muted) Icon(Icons.BellOff, colors.quiet, size = 17.dp, label = "Muted")
         if (talk.unread) Spacer(Modifier.size(8.dp).background(colors.mark, CircleShape))

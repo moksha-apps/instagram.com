@@ -3,9 +3,8 @@ import { changed } from "./changes.ts";
 import { directWrote, emptyChat } from "./direct.ts";
 import { answers, routed } from "./embedded.ts";
 import { denies, settle } from "./evidence.ts";
-import { UPLOADS, uploaded } from "./tray.ts";
 import { dated } from "./media.ts";
-import { failedList, handlers, rest, unlist, type Asked } from "./replies.ts";
+import { failedList, handlers, rest, type Asked } from "./replies.ts";
 import { info, reject } from "./store.ts";
 import { id, type Json } from "./values.ts";
 
@@ -38,16 +37,14 @@ function read(response: NetResponse) {
   const asked: Asked = { name, variables, url, path: location.pathname, form: new URLSearchParams(response.requestBody) };
   let whole: any = null;
   try { whole = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
-  // An error can still hold a result, and then it is no clear no.
-  const proven = settle(name, variables, response, whole);
+  settle(name, variables, response, whole);
   if (url.pathname.startsWith("/rupload_igphoto/")) return;
   const reply = response.status === 200 ? whole : null;
   asked.denied = denies(reply);
   if (/Mutation$/.test(name)) {
     if (/StoriesV\d+SeenMutation$/.test(name)) info("seen", { id: id(variables.reelMediaId), at: Date.now() });
     changed(name, variables, reply);
-    directWrote(name, variables, reply, proven);
-    if (/DismissItemMutation$/.test(name) && proven) unlist(variables);
+    directWrote(name, variables, reply);
     // The other answers to a change hold only parts of what they changed.
     for (const field of [...asked.denied ? [] : ["xig_comment_create", "xig_web_set_profile_picture"], "xdt_api__v1__create__delete"]) if (reply?.data?.[field]) dispatch({ [field]: reply.data[field] }, asked);
     return;
@@ -67,10 +64,6 @@ function read(response: NetResponse) {
 
 export function startNetwork(page: PageRuntime) {
   if (!page.net.supported) return;
-  page.net.tap(UPLOADS, response => {
-    const id = uploaded(response);
-    if (id) info("attached", { id, at: Date.now() });
-  });
   const observe = (response: NetResponse) => {
     try { dated(response.sentAt, () => read(response)); } catch { console.warn("Instagram: an answer did not read"); }
   };
@@ -100,7 +93,7 @@ export function readDocument(page: PageRuntime) {
 
 /**
  * Pictures and films are held back while the website is hidden. Its films would also take the few
- * decoders the phone has, and then the native player gets none. Its composer needs pictures, since a chosen photo is one too.
+ * decoders the phone has, and then the native player gets none. The pictures of a story in front of the reader are the exception, see `pictures`.
  */
 export function images(page: PageRuntime, on: boolean) {
   page.net.block({ types: on ? ["media", "font"] : ["image", "media", "font"] });

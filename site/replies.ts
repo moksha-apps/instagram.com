@@ -1,5 +1,4 @@
 import { directAnswers } from "./direct.ts";
-import { holds } from "./dom.ts";
 import { ad, person, post, relation } from "./media.ts";
 import { setBadge } from "./self.ts";
 import { accept, info, type Row } from "./store.ts";
@@ -39,13 +38,7 @@ const posts = (items: (Json | null | undefined)[]) => items.map(post).filter(ite
 const kept = (items: Parameters<typeof posts>[0]) => posts(items).map(item => ({ ...item, data: { ...item.data, saved: true } }));
 const people = (users: Json[]) => users.map(user => person(user.user ?? user)).filter(item => item !== null).map(item => row(item.id, "person", item));
 
-let searched: Row[] = [];
-const recent = (rows: Row[]) => accept("recent", { rows: searched = rows, append: false, more: false });
-/** Takes the name a change was about off the recent searches. Instagram asks for that list only when its search page loads. */
-export const unlist = (variables: Json) => {
-  const ids: string[] = JSON.stringify(variables).match(/\d+/g) ?? [];
-  if (searched.some(row => ids.includes(row.key))) recent(searched.filter(row => !ids.includes(row.key)));
-};
+const recent = (rows: Row[]) => accept("recent", { rows, append: false, more: false });
 
 function homeRow(node: Json): Row | null {
   const plain = post(node.media ?? node.explore_story?.media);
@@ -89,8 +82,6 @@ function event(story: Json): Row | null {
 function profile(user: Json) {
   const who = person(user);
   if (!who) return;
-  // Only the answer a profile is drawn from says whose it is. A late list can still name whoever had the handle before.
-  holds(who.handle, who.id);
   info(`profile:${who.handle.toLowerCase()}`, slim({
     who, bio: text(user.biography, 600), category: user.should_show_category === false ? "" : text(user.category, 80), pronouns: list(user.pronouns).length ? "" : (Array.isArray(user.pronouns) ? user.pronouns.join("/").slice(0, 60) : ""),
     posts: number(user.media_count), followers: number(user.follower_count), following: number(user.following_count),

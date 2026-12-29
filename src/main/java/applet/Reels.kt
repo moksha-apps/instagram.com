@@ -196,7 +196,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
         Box(Modifier.fillMaxSize().pointerInput(post.id) {
             detectTapGestures(
                 onPress = { val held = scope.launch { delay(250); if (settled() && playback.current == shot.id) playback.hold(true) }; tryAwaitRelease(); held.cancel(); if (playback.current == shot.id) playback.hold(false) },
-                onDoubleTap = { if (mark.liked || Effect.LIKE.on) { scope.launch { burst.play(it) }; if (!mark.liked) live.actions.like(post, from) else mark.burst++ } else app.offerLike(live, post, from) },
+                onDoubleTap = { if (mark.liked) { scope.launch { burst.play(it) }; mark.burst++ } else app.offerLike(live, post) },
                 onLongPress = { },
                 onTap = { toggle() })
         }.semantics { contentDescription = "Reel by ${post.author.handle}. " + mediaDescription(shot.alt, hidden); onClick("Play or pause") { toggle(); true } }) {
@@ -241,11 +241,11 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
                 }
                 Column(Modifier.width(64.dp).padding(end = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     val count = { value: Long, name: String -> if (low) "" else if (value > 0) short(value) else name }
-                    Side(if (mark.liked) Icons.HeartFill else Icons.Heart, if (mark.liked) "Unlike" else "Like", count(visibleCount(mark.likes, hidden), "Like"), mark.liked) { live.actions.like(post, from) }
+                    Side(if (mark.liked) Icons.HeartFill else Icons.Heart, if (mark.liked) "Unlike" else "Like", count(visibleCount(mark.likes, hidden), "Like"), mark.liked) { live.actions.like(post) }
                     if (!post.noComments) Side(Icons.Comment, "Comments", count(mark.comments, "Comment")) { app.comments(post, over = true) }
                     Side(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", count(visibleCount(mark.reposts, hidden), "Repost"), mark.reposted) { app.repost(live, post) }
                     if (!post.noShare) Side(Icons.Plane, "Share", count(0, "Share")) { app.share(post) }
-                    Side(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", count(0, if (mark.saved) "Saved" else "Save"), mark.saved, { app.collect(post) }) { app.save(post, from) }
+                    Side(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", count(0, if (mark.saved) "Saved" else "Save"), mark.saved, { app.collect(post) }) { app.save(post) }
                     Side(Icons.Dots, "Reel options", count(0, "More"), action = options)
                     post.sound?.takeIf { it.cover.isNotEmpty() && !low }?.let { sound ->
                         Picture(sound.cover, 126, Modifier.padding(top = 6.dp).size(42.dp).clickable(onClickLabel = "See reels with this audio") { app.sound(sound) }, Control)

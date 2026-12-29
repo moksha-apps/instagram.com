@@ -18,37 +18,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
-private val FOLLOWING = listOf("following", "requested")
-
-/** Follows someone on their own profile, wherever the reader is. Unfollowing always ends on Instagram, where a second panel asks for it. */
-fun App.follow(live: Live, who: Author, on: Boolean) {
-    val place = Site.profile(who.handle)
-    val bond = live.feeds.bond(who)
-    if (!on || !Effect.FOLLOW.on) return finish(Effect.FOLLOW, place, hint = "Tap ${if (on) "Follow" else if (bond.requested) "Requested" else "Following"} at the top of ${who.handle}’s profile.")
-    val actions = live.actions
-    val show = { now: Boolean ->
-        bond.learn("following", "requested")
-        bond.following = now && who.locked == false
-        bond.requested = now && who.locked == true
-    }
-    actions.wish("follow ${who.id}", true, { bond.recent.set(FOLLOWING, it) }, show, {
-        live.web.at(place) {
-            var state = 0
-            for (turn in 0..90) { state = actions.revision("look", "follow:${who.id} ${who.handle}").toIntOrNull() ?: 0; if (state > 0) break; delay(120) }
-            when (state) {
-                0 -> Outcome.FAILED
-                2 -> Outcome.DONE
-                else -> actions.submit("setFollowed", "follow ${who.id}", JSONObject().put("id", who.id).put("handle", who.handle).put("kind", "follow").put("on", true))
-            }
-        } ?: Outcome.FAILED
-    }) { result, held ->
-        bond.recent.drop(FOLLOWING)
-        show(held)
-        tell(if (result == Outcome.FAILED) "Couldn’t follow ${who.handle}" else "Not confirmed by Instagram. Open the profile to check.")
-    }
-}
+/** Following and unfollowing end on Instagram, at the top of that person's own profile. */
+fun App.follow(live: Live, who: Author, on: Boolean) =
+    finish(Effect.FOLLOW, Site.profile(who.handle), hint = "Tap ${if (on) "Follow" else if (live.feeds.bond(who).requested) "Requested" else "Following"} at the top of ${who.handle}’s profile.")
 
 /** Follow, Following or Requested. Nothing for the reader's own name. */
 @Composable

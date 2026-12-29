@@ -1,36 +1,48 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { chat } from "./chat.ts";
-import { control, locate, mentions, scroller, type Button } from "./dom.ts";
+import { bookmark, locate, mentions, scroller } from "./dom.ts";
 import { comments, deskComments } from "./comments.ts";
-import { begin, became, made, names, pick, settled, type Call } from "./evidence.ts";
-import { deskChats } from "./chats.ts";
+import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { nicknames } from "./nicknames.ts";
 import { people } from "./people.ts";
 import { replies } from "./store.ts";
-import { tray } from "./tray.ts";
-import type { Json } from "./values.ts";
 
-interface Toggle extends Call { id: string; code: string; on: boolean }
+interface Save extends Call { id: string; code: string; on: boolean }
 
-/** Presses one button of one post, and records the attempt only at the moment of the press. */
-function toggle(button: Button, on: RegExp, off: RegExp, proof: (on: boolean, id: string) => (reply: Json) => boolean): Command<Toggle> {
-  return ({ document }: CommandContext, args: Toggle) => {
-    const found = control(document, args.code, button);
-    if (!found) throw new Error("The post is not on the page");
-    if (found.on === args.on) return { satisfied: true };
-    return {
-      steps: [{ op: "click", target: locate(found.element) }],
-      guard: (element: Element | null) => {
-        const now = control(document, args.code, button);
-        if (!element || now?.element !== element || now.on === args.on) return false;
-        begin({ ...pick(args), question: args.on ? on : off, names: variables => mentions(variables, args.id), proof: proof(args.on, args.id) });
-        return true;
-      },
-      until: () => settled(args.submissionId),
-      deadlineMs: 14_000,
-    };
+/** How long the bookmark has to stand the new way. Instagram may turn it before its server has answered, and back after a no. */
+const HOLDS = 1_500;
+
+/**
+ * Presses the bookmark of the one post whose own page this is. The press belongs to one tap of the reader: it is good for this post, this person
+ * and this direction, and is spent before the click goes out, so nothing can press twice for it. Only the bookmark itself confirms the change, by
+ * standing the other way on that same page. From the answers of Instagram only a clear no is taken.
+ */
+const setSaved: Command<Save> = ({ document }: CommandContext, args: Save) => {
+  const found = bookmark(document, args.code);
+  if (!found) throw new Error("The post is not on its own page");
+  if (found.on === args.on) return { satisfied: true };
+  let spent = false;
+  let since = 0;
+  return {
+    steps: [{ op: "click", target: locate(found.element) }],
+    guard: (element: Element | null) => {
+      const now = bookmark(document, args.code);
+      if (spent || !element || now?.element !== element || now.on === args.on) return false;
+      spent = true;
+      begin({ ...pick(args), question: args.on ? /SaveMutation$|SavePostMutation$/ : /UnsaveMutation$|UnsavePostMutation$/, names: variables => mentions(variables, args.id), proof: () => false });
+      return true;
+    },
+    until: () => {
+      if (settled(args.submissionId)) return true;
+      if (!spent || bookmark(document, args.code)?.on !== args.on) { since = 0; return false; }
+      since ||= Date.now();
+      if (Date.now() - since < HOLDS) return false;
+      mark(args);
+      return true;
+    },
+    deadlineMs: 14_000,
   };
-}
+};
 
 /**
  * Lets the website ask for its own next batch, by reaching the end of its list. The website watches a marker there,
@@ -58,15 +70,12 @@ const loadMore: Command<Call & { list: string }> = ({ document }: CommandContext
 export const commands: Record<string, Command<any>> = {
   ...chat,
   ...nicknames,
-  ...deskChats,
-  ...tray,
   ...comments,
   ...deskComments,
   ...people,
-  setLiked: toggle("like", /LikeMutation$/, /UnlikeMutation$/, on => became("has_liked", on)),
-  setSaved: toggle("save", /SaveMutation$|SavePostMutation$/, /UnsaveMutation$|UnsavePostMutation$/, (on, id) => made(on ? /media_save$/ : /media_unsave$/, names(id))),
+  setSaved,
 
-  /** Reads nothing by itself. Its evidence says what the button of a post shows. */
+  /** Reads nothing by itself. Its evidence says what the page shows, see `pageEvidence`. */
   look: () => ({ satisfied: true }),
 
   loadMore,

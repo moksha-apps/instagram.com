@@ -100,7 +100,7 @@ class Feeds(private val session: Session, private val account: Account, private 
             }
             "like" -> marks[id]?.apply { if (liked != on) { liked = on; likes = (likes + if (on) 1 else -1).coerceAtLeast(0) }; recent.set(listOf("setLiked"), false) }
             "repost" -> marks[id]?.apply { if (reposted != on) { reposted = on; reposts = (reposts + if (on) 1 else -1).coerceAtLeast(0) }; recent.set(listOf("setReposted"), false) }
-            "save" -> marks[id]?.apply { saved = on; decided = true; recent.set(listOf("setSaved"), false) }
+            "save" -> marks[id]?.saved(on)
         }
     }
 

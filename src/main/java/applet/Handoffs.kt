@@ -38,8 +38,8 @@ internal fun Dues(app: App, list: List<Due>, copied: (Due) -> Unit = {}) {
 
 /** Said beside what the reader writes, before the tap that copies it and opens Instagram. */
 @Composable
-internal fun Copying(effect: Effect, shown: Boolean, modifier: Modifier = Modifier, word: String = "send") {
-    if (!effect.on) AnimatedVisibility(shown, enter = Motion.open, exit = Motion.shut) { Label("Your words are copied, and Instagram opens for you to $word them.", modifier, 13, colors.quiet) }
+internal fun Copying(shown: Boolean, modifier: Modifier = Modifier, word: String = "send") {
+    AnimatedVisibility(shown, enter = Motion.open, exit = Motion.shut) { Label("Your words are copied, and Instagram opens for you to $word them.", modifier, 13, colors.quiet) }
 }
 
 /**
@@ -56,7 +56,7 @@ internal fun App.hand(effect: Effect, place: Place, title: String, list: List<Du
         copied != null -> " “${copied?.title}” is copied."
         else -> " “${texts[0].title}” is copied when it opens."
     } + if (texts.size > 1) " Come back here to copy the next one." else "")
-    Button(OPEN, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), wide = true) { finish(effect, place, if (copied == null) texts.firstOrNull()?.text.orEmpty() else "", hint, back) }
+    Button(OPEN, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), wide = true) { finish(effect, place, if (copied == null) texts.firstOrNull()?.text.orEmpty() else "", hint, back = back) }
 }
 
 /** [word] is what the reader chose for [line]. Its chat opens, with what to do there. The bar over Instagram's page never repeats a message. */

@@ -1,7 +1,5 @@
 package applet
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -51,10 +49,9 @@ private fun CommentsScreen.CommentBody(app: App, live: Live, comment: Said, repl
     var shown by remember(comment) { mutableStateOf(!comment.covered) }
     var touched by remember(comment) { mutableStateOf(false) }
     val version = live.feeds.version(comment.id)
-    val back by animateColorAsState(if (fresh == comment.id) colors.cream else colors.cream.copy(0f), Motion.quick(), label = "fresh")
     val options = { app.show { CommentMenu(app, live, comment, reply) } }
     val person = { app.person(comment.by.handle) }
-    Row(Modifier.fillMaxWidth().background(back).combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Comment options", onLongClick = options.takeIf { shown }) { shown = true }
+    Row(Modifier.fillMaxWidth().combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "Comment options", onLongClick = options.takeIf { shown }) { shown = true }
         .padding(start = if (top) 16.dp else 62.dp, top = 10.dp, end = 6.dp), verticalAlignment = Alignment.Top) {
         Avatar(comment.by.avatar, if (top) 36.dp else 28.dp, Modifier.clickable(onClickLabel = "Open profile", onClick = person))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -77,7 +74,7 @@ private fun CommentsScreen.CommentBody(app: App, live: Live, comment: Said, repl
             }
         }
         val source = remember { MutableInteractionSource() }
-        Column(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).combinedClickable(source, null, role = Role.Button, onLongClickLabel = "See who liked it".takeIf { likes > 0 }, onLongClick = if (likes > 0) {{ app.hearts(post, comment) }} else null) { touched = true; like(live, comment, !comment.liked) }
+        Column(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).combinedClickable(source, null, role = Role.Button, onLongClickLabel = "See who liked it".takeIf { likes > 0 }, onLongClick = if (likes > 0) {{ app.hearts(post, comment) }} else null) { touched = true; like(live, comment) }
             .semantics(mergeDescendants = true) { contentDescription = countLabel(if (comment.liked) "Unlike comment" else "Like comment", likes) }.padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             val ink = if (comment.liked) colors.like else colors.quiet
             Icon(if (comment.liked) Icons.HeartFill else Icons.Heart, ink, Modifier.give(source, .18f), 17.dp)
@@ -104,26 +101,6 @@ private fun CommentsScreen.CommentMenu(app: App, live: Live, comment: Said, repl
     if (!mine) SheetRow("Report", Icons.Flag, colors.danger, note = OPENS) { app.revealComment(post, comment.id, "Report", "Look for the comment by ${comment.by.handle} from ${app.moment(comment.at)}. Press and hold it, then choose Report.") }
 }
 
-/** The reader's own words, until Instagram has them. */
-@Composable
-internal fun CommentsScreen.Waiting(live: Live, item: Sending, inside: Boolean, modifier: Modifier = Modifier, drop: () -> Unit) {
-    val self = live.account.self
-    val failed = item.state == Outcome.FAILED
-    Row(modifier.fillMaxWidth().then(if (failed && notice(live) == null) Modifier.clickable(onClickLabel = "Try again") { push(live, item) } else Modifier).padding(start = if (inside) 62.dp else 16.dp, top = 10.dp, end = 6.dp, bottom = 10.dp)) {
-        Avatar(self?.avatar.orEmpty(), if (inside) 28.dp else 36.dp)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Row { Label(self?.handle.orEmpty(), size = 13.5f, color = colors.strong, weight = FontWeight.Bold); Label(" now", size = 13.5f, color = colors.quiet) }
-            Label(item.text, Modifier.padding(top = 2.dp), 15, height = 22f)
-            Label(when (item.state) {
-                Outcome.FAILED -> "Not posted. Tap to try again."
-                Outcome.UNSURE -> "Not confirmed. Refresh to see if it was posted."
-                else -> "Posting…"
-            }, Modifier.padding(top = 5.dp).semantics { liveRegion = LiveRegionMode.Polite }, 13, if (failed) colors.danger else colors.quiet, if (failed) FontWeight.Bold else FontWeight.Normal)
-        }
-        if (item.state != Outcome.CHANGED) Tap(Icons.Close, "Remove from this list", tint = colors.quiet, size = 18.dp, action = drop)
-    }
-}
-
 @Composable
 internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
     val ready by remember { derivedStateOf { field.text.isNotBlank() && field.text.trim().toString() != to?.let { "@${it.by.handle}" } } }
@@ -133,7 +110,7 @@ internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
             Label("Replying to ${it.by.handle}", Modifier.weight(1f), 13.5f, colors.quiet, lines = 1)
             Tap(Icons.Close, "Stop replying", size = 19.dp, tint = colors.quiet) { answer(null) }
         } }
-        Copying(Effect.COMMENT, ready, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), "post")
+        Copying(ready, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), "post")
         Row(Modifier.padding(start = 16.dp, end = if (ready) 16.dp else 8.dp, top = if (to == null) 12.dp else 0.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Avatar(live.account.self?.avatar.orEmpty(), 32.dp)
             WriteField(field, "Add a comment", Modifier.weight(1f))
