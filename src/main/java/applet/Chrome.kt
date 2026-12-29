@@ -93,8 +93,10 @@ fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier, enabled: Boo
         }.then(if (still) Modifier else Modifier.pointerInput(Unit) { detectTapGestures { } }).navigationBarsPadding().height(DockHeight).then(if (still) Modifier else Modifier.selectableGroup())) {
             for (tab in Tab.entries) {
                 val chosen = app.visits.tab == tab
-                val count = if (tab == Tab.INBOX) self?.messages ?: 0 else 0
-                val dot = self != null && tab == Tab.HOME && app.live?.feeds?.waiting == true
+                val unread = if (tab == Tab.INBOX) self?.messages ?: 0 else 0
+                // A number that may be wrong is left out, and a dot says that there is something.
+                val count = if (self?.counted == true) unread else 0
+                val dot = self != null && tab == Tab.HOME && app.live?.feeds?.waiting == true || unread > count
                 val source = remember { MutableInteractionSource() }
                 val tint = animateColorAsState(if (chosen) (if (colors.dark) colors.strong else colors.action) else if (enabled) colors.quiet else colors.quiet.copy(alpha = OFF), Motion.tab(), label = "ink")
                 Column(Modifier.weight(1f).fillMaxHeight().then(if (still) Modifier else Modifier.combinedClickable(source, null, enabled, role = Role.Tab,
@@ -102,7 +104,7 @@ fun BottomBar(app: App, self: Self?, modifier: Modifier = Modifier, enabled: Boo
                     .clearAndSetSemantics {
                         selected = chosen
                         role = Role.Tab
-                        contentDescription = tab.label + if (count > 0) ", $count unread" else if (dot) ", new posts" else ""
+                        contentDescription = tab.label + if (count > 0) ", $count unread" else if (dot) (if (tab == Tab.INBOX) ", new messages" else ", new posts") else ""
                         if (!enabled) disabled()
                         else onClick { app.choose(tab); true }
                         if (enabled && tab == Tab.ME) onLongClick("Switch account") { app.accountsMenu(); true }

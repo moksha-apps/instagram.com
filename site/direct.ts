@@ -2,7 +2,7 @@ import type { SocketEvent, PageRuntime } from "@moksha/page";
 import { viewer } from "./identity.ts";
 import { denies, holdsAny } from "./evidence.ts";
 import { person } from "./media.ts";
-import { setBadge } from "./self.ts";
+import { setMessages } from "./self.ts";
 import { accept, hasMore, info, knows, type Row } from "./store.ts";
 import { id, list, media, number, outside, slim, text, type Json } from "./values.ts";
 
@@ -63,6 +63,21 @@ function publish(key: string, rows: { key: string; value: Json }[]) {
   page?.feed("live", key).publish(rows, { complete: true, replace: true });
 }
 
+/** Whether the list of chats was read here, and nothing was missed since. */
+let listed = false;
+/** Chats that a message came for and that nothing here knows, and whether somebody else wrote it. */
+const strangers = new Map<string, boolean>();
+const unmet = () => [...strangers].filter(([name, theirs]) => theirs && !chatOf(name)).length;
+
+/** When the open chat has to be read again, and since when the list of chats is out of date. */
+const signal = { again: 0, old: 0 };
+
+/** What the list of chats says is out of date. The applet reads it once more when the reader goes there. */
+function outdate() {
+  signal.old = Math.max(Date.now(), signal.old + 1);
+  info("socket", { ...signal });
+}
+
 const unread = (chat: Chat) => chat.marked || !chat.last.mine && chat.last.at > chat.read;
 
 /** The three lists of chats, and the number on the Inbox tab. */
@@ -75,7 +90,10 @@ function publishChats() {
       ...slim({ ...chat.head, users: undefined, unread: unread(chat), at: chat.last.at, text: chat.last.text, mine: chat.last.mine }), users: list(chat.head.users).slice(0, 3),
     } } })));
   }
-  setBadge("messages", all.filter(chat => chat.folder === "inbox" && unread(chat) && !chat.head.muted).length);
+  const count = all.filter(chat => chat.folder === "inbox" && unread(chat) && !chat.head.muted).length;
+  // Without the whole list there may be more or fewer, so then it only says that something is unread.
+  const strange = unmet();
+  setMessages(count + strange, listed && !strange);
 }
 
 function publishHead(chat: Chat) {
@@ -314,8 +332,9 @@ export const directAnswers = {
     const found = nodes(value.threads_by_folder).map(node => read(node.as_ig_direct_thread, asks ? "asks" : chatOf(node.id)?.folder ?? "inbox"));
     for (const node of list(value.pinned_threads_v2)) { const chat = read(node.as_ig_direct_thread ?? node, "inbox"); if (chat) chat.head.pin = true; }
     if (asks) for (const node of nodes(whole.spamMailbox?.threads_by_folder)) read(node.as_ig_direct_thread, "hidden");
-    publishChats();
     const full = asks || nodes(value.threads_by_folder).some(node => Array.isArray(node.as_ig_direct_thread?.users)) || !asked.variables.folder && !found.length;
+    if (full && !asks && !asked.variables.cursor) { listed = true; strangers.clear(); }
+    publishChats();
     if (full) accept(asks ? "asks" : "inbox", {
       rows: found.flatMap(chat => (chat ? [{ key: chat.key, kind: "chat" }] : [])), append: !!asked.variables.cursor, more: value.threads_by_folder?.page_info?.has_next_page === true,
     });
@@ -428,7 +447,16 @@ function mute(chat: Chat, on: boolean) { chat.head = { ...chat.head, muted: on }
 /** One change from the socket. */
 function update(source: Json) {
   const chat = chatOf(source.thread_fbid ?? source.message?.thread_fbid ?? source.thread_id);
-  if (!chat) return;
+  if (!chat) {
+    const name = text(source.thread_fbid ?? source.message?.thread_fbid ?? source.thread_id, 60);
+    // One chat is asked about once until the list was read, however much it says.
+    if (!name || !source.message?.message_id || strangers.has(name) || strangers.size >= 500) return;
+    const by = text(source.message.sender_fbid, 40);
+    strangers.set(name, !by || ![...chats.values()].some(one => one.me === by));
+    publishChats();
+    outdate();
+    return;
+  }
   const type = text(source.__typename, 80).replace(/^SlideUQPP/, "");
   const by = text(source.reaction?.sender_fbid ?? source.sender_fbid, 40);
   if (source.message?.message_id) {
@@ -490,13 +518,17 @@ function frame(data: string | ArrayBuffer): Json[] {
 export function startDirect(runtime: PageRuntime) {
   page = runtime;
   let dropped = false;
-  let asked = 0;
+  let due: ReturnType<typeof setTimeout> | undefined;
   page.net.tapSocket(["/ws/lightspeed"], ({ event, data }: SocketEvent) => {
     if (event === "close") dropped = true;
-    // What came while the line was down is not sent again, so the applet reads the open chat and the list once more.
+    // What came while the line was down is not sent again, so the applet reads the open chat and the list once more. A line that keeps
+    // breaking has the chat read once a minute, and never leaves out the last time.
     if (event === "open" && dropped) {
       dropped = false;
-      if (Date.now() - asked > 60_000) info("socket", { again: asked = Date.now() });
+      listed = false;
+      publishChats();
+      outdate();
+      due ??= setTimeout(() => { due = undefined; signal.again = Date.now(); info("socket", { ...signal }); }, Math.max(0, signal.again + 60_000 - Date.now()));
     }
     if (event !== "message" || data === undefined) return;
     let changes: Json[] = [];

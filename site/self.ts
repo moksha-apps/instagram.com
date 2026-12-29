@@ -3,7 +3,8 @@ import { viewer } from "./identity.ts";
 
 let page: PageRuntime | null = null;
 let last = "";
-const badges = { activity: 0, messages: 0 };
+/** [counted] says whether the number of unread chats is known. */
+const badges = { activity: 0, messages: 0, counted: false };
 
 /** The signed-in person's own name, picture and unread counts, for the bars. */
 export function publishSelf(runtime: PageRuntime | null = page) {
@@ -17,8 +18,14 @@ export function publishSelf(runtime: PageRuntime | null = page) {
   page.feed("self").set(value);
 }
 
-export function setBadge(name: keyof typeof badges, value: number) {
+export function setBadge(name: "activity", value: number) {
   badges[name] = Math.max(0, value);
+  publishSelf();
+}
+
+export function setMessages(count: number, counted: boolean) {
+  badges.messages = count;
+  badges.counted = counted;
   publishSelf();
 }
 

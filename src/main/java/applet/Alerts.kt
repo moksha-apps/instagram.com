@@ -217,10 +217,13 @@ internal fun WatchAlerts(app: App, live: Live) {
     }
     if (Alert.MESSAGES in rules.enabled) {
         LaunchedEffect(live, owner, rules) {
-            var last = live.account.self?.messages ?: 0
-            snapshotFlow { live.account.self?.messages ?: 0 }.collect { count ->
-                if (count > last) banner(Alert.MESSAGES)
-                last = count
+            // The first number is what was there already. One that is not known yet says only that something came, or nothing.
+            var last: Int? = null
+            snapshotFlow { live.account.self?.let { it.messages to it.counted } }.collect { now ->
+                val (count, counted) = now ?: return@collect
+                val before = last
+                if (before != null && count > before) banner(Alert.MESSAGES)
+                if (counted) last = count else if (before != null) last = maxOf(before, count)
             }
         }
     }

@@ -15,8 +15,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
+/** [messages] is how many chats are unread, and only says that there are some while they are not [counted]. */
 @Immutable
-data class Self(val id: String, val handle: String, val name: String, val avatar: String, val activity: Int, val messages: Int)
+data class Self(val id: String, val handle: String, val name: String, val avatar: String, val activity: Int, val messages: Int, val counted: Boolean)
 
 enum class Phase { STARTING, SIGN_IN, READY, STUCK }
 
@@ -161,18 +162,24 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     private suspend fun read(): Self? {
         profile?.cancel()
         val first = CompletableDeferred<Self?>()
+        val began = epoch
         profile = scope.launch {
-            try {
-                session.observe(Query(PRIMARY, "self", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)) { self(JSONObject(it)) }.use { watch ->
-                    watch.states.collect { state ->
-                        when (state) {
-                            is FeedState.Rows -> state.items.singleOrNull()?.value?.let { if (!first.complete(it) && it.id == self?.id) self = it }
-                            is FeedState.Failed, FeedState.Closed -> first.complete(null)
-                            FeedState.Loading -> Unit
+            var wait = 400L
+            while (true) {
+                try {
+                    session.observe(Query(PRIMARY, "self", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)) { self(JSONObject(it)) }.use { watch ->
+                        watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { state ->
+                            val found = (state as? FeedState.Rows)?.items?.singleOrNull()?.value ?: return@collect
+                            wait = 400
+                            if (!first.complete(found) && began == epoch && found.id == self?.id) self = found
                         }
                     }
-                }
-            } catch (_: ClientFailure) { first.complete(null) }
+                } catch (_: ClientFailure) { }
+                // One that ends before it said anything is no proof. One that ends later is opened again, or the numbers would stand still.
+                if (first.complete(null) || first.await() == null || began != epoch || session.failure.value != null) return@launch
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(30_000)
+            }
         }
         return withTimeoutOrNull(2_000) { first.await() }
     }
@@ -181,7 +188,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         val value = record.optJSONObject("value") ?: return null
         val id = value.optString("id")
         if (id.isEmpty()) return null
-        return Self(id, value.optString("handle"), value.optString("name").ifEmpty { value.optString("handle") }, value.optString("avatar"), value.optInt("activity"), value.optInt("messages"))
+        return Self(id, value.optString("handle"), value.optString("name").ifEmpty { value.optString("handle") }, value.optString("avatar"), value.optInt("activity"), value.optInt("messages"), value.optBoolean("counted"))
     }
 
     /** The connection is back. [reload] brings the website to life when it broke off meanwhile. */

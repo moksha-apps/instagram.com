@@ -178,9 +178,12 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         // The website lost its line for messages for a while. What came meanwhile is read again, but no other chat is opened.
         scope.launch {
             snapshotFlow { live.feeds.info("socket").value?.optLong("again") ?: 0L }.filter { it > began }.collect {
-                live.web.outdate(Site.inbox)
                 visits.top.place?.takeIf { !it.desk && it.direct }?.let { place -> live.web.again(place) }
             }
+        }
+        // A message came for a chat that is not in the list, or some may have been missed. The list is read once more on the next visit.
+        scope.launch {
+            snapshotFlow { live.feeds.info("socket").value?.optLong("old") ?: 0L }.filter { it > began }.collect { live.web.outdate(Site.inbox) }
         }
         return live
     }
