@@ -33,6 +33,12 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** Who a visit to the website started with: the person and the proof's own name for them. */
     private data class Reader(val id: String, val scope: String)
     private fun reader(): Reader? { return Reader(account.self?.id ?: return null, account.verifiedScope ?: return null) }
+    /** Goes up when the person changes. What was asked for before that is no longer wanted by anyone. */
+    private var generation = 0L
+    /** Whose wish a move is. Taken before anything waits, and compared again after every wait, because a wait can end with somebody else signed in. */
+    private data class Claim(val reader: Reader?, val generation: Long)
+    private fun claim() = Claim(reader(), generation)
+    private fun holds(claim: Claim) = claim.generation == generation && claim.reader == reader()
     /** Who opened the website that the reader is on, or has just closed. */
     private var left: Reader? = null
     /** The website was closed and nobody has been proven since, at an address that says nothing about anyone. */
@@ -49,7 +55,8 @@ class WebPage(private val session: Session, private val account: Account, privat
             // A chat waits until both pages are the reader's. The screen that shows it asks for that.
             combine(wanted, account.proof, desk.proof) { place, phone, second -> place to (phone != 0L && (second != 0L || !place.direct)) }.distinctUntilChanged().collect { (place, proven) ->
                 if (!proven) return@collect
-                lane.withLock { if (wanted.value == place && !account.visiting) go(place) }
+                val claim = claim()
+                lane.withLock { if (wanted.value == place && !account.visiting) go(place, claim) }
                 check(place)
             }
         }
@@ -68,9 +75,12 @@ class WebPage(private val session: Session, private val account: Account, privat
     }
 
     /** Loads [place] from the start, for a refresh or after a failure. */
-    suspend fun again(place: Place): Boolean = lane.withLock { withContext(NonCancellable) {
-        cleared(place) && moving { recover(place.path) && account.prove() }
-    } }
+    suspend fun again(place: Place): Boolean {
+        val claim = claim()
+        return lane.withLock { withContext(NonCancellable) {
+            cleared(place, claim) && moving { recover(place.path, claim) && proven(claim) }
+        } }
+    }
 
     /** The connection is back. A page that broke off, or never got its rows, is loaded again. */
     suspend fun back() {
@@ -98,31 +108,49 @@ class WebPage(private val session: Session, private val account: Account, privat
 
     /** Takes the website off a story when the applet leaves the screen, since a story plays on by itself. What the screen wants is brought back later. */
     fun shelter() {
-        scope.launch { lane.withLock { if (account.stopped && trail.last().startsWith("/stories/")) move(Site.home.path) } }
+        scope.launch { lane.withLock { if (account.stopped && trail.last().startsWith("/stories/")) move(Site.home.path, claim()) } }
     }
 
     /** Runs [work] with the website at [place]. Null when it could not be brought there. */
-    suspend fun <T> at(place: Place, work: suspend () -> T): T? = lane.withLock {
-        try { if (go(place)) pressing(work) else null }
-        finally { if (wanted.value.path != place.path) scope.launch { lane.withLock { if (!account.visiting) go(wanted.value) } } }
+    suspend fun <T> at(place: Place, work: suspend () -> T): T? {
+        val claim = claim()
+        return lane.withLock {
+            try { if (go(place, claim)) pressing(work) else null }
+            finally { if (wanted.value.path != place.path) resume() }
+        }
+    }
+
+    /** Brings the website back to what the screen wants, once it is free. */
+    private fun resume() {
+        val claim = claim()
+        scope.launch { lane.withLock { if (!account.visiting) go(wanted.value, claim) } }
     }
 
     /** Like [at], but only while the screen wants the website at [place]. Reading on is not worth a move, or a wait. */
-    suspend fun <T> here(place: Place, work: suspend () -> T): T? = lane.withLock {
-        if (wanted.value.path != place.path || !go(place)) return null
-        coroutineScope {
-            val job = async { pressing(work) }
-            val leave = launch { wanted.first { it.path != place.path }; job.cancel() }
-            try { job.await() } catch (left: CancellationException) { currentCoroutineContext().ensureActive(); null } finally { leave.cancel() }
+    suspend fun <T> here(place: Place, work: suspend () -> T): T? {
+        val claim = claim()
+        return lane.withLock {
+            if (wanted.value.path != place.path || !go(place, claim)) return null
+            coroutineScope {
+                val job = async { pressing(work) }
+                val leave = launch { wanted.first { it.path != place.path }; job.cancel() }
+                try { job.await() } catch (left: CancellationException) { currentCoroutineContext().ensureActive(); null } finally { leave.cancel() }
+            }
         }
     }
 
     /** Lends the website to something that needs its pictures, such as a story in the making, which also takes it to addresses of its own. It is loaded again afterwards. */
-    suspend fun <T> compose(place: Place = Site.home, work: suspend () -> T): T? = lane.withLock {
-        try { if (go(place)) pressing(work) else null }
-        finally {
-            withContext(NonCancellable) {
-                moving { recover(wanted.value.path); account.prove() }
+    suspend fun <T> compose(place: Place = Site.home, work: suspend () -> T): T? {
+        val asked = claim()
+        return lane.withLock {
+            try { if (go(place, asked)) pressing(work) else null }
+            finally {
+                withContext(NonCancellable) {
+                    // What is wanted now and who wants it are read together. Before the person is known again only the first page may be loaded.
+                    val claim = claim()
+                    val next = if (unsettled || account.visiting) Site.home else wanted.value
+                    moving { recover(next.path, claim); account.prove() }
+                }
             }
         }
     }
@@ -131,42 +159,56 @@ class WebPage(private val session: Session, private val account: Account, privat
     fun outdate(place: Place) { stale += place.path }
 
     /** Loads [place] again if it is out of date and still what the screen wants, but never while the reader is on the website itself. */
-    suspend fun renew(place: Place) { lane.withLock { if (wanted.value == place && !account.visiting) go(place) } }
+    suspend fun renew(place: Place) {
+        val claim = claim()
+        lane.withLock { if (wanted.value == place && !account.visiting) go(place, claim) }
+    }
 
     /** Nothing came from where the website should be, so its address is looked at again before the next step. */
     fun doubt() { stood = 0L }
 
+    /** Proves the person, who still has to be the one whose wish this is. */
+    private suspend fun proven(claim: Claim) = account.prove() && account.proof.value != 0L && holds(claim)
+
     /**
-     * Whether the website may be taken to [place]. After the reader was on it, it goes to its first page and proves there who is
-     * signed in. Only the person who left goes on to where they were. For anyone else that address is dropped unopened.
+     * Whether the website may be taken to [place] for [claim]. After the reader was on it, it goes to its first page and proves there
+     * who is signed in. Only the person who left goes on to where they were. For anyone else, and when it is not known who left,
+     * that address is dropped unopened.
      */
-    private suspend fun cleared(place: Place): Boolean {
-        if (account.visiting) return false
+    private suspend fun cleared(place: Place, claim: Claim): Boolean {
+        if (account.visiting || !holds(claim)) return false
         if (unsettled) {
-            if (!moving { recover(Site.home.path) } || account.visiting) return false
-            account.prove()
+            val origin = left
+            if (!moving { recover(Site.home.path, claim) } || account.visiting) return false
+            val same = account.prove()
             if (account.proof.value == 0L) return false
-            val same = left == null || left == reader()
+            // Whoever it is, the website is at its first page and theirs.
             left = null
             unsettled = false
-            if (!same) { drop(); return false }
+            if (!same || !holds(claim)) return false
+            if (origin == null || origin != claim.reader) {
+                drop()
+                return place == Site.home && proven(claim())
+            }
             visit?.let { (seen, closed) -> stale += seen.path; closed.complete(Unit) }
         }
-        return !place.direct || account.prove() && desk.matchReader() && account.proof.value != 0L
+        if (place.direct && !(proven(claim) && desk.matchReader() && account.proof.value != 0L)) return false
+        return holds(claim) && !account.visiting
     }
 
     /** The person changed, so nothing that was wanted or being waited for goes on. */
     fun drop() {
+        generation++
         wanted.value = Site.home
         left = null
         visit?.second?.cancel()
         visit = null
     }
 
-    private suspend fun go(place: Place): Boolean = withContext(NonCancellable) {
-        if (!cleared(place)) return@withContext false
-        val there = if (trail.last() == place.path && place.path !in stale) account.prove() && (stands(place.path) || moving { recover(place.path) && account.prove() })
-            else moving { move(place.path) && account.prove() }
+    private suspend fun go(place: Place, claim: Claim): Boolean = withContext(NonCancellable) {
+        if (!cleared(place, claim)) return@withContext false
+        val there = if (trail.last() == place.path && place.path !in stale) proven(claim) && (stands(place.path, claim) || moving { recover(place.path, claim) && proven(claim) })
+            else moving { move(place.path, claim) && proven(claim) }
         if (there) stood = account.proof.value
         there
     }
@@ -175,32 +217,36 @@ class WebPage(private val session: Session, private val account: Account, privat
      * Whether the website is still at [path]. Every change of address ends the account proof, so an unbroken proof is answer enough.
      * Reels and stories change their own address while they play, which is only looked into when they are in doubt.
      */
-    private suspend fun stands(path: String): Boolean {
+    private suspend fun stands(path: String, claim: Claim): Boolean {
         if (stood == account.proof.value) return true
         val own = path.startsWith("/reels/") || path.startsWith("/stories/")
         if (own && stood != 0L) return true
-        return moving { try { session.openPath(PRIMARY, path, back = own) && account.prove() } catch (_: ClientFailure) { false } }
+        return moving { try { session.openPath(PRIMARY, path, back = own) && proven(claim) } catch (_: ClientFailure) { false } }
     }
 
-    private suspend fun move(path: String): Boolean = moving {
+    private suspend fun move(path: String, claim: Claim): Boolean = moving {
         try {
-            if (stale.remove(path)) return@moving recover(path)
+            if (stale.remove(path)) return@moving recover(path, claim)
             // Each step back is a move of its own, so a place far behind is gone to again instead. The way back from a story leads past its first address, which would show the next slide.
             while (!trail.last().startsWith("/stories/") && trail.size > 1 && trail.last() != path && trail.lastIndexOf(path) >= maxOf(0, trail.size - 3)) {
+                if (!holds(claim)) return@moving false
                 trail.removeLast()
-                if (!session.openPath(PRIMARY, trail.last(), back = true)) return@moving recover(path)
+                if (!session.openPath(PRIMARY, trail.last(), back = true)) return@moving recover(path, claim)
             }
             if (trail.last() == path) return@moving true
-            if (!session.openPath(PRIMARY, path)) return@moving recover(path)
+            if (!holds(claim)) return@moving false
+            if (!session.openPath(PRIMARY, path)) return@moving recover(path, claim)
             trail.addLast(path)
             return@moving true
         } catch (_: ClientFailure) {
-            return@moving recover(path)
+            return@moving recover(path, claim)
         }
     }
 
     /** The website ignored the move, so the address is loaded from the start. Its back entries are then unknown. */
-    private suspend fun recover(path: String): Boolean {
+    private suspend fun recover(path: String, claim: Claim): Boolean {
+        // The first page says nothing about anyone. Any other address is only for whoever asked for it.
+        if (path != Site.home.path && !holds(claim)) return false
         if (!net.on) {
             // Loading would only lose what the website still holds. The place counts as out of date until the connection is back.
             if (trail.last() != path) { trail.clear(); trail.addLast("") }
@@ -231,16 +277,19 @@ class WebPage(private val session: Session, private val account: Account, privat
     }
 
     /** Shows the real website at [place] until the reader closes it. */
-    suspend fun reveal(place: Place, sheet: WebsiteSheet): Boolean = lane.withLock {
-        if (!cleared(place)) return false
-        if ((place.path != trail.last() || place.path in stale) && !move(place.path)) return false
-        departed()
-        account.visiting = true
-        val shown = try { session.showWebsite(PRIMARY, sheet) }
-            catch (_: ClientFailure) { false }
-        account.visiting = shown
-        if (!shown) left = null
-        shown
+    suspend fun reveal(place: Place, sheet: WebsiteSheet): Boolean {
+        val claim = claim()
+        return lane.withLock {
+            if (!cleared(place, claim)) return false
+            if ((place.path != trail.last() || place.path in stale) && !(move(place.path, claim) && proven(claim))) return false
+            departed()
+            account.visiting = true
+            val shown = try { session.showWebsite(PRIMARY, sheet) }
+                catch (_: ClientFailure) { false }
+            account.visiting = shown
+            if (!shown) left = null
+            shown
+        }
     }
 
     /** The website, or the second page, is about to be the reader's. Their way back is theirs alone. */
@@ -273,6 +322,6 @@ class WebPage(private val session: Session, private val account: Account, privat
         unsettled = true
         trail.clear()
         trail.addLast("")
-        scope.launch { lane.withLock { go(wanted.value) } }
+        resume()
     }
 }
