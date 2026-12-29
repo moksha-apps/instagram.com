@@ -174,11 +174,11 @@ fun ToastHost(app: App) {
     val lift = if (app.live?.account?.phase == Phase.READY && !app.visits.top.bare) DockHeight + 12.dp else 84.dp
     Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, bottom = lift), Alignment.BottomCenter) {
         Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 28.dp.toPx() }
-            .clip(Control).background(colors.toast).draggable(rememberDraggableState { if (it > 6f) app.quiet(toast) }, Orientation.Vertical).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite }
+            .inert { app.toast !== toast }.clip(Control).background(colors.toast).draggable(rememberDraggableState { if (it > 6f) app.quiet(toast) }, Orientation.Vertical).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite }
             .heightIn(min = 48.dp).padding(start = 16.dp, end = if (toast.action == null) 16.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
             toast.glyph?.let { Icon(it, colors.onToast, Modifier.padding(end = 10.dp), 19.dp) }
             Label(toast.text, Modifier.weight(1f).padding(vertical = 12.dp), 14.5f, colors.onToast)
-            toast.action?.let { action -> Word(action, 14.5f, color = colors.toastAction) { app.quiet(toast); toast.run() } }
+            toast.action?.let { action -> Word(action, 14.5f, color = colors.toastAction) { app.take(toast) } }
         }
     }
 }

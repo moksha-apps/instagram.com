@@ -79,23 +79,23 @@ internal fun Reply(paper: Palette, open: Boolean, name: String, field: TextField
     }
     if (!there) return
     LaunchedEffect(Unit) { withFrameNanos { }; focus.requestFocus() }
-    Box(Modifier.fillMaxSize().drawBehind { drawRect(Scrim, alpha = part.value) }.pointerInput(Unit) { detectTapGestures { close() } }) {
+    val still by rememberUpdatedState(open)
+    Box(Modifier.fillMaxSize().inert { !still }.drawBehind { drawRect(Scrim, alpha = part.value) }.pointerInput(Unit) { detectTapGestures { close() } }) {
         Themed(paper) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { translationY = (1f - part.value) * size.height }.clip(SheetShape).background(colors.card)
                 .pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = "Reply to $name" }.imePadding().navigationBarsPadding().padding(start = 12.dp, end = 4.dp, top = 14.dp, bottom = 12.dp)) {
                 Label("Quick reactions", Modifier.padding(bottom = 8.dp), 13, colors.quiet)
-                Row(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.spacedBy(8.dp)) {
-                    for (one in QUICK) Column(Modifier.weight(1f).clip(Control).border(1.dp, colors.rim, Control).clickable(role = Role.Button) { send(one.sends) }.heightIn(min = 46.dp).padding(horizontal = 4.dp, vertical = 6.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(one.glyph, colors.strong, size = 17.dp)
-                            Label(one.name, Modifier.padding(start = 6.dp), 13.5f, colors.strong, FontWeight.Bold, 1)
-                        }
+                FlowRow(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                    for (one in QUICK) Row(Modifier.weight(1f).widthIn(min = 72.dp).heightIn(min = 48.dp).clip(Control).border(1.dp, colors.rim, Control).clickable(role = Role.Button) { send(one.sends) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                        Arrangement.Center, Alignment.CenterVertically) {
+                        Icon(one.glyph, colors.strong, size = 17.dp)
+                        Label(one.name, Modifier.padding(start = 6.dp), 13.5f, colors.strong, FontWeight.Bold)
                     }
                 }
                 val written by remember(field) { derivedStateOf { field.text.isNotBlank() } }
                 val go = { if (written) send(field.text.trim().toString()) }
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).heightIn(min = 46.dp).clip(Control).background(colors.page).border(1.dp, colors.note, Control).padding(horizontal = 12.dp, vertical = 11.dp), Alignment.CenterStart) {
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(Control).background(colors.page).border(1.dp, colors.note, Control).padding(horizontal = 12.dp, vertical = 11.dp), Alignment.CenterStart) {
                         Typing(field, "Reply to $name", Modifier.fillMaxWidth(), action = ImeAction.Send, focus = focus, send = go)
                     }
                     Tap(Icons.Plane, "Send", enabled = written, tint = colors.action, action = go)

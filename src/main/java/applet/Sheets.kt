@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.semantics.*
@@ -67,6 +68,13 @@ class Lift(private val scope: CoroutineScope, private val gone: () -> Unit) : Ne
     }
 }
 
+/** Takes no more touches once it is [gone], also while it still moves away. */
+@Composable
+fun Modifier.inert(gone: () -> Boolean): Modifier {
+    val now by rememberUpdatedState(gone)
+    return pointerInput(Unit) { awaitPointerEventScope { while (true) { val event = awaitPointerEvent(PointerEventPass.Initial); if (now()) event.changes.forEach { it.consume() } } } }
+}
+
 /** The card at the bottom for menus and choices. It keeps its content while it slides away. */
 @Composable
 fun SheetHost(app: App) {
@@ -79,7 +87,7 @@ fun SheetHost(app: App) {
         else if (last != null) { lift.open.animateTo(0f, Motion.fall()); last = null }
     }
     val content = last ?: return
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().inert { app.sheet !== content }.then(if (current == null) Modifier.clearAndSetSemantics { } else Modifier)) {
         Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Scrim, alpha = lift.open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } })
         val edge = colors.edge
         Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 48.dp).widthIn(max = 560.dp).fillMaxWidth()
@@ -157,7 +165,7 @@ fun MenuHost(app: App) {
     val menu = last ?: return
     val small = if (menu.peek) .5f else .8f
     var origin by remember { mutableStateOf(TransformOrigin(0f, 0f)) }
-    Box(Modifier.fillMaxSize().drawBehind { drawRect(Scrim, alpha = open.value) }.pointerInput(Unit) { detectTapGestures { app.shut() } }) {
+    Box(Modifier.fillMaxSize().inert { app.menu !== menu }.then(if (current == null) Modifier.clearAndSetSemantics { } else Modifier).drawBehind { drawRect(Scrim, alpha = open.value) }.pointerInput(Unit) { detectTapGestures { app.shut() } }) {
         Column(Modifier.layout { measurable, room ->
             val side = (if (menu.peek) 20.dp else 12.dp).roundToPx()
             val wide = if (menu.peek) (room.maxWidth - side * 2).coerceIn(0, 420.dp.roundToPx()) else 236.dp.roundToPx()

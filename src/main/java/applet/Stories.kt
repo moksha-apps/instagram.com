@@ -79,8 +79,11 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         leaving?.cancel()
         where = place
         leaving = if (stay) null else live.actions.scope.launch {
-            while (live.web.path != place.path && where == place) delay(50)
-            withTimeoutOrNull(most) { done() }
+            // The page may never come, so the wait for it ends as well.
+            withTimeoutOrNull(most + 20_000) {
+                while (live.web.path != place.path && where == place) delay(50)
+                withTimeoutOrNull(most) { done() }
+            }
             if (where == place) leave(app)
         }
     }
@@ -197,7 +200,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         }
         if (slide != null && active && !own) {
             val field = remember(reel.place.list, slide.id) { drafts.getOrPut("${reel.place.list}/${slide.id}") { TextFieldState() } }
-            Reply(paper, typing, reel.name, field, { typing = false }) { text -> typing = false; app.finish(Effect.STORY_REPLY, place, text) }
+            Reply(paper, typing, reel.name, field, { typing = false }) { text -> if (typing) { typing = false; app.finish(Effect.STORY_REPLY, place, text) } }
         }
     }
 
