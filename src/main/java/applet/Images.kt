@@ -372,9 +372,11 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
             before: String = "", beforeWidth: Int = 0, again: Int = 0, done: ((Boolean) -> Unit)? = null) {
     val images = LocalImages.current
     val away = LocalAway.current
-    val held = remember(url, width) { PictureSpot(images, away, images.ready(url, width)) }
-    val small = remember(url) { if (before.isNotEmpty() && held.picture == null) images.ready(before, beforeWidth) else null }
-    val shown = remember(url) { androidx.compose.animation.core.Animatable(if (held.picture == null) 0f else 1f) }
+    // A new answer signs the address again. It is the same picture then, and what is drawn stays.
+    val name = remember(url) { Images.name(url) }
+    val held = remember(name, width) { PictureSpot(images, away, images.ready(url, width)) }
+    val small = remember(name) { if (before.isNotEmpty() && held.picture == null) images.ready(before, beforeWidth) else null }
+    val shown = remember(name) { androidx.compose.animation.core.Animatable(if (held.picture == null) 0f else 1f) }
     var failed by remember(url, width) { mutableStateOf(false) }
     var tries by remember(url, width) { mutableIntStateOf(0) }
     LaunchedEffect(url, width, again, tries, images.round, held.lost) {
