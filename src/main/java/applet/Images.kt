@@ -9,12 +9,20 @@ import android.net.Uri
 import android.os.Build
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -23,6 +31,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
+
+/** Narrower than this many pixels a picture is a face or a sign, and never what a page is about. */
+private const val SMALL = 300
 
 /** Instagram keeps its pictures and films on these servers and nowhere else. */
 fun onServer(uri: Uri?): Boolean {
@@ -55,8 +66,8 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
     private val shelf = Drawer(File(context.cacheDir, "pictures"))
-    private val fetching = Lane(6, 2)
-    private val decoding = Lane(2, 1)
+    private val fetching = Lane(6, 4, 2)
+    private val decoding = Lane(2, 2, 1)
 
     /** The work for one person. What it still brings after [forget] is thrown away. */
     private inner class Era {
@@ -68,8 +79,8 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
     }
     @Volatile private var era = Era()
 
-    /** A picture on its way. It is [seen] once a place on screen waits for it. */
-    private class Work(@Volatile var seen: Boolean) { lateinit var picture: Deferred<ImageBitmap?> }
+    /** A picture on its way. It is [seen] while a place on screen waits for it, and [places] counts those. A [small] one is a face or a sign. */
+    private class Work(@Volatile var seen: Boolean, val small: Boolean) { lateinit var picture: Deferred<ImageBitmap?>; var places = 0 }
 
     init { scope.launch(Dispatchers.IO) { shelf.sweep(); tidy() } }
 
@@ -86,11 +97,16 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         val era = era
         // Rows leave the screen while their pictures arrive. The picture is kept, since the row often comes back.
         val work = era.loading.getOrPut(key) {
-            Work(seen).also { work -> work.picture = era.scope.async { try { read(era, url, size(width), work)?.also { if (era.current) memory.put(key, it) } } finally { era.loading.remove(key) } } }
+            Work(seen, width < SMALL).also { work -> work.picture = era.scope.async { try { read(era, url, size(width), work)?.also { if (era.current) memory.put(key, it) } } finally { era.loading.remove(key) } } }
         }
-        if (seen) { work.seen = true; fetching.move(url, true); decoding.move(url, true) }
+        // The same picture can come with a new signature while it is on its way, so its turn goes by the work and not by the address.
+        if (seen && work.places++ == 0) move(work, true)
         return try { work.picture.await() } catch (cancelled: CancellationException) { currentCoroutineContext().ensureActive(); null }
+        // Its last place left the screen before it came: the ones on screen go first.
+        finally { if (seen && --work.places == 0 && !work.picture.isCompleted) move(work, false) }
     }
+
+    private fun move(work: Work, seen: Boolean) { work.seen = seen; fetching.move(work, seen); decoding.move(work, seen) }
 
     /** Fetches what is about to be scrolled to. */
     fun soon(url: String, width: Int) {
@@ -99,9 +115,6 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
             if (expected.current) load(url, width, seen = false)
         }
     }
-
-    /** The picture's place left the screen before it came: the ones on screen go first. */
-    fun later(url: String) = fetching.move(url, false)
 
     fun trim() { memory.evictAll(); flicks.evictAll() }
 
@@ -119,8 +132,8 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
     /** A sticker or GIF whose picture moves. Each place needs one of its own. */
     @androidx.annotation.RequiresApi(28)
     suspend fun moving(url: String, width: Int): android.graphics.drawable.Drawable? = withContext(Dispatchers.IO) {
-        val file = file(era, url, true) ?: return@withContext null
-        decoding.pass(url, true) { runCatching { moving(file.readBytes(), width) }.getOrNull() }
+        val file = file(era, url) ?: return@withContext null
+        decoding.pass(Any(), true, false) { runCatching { moving(file.readBytes(), width) }.getOrNull() }
     }
 
     private val flicks = LruCache<String, List<ImageBitmap>>(48)
@@ -130,8 +143,8 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
 
     suspend fun frames(url: String, width: Int): List<ImageBitmap> = withContext(Dispatchers.IO) {
         val era = era
-        val file = file(era, url, true) ?: return@withContext emptyList()
-        decoding.pass(url, true) {
+        val file = file(era, url) ?: return@withContext emptyList()
+        decoding.pass(Any(), true, false) {
             runCatching {
                 val film = android.media.MediaMetadataRetriever()
                 try {
@@ -148,12 +161,12 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         val era = era
         var whole = false
         try {
-            val file = file(era, url, true) ?: return@withContext false
+            val file = file(era, url) ?: return@withContext false
             to.parentFile?.mkdirs()
             val jpeg = file.inputStream().use { it.read() == 0xFF && it.read() == 0xD8 }
             if (jpeg) file.copyTo(to, true)
             else {
-                val made = decoding.pass(url, true) {
+                val made = decoding.pass(Any(), true, false) {
                     val picture = decode(file, SIDE_MAX)
                     to.outputStream().use { picture.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.JPEG, 95, it) }
                 }
@@ -166,15 +179,16 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
     }
 
     /** The stored picture, fetched first when it is not there yet. */
-    private suspend fun file(era: Era, url: String, seen: Boolean): File? {
+    private suspend fun file(era: Era, url: String, work: Work? = null): File? {
         val file = era.file(url)
         if (file.exists()) { file.setLastModified(System.currentTimeMillis()); return file }
-        return file.takeIf { fetching.pass(url, seen) { fetch(era, url, file) } }
+        // The same picture in another size may have brought it meanwhile.
+        return file.takeIf { fetching.pass(work ?: Any(), work?.seen ?: true, work?.small ?: false) { file.exists() || fetch(era, url, file) } }
     }
 
     private suspend fun read(era: Era, url: String, width: Int, work: Work): ImageBitmap? = withContext(Dispatchers.IO) {
-        val file = file(era, url, work.seen) ?: return@withContext null
-        decoding.pass(url, work.seen) { runCatching { decode(file, width).apply { prepareToDraw() }.asImageBitmap() }.onFailure { file.delete() }.getOrNull() }
+        val file = file(era, url, work) ?: return@withContext null
+        decoding.pass(work, work.seen, work.small) { runCatching { decode(file, width).apply { prepareToDraw() }.asImageBitmap() }.onFailure { file.delete() }.getOrNull() }
     }
 
     @Volatile private var diskMax = DISK_MAX
@@ -259,16 +273,18 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
 }
 
 /**
- * Lets [most] works run at once. Those for the screen go first, in order. The others start only when no such work is left,
- * and never more than [spare], so a reader who moves on finds room at once.
+ * Lets [most] works run at once. Those for the screen go first, in order, and among them the small ones wait for the large.
+ * At most [few] small ones run at once: a row of faces above the first post would otherwise take every place before the post
+ * is asked for. Work that is not for the screen starts only when no such work is left, and never more than [spare], so a
+ * reader who moves on finds room at once.
  */
-private class Lane(private val most: Int, private val spare: Int) {
-    private class Turn(val url: String, var seen: Boolean) { val come = CompletableDeferred<Unit>() }
+private class Lane(private val most: Int, private val few: Int, private val spare: Int) {
+    private class Turn(val work: Any, var seen: Boolean, val small: Boolean) { val come = CompletableDeferred<Unit>() }
     private val waiting = ArrayDeque<Turn>()
     private val running = ArrayList<Turn>(most)
 
-    suspend fun <T> pass(url: String, seen: Boolean, run: suspend () -> T): T {
-        val turn = Turn(url, seen)
+    suspend fun <T> pass(work: Any, seen: Boolean, small: Boolean, run: suspend () -> T): T {
+        val turn = Turn(work, seen, small)
         synchronized(this) { waiting.addLast(turn); start() }
         // Whoever leaves while waiting gives up the turn, also one that was handed over just before.
         try { turn.come.await(); return run() } finally { synchronized(this) { if (!running.remove(turn)) waiting.remove(turn); start() } }
@@ -276,7 +292,9 @@ private class Lane(private val most: Int, private val spare: Int) {
 
     private fun start() {
         while (true) {
-            val next = waiting.firstOrNull { it.seen }?.takeIf { running.size < most }
+            if (running.size >= most) return
+            val next = waiting.firstOrNull { it.seen && !it.small }
+                ?: waiting.firstOrNull { it.seen }?.takeIf { running.count(Turn::small) < few }
                 ?: waiting.firstOrNull()?.takeIf { !it.seen && running.size < spare && running.none(Turn::seen) } ?: return
             waiting.remove(next)
             running.add(next)
@@ -284,9 +302,9 @@ private class Lane(private val most: Int, private val spare: Int) {
         }
     }
 
-    fun move(url: String, seen: Boolean) = synchronized(this) {
-        for (turn in running) if (turn.url == url) turn.seen = seen
-        for (turn in waiting.filter { it.url == url && it.seen != seen }) { waiting.remove(turn); turn.seen = seen; if (seen) waiting.addLast(turn) else waiting.addFirst(turn) }
+    fun move(work: Any, seen: Boolean) = synchronized(this) {
+        for (turn in running) if (turn.work === work) turn.seen = seen
+        for (turn in waiting.filter { it.work === work && it.seen != seen }) { waiting.remove(turn); turn.seen = seen; if (seen) waiting.addLast(turn) else waiting.addFirst(turn) }
         start()
     }
 }
@@ -296,7 +314,8 @@ val LocalImages = staticCompositionLocalOf<Images> { error("No image loader") }
 /**
  * Draws a picture [width] pixels wide, cropped to fill its place or whole when [fit]. Only drawing runs again when it arrives.
  * Until then it shows [before], when a list already loaded that at [beforeWidth]. A new number in [again] tries once more,
- * and [done] hears each time whether the picture came.
+ * and [done] hears each time whether the picture came. One that did not come is asked for again by a tap on its empty place,
+ * which still does what the tap does there, and once by itself when it next comes on screen.
  */
 @Composable
 fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape = RectangleShape, label: String? = null, back: Color = colors.field, fit: Boolean = false,
@@ -305,18 +324,40 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
     val picture = remember(url, width) { mutableStateOf(images.ready(url, width)) }
     val small = remember(url) { if (before.isNotEmpty() && picture.value == null) images.ready(before, beforeWidth) else null }
     val shown = remember(url) { androidx.compose.animation.core.Animatable(if (picture.value == null) 0f else 1f) }
-    LaunchedEffect(url, width, again, images.round) {
+    var failed by remember(url, width) { mutableStateOf(false) }
+    var tries by remember(url, width) { mutableIntStateOf(0) }
+    LaunchedEffect(url, width, again, tries, images.round) {
         val late = picture.value == null
-        if (late && url.isNotEmpty()) try { picture.value = images.load(url, width) } finally { if (picture.value == null) images.later(url) }
+        failed = false
+        if (late && url.isNotEmpty()) { picture.value = images.load(url, width); failed = picture.value == null }
         done?.invoke(picture.value != null)
         if (late && picture.value != null) shown.animateTo(1f, Motion.pick())
     }
-    Canvas(modifier.then(if (label.isNullOrEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape)) {
+    Canvas(modifier.then(if (failed) Modifier.retry(width >= SMALL) { tries++ } else Modifier).then(if (label.isNullOrEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape)) {
         // A picture that hides all of its bed is drawn without one.
         if (fit || shown.value < 1f || picture.value?.asAndroidBitmap()?.hasAlpha() != false) drawRect(back)
         small?.let { if (shown.value < 1f) place(it, 1f, fit) }
         picture.value?.let { place(it, shown.value, fit) }
     }
+}
+
+/**
+ * Only an empty place has this, and each attempt starts it over. So it asks by itself once for each time the place was off
+ * the screen and came back. It watches the tap and leaves it to whoever owns the place.
+ */
+@Composable
+private fun Modifier.retry(large: Boolean, run: () -> Unit): Modifier {
+    val latest by rememberUpdatedState(run)
+    var seen by remember { mutableStateOf<Boolean?>(null) }
+    var left by remember { mutableStateOf(false) }
+    val front = LocalFront.current
+    LaunchedEffect(seen, front) {
+        val now = seen ?: return@LaunchedEffect
+        if (!now || !front) left = true else if (left) { left = false; latest() }
+    }
+    return onGloballyPositioned { seen = !it.boundsInWindow().isEmpty }
+        .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(false); if (waitForUpOrCancellation() != null) latest() } }
+        .then(if (large) Modifier.semantics { customActions = listOf(CustomAccessibilityAction("Load the picture again") { latest(); true }) } else Modifier)
 }
 
 fun DrawScope.place(image: ImageBitmap, alpha: Float, fit: Boolean) {

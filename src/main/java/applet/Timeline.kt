@@ -96,9 +96,11 @@ fun Ahead(live: Live, listing: Listing, place: Place, near: () -> Boolean) {
 private fun Coming(app: App, scroll: LazyListState, listing: Listing, places: Map<Any, Int>) {
     val width = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
     LaunchedEffect(scroll, listing.rows, width) {
-        snapshotFlow { scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.key }.collectLatest { last ->
+        snapshotFlow { scroll.layoutInfo.visibleItemsInfo.run { if (isEmpty()) null else lastOrNull { it.key in places }?.key ?: Unit } }.collectLatest { last ->
             // Before the first layout nothing says what is on screen, and that goes first.
             if (last == null) return@collectLatest
+            // Without a post on screen the reader is above the first one, or at the end, where nothing is to come.
+            if (last == Unit && scroll.firstVisibleItemIndex > 0) return@collectLatest
             val at = (places[last] ?: -1) + 1
             for (row in listing.rows.subList(at, minOf(at + 2, listing.rows.size))) row.post?.let { post -> post.shots.getOrNull(post.start)?.let { app.images.soon(it.url(app.wide(width)), width) } }
         }

@@ -201,6 +201,7 @@ private fun Slide(app: App, shot: Shot, hidden: Boolean, width: Int, touch: Modi
             !app.autoplay -> PlayMark(Modifier.align(Alignment.Center).clickable(role = Role.Button, onClickLabel = "Play video") { if (app.fronted) playback.play(shot.id, shot.video, true) })
             else -> PlayMark(Modifier.align(Alignment.Center))
         }
+        if (lost && slot?.drawn != true) Button(AGAIN, Modifier.align(Alignment.TopCenter).padding(top = 14.dp), Kind.LINE, small = true) { lost = false; again++ }
         if (!active && shot.seconds > 0 && count.isEmpty()) Plated(length(shot.seconds), Modifier.align(Alignment.BottomStart).padding(10.dp))
     }
 }
