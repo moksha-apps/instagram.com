@@ -5,6 +5,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.compose.runtime.*
 import androidx.media3.common.PlaybackException
@@ -48,29 +49,49 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
     }
 
     /**
-     * Lets [run] be heard once everything else is silent and [ready] says that the reader can stop it again. [granted] is called when
-     * it is. [ended] is called when the sound goes again, with true when the phone took it, for another app or because the headphones
-     * were pulled out.
+     * Lets [run] be heard once everything else is silent, it is loaded, and [ready] says that the reader can stop it again. [start] lets
+     * it play when it doesn't yet. All of that has [LIMIT] from the press. What isn't heard by then is given up, so sound never comes when
+     * the press is long forgotten. [ended] is called when the sound goes again, with true when the phone took it, for another app or
+     * because the headphones were pulled out.
      */
-    fun give(run: Run, ready: () -> Boolean, granted: () -> Unit = {}, ended: (Boolean) -> Unit) {
+    fun give(run: Run, ready: () -> Boolean, start: () -> Unit = {}, ended: (Boolean) -> Unit) {
+        val due = SystemClock.elapsedRealtime() + LIMIT
         end()
         asked = run
         this.ended = ended
         asking = scope.launch {
-            val silent = hushed()
-            // Nothing is heard before its button stands still where it can be pressed.
-            if (silent) snapshotFlow(ready).first { it }
-            if (!silent || !take(run)) {
+            // The clock of a timeout stands still while the phone sleeps, so the time is asked for as well.
+            val may = { ready() && SystemClock.elapsedRealtime() < due }
+            val player = run.player
+            val done = withTimeoutOrNull(LIMIT) {
+                if (!hushed()) return@withTimeoutOrNull false
+                // Nothing is asked of other apps before there is something to hear, and its button stands still where it can be pressed.
+                player.until { playbackState == Player.STATE_READY }
+                snapshotFlow(ready).first { it }
+                if (!may() || !take(run)) return@withTimeoutOrNull false
+                player.addListener(ear)
+                player.setHandleAudioBecomingNoisy(true)
+                start()
+                player.until { isPlaying }
+                may()
+            }
+            if (done != true) {
                 end()
                 return@launch refused(stuck)
             }
-            loud += run.player
-            run.player.addListener(ear)
-            run.player.setHandleAudioBecomingNoisy(true)
-            run.player.volume = 1f
+            loud += player
+            player.volume = 1f
             heard = run
-            granted()
         }
+    }
+
+    /** Waits until [test] holds. */
+    private suspend fun ExoPlayer.until(test: ExoPlayer.() -> Boolean) {
+        if (test()) return
+        val done = CompletableDeferred<Unit>()
+        val listener = object : Player.Listener { override fun onEvents(player: Player, events: Player.Events) { if (test()) done.complete(Unit) } }
+        addListener(listener)
+        try { done.await() } finally { removeListener(listener) }
     }
 
     /** Takes the sound away at once, from [run] only when it is given. */
@@ -130,5 +151,10 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
         if (audio.abandonAudioFocusRequest(held) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
         focus = null
         return true
+    }
+
+    private companion object {
+        /** From the press to the first sound. */
+        const val LIMIT = 5_000L
     }
 }

@@ -98,7 +98,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     val images by lazy(LazyThreadSafetyMode.NONE) { Images(context.applicationContext, scope, net) }
     val visits by lazy(LazyThreadSafetyMode.NONE) { Visits(scope) }
     val bars by lazy(LazyThreadSafetyMode.NONE) { Bars() }
-    val playback by lazy(LazyThreadSafetyMode.NONE) { Playback(context.applicationContext, scope).also { it.voice.refused = { stuck -> tell(if (stuck) "The last sound couldn’t be stopped, so no other can start. Close the applet and open it again." else "The sound couldn’t be turned on. Another app may be using it.") } } }
+    val playback by lazy(LazyThreadSafetyMode.NONE) { Playback(context.applicationContext, scope).also { it.voice.refused = { stuck -> tell(if (stuck) "The last sound couldn’t be stopped, so no other can start. Close the applet and open it again." else "The sound couldn’t be turned on. The connection may be slow, or another app is using it. Press the button again to try.") } } }
     var speaker by mutableStateOf(Speaker { playback })
         private set
     val outbox = Outbox(this)
