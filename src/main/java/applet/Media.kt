@@ -51,19 +51,18 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
         var bars by remember { mutableStateOf(true) }
         var names by remember { mutableStateOf(false) }
         val mark = remember(post.id, live) { live.feeds.mark(post) }
-        val playback = app.playback
+        val viewer = rememberViewer(app.playback)
         val front = LocalFront.current && app.fronted
-        LaunchedEffect(front) {
-            if (!front) return@LaunchedEffect playback.left(pager)
+        LaunchedEffect(front, viewer) {
+            if (!front) return@LaunchedEffect viewer.left()
             snapshotFlow { pager.settledPage }.collect { page ->
                 mark.slide = page
-                playback.owner = pager
+                viewer.take()
                 val shot = post.shots.getOrNull(page) ?: return@collect
-                if (shot.video.isEmpty()) playback.stop() else playback.play(shot.id, shot.video, keep)
+                if (shot.video.isEmpty()) viewer.stop() else viewer.play(shot.id, shot.video, keep)
                 post.shots.getOrNull(page + 1)?.let { app.images.soon(it.url(width * 2), width * 2) }
             }
         }
-        DisposableEffect(pager) { onDispose { playback.leave(pager) } }
         Night {
             val back = colors.page
             Box(Modifier.fillMaxSize().drawBehind { drawRect(back, alpha = (1f - abs(pull.value) / size.height * 1.6f).coerceIn(0f, 1f)) }) {
@@ -73,7 +72,7 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
                     scaleX = scale; scaleY = scale
                 }, key = { post.shots[it].id }, pageSpacing = 16.dp) { page ->
                     val shot = post.shots[page]
-                    Close(app, shot, app.hideCounts(post), keep, width, if (post.shots.size > 1) "${page + 1} of ${post.shots.size}" else "", names, { pager.settledPage == page },
+                    Close(app, viewer, shot, app.hideCounts(post), keep, width, if (post.shots.size > 1) "${page + 1} of ${post.shots.size}" else "", names, { pager.settledPage == page },
                         { by -> scope.launch { pull.snapTo(pull.value + by) } },
                         { speed, height ->
                             // The page then shrinks into its place in the post, so what was pulled comes back to the middle meanwhile.
@@ -82,7 +81,7 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
                             scope.launch { if (away) pull.animateTo(0f, Motion.back()) else pull.animateTo(0f, Motion.settle(), speed) }
                         }) {
                         if (shot.video.isEmpty()) bars = !bars
-                        else if (playback.current == shot.id) playback.pause(!playback.paused) else playback.play(shot.id, shot.video, keep)
+                        else if (viewer.film == shot.id) viewer.pause(!viewer.stopped) else viewer.play(shot.id, shot.video, keep)
                     }
                 }
                 val shown by animateFloatAsState(if (bars) 1f else 0f, Motion.quick(), label = "bars")
@@ -94,14 +93,14 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
                         Tap(Icons.Close, "Close") { app.back() }
                         Label(if (post.shots.size > 1) "${pager.currentPage + 1} of ${post.shots.size}" else "", Modifier.weight(1f).padding(start = 8.dp), 13, weight = FontWeight.Bold, lines = 1, mono = true)
                         if (shot != null && shot.tags.isNotEmpty()) Tap(Icons.PersonTab, if (names) "Hide who is tagged" else "Show who is tagged") { if (shot.video.isEmpty()) names = !names else app.tagged(shot) }
-                        if (shot != null && shot.video.isNotEmpty() && !shot.silent) Tap(if (playback.muted) Icons.SoundOff else Icons.SoundOn, if (playback.muted) "Turn sound on" else "Turn sound off") { playback.sound() }
+                        if (shot != null && shot.video.isNotEmpty() && !shot.silent) SoundTap(viewer, shot.id)
                         Tap(Icons.More, "More options") { app.options(post, app.visits.stack.getOrNull(app.visits.stack.lastIndex - 1)?.place?.takeIf { !it.desk } ?: Site.post(post.code)) }
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(fade).background(Brush.verticalGradient(listOf(Color.Transparent, back.copy(.85f)))).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 16.dp)) {
                         Label(post.author.handle, size = 15, color = colors.strong, weight = FontWeight.Bold, lines = 1)
                         val words = shot?.let { mediaDescription(it.alt, app.hideCounts(post)) }.orEmpty()
                         if (words.isNotEmpty()) Label("${if (shot?.video?.isNotEmpty() == true) "Video" else "Picture"} description: $words", Modifier.padding(top = 2.dp), 13.5f, colors.quiet, lines = 4)
-                        if (shot != null && shot.video.isNotEmpty()) Line(playback, shot.id, Modifier.padding(top = 12.dp))
+                        if (shot != null && shot.video.isNotEmpty()) Line(viewer, shot.id, Modifier.padding(top = 12.dp))
                     }
                 }
             }
@@ -167,11 +166,10 @@ private class Zoom(private val scope: CoroutineScope) {
 }
 
 @Composable
-private fun Close(app: App, shot: Shot, hidden: Boolean, keep: Boolean, width: Int, count: String, names: Boolean, settled: () -> Boolean, pull: (Float) -> Unit, let: (Float, Int) -> Unit, tap: () -> Unit) {
+private fun Close(app: App, viewer: Playback.Viewer, shot: Shot, hidden: Boolean, keep: Boolean, width: Int, count: String, names: Boolean, settled: () -> Boolean, pull: (Float) -> Unit, let: (Float, Int) -> Unit, tap: () -> Unit) {
     val scope = rememberCoroutineScope()
     val zoom = remember(shot.id) { Zoom(scope) }
     val film = shot.video.isNotEmpty()
-    val playback = app.playback
     LaunchedEffect(settled()) { if (!settled()) { zoom.stop(); zoom.scale = 1f; zoom.at = Offset.Zero } }
     BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
         val screen = constraints.maxWidth.toFloat() / constraints.maxHeight
@@ -190,16 +188,16 @@ private fun Close(app: App, shot: Shot, hidden: Boolean, keep: Boolean, width: I
             }, Alignment.Center) {
             Box(Modifier.fillMaxWidth(part.width).fillMaxHeight(part.height).graphicsLayer { scaleX = zoom.scale; scaleY = zoom.scale; translationX = zoom.at.x; translationY = zoom.at.y }) {
                 Picture(shot.url(width * 2), width * 2, Modifier.fillMaxSize(), label = mediaDescription(shot.alt, hidden).ifEmpty { if (film) "Video" else "Photo" } + if (count.isEmpty()) "" else ", $count", back = Color.Transparent, before = shot.url(width), beforeWidth = width)
-                val slot = if (film) playback.slot(shot.id) else null
-                if (slot != null && playback.current == shot.id) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, false)
+                val slot = if (film) viewer.slot(shot.id) else null
+                if (slot != null && viewer.film == shot.id) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, false)
                 val near by remember { derivedStateOf { zoom.scale > 1.05f } }
                 if (names && !film && !near) Names(app, shot, shot.ratio)
             }
             if (film) {
-                val slot = playback.slot(shot.id)
-                val active = playback.current == shot.id
-                if (slot?.failed == true && active) Button("Try again", small = true) { playback.play(shot.id, shot.video, keep) }
-                else if (active && playback.paused) PlayTile()
+                val slot = viewer.slot(shot.id)
+                val active = viewer.film == shot.id
+                if (slot?.failed == true && active) Button("Try again", small = true) { viewer.play(shot.id, shot.video, keep) }
+                else if (active && viewer.stopped) PlayTile()
                 else if (active && slot?.waiting == true) Late { Ring(size = 36.dp) }
             }
         }

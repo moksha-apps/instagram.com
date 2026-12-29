@@ -96,8 +96,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     val images by lazy(LazyThreadSafetyMode.NONE) { Images(context.applicationContext, scope, net) }
     val visits by lazy(LazyThreadSafetyMode.NONE) { Visits(scope) }
     val bars by lazy(LazyThreadSafetyMode.NONE) { Bars() }
-    val playback by lazy(LazyThreadSafetyMode.NONE) { Playback(context.applicationContext, scope) }
-    val speaker by lazy(LazyThreadSafetyMode.NONE) { Speaker(playback) }
+    val playback by lazy(LazyThreadSafetyMode.NONE) { Playback(context.applicationContext, scope).also { it.voice.refused = { tell("The sound couldn’t be turned on. Another app may be using it.") } } }
+    var speaker by mutableStateOf(Speaker { playback })
+        private set
     val outbox = Outbox(this)
     lateinit var picker: Picker
     var incoming by mutableStateOf<String?>(null)
@@ -146,6 +147,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         val navigation = visits
         scope.launch { snapshotFlow { navigation.top.place }.filterNotNull().filter { !it.desk }.collect { live.web.want(it) } }
         scope.launch { snapshotFlow { sheet != null || question != null || visits.top.run { clear && rises } }.collect(playback::veil) }
+        scope.launch { snapshotFlow { menu != null || incoming != null }.collect { if (it) playback.hush() } }
         // Once for each person proven here, as that person. Another account can be proven without a sign-in between, and ends the work for the last.
         scope.launch {
             snapshotFlow { live.account.self?.id.takeIf { live.account.phase == Phase.READY } }.collectLatest { owner ->
@@ -348,7 +350,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         live?.feeds?.run { packets.values.forEach { it.end(picker) }; clear() }
         live?.web?.drop()
         live?.desk?.retire()
-        speaker.stop()
+        speaker.close()
+        speaker = Speaker { playback }
         playback.forget()
         images.forget()
         sheet = null

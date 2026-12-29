@@ -35,7 +35,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.drop
 
-/** How high the line that names a post is, and the reason that may stand over it. [AutoPlay] needs both to find the film. */
+/** How high the line that names a post is, and the reason that may stand over it. [autoPlay] needs both to find the film. */
 val HeadHeight = 56.dp
 val ContextHeight = 30.dp
 
@@ -171,7 +171,7 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
 
 @Composable
 private fun Slide(app: App, shot: Shot, hidden: Boolean, width: Int, touch: Modifier, fit: Boolean, frame: Float, names: Boolean, count: String = "", name: () -> Unit) {
-    val playback = app.playback
+    val viewer = LocalViewer.current
     val film = shot.video.isNotEmpty()
     val what = mediaDescription(shot.alt, hidden).ifEmpty { if (film) "Video" else "Photo" } + if (count.isEmpty()) "" else ", $count"
     Box(Modifier.fillMaxSize().then(touch)) {
@@ -185,20 +185,19 @@ private fun Slide(app: App, shot: Shot, hidden: Boolean, width: Int, touch: Modi
             // A fitted photo is smaller than its frame, and the names keep to the photo.
             if (fit) Box(Modifier.align(Alignment.Center).fillMaxWidth(minOf(1f, shot.ratio / frame)).fillMaxHeight(minOf(1f, frame / shot.ratio))) { Names(app, shot, shot.ratio) } else Names(app, shot, frame)
         }
-        val heard = film && !shot.silent && playback.current == shot.id
+        val heard = film && !shot.silent && viewer.film == shot.id
         if (shot.tags.isNotEmpty()) Box(Modifier.align(Alignment.BottomEnd).padding(end = if (heard) 40.dp else 0.dp).size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { if (film) app.tagged(shot) else name() }, Alignment.Center) {
             Icon(Icons.PersonFill, OnPlate, Modifier.background(Plate, Control).padding(6.dp), 16.dp, if (names && !film) "Hide who is tagged" else "Show who is tagged")
         }
         if (!film) return@Box
-        val slot = playback.slot(shot.id)
-        val active = playback.current == shot.id
-        if (active) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot?.drawn == true) 1f else 0f }, !fit)
+        val slot = viewer.slot(shot.id)
+        val active = viewer.film == shot.id
+        val run = viewer.run
+        if (active) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot?.drawn == true) 1f else 0f }, !fit)
         when {
-            slot?.failed == true && active -> Button(AGAIN, Modifier.align(Alignment.Center), Kind.DARK, small = true) { playback.play(shot.id, shot.video, true) }
-            active -> if (!shot.silent) Box(Modifier.align(Alignment.BottomEnd).size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { playback.sound() }, Alignment.Center) {
-                Icon(if (playback.muted) Icons.SoundOff else Icons.SoundOn, OnPlate, Modifier.background(Plate, Control).padding(6.dp), 16.dp, if (playback.muted) "Turn sound on" else "Turn sound off")
-            }
-            !app.autoplay -> PlayMark(Modifier.align(Alignment.Center).clickable(role = Role.Button, onClickLabel = "Play video") { if (app.fronted) playback.play(shot.id, shot.video, true) })
+            slot?.failed == true && active -> Button(AGAIN, Modifier.align(Alignment.Center), Kind.DARK, small = true) { viewer.play(shot.id, shot.video, true) }
+            active -> if (!shot.silent && run != null) SoundPlate(viewer, run, Modifier.align(Alignment.BottomEnd))
+            !app.autoplay -> PlayMark(Modifier.align(Alignment.Center).clickable(role = Role.Button, onClickLabel = "Play video") { if (app.fronted) viewer.play(shot.id, shot.video, true) })
             else -> PlayMark(Modifier.align(Alignment.Center))
         }
         if (lost && slot?.drawn != true) Button(AGAIN, Modifier.align(Alignment.TopCenter).padding(top = 14.dp), Kind.LINE, small = true) { lost = false; again++ }

@@ -45,6 +45,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
     private var social: PagerState? = null
     private val pager get() = if (friends) social else regular
     private var speed by mutableFloatStateOf(1f)
+    private var viewer: Playback.Viewer? = null
 
     override suspend fun top(app: App) { pager?.let { if (it.currentPage > 3) it.scrollToPage(3); it.animateScrollToPage(0) } }
 
@@ -72,39 +73,32 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
             if (friends) social = it else regular = it
         }
         val front = LocalFront.current && app.fronted
+        val viewer = rememberViewer(app.playback)
+        SideEffect { this.viewer = viewer }
         val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
         val automatic = app.autoplay
         val quality = app.mediaSettings.quality
-        LaunchedEffect(front, live, automatic, quality, pager) {
-            if (films.isEmpty() && app.playback.owner === pager) app.playback.stop()
-            if (!front) return@LaunchedEffect app.playback.left(pager)
+        LaunchedEffect(front, live, automatic, quality, pager, viewer) {
+            if (!front) return@LaunchedEffect viewer.left()
             // The next film is loaded once the one on screen plays, so a fast flick costs nothing.
             // Halfway through a swipe the film that comes in is loaded, and it plays once the swipe has settled on it.
-            if (automatic) launch { snapshotFlow { films.getOrNull(pager.currentPage)?.takeIf { pager.currentPage != pager.settledPage } }.collect { post -> post?.shots?.firstOrNull()?.let { app.playback.prepare(it.id, quality.choose(it.video, it.qualities), true) } } }
+            if (automatic) launch { snapshotFlow { films.getOrNull(pager.currentPage)?.takeIf { pager.currentPage != pager.settledPage } }.collect { post -> post?.shots?.firstOrNull()?.let { viewer.prepare(it.id, quality.choose(it.video, it.qualities), true) } } }
             snapshotFlow { films.getOrNull(pager.settledPage) }.collectLatest { post ->
                 val shot = post?.shots?.firstOrNull()
-                if (shot == null) {
-                    if (app.playback.owner === pager) app.playback.stop()
-                    return@collectLatest
-                }
-                app.playback.owner = pager
-                if (!automatic) {
-                    app.playback.stop()
-                    return@collectLatest
-                }
-                app.playback.play(shot.id, quality.choose(shot.video, shot.qualities), true)
-                app.playback.slot(shot.id)?.player?.setPlaybackSpeed(speed)
+                viewer.take()
+                if (shot == null || !automatic) return@collectLatest viewer.stop()
+                viewer.play(shot.id, quality.choose(shot.video, shot.qualities), true)
+                viewer.speed(speed)
                 val next = films.getOrNull(pager.settledPage + 1)?.shots?.firstOrNull() ?: return@collectLatest
                 app.images.soon(next.url(app.wide(width)), width)
-                snapshotFlow { app.playback.slot(shot.id)?.let { it.drawn && !it.waiting } == true }.collect { if (it) app.playback.prepare(next.id, quality.choose(next.video, next.qualities), true) }
+                snapshotFlow { viewer.slot(shot.id)?.let { it.drawn && !it.waiting } == true }.collect { if (it) viewer.prepare(next.id, quality.choose(next.video, next.qualities), true) }
             }
         }
-        DisposableEffect(pager) { onDispose { app.playback.leave(pager) } }
         // Lists that mix photos with videos may have to be read far for the next video.
         Ahead(live, listing, from) { !friends && films.size - pager.currentPage < 4 }
         filler.Fill(live, pager) { films.getOrNull(pager.currentPage) }
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
-        CompositionLocalProvider(LocalOverscrollFactory provides null) {
+        CompositionLocalProvider(LocalOverscrollFactory provides null, LocalViewer provides viewer) {
             Box(Modifier.fillMaxSize().background(colors.night.page).padding(bottom = bottom)) {
                 if (films.isEmpty()) {
                     val late = late(listing)
@@ -135,7 +129,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                         Tap(Icons.Back, "Back") { app.back() }
                         Label(title, Modifier.padding(start = 4.dp).weight(1f).semantics { heading() }, 18, OnPlate, FontWeight.Bold, 1)
                     }
-                    Tap(if (app.playback.muted) Icons.SoundOff else Icons.SoundOn, if (app.playback.muted) "Turn sound on" else "Turn sound off") { app.playback.sound() }
+                    SoundTap(viewer, films.getOrNull(pager.settledPage)?.shots?.firstOrNull()?.id ?: "none")
                     Tap(Icons.Camera, "New reel") { app.make(Make.REEL) }
                 } }
             }
@@ -149,11 +143,11 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
             SheetTitle("Speed")
             for (rate in listOf(.5f, 1f, 1.5f, 2f)) ChoiceRow(pace(rate), speed == rate) {
                 speed = rate
-                if (app.playback.owner === pager) app.playback.slot(app.playback.current)?.player?.setPlaybackSpeed(rate)
+                viewer?.speed(rate)
                 app.hide()
             }
         } }
-        SheetRow("Quality", Icons.Stats, value = app.mediaSettings.quality.label) { app.show { QualitySheet(app) { if (app.playback.owner === pager) app.playback.stop() } } }
+        SheetRow("Quality", Icons.Stats, value = app.mediaSettings.quality.label) { app.show { QualitySheet(app) { viewer?.stop() } } }
         PostSheet(app, live, live.feeds.now(post), from, reel = true)
     }
 }
@@ -170,20 +164,20 @@ fun Night(content: @Composable () -> Unit) = Themed(colors.night, content)
 @Composable
 private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, speed: Float, context: String?, options: () -> Unit, settled: () -> Boolean) {
     val post = live.feeds.now(read)
-    val playback = app.playback
+    val viewer = LocalViewer.current
     val shot = post.shots[0]
     val hidden = app.hideCounts(post)
     val mark = remember(post.id, live) { live.feeds.mark(post) }
     val burst = remember(post.id) { Burst() }
     val scope = rememberCoroutineScope()
-    val slot = playback.slot(shot.id)
-    val active = playback.current == shot.id
+    val slot = viewer.slot(shot.id)
+    val active = viewer.film == shot.id
     val toggle by rememberUpdatedState<() -> Unit> {
         if (settled() && app.fronted) {
-            if (playback.current == shot.id && playback.slot(shot.id)?.failed != true) playback.pause(!playback.paused)
+            if (viewer.film == shot.id && viewer.slot(shot.id)?.failed != true) viewer.pause(!viewer.stopped)
             else {
-                playback.play(shot.id, app.mediaSettings.quality.choose(shot.video, shot.qualities), true)
-                playback.slot(shot.id)?.player?.setPlaybackSpeed(speed)
+                viewer.play(shot.id, app.mediaSettings.quality.choose(shot.video, shot.qualities), true)
+                viewer.speed(speed)
             }
         }
     }
@@ -193,21 +187,21 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
     val low = LocalConfiguration.current.screenHeightDp < 480
     val fill = shot.ratio < .7f && !low
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().pointerInput(post.id) {
+        Box(Modifier.fillMaxSize().pointerInput(post.id, viewer) {
             detectTapGestures(
-                onPress = { val held = scope.launch { delay(250); if (settled() && playback.current == shot.id) playback.hold(true) }; tryAwaitRelease(); held.cancel(); if (playback.current == shot.id) playback.hold(false) },
+                onPress = { val held = scope.launch { delay(250); if (settled() && viewer.film == shot.id) viewer.hold(true) }; tryAwaitRelease(); held.cancel(); if (viewer.film == shot.id) viewer.hold(false) },
                 onDoubleTap = { if (mark.liked) { scope.launch { burst.play(it) }; mark.burst++ } else app.offerLike(live, post) },
                 onLongPress = { },
                 onTap = { toggle() })
         }.semantics { contentDescription = "Reel by ${post.author.handle}. " + mediaDescription(shot.alt, hidden); onClick("Play or pause") { toggle(); true } }) {
             val wide = app.wide(width)
             Picture(remember(shot, wide) { shot.url(wide) }, width, Modifier.fillMaxSize(), fit = !fill, back = Color.Black)
-            if (slot != null) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill)
+            if (slot != null) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill)
             Burst(burst)
         }
-        if (active && slot?.waiting == true && !playback.paused) Night { Late { Ring(Modifier.align(Alignment.Center), 36.dp) } }
+        if (active && slot?.waiting == true && !viewer.stopped) Night { Late { Ring(Modifier.align(Alignment.Center), 36.dp) } }
         val failed = active && slot?.failed == true
-        AnimatedVisibility(!failed && (active && playback.paused || !active && !app.autoplay), Modifier.align(Alignment.Center), Motion.show, Motion.hide) { PlayTile(size = 76.dp) }
+        AnimatedVisibility(!failed && (active && viewer.stopped || !active && !app.autoplay), Modifier.align(Alignment.Center), Motion.show, Motion.hide) { PlayTile(size = 76.dp) }
         if (failed) Night { Column(Modifier.fillMaxSize().background(colors.page).padding(horizontal = 32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Icon(Icons.Warn, colors.strong, size = 40.dp)
             Label("This reel won’t play", Modifier.padding(top = 14.dp), 21, colors.strong, FontWeight.Bold, align = TextAlign.Center)
@@ -252,7 +246,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
                     }
                 }
             }
-            if (active) Line(playback, shot.id, Modifier.align(Alignment.BottomCenter))
+            if (active) Line(viewer, shot.id, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
@@ -285,14 +279,14 @@ private val Peach = Color(0xffecc6a0)
 
 /** How far the film is. A drag along it looks for another moment. */
 @Composable
-fun Line(playback: Playback, id: String, modifier: Modifier) {
+fun Line(viewer: Playback.Viewer, id: String, modifier: Modifier) {
     var at by remember(id) { mutableFloatStateOf(0f) }
     var drag by remember(id) { mutableStateOf(false) }
-    LaunchedEffect(id) { while (true) { withFrameNanos { }; if (!drag) at = playback.progress(id); if (playback.paused) delay(100) } }
-    Spacer(modifier.fillMaxWidth().height(20.dp).pointerInput(id) {
-        detectHorizontalDragGestures(onDragStart = { drag = true; playback.hold(true); at = (it.x / size.width).coerceIn(0f, 1f) },
-            onDragEnd = { playback.seek(id, at); playback.hold(false); drag = false }, onDragCancel = { playback.hold(false); drag = false }) { change, _ -> at = (change.position.x / size.width).coerceIn(0f, 1f) }
-    }.semantics { progressBarRangeInfo = ProgressBarRangeInfo(playback.progress(id), 0f..1f); setProgress { playback.seek(id, it); true } }.drawBehind {
+    LaunchedEffect(id, viewer) { while (true) { withFrameNanos { }; if (!drag) at = viewer.progress(id); if (viewer.stopped) delay(100) } }
+    Spacer(modifier.fillMaxWidth().height(20.dp).pointerInput(id, viewer) {
+        detectHorizontalDragGestures(onDragStart = { drag = true; viewer.hold(true); at = (it.x / size.width).coerceIn(0f, 1f) },
+            onDragEnd = { viewer.seek(id, at); viewer.hold(false); drag = false }, onDragCancel = { viewer.hold(false); drag = false }) { change, _ -> at = (change.position.x / size.width).coerceIn(0f, 1f) }
+    }.semantics { progressBarRangeInfo = ProgressBarRangeInfo(viewer.progress(id), 0f..1f); setProgress { viewer.seek(id, it); true } }.drawBehind {
         val thick = (if (drag) 6 else 3).dp.toPx()
         drawRect(OnPlate.copy(.3f), Offset(0f, size.height - thick), size.copy(height = thick))
         drawRect(Peach, Offset(0f, size.height - thick), size.copy(width = size.width * at, height = thick))

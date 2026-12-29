@@ -5,9 +5,16 @@ import android.graphics.Matrix
 import android.net.Uri
 import android.view.TextureView
 import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -33,10 +40,15 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.*
 
+/** What keeps a film from moving while it is on screen: a finger on it, something over it, or a window without the reader's attention. */
+internal enum class Hold { FINGER, PANEL, WINDOW }
+
 /**
  * Plays one film at a time and keeps a second one ready, so the next clip starts at once.
- * Films start without sound until the reader turns it on. That holds for the page it was done on, and ends when the page or
- * the applet is left.
+ *
+ * Every page with films has its own [Viewer]. The one whose page came to the front last has the screen, and what the others ask
+ * for changes nothing. Films start without sound. A press on the sound button gives it to that one [Run], and it is forgotten when
+ * the film stops, another one takes its place, something covers it or its page is left.
  */
 @Stable
 @OptIn(UnstableApi::class)
@@ -53,30 +65,31 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
             internal set
         var failed by mutableStateOf(false)
             internal set
+        /** The film as it plays now. Null when nothing is loaded or it broke off. */
+        internal var run by mutableStateOf<Run?>(null)
+            private set
         internal var size = 0 to 0
         private var tries = 0
         internal var view: TextureView? = null
         internal var crop = true
-        internal val player: ExoPlayer = builder()
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 400, 1_000).setTargetBufferBytes(8 shl 20).build()).build().apply {
+        internal val player: ExoPlayer = silent(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 400, 1_000).setTargetBufferBytes(8 shl 20).build()).apply {
                 repeatMode = Player.REPEAT_MODE_ONE
-                volume = 0f
-                setHandleAudioBecomingNoisy(true)
                 addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() { drawn = true }
                     override fun onVideoSizeChanged(videoSize: VideoSize) { size = videoSize.width to videoSize.height; shape() }
                     override fun onPlaybackStateChanged(state: Int) { waiting = state == Player.STATE_BUFFERING }
-                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                        // The headphones were pulled out, or another app took the sound. It stays stopped until the reader goes on.
-                        if (!playWhenReady && reason in TAKEN && id == current) paused = true
-                    }
                     override fun onPlayerError(error: PlaybackException) {
                         // The phone's own decoders are few and can be taken back or break. The film then goes on
                         // where it was, the second time with the slower decoder that needs no hardware.
-                        if (error.errorCode in DECODER && tries++ < 2) { if (tries == 2) soft = true; prepare() } else failed = true
+                        if (error.errorCode in DECODER && tries++ < 2) { if (tries == 2) soft = true; begin(); prepare() } else { silence(); failed = true }
                     }
                 })
             }
+
+        private fun silence() { run?.let(voice::end); run = null }
+
+        /** What was given to the film before is not meant for this one. */
+        private fun begin() { silence(); run = Run(player) }
 
         internal fun load(film: String, url: String, keep: Boolean) {
             if (id.isNotEmpty()) places[id] = player.currentPosition
@@ -85,15 +98,17 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
             failed = false
             tries = 0
             size = 0 to 0
+            begin()
             player.playWhenReady = false
             player.setMediaSource(ProgressiveMediaSource.Factory(if (keep) stored else direct).createMediaSource(MediaItem.fromUri(url)), places[film] ?: 0L)
             player.prepare()
         }
 
-        internal fun resume() { failed = false; tries = 0; player.prepare() }
+        internal fun resume() { failed = false; tries = 0; begin(); player.prepare() }
 
         internal fun clear() {
             if (id.isEmpty()) return
+            silence()
             places[id] = player.currentPosition
             player.stop()
             player.clearMediaItems()
@@ -118,8 +133,6 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
     companion object {
         private val DECODER = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
 
-        internal val TAKEN = listOf(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
-
         /** The phone's decoders, with those that need no special hardware first when it is [soft]. */
         fun decoders(soft: Boolean) = MediaCodecSelector { type, secure, tunnel ->
             MediaCodecUtil.getDecoderInfos(type, secure, tunnel).let { found -> if (soft) found.sortedBy { it.hardwareAccelerated } else found }
@@ -132,29 +145,17 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         decoders(soft).getDecoderInfos(type, secure, tunnel)
     })
 
-    /** A player for a video on the phone, silent until [voice] says otherwise. Whoever asks for it releases it. */
-    fun local(uri: Uri, failed: () -> Unit): ExoPlayer {
-        leave()
-        return builder().build().apply {
-            var tries = 0
-            addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) { if (error.errorCode in DECODER && tries++ < 2) { if (tries == 2) soft = true; prepare() } else failed() }
-            })
-            repeatMode = Player.REPEAT_MODE_ONE
-            setHandleAudioBecomingNoisy(true)
-            voice(this, false)
-            setMediaItem(MediaItem.fromUri(uri))
-            prepare()
-        }
+    /** A player that is silent and takes nothing from other apps. Only [voice] gives it sound. */
+    private fun silent(load: DefaultLoadControl = DefaultLoadControl(), speech: Boolean = false): ExoPlayer = builder().setLoadControl(load).build().apply {
+        setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(if (speech) C.AUDIO_CONTENT_TYPE_SPEECH else C.AUDIO_CONTENT_TYPE_MOVIE).build(), false)
+        volume = 0f
     }
+
     /** The connection is back, so a film that broke off goes on where it was. */
     fun again() { for (slot in slots) if (slot.failed) slot.resume() }
 
-    /** A player for sound alone. Whoever asks for it releases it. */
-    fun sounds(): ExoPlayer = builder().build().apply {
-        setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
-        setHandleAudioBecomingNoisy(true)
-    }
+    /** A player for sound alone, silent like the others until [voice] gives it to what it plays. Whoever asks for it hands it to [Voice.release]. */
+    internal fun sounds(): ExoPlayer = silent(speech = true)
 
     /** Sound from Instagram, or from a file this applet recorded. It may be private, so it is never stored. */
     fun sound(uri: Uri): androidx.media3.exoplayer.source.MediaSource =
@@ -173,32 +174,170 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
             .setCacheKeyFactory { spec -> spec.uri.path.orEmpty() }.setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource()
     }
 
-    /** The film that has the screen. */
-    var current by mutableStateOf("")
-        private set
-    var muted by mutableStateOf(true)
-        private set
-    /** The reader stopped it. */
-    var paused by mutableStateOf(false)
-        private set
+    internal val voice = Voice(context, scope)
 
-    /** The page that chose what plays. A page that goes out of sight stops only its own film. */
-    var owner: Any? = null
-        set(who) { if (field !== who) mute(); field = who }
-    /** A finger holds the film. */
-    private var held = false
-    /** A panel or a menu lies over the film. */
-    private var veiled = false
+    /** The film on screen. */
+    private var current by mutableStateOf("")
+    /** The reader stopped it, or the phone took its sound. */
+    private var stopped by mutableStateOf(false)
+    private var viewer by mutableStateOf<Viewer?>(null)
+    /** Goes up when another person may be signed in. Viewers from before that have no say any more. */
+    internal var era by mutableIntStateOf(0)
+        private set
+    private val holds = java.util.EnumSet.noneOf(Hold::class.java)
     /** The activity has the reader's attention. Nothing starts without it, also not what was asked for a moment before. */
-    var awake = true
-        set(on) { field = on; if (!on) mute(); drive() }
+    var awake: Boolean
+        get() = Hold.WINDOW !in holds
+        set(on) = hold(Hold.WINDOW, !on)
     /** The film the reader had stopped when everything stopped. */
-    private var resting = ""
+    private var rested = ""
 
-    fun slot(id: String): Slot? = slots.find { it.id == id }
+    /** A panel, a question or comments lie over the page. */
+    fun veil(on: Boolean) = hold(Hold.PANEL, on)
 
-    /** Loads a film without playing it. It never takes the player of the one on screen. Only what is not private or short-lived may be asked to [keep]. */
-    fun prepare(id: String, url: String, keep: Boolean = false) {
+    /** Something small lies over the page. What plays goes on, without sound. */
+    fun hush() = voice.end()
+
+    private fun hold(by: Hold, on: Boolean) {
+        if (on) holds += by else holds -= by
+        // What covers a film ends its sound. A finger only holds it still.
+        if (on && by != Hold.FINGER) voice.end()
+        drive()
+    }
+
+    private fun drive() { slot(current)?.player?.playWhenReady = viewer != null && !stopped && holds.isEmpty() }
+
+    private fun slot(id: String): Slot? = slots.find { it.id == id }
+
+    /** The way one page plays its films. Whatever it asks for does nothing while another page has the screen. Make it with [rememberViewer]. */
+    @Stable
+    inner class Viewer internal constructor() {
+        private val term = era
+        private val has get() = viewer === this && term == era
+
+        /** The film of this page that has the screen. */
+        val film get() = if (has) current else ""
+        /** That film as it plays now, or null when there is none that can be heard. */
+        val run get() = if (has) own ?: slot(current)?.run else null
+        /** The video on the phone that this page plays. */
+        var own by mutableStateOf<Run?>(null)
+            private set
+        val stopped get() = has && this@Playback.stopped
+        val loud get() = run.let { it != null && it === voice.heard }
+
+        fun slot(id: String): Slot? = if (has) this@Playback.slot(id) else null
+
+        /** From 0 to 1. Read it while drawing. */
+        fun progress(id: String): Float = slot(id)?.player?.let { if (it.duration > 0) (it.currentPosition.toFloat() / it.duration).coerceIn(0f, 1f) else 0f } ?: 0f
+
+        fun seek(id: String, to: Float) { slot(id)?.player?.let { if (it.duration > 0) it.seekTo((it.duration * to).toLong()) } }
+
+        /** From the start again, also when it was left halfway before. */
+        fun rewind(id: String) { if (has) { places.remove(id); slot(id)?.player?.seekTo(0) } }
+
+        fun ended(id: String, limit: Long): Boolean = slot(id)?.player?.let { it.duration > 0 && it.currentPosition >= minOf(it.duration, limit) - 80 } ?: false
+
+        /** The page is in front. Whatever could be heard on another one ends. */
+        fun take() {
+            if (term != era || viewer === this) return
+            voice.end()
+            holds -= Hold.FINGER
+            viewer = this
+        }
+
+        /** Loads a film without playing it. It never takes the player of the one on screen. Only what is not private or short-lived may be asked to [keep]. */
+        fun prepare(id: String, url: String, keep: Boolean = false) { if (has) load(id, url, keep) }
+
+        fun play(id: String, url: String, keep: Boolean = false) {
+            if (!has || id == current && slot(id)?.failed == false) return
+            voice.end()
+            slot(current)?.player?.playWhenReady = false
+            slot(id)?.takeIf { it.failed }?.clear()
+            current = ""
+            load(id, url, keep)
+            val next = slot(id) ?: return
+            current = id
+            next.player.setPlaybackSpeed(1f)
+            this@Playback.stopped = id == rested
+            rested = ""
+            holds -= Hold.FINGER
+            drive()
+        }
+
+        /** Holds the film still for a touch. */
+        fun hold(on: Boolean) { if (has) hold(Hold.FINGER, on) }
+
+        /** The reader stops the film, or goes on with it. */
+        fun pause(on: Boolean) {
+            if (!has) return
+            this@Playback.stopped = on
+            if (on) voice.end()
+            drive()
+        }
+
+        /** The reader's press on the sound button of [run]. Nothing else lets a film be heard. A press that began on another film does nothing. */
+        fun press(run: Run) {
+            if (!has || run !== this.run || !awake || Hold.PANEL in holds) return
+            if (loud) return voice.end()
+            voice.give(run) { taken ->
+                if (!taken) return@give
+                if (run === own) lost() else if (run === this.run) { this@Playback.stopped = true; drive() }
+            }
+            this@Playback.stopped = false
+            drive()
+        }
+
+        fun hush() { if (has) voice.end() }
+
+        fun speed(rate: Float) { if (has) slot(current)?.player?.setPlaybackSpeed(rate) }
+
+        /** Nothing plays, and the film decoders are free for others. */
+        fun stop() { if (has) this@Playback.stop() }
+
+        /** The page went from sight. It is silent at once, and stops a moment later unless it comes back, since another page may only pass over it. */
+        suspend fun left() {
+            if (!has) return
+            voice.end()
+            hold(false)
+            delay(200)
+            stop()
+        }
+
+        private var lost: () -> Unit = {}
+
+        /** Plays a video on the phone in a player of its own. Films of posts stop, since the phone has few decoders. [lost] is called when the phone took its sound. */
+        fun local(uri: Uri, failed: () -> Unit, lost: () -> Unit): ExoPlayer {
+            this@Playback.stop()
+            this.lost = lost
+            return silent().apply {
+                var tries = 0
+                addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        own?.let(voice::end)
+                        val more = error.errorCode in DECODER && tries++ < 2
+                        own = if (more) Run(this@apply) else null
+                        if (more) { if (tries == 2) soft = true; prepare() } else failed()
+                    }
+                })
+                repeatMode = Player.REPEAT_MODE_ONE
+                own = Run(this)
+                setMediaItem(MediaItem.fromUri(uri))
+                prepare()
+            }
+        }
+
+        /** Puts away the player that [local] gave. */
+        fun drop(player: ExoPlayer) {
+            own = null
+            lost = {}
+            voice.release(player)
+        }
+
+        /** The page is gone. */
+        fun leave() { if (has) { this@Playback.stop(); viewer = null } }
+    }
+
+    private fun load(id: String, url: String, keep: Boolean) {
         if (url.isEmpty() || slot(id) != null || !onServer(Uri.parse(url))) return
         if (slots.size < 2) slots = slots + Slot()
         (slots.find { it.id.isEmpty() } ?: slots.first { it.id != current }).load(id, url, keep)
@@ -213,85 +352,32 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
     }
     private var warming = false
 
-    fun play(id: String, url: String, keep: Boolean = false) {
-        if (id == current && slot(id)?.failed == false) return
-        slot(current)?.player?.run { playWhenReady = false; volume = 0f }
-        slot(id)?.takeIf { it.failed }?.clear()
-        current = ""
-        prepare(id, url, keep)
-        val next = slot(id) ?: return
-        current = id
-        next.player.setPlaybackSpeed(1f)
-        paused = id == resting
-        resting = ""
-        held = false
-        sound(next)
-        drive()
-    }
+    /** Whatever plays stops, whichever page it is on. */
+    fun leave() = stop()
 
-    private fun drive() { slot(current)?.player?.playWhenReady = awake && !paused && !held && !veiled }
-
-    /** Stops the film but keeps it loaded, for a touch that holds it. */
-    fun hold(on: Boolean) { held = on; drive() }
-
-    fun veil(on: Boolean) { veiled = on; drive() }
-
-    fun pause(on: Boolean) { paused = on; drive() }
-
-    /** The reader's own press on the sound button. Nothing else turns sound on. */
-    fun sound() { muted = !muted; slot(current)?.let(::sound) }
-
-    private fun mute() { if (!muted) { muted = true; slot(current)?.let(::sound) } }
-
-    private fun sound(slot: Slot) = voice(slot.player, !muted)
-
-    /** Lets a film be heard, and takes the phone's sound for it only then. */
-    fun voice(player: ExoPlayer, on: Boolean) {
-        player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), on)
-        player.volume = if (on) 1f else 0f
-    }
-
-    /** From 0 to 1. Read it while drawing. */
-    fun progress(id: String): Float = slot(id)?.player?.let { if (it.duration > 0) (it.currentPosition.toFloat() / it.duration).coerceIn(0f, 1f) else 0f } ?: 0f
-
-    fun seek(id: String, to: Float) { slot(id)?.player?.let { if (it.duration > 0) it.seekTo((it.duration * to).toLong()) } }
-
-    /** From the start again, also when it was left halfway before. */
-    fun rewind(id: String) { places.remove(id); slot(id)?.player?.seekTo(0) }
-
-    fun ended(id: String, limit: Long): Boolean = slot(id)?.player?.let { it.duration > 0 && it.currentPosition >= minOf(it.duration, limit) - 80 } ?: false
-
-    /** [who] was left, so its film stops and what comes next starts without sound. A page that no longer has the screen changes nothing. */
-    fun leave(who: Any? = owner) { if (owner === who) { mute(); stop() } }
-
-    /** The same for a page that another one may only pass over. It is silent at once and stops a moment later. */
-    suspend fun left(who: Any) {
-        if (owner !== who) return
-        mute()
-        delay(200)
-        if (owner === who) stop()
-    }
-
-    /** Nothing plays, and the film decoders are free for others. */
-    fun stop() {
-        if (paused) resting = current
+    private fun stop() {
+        voice.end()
+        if (stopped) rested = current
         slots.forEach { it.clear() }
         current = ""
-        paused = false
+        stopped = false
     }
 
     fun release() {
         warming = false
-        slots.forEach { it.clear(); it.player.release() }
+        voice.end()
+        slots.forEach { it.clear(); voice.release(it.player) }
         slots = emptyList()
         synchronized(this) { cache?.release(); cache = null }
     }
 
     /** Nothing that one account saw may stay for the next. */
     fun forget() {
-        leave()
+        stop()
+        viewer = null
+        era++
         places.clear()
-        resting = ""
+        rested = ""
         val (last, open) = synchronized(this) { shelf.renew() to cache.also { cache = null } }
         scope.launch(Dispatchers.IO + NonCancellable) {
             runCatching { open?.release() }
@@ -312,11 +398,41 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
     }
 }
 
+/** The viewer of the page this is called on. It leaves with the page. */
+@Composable
+fun rememberViewer(playback: Playback): Playback.Viewer {
+    val viewer = remember(playback, playback.era) { playback.Viewer() }
+    DisposableEffect(viewer) { onDispose { viewer.leave() } }
+    return viewer
+}
+
+/** What plays the films below this. */
+val LocalViewer = staticCompositionLocalOf<Playback.Viewer> { error("No viewer") }
+
+/** Turns the sound of film [id] on and off. A touch that began on one film never turns on the next. */
+@Composable
+fun SoundTap(viewer: Playback.Viewer, id: String, modifier: Modifier = Modifier, pressed: () -> Unit = {}) {
+    val run = viewer.run.takeIf { viewer.film == id }
+    key(run) {
+        val on = viewer.loud
+        Tap(if (on) Icons.SoundOn else Icons.SoundOff, if (on) "Turn sound off" else "Turn sound on", modifier, enabled = run != null) { if (run != null) { pressed(); viewer.press(run) } }
+    }
+}
+
+/** The same on the picture itself. */
+@Composable
+fun SoundPlate(viewer: Playback.Viewer, run: Run, modifier: Modifier, pressed: () -> Unit = {}) = key(run) {
+    val on = viewer.loud && viewer.run === run
+    Box(modifier.size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { pressed(); viewer.press(run) }, Alignment.Center) {
+        Icon(if (on) Icons.SoundOn else Icons.SoundOff, OnPlate, Modifier.background(Plate, Control).padding(6.dp), 16.dp, if (on) "Turn sound off" else "Turn sound on")
+    }
+}
+
 /** Where film [id] is drawn. It shows nothing until its first frame, so keep the still picture under it. */
 @OptIn(UnstableApi::class)
 @Composable
-fun Film(playback: Playback, id: String, modifier: Modifier, crop: Boolean = true) {
-    val slot = playback.slot(id) ?: return
+fun Film(viewer: Playback.Viewer, id: String, modifier: Modifier, crop: Boolean = true) {
+    val slot = viewer.slot(id) ?: return
     key(slot) {
         AndroidView({ context ->
             TextureView(context).apply {

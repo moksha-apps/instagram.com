@@ -65,10 +65,11 @@ fun shots(json: JSONObject): List<Shot> = json.optJSONArray("shots").items { one
 fun asPost(id: String, shots: List<Shot>) = Post(id, "message $id", if (shots[0].video.isEmpty()) "photo" else "video", Author("", "", "", "", false, null, 0, "", null), 0, "", shots,
     0, 0, 0, 0, 0, false, false, false, true, true, true, false, "", false, false, false, false, "", "", null, emptyList(), emptyList(), emptyList(), emptyList(), 0, null)
 
-/** Plays one voice message or song at a time, always with sound, since the reader asked to hear it. */
+/** Plays one voice message or song at a time, always with sound, since the reader asked to hear it. It plays only as long as [Voice] lets it be heard. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Stable
-class Speaker(private val playback: Playback) {
+class Speaker(playback: () -> Playback) {
+    private val playback by lazy(LazyThreadSafetyMode.NONE, playback)
     var id by mutableStateOf("")
         private set
     var playing by mutableStateOf(false)
@@ -76,38 +77,54 @@ class Speaker(private val playback: Playback) {
     var failed by mutableStateOf(false)
         private set
     private var player: ExoPlayer? = null
+    private var run: Run? = null
+    /** The reader wants to hear it, also while its sound is being arranged. */
+    private var wanted = false
+    private var closed = false
 
     fun press(what: String, url: String) {
-        if (!playback.awake) return
+        if (closed || !playback.awake) return
         failed = false
-        if (id == what && player?.playerError == null) {
-            val now = player ?: return
-            if (now.playbackState == Player.STATE_ENDED) now.seekTo(0)
-            if (!now.isPlaying) playback.stop()
-            now.playWhenReady = !now.playWhenReady || now.playbackState == Player.STATE_ENDED
-            return
-        }
-        playback.stop()
-        val next = player ?: playback.sounds().also { fresh ->
+        val now = player
+        val same = id == what && now != null && now.playerError == null
+        if (same && wanted) return pause()
+        playback.leave()
+        val next = now ?: playback.sounds().also { fresh ->
             player = fresh
             fresh.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-                override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) { fresh.playWhenReady = false; fresh.seekTo(0) } }
-                override fun onPlayerError(error: PlaybackException) { failed = true }
+                override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) { pause(); fresh.seekTo(0) } }
+                override fun onPlayerError(error: PlaybackException) { pause(); failed = true }
             })
         }
-        id = what
-        next.setMediaSource(playback.sound(Uri.parse(url)))
-        next.prepare()
-        next.playWhenReady = true
+        if (!same) {
+            id = what
+            next.playWhenReady = false
+            next.setMediaSource(playback.sound(Uri.parse(url)))
+            next.prepare()
+        }
+        val fresh = Run(next)
+        run = fresh
+        wanted = true
+        playback.voice.give(fresh, { next.playWhenReady = true }) { if (run === fresh) wanted = false; next.playWhenReady = false }
     }
 
     /** How far [what] is, from 0 to 1. */
     fun progress(what: String): Float = player?.takeIf { id == what && it.duration > 0 }?.let { (it.currentPosition.toFloat() / it.duration).coerceIn(0f, 1f) } ?: 0f
 
-    fun pause() { player?.playWhenReady = false }
+    fun pause() { run?.let(playback.voice::end) }
 
-    fun stop() { player?.release(); player = null; id = ""; playing = false }
+    fun stop() {
+        pause()
+        run = null
+        player?.let(playback.voice::release)
+        player = null
+        id = ""
+        playing = false
+    }
+
+    /** For good. Another person may be signed in, and what the last one pressed plays no more. */
+    fun close() { closed = true; stop() }
 }
 
 /** How far [what] is, asked on every frame while it plays. */

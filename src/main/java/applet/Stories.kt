@@ -141,9 +141,11 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             reel.spot < count - 1 -> reel.spot++
             page < reels.lastIndex && (asked || reel.highlight) -> pager.animateScrollToPage(page + 1, animationSpec = Motion.page())
             asked || reel.highlight || own(live, reel) -> if (app.visits.top === this) app.back()
-            else -> { rested = reel; app.playback.hold(true); pass?.end() }
+            else -> { rested = reel; viewer?.run { hold(true); hush() }; pass?.end() }
         }
     }
+
+    private var viewer: Playback.Viewer? = null
 
     private fun own(live: Live, reel: Reel) = reel.mine(live.feeds.follow(reel.place.list).rows, live.account.self?.id)
 
@@ -204,15 +206,19 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val keys = WindowInsets.isImeVisible
         var had by remember { mutableStateOf(false) }
         LaunchedEffect(keys) { if (keys) had = true else if (had) { had = false; typing = false } }
-        LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { bubble = null; paused = false; typing = false; rested = null } }
+        val viewer = rememberViewer(app.playback)
+        SideEffect { this.viewer = viewer }
+        LaunchedEffect(pager, viewer) { snapshotFlow { pager.settledPage }.collect { viewer.hush(); bubble = null; paused = false; typing = false; rested = null } }
         val front = LocalFront.current && app.fronted
-        LaunchedEffect(front) { if (!front) app.playback.left(this@StoriesScreen) }
+        LaunchedEffect(front, viewer) { if (!front) viewer.left() }
+        // Whatever the reader does instead of watching ends the sound. A finger that only holds the film does not.
+        val busy = paused || typing || bubble != null
+        LaunchedEffect(busy, viewer) { if (busy) viewer.hush() }
         // Under another page nobody looks at the story, so a visit on its way is given up.
         val top = LocalFront.current
         LaunchedEffect(top) { if (!top) visiting?.cancel() }
-        DisposableEffect(this) { onDispose { app.playback.leave(this@StoriesScreen) } }
         Box(Modifier.fillMaxSize().drawBehind { drawRect(back, alpha = 1f - (abs(pull.value) / size.height * 1.6f).coerceIn(0f, 1f)) }) {
-            CompositionLocalProvider(LocalOverscrollFactory provides null) {
+            CompositionLocalProvider(LocalOverscrollFactory provides null, LocalViewer provides viewer) {
                 HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer {
                     translationY = pull.value
                     val scale = 1f - (pull.value / size.height * .3f).coerceIn(0f, .3f)
@@ -315,7 +321,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
 
     @Composable
     private fun Stage(app: App, live: Live, reel: Reel, slides: List<Slide>, slide: Slide, active: Boolean, stopped: Boolean, place: Place, own: Boolean) {
-        val playback = app.playback
+        val viewer = LocalViewer.current
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
         val aloud = remember { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
@@ -325,7 +331,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         var picture by remember(slide.id) { mutableStateOf<Boolean?>(null) }
         /** The try whose film was started from its beginning. After a while away the film goes on where it was. */
         val begun = remember(slide.id) { intArrayOf(-1) }
-        val film = if (slide.film) playback.slot(shot.id) else null
+        val film = if (slide.film) viewer.slot(shot.id) else null
         val ready = if (slide.film) film?.drawn == true && !film.waiting else picture == true
         val failed = if (slide.film) film?.failed == true else picture == false
         val still = stopped || held || paused || typing || bubble != null || app.sheet != null || app.question != null || copying != null || moving || pager.isScrollInProgress
@@ -333,14 +339,14 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             val density = LocalDensity.current
             val width = constraints.maxWidth
             val url = shot.url(app.wide(width))
-            LaunchedEffect(slide.id, active, again) {
+            LaunchedEffect(slide.id, active, again, viewer) {
                 if (!active) return@LaunchedEffect
-                playback.owner = this@StoriesScreen
-                if (!slide.film) return@LaunchedEffect playback.hold(true)
-                if (begun[0] != again) { begun[0] = again; playback.rewind(shot.id) }
-                playback.play(shot.id, shot.video)
+                viewer.take()
+                if (!slide.film) return@LaunchedEffect viewer.run { hold(true); hush() }
+                if (begun[0] != again) { begun[0] = again; viewer.rewind(shot.id) }
+                viewer.play(shot.id, shot.video)
             }
-            LaunchedEffect(slide.id, active, still, again) { if (active) playback.hold(still || !slide.film) }
+            LaunchedEffect(slide.id, active, still, again, viewer) { if (active) viewer.hold(still || !slide.film) }
             LaunchedEffect(slide.id, active, ready, pass) {
                 if (!active || !ready) return@LaunchedEffect
                 if (!reel.highlight) live.feeds.looked.see(reel.place.list.substringAfter(':'), slide.at)
@@ -349,7 +355,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 // Only what the same person shows next. The next person's story would count as seen.
                 slides.getOrNull(slides.indexOf(slide) + 1)?.let { next ->
                     app.images.soon(next.shot.url(app.wide(width)), width)
-                    if (next.film) playback.prepare(next.shot.id, next.shot.video)
+                    if (next.film) viewer.prepare(next.shot.id, next.shot.video)
                 }
             }
             LaunchedEffect(slide.id, active, still || !ready, again) {
@@ -360,7 +366,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                         // A frame that took long, as after the phone slept, does not use up the slide.
                         val step = if (last == 0L) 0f else ((now - last) / 1_000_000f).coerceAtMost(100f)
                         last = now
-                        if (slide.film) { clock.floatValue = playback.progress(shot.id); playback.ended(shot.id, Long.MAX_VALUE) }
+                        if (slide.film) { clock.floatValue = viewer.progress(shot.id); viewer.ended(shot.id, Long.MAX_VALUE) }
                         else { clock.floatValue = (clock.floatValue + step / PHOTO_MS).coerceAtMost(1f); clock.floatValue >= 1f }
                     }
                     if (done) { if (!aloud) scope.launch { next(app, live, reel, slides.size, false) }; break }
@@ -425,7 +431,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 customActions = listOf(CustomAccessibilityAction("Previous") { back(); true })
             }) {
                 Picture(url, width, Modifier.fillMaxSize(), fit = whole, back = colors.page, again = again) { picture = it }
-                if (film != null) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (film.drawn) 1f else 0f }, !whole)
+                if (film != null) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (film.drawn) 1f else 0f }, !whole)
                 Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.4f).background(Brush.verticalGradient(listOf(Color.Transparent, colors.page.copy(.55f)))))
             }
             val shown = remember { Animatable(1f) }
@@ -485,7 +491,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 }
                 Tap(Icons.Close, "Close") { app.back() }
             }
-            if (slide != null && slide.film && !slide.shot.silent) Tap(if (app.playback.muted) Icons.SoundOff else Icons.SoundOn, if (app.playback.muted) "Turn sound on" else "Turn sound off", Modifier.align(Alignment.End).padding(end = 2.dp)) { app.playback.sound() }
+            if (slide != null && slide.film && !slide.shot.silent) SoundTap(LocalViewer.current, slide.shot.id, Modifier.align(Alignment.End).padding(end = 2.dp)) { paused = false; typing = false; bubble = null }
         }
         }
     }

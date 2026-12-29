@@ -55,9 +55,9 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
     Ahead(live, listing, place) { !cut && rows.isNotEmpty() && rows.size - scroll.firstVisibleItemIndex < AHEAD }
     // Looked up for every frame of a fling, so never by walking the list.
     val places = remember(listing.rows) { HashMap<Any, Int>(listing.rows.size * 2).apply { listing.rows.forEachIndexed { at, row -> put(row.key, at) } } }
-    AutoPlay(app, live, scroll) { key -> places[key]?.let(listing.rows::getOrNull)?.post?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
+    val viewer = autoPlay(app, live, scroll) { key -> places[key]?.let(listing.rows::getOrNull)?.post?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
     Coming(app, scroll, listing, places)
-    LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
+    CompositionLocalProvider(LocalViewer provides viewer) { LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
         if (cutoff < 0) posts(app, live, rows, place)
         else {
@@ -76,7 +76,7 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
             }
             loadMatches(live, listing, place)
         } else foot(live, listing, place)
-    }
+    } }
 }
 
 /** Asks for the next rows while [near] says the reader gets close to the end. */
@@ -151,15 +151,16 @@ fun Foot(live: Live, listing: Listing, place: Place, done: String = "") = Box(Mo
     }
 }
 
-/** Plays the film that is mostly on screen. It starts at 65% and stops below 45%, so it never flickers at an edge. */
+/** Plays the film that is mostly on screen. It starts at 65% and stops below 45%, so it never flickers at an edge. When the list goes, its film goes too. */
 @Composable
-fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) {
+fun autoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?): Playback.Viewer {
+    val viewer = rememberViewer(app.playback)
     val find by rememberUpdatedState(post)
     val front by rememberUpdatedState(LocalFront.current && app.fronted)
     val head = with(LocalDensity.current) { HeadHeight.roundToPx() }
     val reason = with(LocalDensity.current) { ContextHeight.roundToPx() }
     LaunchedEffect(front) { if (front) app.playback.warm() }
-    LaunchedEffect(scroll, live) {
+    LaunchedEffect(scroll, live, viewer) {
         snapshotFlow<Any?> {
             if (!front) return@snapshotFlow Unit
             val layout = scroll.layoutInfo
@@ -173,7 +174,7 @@ fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) 
                 Triple(shot, (minOf(bottom, start + height) - maxOf(top, start)).coerceAtLeast(0).toFloat() / minOf(height, bottom - top), scroll.isScrollInProgress)
             }
             val best = seen.maxByOrNull { it.second }
-            val current = seen.find { it.first.id == app.playback.current }
+            val current = seen.find { it.first.id == viewer.film }
             when {
                 app.sheet != null && best == null -> null
                 !app.autoplay -> current?.takeIf { it.second >= .45f }?.first
@@ -183,18 +184,19 @@ fun AutoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?) 
             }
         }.collectLatest { found ->
             // Behind another page, that page decides what plays.
-            if (found == Unit) return@collectLatest app.playback.left(scroll)
-            app.playback.owner = scroll
+            if (found == Unit) return@collectLatest viewer.left()
+            viewer.take()
             val shot = found as? Shot
-            if (shot == null) return@collectLatest app.playback.stop()
-            if (shot.id != app.playback.current) {
+            if (shot == null) return@collectLatest viewer.stop()
+            if (shot.id != viewer.film) {
                 // Loading a decoder and handing it a surface can hold up a frame, so nothing starts while the list runs.
                 do {
                     val at = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset
                     delay(150)
                 } while (at != scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset)
-                app.playback.play(shot.id, shot.video, true)
+                viewer.play(shot.id, shot.video, true)
             }
         }
     }
+    return viewer
 }
