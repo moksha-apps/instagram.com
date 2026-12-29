@@ -56,7 +56,9 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         val listing = live.feeds.follow(list)
         val seen by remember(listing) { derivedStateOf { access.rows(listing) } }
         val loaded = remember(seen, first) {
-            (listOfNotNull(first) + seen.mapNotNull { it.post?.takeIf { post -> post.film } }).distinctBy { it.id }
+            val listed = seen.mapNotNull { it.post?.takeIf { post -> post.film } }
+            // The one it was opened with stays in front, as the list has it now.
+            (listOfNotNull(first?.let { one -> listed.firstOrNull { it.id == one.id } ?: one }) + listed).distinctBy { it.id }
         }.let { all ->
             // One that the reader opened stays. The others go as soon as they are not wanted.
             remember(all, live) { derivedStateOf { all.filter { it.id == start || !app.gone(live, it) && live.feeds.mark(it).out == null } } }.value

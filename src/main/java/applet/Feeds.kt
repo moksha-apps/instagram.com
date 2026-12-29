@@ -16,6 +16,7 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.sync.Semaphore
@@ -47,10 +48,10 @@ class Listing(val key: String) {
     /** These rows, or their absence, are what Instagram answered after [moment], in milliseconds. */
     fun since(moment: Long) = (run.substringBefore('-').toLongOrNull(36) ?: 0L) >= moment
     internal var held by mutableStateOf(0)
-    /** What the website's present reading brought so far. The other rows are from before. */
-    internal var brought by mutableStateOf<Set<String>>(emptySet())
+    /** What the website's present reading brought so far, as it came. The other rows are from before. */
+    internal var brought by mutableStateOf<Map<String, Entry>>(emptyMap())
     /** What may be shown: every row once it is [sure] that the reader may see them, and until then only what Instagram sent after [moment]. */
-    fun shown(sure: Boolean, moment: Long) = if (sure) rows else if (since(moment)) rows.filter { it.key in brought } else emptyList()
+    fun shown(sure: Boolean, moment: Long) = if (sure) rows else if (since(moment)) rows.mapNotNull { brought[it.key] } else emptyList()
 }
 
 /** One record the website keeps, such as a profile header. Null until it has been read. */
@@ -66,7 +67,6 @@ class Feeds(private val session: Session, private val account: Account, private 
     private val infos = HashMap<String, Info>()
     private val marks = HashMap<String, Mark>()
     private val posts = HashMap<String, Post>()
-    private val changes = androidx.compose.runtime.mutableStateMapOf<String, Post>()
     /** The whole of posts that a list only sent in part. */
     private val wholes = androidx.compose.runtime.mutableStateMapOf<String, Post>()
     /** Counts [clear], so that what was asked for one person is never kept for the next. */
@@ -115,22 +115,34 @@ class Feeds(private val session: Session, private val account: Account, private 
     /** A post read since the applet started, whichever list it came from. */
     fun post(id: String): Post? = posts[id]
 
-    /** [post] with what the reader changed in it since it was read. */
-    fun now(post: Post): Post = changes[post.id] ?: post.takeIf { !it.scant } ?: wholes[post.id] ?: post
+    /**
+     * A scant [post] with the rest of it, once that was read. When Instagram changed the post since, its new words and pictures
+     * are shown, and it stays scant until its own page was read again.
+     */
+    fun now(post: Post): Post {
+        val whole = (if (post.scant) wholes[post.id] else null) ?: return post
+        val same = whole.caption == post.caption && whole.shots.map(Shot::id) == post.shots.map(Shot::id)
+        return if (same || whole.asked >= post.asked) whole else post.copy(at = whole.at)
+    }
 
-    /** Waits for the rest of a scant [post], which its own page brings. */
+    /** Waits for the rest of a scant [post], which its own page brings. What an earlier visit left there is only good until the page answers. */
     suspend fun fill(post: Post) {
         val age = age
         val key = "whole:${post.code}"
-        val full = Read.post(snapshotFlow { info(key).value }.filterNotNull().first())
-        if (age != this.age) return
-        drop(key)
-        posts[post.id] = full
-        wholes[post.id] = full
-        mark(full).take(full)
+        fun keep(full: Post) {
+            if (age != this.age) return
+            posts[post.id] = full
+            wholes[post.id] = full
+            mark(full).take(full)
+        }
+        val first = Read.post(snapshotFlow { info(key).value }.filterNotNull().first())
+        keep(first)
+        if (first.asked < post.asked) withTimeoutOrNull(10_000) {
+            snapshotFlow { info(key).value }.filterNotNull().map(Read::post).first { it.asked >= post.asked }
+        }?.let(::keep)
+        if (age == this.age) drop(key)
     }
     fun version(id: String): Version = versions.getOrPut(id) { Version() }
-    fun change(post: Post) { changes[post.id] = post }
 
     /** The collections this post is known to be in. */
     fun shelved(id: String): List<Listing> = listings.values.filter { listing -> listing.key.startsWith("shelf:") && listing.rows.any { it.post?.id == id } }
@@ -233,7 +245,6 @@ class Feeds(private val session: Session, private val account: Account, private 
         bonds.clear()
         people.clear()
         posts.clear()
-        changes.clear()
         wholes.clear()
         gone.clear()
         looked.clear()
@@ -242,7 +253,7 @@ class Feeds(private val session: Session, private val account: Account, private 
     }
 
     fun show(listing: Listing) {
-        listing.rows = join(listing.waiting, listing.rows)
+        listing.rows = join(listing.waiting, listing.rows).newest(listing)
         listing.waiting = emptyList()
     }
 
@@ -331,7 +342,7 @@ class Feeds(private val session: Session, private val account: Account, private 
             listing.stale = listing.problem.isNotEmpty()
             return true
         }
-        listing.brought = below.mapTo(if (fresh) HashSet() else HashSet(listing.brought)) { it.key }
+        listing.brought = below.associateByTo(if (fresh) HashMap() else HashMap(listing.brought)) { it.key }
         when {
             fresh && empty -> { listing.rows = emptyList(); listing.waiting = emptyList() }
             // The website started this list again by itself. The reader keeps their place and the new posts wait.
@@ -345,6 +356,7 @@ class Feeds(private val session: Session, private val account: Account, private 
             fresh -> { listing.rows = below; listing.waiting = emptyList() }
             below.isNotEmpty() -> listing.rows = join(listing.rows, below)
         }
+        if (below.isNotEmpty()) { listing.rows = listing.rows.newest(listing); listing.waiting = listing.waiting.newest(listing) }
         if (fresh && (below.isNotEmpty() || empty)) listing.asked = false
         listing.stale = false
         listing.run = run
@@ -371,7 +383,8 @@ class Feeds(private val session: Session, private val account: Account, private 
         } ?: return null
         for (row in rows) row.post?.let { post ->
             val known = posts[post.id]
-            if (post.scant && known?.scant == false) wholes[post.id] = known else posts[post.id] = post
+            if (post.scant && known?.scant == false) { if ((wholes[post.id]?.asked ?: -1L) < known.asked) wholes[post.id] = known }
+            else { posts[post.id] = post; if (!post.scant && wholes[post.id]?.let { it.asked <= post.asked } == true) wholes[post.id] = post }
             mark(post).take(post)
             meet(post.author)
             post.with.forEach(::meet)
@@ -387,6 +400,9 @@ class Feeds(private val session: Session, private val account: Account, private 
         val keys = first.mapTo(HashSet()) { it.key }
         return first + second.filter { keys.add(it.key) }
     }
+
+    /** The same places in the list, each with what the website's present reading brought for it. */
+    private fun List<Entry>.newest(listing: Listing) = if (none { row -> listing.brought[row.key].let { it != null && it !== row } }) this else map { listing.brought[it.key] ?: it }
 
     private companion object { const val CHANGES = "changes"; val PROFILE = setOf("posts", "reels", "tagged", "reposts"); val WAITS = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L) }
 }
