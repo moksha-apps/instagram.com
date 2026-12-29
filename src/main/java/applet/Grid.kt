@@ -49,7 +49,7 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
     val lines = remember(rows) { blocks(rows) }
     val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() } / 3
     val filtered = term.isNotEmpty() || reelsOnly
-    Ahead(live, listing, place) { !filtered && scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
+    Ahead(live, listing, place, scroll) { !filtered && scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
     val away = LocalAway.current
     val early = rememberEarly(app)
     LaunchedEffect(scroll, lines, width) {

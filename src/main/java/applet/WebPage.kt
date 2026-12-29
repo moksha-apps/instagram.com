@@ -94,9 +94,10 @@ class WebPage(private val session: Session, private val account: Account, privat
     /**
      * The rows of [place] are here already, so the website may stay where it is until more of them are asked for. Every move ends the
      * account proof and covers the page for a moment. The website never stays behind in a chat, a story or the reels, which go on by themselves.
+     * It may stay at the list of chats, which marks nothing as read, so going there and back is one move.
      */
     private fun rests(place: Place) = !place.direct && holds(place.list) && place.path !in stale && !unsettled &&
-        trail.last().let { at -> at.startsWith("/") && QUICK.none(at::startsWith) }
+        trail.last().let { at -> at == Site.inbox.path || at.startsWith("/") && QUICK.none(at::startsWith) }
 
     /** A story is never wanted. It is only borrowed with [story], so nothing that loads the wanted place again can open one. */
     fun want(place: Place) { if (place.story) return; if (place != wanted.value) retried = null; wanted.value = place }

@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -20,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 /** The website answers a few posts at a time and takes a second or two, so more are asked for well before the end. */
 private const val AHEAD = 8
@@ -54,7 +56,7 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
     val cut = cutoff >= 0 && !listing.older
     val rows = remember(fresh, cutoff, cut) { if (cut) fresh.take(cutoff) else fresh }
     val people = if (cut) live.feeds.follow(Site.home.list).rows.firstOrNull { it.kind == "people" } else null
-    Ahead(live, listing, place) { !cut && rows.isNotEmpty() && rows.size - scroll.firstVisibleItemIndex < AHEAD }
+    Ahead(live, listing, place, scroll) { !cut && rows.isNotEmpty() && rows.size - scroll.firstVisibleItemIndex < AHEAD }
     // Looked up for every frame of a fling, so never by walking the list.
     val places = remember(all) { HashMap<Any, Int>(all.size * 2).apply { all.forEachIndexed { at, row -> put(row.key, at) } } }
     val viewer = autoPlay(app, live, scroll, gone) { key -> places[key]?.let(all::getOrNull)?.post?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
@@ -81,15 +83,20 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
     } }
 }
 
-/** Asks for the next rows while [near] says the reader gets close to the end. */
+/**
+ * Asks for the next rows while [near] says the reader gets close to the end. With [scroll], a list that was left near its end does not
+ * take the website from another place just for being shown again. It waits until the reader scrolls, or nothing is left below.
+ */
 @Composable
-fun Ahead(live: Live, listing: Listing, place: Place, near: () -> Boolean) {
+fun Ahead(live: Live, listing: Listing, place: Place, scroll: ScrollableState? = null, near: () -> Boolean) {
     val latest by rememberUpdatedState(near)
     val close by remember(listing) { derivedStateOf { latest() } }
     val wanted by live.web.wants.collectAsState()
     val front = LocalFront.current && (place.desk || wanted.path == place.path)
     LaunchedEffect(listing, front, close, listing.rows.size, listing.loading, listing.problem, live.account.covered) {
-        if (front && close && listing.rows.isNotEmpty() && listing.more && !listing.loading && listing.problem.isEmpty()) live.actions.more(listing, place)
+        if (!front || !close || listing.rows.isEmpty() || !listing.more || listing.loading || listing.problem.isNotEmpty()) return@LaunchedEffect
+        if (scroll != null && !place.desk && live.web.path != place.path) snapshotFlow { scroll.isScrollInProgress || !scroll.canScrollForward }.first { it }
+        live.actions.more(listing, place)
     }
 }
 

@@ -45,7 +45,7 @@ class InboxScreen : Screen {
         val talks = remember(chats.rows) { chats.rows.map(::Talk) }
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
         val late = late(listing)
-        Ahead(live, listing, place) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
+        Ahead(live, listing, place, scroll) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
         Headed({ BigBar("Messages") { Tap(Icons.Edit, "New message") { app.newChat() } } }) { above ->
             val padding = above.space(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
             Pulled(pull, above) {
