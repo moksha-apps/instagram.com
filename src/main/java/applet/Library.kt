@@ -90,6 +90,28 @@ internal class Library(private val prefs: SharedPreferences) {
     var hidden by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    /** Accounts whose posts stay out of Home and Discover, by number. The value is the handle they had. */
+    var away by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    /** Posts the reader did not want, the newest first. */
+    var aside by mutableStateOf<List<Aside>>(emptyList())
+        private set
+    /** The same by number, since every row asks. */
+    val asides by derivedStateOf { aside.mapTo(HashSet()) { it.id } }
+
+    fun away(owner: String, who: Author, hide: Boolean) {
+        if (scope != ownerKey(owner) || who.id.isEmpty()) return
+        away = if (hide) away + (who.id to who.handle) else away - who.id
+        prefs.edit { putStringSet("$scope.away", away.map { (id, handle) -> "$id:$handle" }.toSet()) }
+    }
+
+    fun aside(owner: String, post: Aside, hide: Boolean) {
+        if (scope != ownerKey(owner)) return
+        val rest = aside.filterNot { it.id == post.id }
+        aside = if (hide) (listOf(post) + rest).take(300) else rest
+        prefs.edit { putStringSet("$scope.aside", aside.mapIndexed { index, item -> "$index:${item.encode()}" }.toSet()) }
+    }
+
     var pausedUntil by mutableLongStateOf(0L)
         private set
 
@@ -119,6 +141,8 @@ internal class Library(private val prefs: SharedPreferences) {
         searched = read("searched").sortedBy { it.substringBefore(':').toIntOrNull() ?: Int.MAX_VALUE }.map { it.substringAfter(':') }.filter(String::isNotBlank).take(20)
         followed = read("followed")
         hidden = read("hidden")
+        away = read("away").filter { it.substringBefore(':').isNotEmpty() }.associate { it.substringBefore(':') to it.substringAfter(':', "") }
+        aside = read("aside").sortedBy { it.substringBefore(':').toIntOrNull() ?: Int.MAX_VALUE }.mapNotNull { Aside.decode(it.substringAfter(':', "")) }.distinctBy { it.id }
         places = read("places").mapNotNull { saved ->
             val id = saved.substringBefore(':')
             if (Site.hasLocation(id)) id to saved.substringAfter(':', "") else null

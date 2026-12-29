@@ -172,7 +172,11 @@ class SettingScreen(private val topic: Topic) : Screen {
             Topic.CONTENT -> {
                 Section("More")
                 Go("Hidden words and tags", app.library.words.entries.size.let { if (it > 0) "$it" else "" }) { app.open(SettingScreen(Topic.WORDS)) }
-                site("Political content and starting over", "/accounts/settings/")
+                (app.library.aside.size + app.library.away.size).let { count -> Go("Not interested", if (count > 0) "$count" else "", "Posts and accounts you hid on this phone") { app.open(AsideScreen()) } }
+                Go("Political content", note = OPENS) { app.reveal(Place("/accounts/settings/"), "Political content", "Open Content preferences, then Political content.") }
+                Go("Start suggestions over", note = OPENS) { app.ask("Start suggestions over?", "Explore, Reels and suggested posts forget what you like. It can’t be undone. You confirm it on Instagram.", OPEN) {
+                    app.reveal(Place("/accounts/settings/"), "Start suggestions over", "Open Content preferences, then Reset suggested content. It can’t be undone.")
+                } }
             }
             Topic.COUNTS -> Note("You can still see who liked a post. To hide counts on your own post, use its menu.")
             Topic.ARCHIVE -> { site("Story archive", "/archive/stories/"); site("Download your information", "/your_activity/") }

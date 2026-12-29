@@ -35,23 +35,38 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
             if (app.fronted && app.library.pausedUntil == until) app.library.pause(0L)
         }
     }
-    val rows = remember(listing.rows, chronological, hidden, paused) {
-        if (!chronological && hidden.isEmpty() && !paused) listing.rows
-        else listing.rows.filter { row ->
+    val aside = chronological || place == Site.home
+    val shown = remember(live, listing, aside) { derivedStateOf {
+        if (!aside || app.library.away.isEmpty() && app.library.aside.isEmpty()) listing.rows else listing.rows.filter { row -> row.post?.let { app.gone(live, it) } != true }
+    } }.value
+    val fresh = remember(shown, chronological, hidden, paused) {
+        if (!chronological && hidden.isEmpty() && !paused) shown
+        else shown.filter { row ->
             (!paused || row.kind != "post" || row.post?.suggested != true) &&
             (!chronological || row.kind == "post" && row.post?.suggested == false) &&
                 !hiddenCaption(row.post?.caption.orEmpty(), hidden)
         }
     }
-    Ahead(live, listing, place) { rows.isNotEmpty() && rows.size - scroll.firstVisibleItemIndex < AHEAD }
+    // The older posts wait until the reader asks for them. Nothing more is loaded meanwhile.
+    val cutoff = remember(fresh, chronological) { if (chronological) System.currentTimeMillis().let { now -> fresh.indexOfFirst { row -> row.post?.let { catchesUp(it.at / 1000, now / 1000) } == true } } else -1 }
+    val cut = cutoff >= 0 && !listing.older
+    val rows = remember(fresh, cutoff, cut) { if (cut) fresh.take(cutoff) else fresh }
+    val people = if (cut) live.feeds.follow(Site.home.list).rows.firstOrNull { it.kind == "people" } else null
+    Ahead(live, listing, place) { !cut && rows.isNotEmpty() && rows.size - scroll.firstVisibleItemIndex < AHEAD }
     // Looked up for every frame of a fling, so never by walking the list.
     val places = remember(listing.rows) { HashMap<Any, Int>(listing.rows.size * 2).apply { listing.rows.forEachIndexed { at, row -> put(row.key, at) } } }
     AutoPlay(app, live, scroll) { key -> places[key]?.let(listing.rows::getOrNull)?.post?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
     Coming(app, scroll, listing, places)
     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
-        posts(app, live, rows, place)
-        if (rows.isEmpty() && listing.rows.isNotEmpty()) {
+        if (cutoff < 0) posts(app, live, rows, place)
+        else {
+            posts(app, live, fresh.subList(0, cutoff), place)
+            item("caught up", "caught up") { CaughtUp(cutoff > 0, listing.older) { listing.older = true } }
+            if (!cut) posts(app, live, fresh.subList(cutoff, fresh.size), place)
+        }
+        if (cut) { if (people != null) item("people", "people") { Suggested(app, live, people) } }
+        else if (rows.isEmpty() && listing.rows.isNotEmpty()) {
             item("filtered") {
                 if (paused) SuggestionAction(app)
                 Blank("No matching updates", if (hidden.isEmpty()) "There are no posts from this feed in the loaded results."
@@ -89,12 +104,7 @@ private fun Coming(app: App, scroll: LazyListState, listing: Listing, places: Ma
 }
 
 fun LazyListScope.posts(app: App, live: Live, rows: List<Entry>, place: Place) {
-    val now = System.currentTimeMillis() / 1000
-    val cutoff = if (place in listOf(Site.following, Site.favorites)) rows.firstOrNull { row ->
-        row.post?.let { !it.suggested && catchesUp(it.at / 1000, now) } == true
-    }?.key else null
     items(rows, { it.key }, { it.post?.let { post -> if (post.shots.size > 1) "album" else if (post.film) "film" else "photo" } ?: it.kind }) { row ->
-        if (row.key == cutoff) CaughtUp(row.key != rows.first().key)
         when (row.kind) {
             "post", "ad" -> row.post?.let { if (live.feeds.mark(it).out == null) PostRow(app, live, it, place) else Unwanted(app, live, it) }
             "people" -> Suggested(app, live, row)
@@ -104,10 +114,11 @@ fun LazyListScope.posts(app: App, live: Live, rows: List<Entry>, place: Place) {
 
 /** Stands between the new posts and those the reader has most likely seen. */
 @Composable
-private fun CaughtUp(new: Boolean) = Column(Modifier.fillMaxWidth().line()) {
+private fun CaughtUp(new: Boolean, older: Boolean, more: () -> Unit) = Column(Modifier.fillMaxWidth().line()) {
     if (new) Scenery(false, modifier = Modifier.padding(start = 16.dp, top = 20.dp))
     Label("You’re caught up", Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp).semantics { heading() }, 21, colors.strong, FontWeight.Bold)
-    Label("That’s every new post from the last 3 days. Older ones follow.", Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 20.dp), 15, colors.soft)
+    Label(if (new) "That’s every new post from the last 3 days." else "There is nothing new from the last 3 days.", Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = if (older) 20.dp else 14.dp), 15, colors.soft)
+    if (!older) Button("See older posts", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 20.dp), Kind.LINE, action = more)
 }
 
 /** People Instagram suggests between two posts. */

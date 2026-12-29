@@ -38,7 +38,7 @@ fun Mosaic(app: App, live: Live, listing: Listing, scroll: LazyListState, place:
     val saved = listing.key == "saved" || listing.key.startsWith("shelf:")
     val query = remember(listing) { TextFieldState() }
     val term = if (find) query.text.trim().toString() else ""
-    val source = if (!saved && place != Site.explore) listing.rows else remember(live, listing.rows) { derivedStateOf { listing.rows.filter { row -> row.post?.let { val mark = live.feeds.mark(it); if (saved) mark.saved else mark.out == null } != false } } }.value
+    val source = if (!saved && place != Site.explore) listing.rows else remember(live, listing.rows) { derivedStateOf { listing.rows.filter { row -> row.post?.let { val mark = live.feeds.mark(it); if (saved) mark.saved else mark.out == null && !app.gone(live, it) } != false } } }.value
     val rows = remember(source, term, reelsOnly) {
         if (!reelsOnly && term.isEmpty()) source
         else source.filter { row -> row.post?.let { post ->
@@ -115,7 +115,8 @@ internal fun Peek(app: App, live: Live, post: Post, cover: Shot, place: Place, l
     if (post.author.handle.isNotEmpty()) MenuRow(app, "See profile", Icons.Person) { app.person(post.author.handle) }
     if (!post.noShare) MenuRow(app, "Share", Icons.Plane) { app.share(post) }
     if (place == Site.explore && !own) MenuRow(app, "Not interested", Icons.EyeOff) {
-        app.finish(Effect.HIDE, Site.post(post.code))
+        app.unwanted(live, post, true)
+        app.tell("Post hidden on this phone", "Undo") { app.unwanted(live, post, false) }
     }
 }
 

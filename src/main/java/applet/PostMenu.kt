@@ -27,7 +27,11 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place, reel: B
         SheetRow("Pin or archive on Instagram", Icons.Archive) { app.reveal(Site.post(post.code), "Post") }
         SheetRow("Copy link", Icons.Link, action = copy)
     } else if (away) {
-        if (from == Site.home || post.offer != null) SheetRow(if (post.offer != null) "Hide this ad" else "Not interested", Icons.EyeOff) { app.hide(); live.actions.unwanted(post, true) }
+        if (from == Site.home || post.offer != null) SheetRow(if (post.offer != null) "Hide this ad" else "Not interested", Icons.EyeOff) { app.hide(); app.unwanted(live, post, true) }
+        SheetRow(if (post.offer != null) "Why you’re seeing this ad" else "Why you’re seeing this", Icons.Info, note = if (post.offer != null) OPENS else "") {
+            if (post.offer != null) app.reveal(Site.post(post.code), "Why you’re seeing this ad", "Open the three dots on this post, then Why you’re seeing this ad.") else app.show { Why(app, post) }
+        }
+        if (post.offer == null) SheetRow("Interested", Icons.Eye, note = OPENS) { app.reveal(Site.post(post.code), "Interested", "Open the three dots on this post and choose Interested, if Instagram offers it here.") }
         if (post.suggested && from == Site.home) SuggestionAction(app)
         if (post.suggested) SheetRow("Content preferences", Icons.Sliders) { app.hide(); app.open(SettingScreen(Topic.CONTENT)) }
         if (post.offer == null) SheetRow("Copy link", Icons.Link, action = copy)
@@ -38,18 +42,39 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place, reel: B
         }
         if (bond.following || bond.requested) SheetRow(if (bond.requested) "Cancel request" else "Unfollow ${who.handle}", Icons.PersonOff) { app.unfollow(live, who, bond) }
         // Only these lists draw the note that stands for a hidden post, with its Undo.
-        if (!reel && (from == Site.home || from == Site.following || from == Site.favorites)) SheetRow("Not interested", Icons.EyeOff) { app.hide(); live.actions.unwanted(post, true) }
+        if (!reel && (from == Site.home || from == Site.following || from == Site.favorites)) SheetRow("Not interested", Icons.EyeOff) { app.hide(); app.unwanted(live, post, true) }
     }
-    if (reel && !own && !away) SheetRow("Copy link", Icons.Link, action = copy)
+    if (reel && !own && !away) {
+        SheetRow("Copy link", Icons.Link, action = copy)
+        SheetRow("Interested", Icons.Eye, note = OPENS) { app.reveal(Site.post(post.code), "Interested", "Open the three dots on this reel and choose Interested, if Instagram offers it here.") }
+        SheetRow("Not interested", Icons.EyeOff) {
+            app.hide()
+            app.unwanted(live, post, true)
+            app.tell("Reel hidden on this phone", "Undo") { app.unwanted(live, post, false) }
+        }
+        if (bond.known && !bond.following) SheetRow("Why you’re seeing this", Icons.Info) { app.show { Why(app, post) } }
+    }
     SheetRow("Add to collection", Icons.Folder) { app.collect(post) }
     if (post.offer == null && post.likers.isEmpty() && !app.hideCounts(post) && mark.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.likers(post) }
     if (app.visits.top.key != "post:${post.code}" && post.offer == null) SheetRow("Go to post", Icons.Photo) { app.hide(); app.post(post) }
     if (!own && post.offer == null && who.locked == false) SheetRow("Embed", Icons.Code) { app.show { EmbedSheet(app, post) } }
-    if (!own) SheetRow("About this account", Icons.Info, note = OPENS) { app.reveal(Site.profile(who.handle), who.handle) }
-    if (!own) SheetRow(if (post.offer != null) "Report ad" else "Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(Site.post(post.code), "Report") }
+    if (!own) SheetRow("About this account", Icons.Info, note = OPENS) { app.reveal(Site.profile(who.handle), "About this account", ABOUT) }
+    if (!own) SheetRow(if (post.offer != null) "Report ad" else "Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(Site.post(post.code), "Report", "Open the three dots on this post, then Report. Instagram asks for the reason next.") }
     if (own) SheetRow("Delete", Icons.Trash, colors.danger) {
-        app.ask("Delete this ${if (post.film) "reel" else "post"}?", "You can restore it from Recently deleted on Instagram for 30 days.", OPEN) { app.own(live, post, "Delete", Site.profile(post.author.handle)) }
+        app.ask("Delete this ${if (post.film) "reel" else "post"}?", "You can restore it from Recently deleted for 30 days. Or archive it, and only you will see it. You confirm either on Instagram.", "Delete", other = "Archive", also = { app.own(live, post, "Archive", Site.profile(post.author.handle)) }) { app.own(live, post, "Delete", Site.profile(post.author.handle)) }
     }
+}
+
+/** Where Instagram keeps what it tells about somebody. */
+internal const val ABOUT = "Open the three dots beside the name, then About this account. Instagram shows this for accounts that reach many people."
+
+/** Instagram keeps its reasons to itself, so this says only what is certain. */
+@Composable
+private fun Why(app: App, post: Post) {
+    SheetTitle("Why you’re seeing this post")
+    Note("You don’t follow ${post.author.handle}. Instagram suggested this post, and it doesn’t tell the applet why. Its own page may give the reasons.")
+    SheetRow("See the reasons", Icons.Open, note = OPENS) { app.reveal(Site.post(post.code), "Why you’re seeing this", "Open the three dots on this post, then Why you’re seeing this post.") }
+    SheetRow("Change content preferences", Icons.Sliders) { app.hide(); app.open(SettingScreen(Topic.CONTENT)) }
 }
 
 /** Asks first, since someone with a private account has to be asked again. */

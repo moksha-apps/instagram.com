@@ -118,7 +118,7 @@ private fun Head(app: App, live: Live, post: Post, from: Place) = Row(Modifier.f
 @Composable
 private fun MadeWith(app: App, post: Post) {
     SheetTitle(post.ai)
-    Note("The person who shared this, or the tools they used, told Instagram that artificial intelligence made or changed it.")
+    Note("The person who posted this said it was made or changed with AI, or Instagram found a marker in the file. The label comes from Instagram.")
     Button("Close", Modifier.fillMaxWidth().padding(horizontal = 16.dp), Kind.LINE, wide = true) { app.hide() }
 }
 

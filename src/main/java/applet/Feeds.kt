@@ -38,6 +38,8 @@ class Listing(val key: String) {
     var problem by mutableStateOf("")
     /** The website started over and failed, so the rows are from before. */
     var stale by mutableStateOf(false)
+    /** The reader went on past the new posts. */
+    var older by mutableStateOf(false)
     /** The reader pulled to refresh, so new posts may go straight to the top. */
     internal var asked = false
     internal var run = ""

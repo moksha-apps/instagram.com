@@ -53,6 +53,9 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         val listing = live.feeds.follow(list)
         val loaded = remember(listing.rows, first) {
             (listOfNotNull(first) + listing.rows.mapNotNull { it.post?.takeIf { post -> post.film } }).distinctBy { it.id }
+        }.let { all ->
+            // One that the reader opened stays. The others go as soon as they are not wanted.
+            remember(all, live) { derivedStateOf { all.filter { it.id == start || !app.gone(live, it) && live.feeds.mark(it).out == null } } }.value
         }
         val bonds = remember(loaded, live) { loaded.associate { it.id to live.feeds.bond(it.author) } }
         val linked by remember(loaded, bonds) {
@@ -123,7 +126,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 Night { Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Shade.copy(.7f), Shade.copy(.45f), Color.Transparent))).statusBarsPadding().padding(bottom = 24.dp).heightIn(min = BarHeight).padding(start = if (root) 8.dp else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (root) {
                         for ((name, filter) in listOf("Reels" to false, "Friends" to true)) {
-                            val ink by animateColorAsState(if (friends == filter) OnPlate else OnPlate.copy(.7f), Motion.quick(), label = name)
+                            val ink by animateColorAsState(if (friends == filter) OnPlate else OnPlate.copy(.7f), Motion.pick(), label = name)
                             Label(name, Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { friends = filter }
                                 .semantics { selected = friends == filter }.padding(horizontal = 8.dp, vertical = 12.dp), 18, ink, FontWeight.Bold, 1)
                         }
@@ -267,7 +270,7 @@ fun Late(content: @Composable () -> Unit) {
 @Composable
 private fun Side(glyph: Glyph, name: String, count: String, on: Boolean = false, held: (() -> Unit)? = null, action: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    val ink by animateColorAsState(if (on) colors.action else OnPlate, Motion.quick(), label = name)
+    val ink by animateColorAsState(if (on) colors.action else OnPlate, Motion.pick(), label = name)
     val size = remember { Animatable(1f) }
     var was by remember { mutableStateOf(on) }
     LaunchedEffect(on) { if (on != was) { was = on; if (on) { size.snapTo(.7f); size.animateTo(1f, Motion.pop()) } } }
