@@ -90,6 +90,7 @@ class SettingScreen(private val topic: Topic) : Screen {
             return@Page Blank("This didn’t load", "Instagram didn’t say what your settings are.", action = AGAIN, site = { app.reveal(place, topic.title) }) { retry(live) }
         if (!local && shown.isEmpty())
             return@Page Blank("Not offered here", "Instagram doesn’t show this setting for your account.", site = { app.reveal(place, topic.title) })
+        if (local) Unread(app)
         if (failed) Banner("Instagram didn’t say how some of these are set.", Icons.Warn, action = AGAIN) { retry(live) }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Before(app, live)

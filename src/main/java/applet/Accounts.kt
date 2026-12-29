@@ -35,7 +35,6 @@ enum class Unsure { NEW, CHOICE, LIST }
 internal class Roll(val order: List<String>, val current: String?, val closed: Set<String>, val unsure: Unsure?, val damaged: Boolean = false)
 
 private val UNREAD = Roll(emptyList(), null, emptySet(), Unsure.LIST, true)
-private val nothing = Regex("""\s*(<\?xml[^>]*\?>)?\s*<map\s*(/>|>\s*</map>)\s*""")
 private val parts = setOf("number", "who", "gone", "from", "unshown", "opened")
 
 /** Whether [value] has the shape that every build stores under [key]. What says that an account was removed is read before this. */
@@ -325,12 +324,7 @@ class Accounts(private val context: Context) {
         if (!loaded || damaged || !handlePattern.matches(id) || id == current || id in order || id !in closed) return false
         val browser = try { Session.removeProfile(context.applicationContext, Bindings.CONFIG, Bindings.MODULE, id) } catch (_: ClientFailure) { false }
         val drafts = context.removeDrafts(id, owner)
-        val settings = withContext(Dispatchers.IO) {
-            val kept = context.getSharedPreferences(mediaFile(id), Context.MODE_PRIVATE)
-            val edit = kept.edit()
-            for (key in kept.all.keys) if (key.startsWith(ownerKey(owner) + ".")) edit.remove(key)
-            edit.commit()
-        }
+        val settings = withContext(Dispatchers.IO) { Store(context, mediaFile(id)).erase(ownerKey(owner) + ".") }
         return browser && drafts && settings
     }
 

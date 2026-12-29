@@ -1,8 +1,6 @@
 package applet
 
-import android.content.Context
 import android.content.SharedPreferences
-import androidx.core.content.edit
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -15,56 +13,59 @@ internal fun hiddenCaption(caption: String, hidden: Set<String>) = hidden.isNotE
     Words.of(caption).spans.any { it.kind == "tag" && it.to.lowercase() in hidden }
 
 /** Private shortcuts and filters. No website change is implied. */
-internal class Library(private val prefs: SharedPreferences) {
-    constructor(context: Context, profile: String) :
-        this(context.getSharedPreferences(mediaFile(profile), Context.MODE_PRIVATE))
+internal class Library(private val store: Store) {
+    constructor(prefs: SharedPreferences) : this(Store(prefs))
     private var scope = ""
     var counts by mutableStateOf(CountRules())
         private set
 
     fun localCounts(owner: String, hide: Boolean) {
-        if (scope != ownerKey(owner)) return
+        if (scope != ownerKey(owner) || !store.free()) return
         counts = counts.copy(local = hide)
-        prefs.edit { putBoolean("$scope.localCounts", hide) }
+        store.write { putBoolean("$scope.localCounts", hide) }
     }
 
     /** Separate from the switch on this phone. Only a site read or confirmed write can change this. */
     fun instagramCounts(owner: String, hide: Boolean) {
-        if (scope != ownerKey(owner) || counts.instagram == hide) return
+        if (scope != ownerKey(owner) || counts.instagram == hide || !store.free(asked = false)) return
         counts = counts.copy(instagram = hide)
-        prefs.edit { putBoolean("$scope.instagramCounts", hide) }
+        store.write { putBoolean("$scope.instagramCounts", hide) }
     }
 
     var words by mutableStateOf(PersonalWords())
         private set
 
-    fun saveWords(owner: String, next: PersonalWords) {
-        if (scope != ownerKey(owner)) return
+    /** False when it was not kept. */
+    fun saveWords(owner: String, next: PersonalWords): Boolean {
+        if (scope != ownerKey(owner) || !store.free()) return false
         words = next
-        prefs.edit {
+        store.write {
             putStringSet("$scope.words", next.entries)
             putBoolean("$scope.filterComments", next.comments)
             putBoolean("$scope.filterRequests", next.requests)
         }
+        return true
     }
 
     var showSource by mutableStateOf(true)
         private set
 
+    /** The panel itself always moves. Only what it does next time may not be kept. */
     fun showSource(owner: String, expanded: Boolean) {
         if (scope != ownerKey(owner)) return
         showSource = expanded
-        prefs.edit { putBoolean("$scope.showSource", expanded) }
+        if (!store.free()) return
+        store.write { putBoolean("$scope.showSource", expanded) }
     }
 
     var sounds by mutableStateOf<List<SavedSound>>(emptyList())
         private set
 
     fun keepSound(owner: String, sound: SavedSound, saved: Boolean) {
-        if (scope != ownerKey(owner)) return
+        if (scope != ownerKey(owner) || !store.free(asked = false)) return
         val rest = sounds.filterNot { it.id == sound.id }
         sounds = if (saved) (listOf(sound) + rest).take(100) else rest
-        prefs.edit {
+        store.write {
             putStringSet("$scope.sounds", sounds.mapIndexed { index, item -> "$index:${item.encode()}" }.toSet())
         }
     }
@@ -74,9 +75,9 @@ internal class Library(private val prefs: SharedPreferences) {
         private set
 
     private fun searched(next: List<String>) {
-        if (scope.isEmpty()) return
+        if (scope.isEmpty() || !store.free(asked = false)) return
         searched = next
-        prefs.edit { putStringSet("$scope.searched", next.mapIndexed { index, words -> "$index:$words" }.toSet()) }
+        store.write { putStringSet("$scope.searched", next.mapIndexed { index, words -> "$index:$words" }.toSet()) }
     }
 
     fun looked(words: String) = words.trim().take(200).let { new -> if (new.isNotEmpty()) searched((listOf(new) + searched.filterNot { it.equals(new, true) }).take(20)) }
@@ -99,32 +100,35 @@ internal class Library(private val prefs: SharedPreferences) {
     /** The same by number, since every row asks. */
     val asides by derivedStateOf { aside.mapTo(HashSet()) { it.id } }
 
-    fun away(owner: String, who: Author, hide: Boolean) {
-        if (scope != ownerKey(owner) || who.id.isEmpty()) return
+    fun away(owner: String, who: Author, hide: Boolean): Boolean {
+        if (scope != ownerKey(owner) || who.id.isEmpty() || !store.free()) return false
         away = if (hide) away + (who.id to who.handle) else away - who.id
-        prefs.edit { putStringSet("$scope.away", away.map { (id, handle) -> "$id:$handle" }.toSet()) }
+        store.write { putStringSet("$scope.away", away.map { (id, handle) -> "$id:$handle" }.toSet()) }
+        return true
     }
 
-    fun aside(owner: String, post: Aside, hide: Boolean) {
-        if (scope != ownerKey(owner)) return
+    fun aside(owner: String, post: Aside, hide: Boolean): Boolean {
+        if (scope != ownerKey(owner) || !store.free()) return false
         val rest = aside.filterNot { it.id == post.id }
         aside = if (hide) (listOf(post) + rest).take(300) else rest
-        prefs.edit { putStringSet("$scope.aside", aside.mapIndexed { index, item -> "$index:${item.encode()}" }.toSet()) }
+        store.write { putStringSet("$scope.aside", aside.mapIndexed { index, item -> "$index:${item.encode()}" }.toSet()) }
+        return true
     }
 
     var pausedUntil by mutableLongStateOf(0L)
         private set
 
-    fun pause(until: Long) {
-        if (scope.isEmpty()) return
+    fun pause(until: Long): Boolean {
+        if (scope.isEmpty() || !store.free()) return false
         pausedUntil = until
-        prefs.edit().putLong("$scope.suggestions", until).apply()
+        store.write { putLong("$scope.suggestions", until) }
+        return true
     }
 
     fun bind(owner: String?) {
         scope = owner?.let(::ownerKey).orEmpty()
-        fun on(name: String, usual: Boolean) = kept(usual) { prefs.getBoolean("$scope.$name", usual) }
-        fun read(name: String) = if (scope.isEmpty()) emptySet() else kept(null) { prefs.getStringSet("$scope.$name", emptySet()) }.orEmpty().toSet()
+        fun on(name: String, usual: Boolean) = store.read(usual) { getBoolean("$scope.$name", usual) }
+        fun read(name: String) = if (scope.isEmpty()) emptySet() else store.read(null) { getStringSet("$scope.$name", emptySet()) }.orEmpty().toSet()
         words = if (scope.isEmpty()) PersonalWords() else PersonalWords(
             entries = read("words"),
             comments = on("filterComments", true),
@@ -134,7 +138,7 @@ internal class Library(private val prefs: SharedPreferences) {
             local = on("localCounts", false),
             instagram = on("instagramCounts", false)
         )
-        pausedUntil = if (scope.isEmpty()) 0L else kept(0L) { prefs.getLong("$scope.suggestions", 0L) }
+        pausedUntil = if (scope.isEmpty()) 0L else store.read(0L) { getLong("$scope.suggestions", 0L) }
         showSource = scope.isEmpty() || on("showSource", true)
         sounds = read("sounds").sortedBy { it.substringBefore(':').toIntOrNull() ?: Int.MAX_VALUE }
             .mapNotNull { SavedSound.decode(it.substringAfter(':', "")) }.distinctBy { it.id }.take(100)
@@ -149,17 +153,19 @@ internal class Library(private val prefs: SharedPreferences) {
         }.toMap()
     }
 
-    fun place(id: String, title: String?) {
-        if (scope.isEmpty() || !Site.hasLocation(id)) return
+    fun place(id: String, title: String?): Boolean {
+        if (scope.isEmpty() || !Site.hasLocation(id) || !store.free()) return false
         places = if (title == null) places - id else places + (id to title.take(120))
-        prefs.edit().putStringSet("$scope.places", places.map { (key, value) -> "$key:$value" }.toSet()).apply()
+        store.write { putStringSet("$scope.places", places.map { (key, value) -> "$key:$value" }.toSet()) }
+        return true
     }
 
-    fun tag(tag: String, follow: Boolean, hide: Boolean) {
-        if (scope.isEmpty() || !hashtag.matches("#$tag")) return
+    fun tag(tag: String, follow: Boolean, hide: Boolean): Boolean {
+        if (scope.isEmpty() || !hashtag.matches("#$tag") || !store.free()) return false
         followed = if (follow && !hide) followed + tag else followed - tag
         hidden = if (hide) hidden + tag else hidden - tag
-        prefs.edit().putStringSet("$scope.followed", followed).putStringSet("$scope.hidden", hidden).apply()
+        store.write { putStringSet("$scope.followed", followed); putStringSet("$scope.hidden", hidden) }
+        return true
     }
 }
 
@@ -175,8 +181,7 @@ internal fun SuggestionAction(app: App) {
         if (app.fronted) {
             val until = if (paused) 0L else System.currentTimeMillis() + PAUSE_LENGTH
             val owner = app.live?.account?.verifiedScope
-            app.library.pause(until)
-            app.tell(if (paused) "Suggested posts are back" else "Suggested posts paused until " + android.text.format.DateFormat.format("d MMMM", until), "Undo") {
+            if (app.library.pause(until)) app.tell(if (paused) "Suggested posts are back" else "Suggested posts paused until " + android.text.format.DateFormat.format("d MMMM", until), "Undo") {
                 if (app.fronted && owner != null && app.live?.account?.verifiedScope == owner && app.library.pausedUntil == until)
                     app.library.pause(before)
             }
@@ -189,6 +194,7 @@ internal fun SuggestionAction(app: App) {
 internal fun LibrarySheet(app: App) {
     val library = app.library
     SheetTitle("Places and tags")
+    if (!app.store.sound) return Unread(app)
     if (library.places.isEmpty() && library.followed.isEmpty() && library.hidden.isEmpty())
         return Note("Save a place or follow a tag and it shows here. The list stays on this phone.")
     if (library.places.isNotEmpty()) Section("Saved places")
@@ -208,8 +214,7 @@ private fun Kept(title: String, glyph: Glyph, drop: String, remove: () -> Unit, 
 internal fun App.placeSaved(id: String, title: String, save: Boolean) {
     hide()
     if (!fronted) return
-    library.place(id, if (save) title else null)
-    tell(if (save) "Place saved on this phone" else "Place removed", "Undo") {
+    if (library.place(id, if (save) title else null)) tell(if (save) "Place saved on this phone" else "Place removed", "Undo") {
         if (fronted) library.place(id, if (save) null else title)
     }
 }
@@ -220,8 +225,7 @@ internal fun App.changeTag(tag: String, follow: Boolean, hideTag: Boolean) {
     if (!fronted) return
     val wasFollowed = tag in library.followed
     val wasHidden = tag in library.hidden
-    library.tag(tag, follow, hideTag)
-    tell(when {
+    if (library.tag(tag, follow, hideTag)) tell(when {
         hideTag -> "Posts with #$tag won’t show on Home"
         wasHidden -> "Posts with #$tag show on Home again"
         follow -> "Following #$tag on this phone"

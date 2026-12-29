@@ -1,6 +1,5 @@
 package applet
 
-import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 
@@ -22,8 +21,7 @@ internal enum class Quality(val label: String) {
 
 internal fun mediaFile(profile: String) = "playback." + ownerKey(profile)
 
-internal class MediaSettings(context: Context, profile: String) {
-    private val store = context.getSharedPreferences(mediaFile(profile), Context.MODE_PRIVATE)
+internal class MediaSettings(private val store: Store) {
     private var key = ""
     var autoplay by mutableStateOf(Autoplay.ALWAYS)
         private set
@@ -44,23 +42,29 @@ internal class MediaSettings(context: Context, profile: String) {
 
     fun bind(owner: String?) {
         key = owner?.let(::ownerKey).orEmpty()
-        autoplay = Autoplay.entries.firstOrNull { it.name == kept(null) { store.getString("$key.autoplay", null) } } ?: Autoplay.ALWAYS
-        quality = Quality.entries.firstOrNull { it.name == kept(null) { store.getString("$key.quality", null) } } ?: Quality.AUTO
-        textScale = kept(100) { store.getInt("$key.text", 100) }.coerceIn(100, 130)
-        cacheMiB = kept(64) { store.getInt("$key.pictures", 64) }.coerceIn(16, 128)
-        fullOnWifi = kept(false) { store.getBoolean("$key.wifiPictures", false) }
-        calm = kept(false) { store.getBoolean("$key.calm", false) }
+        autoplay = Autoplay.entries.firstOrNull { it.name == store.read(null) { getString("$key.autoplay", null) } } ?: Autoplay.ALWAYS
+        quality = Quality.entries.firstOrNull { it.name == store.read(null) { getString("$key.quality", null) } } ?: Quality.AUTO
+        textScale = store.read(100) { getInt("$key.text", 100) }.coerceIn(100, 130)
+        cacheMiB = store.read(64) { getInt("$key.pictures", 64) }.coerceIn(16, 128)
+        fullOnWifi = store.read(false) { getBoolean("$key.wifiPictures", false) }
+        calm = store.read(false) { getBoolean("$key.calm", false) }
     }
 
     fun choose(auto: Autoplay = autoplay, rate: Quality = quality, scale: Int = textScale, cache: Int = cacheMiB, wifi: Boolean = fullOnWifi, still: Boolean = calm) {
-        if (key.isEmpty()) return
+        if (key.isEmpty() || !store.free()) return
         autoplay = auto
         quality = rate
         textScale = scale
         cacheMiB = cache
         fullOnWifi = wifi
         calm = still
-        store.edit().putString("$key.autoplay", auto.name).putString("$key.quality", rate.name)
-            .putInt("$key.text", scale).putInt("$key.pictures", cache).putBoolean("$key.wifiPictures", wifi).putBoolean("$key.calm", still).apply()
+        store.write {
+            putString("$key.autoplay", auto.name)
+            putString("$key.quality", rate.name)
+            putInt("$key.text", scale)
+            putInt("$key.pictures", cache)
+            putBoolean("$key.wifiPictures", wifi)
+            putBoolean("$key.calm", still)
+        }
     }
 }

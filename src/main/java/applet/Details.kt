@@ -103,7 +103,8 @@ private fun MusicSheet(app: App, draft: Draft) {
     SheetTitle("Add music")
     if (draft.music.isNotEmpty()) SheetRow("Remove ${draft.music}", Icons.Close) { use("") }
     SheetRow("Write a song’s name", Icons.Edit) { app.hide(); app.named("Add music", "Note it", draft.music, "You look for it in Instagram’s app.") { draft.music = it } }
-    if (sounds.isEmpty()) Note("Audio you save here shows up in this list.")
+    if (!app.store.sound) Unread(app)
+    else if (sounds.isEmpty()) Note("Audio you save here shows up in this list.")
     else {
         Eyebrow("Saved", Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp))
         for (sound in sounds) {

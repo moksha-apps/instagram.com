@@ -83,9 +83,13 @@ class Live(val app: App, val session: Session, scope: CoroutineScope, floor: and
 class App(val context: Activity, val appearance: Appearance, val scope: CoroutineScope) {
     val accounts = Accounts(context).also { it.self = { live?.account?.run { self.takeIf { phase == Phase.READY } } } }
     val net by lazy(LazyThreadSafetyMode.NONE) { Net(context) }
-    internal val alerts by lazy(LazyThreadSafetyMode.NONE) { Alerts(context, accounts.current) }
-    internal val library by lazy(LazyThreadSafetyMode.NONE) { Library(context, accounts.current) }
-    internal val mediaSettings by lazy(LazyThreadSafetyMode.NONE) { MediaSettings(context, accounts.current) }
+    /** What the applet keeps on this phone for the people of the open account. The next three all read and write through it. */
+    internal val store by lazy(LazyThreadSafetyMode.NONE) {
+        Store(context, mediaFile(accounts.current)).also { it.refused = { tell("That can’t be kept. Your settings on this phone can’t be read.", AGAIN) { reread() } } }
+    }
+    internal val alerts by lazy(LazyThreadSafetyMode.NONE) { Alerts(store) }
+    internal val library by lazy(LazyThreadSafetyMode.NONE) { Library(store) }
+    internal val mediaSettings by lazy(LazyThreadSafetyMode.NONE) { MediaSettings(store) }
     val autoplay get() = mediaSettings.autoplay.allows(net.wifi)
     /** How wide a picture in a list may be to fill [width] pixels. Less on mobile data, when the reader wants that. */
     internal fun wide(width: Int) = if (mediaSettings.fullOnWifi && !net.wifi) minOf(width, 640) else width
@@ -335,9 +339,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     /** Another person, or nobody, is signed in. Nothing of the last one stays. */
     fun forget() {
-        alerts.bind(null)
-        library.bind(null)
-        mediaSettings.bind(null)
+        bind(null)
         outbox.clear()
         live?.actions?.stop()
         live?.feeds?.run { packets.values.forEach { it.end(picker) }; clear() }
@@ -358,12 +360,24 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         visits.clear()
     }
 
-    /** Empties the stored pictures and films when they are not [owner]'s. The account can also change while the applet is closed. */
-    fun belongs(owner: String?) {
+    /** Shows what this phone keeps for [owner]. */
+    private fun bind(owner: String?) {
         alerts.bind(owner)
         library.bind(owner)
         mediaSettings.bind(owner)
-        images.limit(mediaSettings.cacheMiB)
+        // Only a limit the reader set may delete pictures.
+        if (owner != null && store.sound) images.limit(mediaSettings.cacheMiB)
+    }
+
+    /** Tries once more to read what this phone keeps for the open account. */
+    internal fun reread() {
+        if (store.look()) bind(live?.account?.verifiedScope) else tell("Your settings still can’t be read. Nothing was changed.")
+    }
+
+    /** Empties the stored pictures and films when they are not [owner]'s. The account can also change while the applet is closed. */
+    fun belongs(owner: String?) {
+        if (!store.sound) store.look()
+        bind(owner)
         val store = context.getSharedPreferences("media", Context.MODE_PRIVATE)
         val name = owner?.let(::ownerKey).orEmpty()
         if (kept(null) { store.getString("owner", null) } == name) return

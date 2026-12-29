@@ -1,7 +1,6 @@
 package applet
 
 import android.app.TimePickerDialog
-import android.content.Context
 import android.content.SharedPreferences
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.*
@@ -46,9 +45,8 @@ internal data class AlertRules(
 }
 
 /** Only banners inside the running applet. No background browser or notification content. */
-internal class Alerts(private val store: SharedPreferences) {
-    constructor(context: Context, profile: String) :
-        this(context.getSharedPreferences(mediaFile(profile), Context.MODE_PRIVATE))
+internal class Alerts(private val store: Store) {
+    constructor(prefs: SharedPreferences) : this(Store(prefs))
     private var key = ""
     var rules by mutableStateOf(AlertRules())
         private set
@@ -57,25 +55,30 @@ internal class Alerts(private val store: SharedPreferences) {
 
     fun bind(owner: String?) {
         key = owner?.let(::ownerKey).orEmpty()
-        offered = key.isEmpty() || kept(false) { store.getBoolean("$key.offered", false) }
-        val choices = kept(null) { store.getStringSet("$key.alerts", emptySet()) }.orEmpty()
+        // The offer itself writes, so it never comes before a clean read.
+        offered = key.isEmpty() || store.read(true) { getBoolean("$key.offered", false) }
+        val choices = store.read(null) { getStringSet("$key.alerts", emptySet()) }.orEmpty()
         rules = if (key.isEmpty()) AlertRules() else AlertRules(
             Alert.entries.filterTo(mutableSetOf()) { it.name in choices },
-            kept(false) { store.getBoolean("$key.quiet", false) }, kept(0L) { store.getLong("$key.paused", 0) },
-            kept(22 * 60) { store.getInt("$key.quietStart", 22 * 60) }, kept(8 * 60) { store.getInt("$key.quietEnd", 8 * 60) },
-            kept(null) { store.getStringSet("$key.near", emptySet()) }.orEmpty().let { names -> CLOSER.filterTo(mutableSetOf()) { it.name in names } }
+            store.read(false) { getBoolean("$key.quiet", false) }, store.read(0L) { getLong("$key.paused", 0) },
+            store.read(22 * 60) { getInt("$key.quietStart", 22 * 60) }, store.read(8 * 60) { getInt("$key.quietEnd", 8 * 60) },
+            store.read(null) { getStringSet("$key.near", emptySet()) }.orEmpty().let { names -> CLOSER.filterTo(mutableSetOf()) { it.name in names } }
         ).let { if (it.validWindow()) it else it.copy(start = 22 * 60, end = 8 * 60) }
     }
 
     fun save(owner: String, next: AlertRules = rules) {
-        if (key != ownerKey(owner) || !next.validWindow()) return
+        if (key != ownerKey(owner) || !next.validWindow() || !store.free()) return
         rules = next
         offered = true
-        store.edit().putBoolean("$key.offered", true)
-            .putStringSet("$key.alerts", next.enabled.map { it.name }.toSet())
-            .putStringSet("$key.near", next.near.map { it.name }.toSet())
-            .putInt("$key.quietStart", next.start).putInt("$key.quietEnd", next.end)
-            .putBoolean("$key.quiet", next.quiet).putLong("$key.paused", next.until).apply()
+        store.write {
+            putBoolean("$key.offered", true)
+            putStringSet("$key.alerts", next.enabled.map { it.name }.toSet())
+            putStringSet("$key.near", next.near.map { it.name }.toSet())
+            putInt("$key.quietStart", next.start)
+            putInt("$key.quietEnd", next.end)
+            putBoolean("$key.quiet", next.quiet)
+            putLong("$key.paused", next.until)
+        }
     }
 }
 
@@ -87,7 +90,7 @@ internal fun OfferAlerts(app: App) {
     LaunchedEffect(owner, free) {
         if (!free || app.alerts.offered) return@LaunchedEffect
         kotlinx.coroutines.delay(1_500)
-        if (app.live?.account?.verifiedScope != owner) return@LaunchedEffect
+        if (app.live?.account?.verifiedScope != owner || app.alerts.offered) return@LaunchedEffect
         app.alerts.save(owner)
         app.show { AlertOffer(app, owner) }
     }

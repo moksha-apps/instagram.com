@@ -94,6 +94,7 @@ class HomeScreen : Screen {
                 Bar(app, live)
                 Column(Modifier.onSizeChanged { strips = it.height }) {
                     AnimatedVisibility(!app.net.on, enter = Motion.open, exit = Motion.shut) { Banner(stale(listing), Icons.Offline) }
+                    Unread(app)
                     Departing(app)
                 }
             }

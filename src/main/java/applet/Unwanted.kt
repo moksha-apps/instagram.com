@@ -48,8 +48,7 @@ internal fun App.away(live: Live, who: Author, on: Boolean) {
     hide()
     val owner = live.account.verifiedScope ?: return
     if (!fronted) return
-    library.away(owner, who, on)
-    tell(if (on) "Posts from ${who.handle} won’t show on Home or Discover" else "Posts from ${who.handle} show again", "Undo") {
+    if (library.away(owner, who, on)) tell(if (on) "Posts from ${who.handle} won’t show on Home or Discover" else "Posts from ${who.handle} show again", "Undo") {
         if (fronted && live.account.verifiedScope == owner) library.away(owner, who, !on)
     }
 }
@@ -68,7 +67,8 @@ internal class AsideScreen : Screen {
         val owner = live.account.verifiedScope ?: return@Page
         val posts = app.library.aside
         val people = app.library.away
-        if (posts.isEmpty() && people.isEmpty()) return@Page Blank("Nothing hidden", "Choose Not interested in the menu of a post, and it is kept here so you can take it back.")
+        Unread(app)
+        if (posts.isEmpty() && people.isEmpty()) return@Page if (!app.store.sound) Unit else Blank("Nothing hidden", "Choose Not interested in the menu of a post, and it is kept here so you can take it back.")
         LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f), scroll, PaddingValues(bottom = DockHeight + 24.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (people.isNotEmpty()) {
                 item("people", { GridItemSpan(maxLineSpan) }) { Section("Accounts") }
@@ -83,7 +83,7 @@ internal class AsideScreen : Screen {
                 items(posts, { "post ${it.id}" }, contentType = { "post" }) { one ->
                     Column(moving(Modifier).clickable(role = Role.Button, onClickLabel = "Take back") {
                         if (!app.fronted) return@clickable
-                        app.library.aside(owner, one, false)
+                        if (!app.library.aside(owner, one, false)) return@clickable
                         live.feeds.post(one.id)?.let { live.feeds.mark(it).out = null }
                         app.tell("The post can show again", "Undo") { if (app.fronted && live.account.verifiedScope == owner) app.library.aside(owner, one, true) }
                     }.semantics(mergeDescendants = true) { contentDescription = "Post by ${one.handle}" }) {

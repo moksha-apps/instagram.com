@@ -112,6 +112,7 @@ class SettingsScreen : Screen {
     @Composable
     private fun All(app: App) = Column {
         TopBar(app, "Settings")
+        Unread(app)
         LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = DockHeight + 24.dp)) {
             item("search") { SearchLink("Search settings", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) { visit++; looking = true } }
             for ((title, ways) in GROUPS) {
@@ -150,6 +151,7 @@ internal class OwnScreen(private val title: String, private val draw: @Composabl
     @Composable
     override fun Draw(app: App, live: Live) = Page(app, title) {
         val owner = live.account.verifiedScope ?: return@Page
+        Unread(app)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { draw(app, owner); Spacer(Modifier.height(DockHeight + 24.dp)) }
     }
 }

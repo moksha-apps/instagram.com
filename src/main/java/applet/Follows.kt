@@ -108,6 +108,7 @@ class FollowsScreen(private val handle: String, private val id: String, part: St
     @Composable
     private fun Tags(app: App) {
         val tags = app.library.followed.sorted()
+        if (!app.store.sound) return Unread(app)
         if (tags.isEmpty()) return Blank("No tags yet", "Open a tag and choose Follow. Tags you follow are kept on this phone.", action = "Search") { app.seek() }
         LazyColumn(Modifier.fillMaxSize().background(colors.page), lists[2], PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)) { tags(app, tags) }
     }

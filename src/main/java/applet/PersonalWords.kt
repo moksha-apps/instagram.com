@@ -98,7 +98,7 @@ internal fun WordList(app: App, owner: String) {
     val rules = app.library.words
     val input = remember(owner) { TextFieldState() }
     var error by remember(owner) { mutableStateOf("") }
-    fun save(next: PersonalWords) { if (app.fronted) app.library.saveWords(owner, next) }
+    fun save(next: PersonalWords) = app.fronted && app.library.saveWords(owner, next)
     fun add() {
         var next = rules
         val left = mutableListOf<String>()
@@ -107,7 +107,8 @@ internal fun WordList(app: App, owner: String) {
             val wrong = next.problem(word)
             if (wrong == null) next = next.copy(entries = next.entries + word) else { left += word; problem = wrong }
         }
-        if (next !== rules) save(next)
+        // What was typed stays in the field when it was not kept.
+        if (next !== rules && !save(next)) return
         error = problem
         input.setTextAndPlaceCursorAtEnd(left.joinToString(", "))
     }

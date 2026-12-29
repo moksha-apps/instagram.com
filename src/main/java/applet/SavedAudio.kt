@@ -35,7 +35,8 @@ internal class SavedAudioScreen : Screen {
     override fun Draw(app: App, live: Live) = Page(app, "Saved audio") {
         val owner = live.account.verifiedScope ?: return@Page
         val sounds = app.library.sounds
-        if (sounds.isEmpty()) return@Page Blank("No saved audio", "Open a reel’s audio and tap Save audio. It is kept here for this account.")
+        Unread(app)
+        if (sounds.isEmpty()) return@Page if (!app.store.sound) Unit else Blank("No saved audio", "Open a reel’s audio and tap Save audio. It is kept here for this account.")
         LazyColumn(Modifier.fillMaxSize()) {
             items(sounds, key = { it.id }) { sound ->
                 fun mine() = app.fronted && live.account.verifiedScope == owner
