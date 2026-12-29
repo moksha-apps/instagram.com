@@ -119,9 +119,10 @@ class ProfileScreen(private val given: String = "") : Screen {
             Box {
                 when {
                     missing && !app.net.on -> Blank("This profile didn’t load", "Check the connection and try again.", action = AGAIN, site = { app.reveal(place(Part.POSTS), handle) }) { late = false; scope.launch { live.web.again(place(Part.POSTS)) } }
-                    missing -> Blank("This page isn’t available", "The link may be wrong, or the account was removed.", action = "Search", site = { app.reveal(place(Part.POSTS), handle) }) { app.choose(Tab.DISCOVER) }
+                    missing -> Blank("This page isn’t available", "The link may be wrong, or the account was removed.", action = "Search", site = { app.reveal(place(Part.POSTS), handle) }) { app.seek() }
                     blocked -> Closed(Icons.Block, "You blocked this account", "They can’t see your posts or write to you.")
                     shut && bond?.requested == true -> Closed(Icons.Clock, "Waiting for $handle", "You’ll see their posts here once they accept.")
+                    shut && bond?.known != true -> Closed(Icons.Lock, "This account is private", "Instagram hasn’t said whether you follow them. The original page shows it.")
                     shut -> Closed(Icons.Lock, "This account is private", "Follow to ask to see their posts.")
                     else -> HorizontalPager(pager, Modifier.fillMaxSize(), verticalAlignment = Alignment.Top, key = { parts[it].name }) { page -> Shelf(app, live, parts[page], own, !own && profile?.who?.locked == null && bond?.following != true) }
                 }

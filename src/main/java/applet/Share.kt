@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -117,22 +118,24 @@ class ShareScreen(private val item: Shared) : Screen {
             }
         }
         val listing = if (asked.isEmpty()) first else live.feeds.follow("$FIRST:$asked")
-        // The faces found before stay until the new ones are in.
+        // The faces found before stay in sight until the new ones are in, but nobody can choose them under other words. A failed search drops them.
         var kept by remember { mutableStateOf<List<Entry>>(emptyList()) }
-        LaunchedEffect(listing.rows, listing.known) { if (listing.known) kept = listing.rows }
-        val rows = if (listing.known) listing.rows else kept
+        LaunchedEffect(listing.rows, listing.known, failed) { if (listing.known) kept = listing.rows else if (failed) kept = emptyList() }
+        val missing = failed && !listing.known
+        val rows = if (listing.known) listing.rows else if (missing) emptyList() else kept
+        val current = listing.known && words.text.trim().take(100).toString() == asked
         // Someone found by a search stays in sight once the search is gone.
         val shown = if (asked.isNotEmpty()) rows else chosen.filter { one -> rows.none { it.key == one.key } } + rows
         val rest = with(LocalDensity.current) { panel.rest.toDp() }
         Panel(app, this, panel, "Choose people", { if (chosen.isNotEmpty()) Review(app) }) {
             SearchField(words, "Find people or groups", Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = (if (chosen.isEmpty()) 24.dp else 150.dp) + (if (panel.shift > 0f) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
-                val missing = failed && !listing.known && shown.isEmpty()
                 if (picking) items(shown, { it.key }) { row -> row.person?.let { who ->
                     val on = chosen.any { it.key == row.key }
-                    ItemRow(who.name.ifEmpty { who.handle }, moving(Modifier.toggleable(on, role = Role.Checkbox) { choose(row) }), who.handle, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, false) }
-                } } else if (shown.isNotEmpty() || !listing.known && !missing) item("faces") { Faces(shown.take(SHOWN)) }
-                if (missing) item("blank") { Blank("The people didn’t load", "Go back to copy the link or use another app.", action = AGAIN, small = true) { tries++ } }
+                    val ready = current || on
+                    ItemRow(who.name.ifEmpty { who.handle }, moving(Modifier.alpha(if (ready) 1f else .5f).toggleable(on, ready, role = Role.Checkbox) { choose(row) }), who.handle, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, false) }
+                } } else if (shown.isNotEmpty() || !listing.known && !missing) item("faces") { Faces(shown.take(SHOWN), current) }
+                if (missing) item("blank") { Blank(if (asked.isEmpty()) "The people didn’t load" else "Couldn’t search for “$asked”", "Check the connection. You can also go back to copy the link or use another app.", action = AGAIN, small = true) { tries++ } }
                 else if (picking && shown.isEmpty()) item("blank") { if (listing.known) Blank("Nobody found", "Try another name.", small = true) else Lines(count = 4) }
                 if (!picking && shown.size > SHOWN) item("more") { SheetRow("More people", Icons.People) { more = true } }
             }
@@ -141,13 +144,13 @@ class ShareScreen(private val item: Shared) : Screen {
 
     /** The first people, four to a row. */
     @Composable
-    private fun Faces(rows: List<Entry>) = Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 10.dp)) {
+    private fun Faces(rows: List<Entry>, ready: Boolean) = Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 10.dp)) {
         if (rows.isEmpty()) Placeholders(Modifier) { fill -> repeat(2) { Row(Modifier.fillMaxWidth()) { repeat(4) { Column(Modifier.weight(1f).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.size(54.dp).background(fill, CircleShape)); Spacer(Modifier.padding(top = 8.dp).size(52.dp, 10.dp).background(fill, Control))
         } } } } }
         for (four in rows.chunked(4)) Row(Modifier.fillMaxWidth()) {
             for (row in four) row.person?.let { who ->
-                Column(Modifier.weight(1f).clip(Control).clickable(role = Role.Button, onClickLabel = "Choose ${who.handle}") { choose(row) }.padding(horizontal = 4.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f).clip(Control).alpha(if (ready) 1f else .5f).clickable(ready, role = Role.Button, onClickLabel = "Choose ${who.handle}") { choose(row) }.padding(horizontal = 4.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Avatar(who.avatar, 54.dp)
                     Label(who.name.ifEmpty { who.handle }, Modifier.padding(top = 6.dp), 12.5f, colors.strong, lines = 1, align = TextAlign.Center)
                 }

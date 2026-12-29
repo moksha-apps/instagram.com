@@ -27,7 +27,7 @@ fun App.follow(live: Live, who: Author, on: Boolean) {
     if (!on || !Effect.FOLLOW.on) return finish(Effect.FOLLOW, place, hint = "Tap ${if (on) "Follow" else if (bond.requested) "Requested" else "Following"} at the top of ${who.handle}’s profile.")
     val actions = live.actions
     val show = { now: Boolean ->
-        bond.known = true
+        bond.learn("following", "requested")
         bond.following = now && who.locked == false
         bond.requested = now && who.locked == true
     }
@@ -57,6 +57,9 @@ fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifie
     val late by produceState(false, who.id) { delay(4_000); value = true }
     if (!bond.known && !late) return Box(modifier.height(44.dp), Alignment.Center) { Spacer(Modifier.size(88.dp, 36.dp).background(colors.fog, Control)) }
     val held = bond.following || bond.requested
+    // Without an answer nothing says whether to offer Follow. A private account may also have been asked already.
+    if (!held && !bond.blocking && (!bond.known || who.locked != false && !bond.knows("requested")))
+        return Button("View", modifier, Kind.LINE, small = true, wide = wide, tall = tall) { app.finish(Effect.FOLLOW, Site.profile(who.handle), hint = "The button at the top says whether you follow ${who.handle}.") }
     Button(if (bond.blocking) "Unblock" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, if (held || bond.blocking || plain) Kind.LINE else Kind.WINE, small = true, wide = wide, tall = tall) {
         if (bond.blocking) app.unblock(live, who) else if (held) app.show { FollowSheet(app, live, who, bond) } else app.follow(live, who, true)
     }
@@ -70,42 +73,49 @@ internal fun FollowSheet(app: App, live: Live, who: Author, bond: Bond) {
         return
     }
     val tie = { tie: Tie -> { on: Boolean -> app.tie(live, who, tie, on) } }
-    Toggle("Close friend", "Sees your close-friends stories", bond.close, change = tie(Tie.CLOSE))
-    Toggle("Favorite", "Posts show higher in your feed", bond.favorite, change = tie(Tie.FAVORITE))
-    SheetRow("Mute", Icons.Mute, value = if (bond.muted && bond.mutedStories) "Posts and stories" else if (bond.muted) "Posts" else if (bond.mutedStories) "Stories" else "Off") { app.mute(live, who) }
+    // A switch would say off, and that is only for what Instagram did say.
+    val check = { app.finish(Effect.TIE, Site.profile(who.handle), hint = "Tap Following to see what is set for ${who.handle}.") }
+    if (bond.knows("close")) Toggle("Close friend", "Sees your close-friends stories", bond.close, change = tie(Tie.CLOSE)) else SheetRow("Close friend", note = "Sees your close-friends stories", value = "Check", action = check)
+    if (bond.knows("favorite")) Toggle("Favorite", "Posts show higher in your feed", bond.favorite, change = tie(Tie.FAVORITE)) else SheetRow("Favorite", note = "Posts show higher in your feed", value = "Check", action = check)
+    SheetRow("Mute", Icons.Mute, value = if (bond.muted && bond.mutedStories) "Posts and stories" else if (bond.muted) "Posts" else if (bond.mutedStories) "Stories" else if (bond.knows("muted") && bond.knows("mutedStories")) "Off" else "Check") { app.mute(live, who) }
     if (!bond.restricted) SheetRow("Restrict", Icons.Block) { app.restrict(live, who) }
     SheetRow("Unfollow", Icons.PersonOff, colors.danger) { app.unfollow(live, who, bond) }
 }
 
-/** Someone in a list, with why they are there. */
+private const val FOLLOWS = "Follows you"
+/** The fact that somebody follows the reader, unless [note] already says it. Nothing while Instagram has not said so. */
+private fun follows(bond: Bond, note: String) = if (bond.follower && !note.contains(FOLLOWS, true)) FOLLOWS else ""
+
+/** Someone in a list, with why they are there. Without [tie] the list itself already says that they follow the reader. */
 @Composable
-fun PersonRow(app: App, live: Live, who: Author, note: String = who.note, end: @Composable RowScope.() -> Unit = { FollowButton(app, live, who) }) =
+fun PersonRow(app: App, live: Live, who: Author, note: String = who.note, tie: Boolean = true, end: @Composable RowScope.() -> Unit = { FollowButton(app, live, who) }) {
+    val bond = remember(who.id, live) { live.feeds.bond(who) }
     Row(Modifier.fillMaxWidth().line().clickable(onClickLabel = "Open profile") { app.person(who.handle) }.heightIn(min = 66.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Avatar(who.avatar, 46.dp)
         Column(Modifier.weight(1f).padding(vertical = 9.dp)) {
             Named(who)
-            val under = listOf(who.name, note).filter(String::isNotEmpty).distinct().joinToString(" · ")
-            if (under.isNotEmpty()) Label(under, size = 13.5f, color = colors.quiet, lines = 1, height = 19f)
+            val under = listOf(who.name, note, if (tie) follows(bond, note) else "").filter(String::isNotEmpty).distinct().joinToString(" · ")
+            if (under.isNotEmpty()) Label(under, size = 13.5f, color = colors.quiet, lines = 2, height = 19f)
         }
         end()
     }
+}
 
 /** Someone in a row of cards. */
 @Composable
-fun PersonCard(app: App, live: Live, who: Author) =
+fun PersonCard(app: App, live: Live, who: Author) {
+    val bond = remember(who.id, live) { live.feeds.bond(who) }
     Column(Modifier.width(150.dp).clip(Control).background(colors.card).border(1.dp, colors.edge, Control).clickable(onClickLabel = "Open profile") { app.person(who.handle) }.padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Avatar(who.avatar, 50.dp)
         Named(who, Modifier.padding(top = 9.dp), 14.5f)
-        Label(who.note.ifEmpty { who.name }, Modifier.padding(top = 1.dp, bottom = 6.dp), 12.5f, colors.quiet, lines = 1, align = TextAlign.Center, height = 18f)
+        Label(listOf(who.note.ifEmpty { who.name }, follows(bond, who.note)).filter(String::isNotEmpty).joinToString("\n"), Modifier.padding(top = 1.dp, bottom = 6.dp), 12.5f, colors.quiet, lines = 2, align = TextAlign.Center, height = 18f)
         FollowButton(app, live, who, Modifier.fillMaxWidth(), true)
     }
+}
 
 fun LazyListScope.people(app: App, live: Live, rows: List<Entry>, end: @Composable RowScope.(Author) -> Unit = { FollowButton(app, live, it) }) =
     items(rows, { it.key }, { "person" }) { row ->
-        row.person?.let { who ->
-            val bond = remember(who.id, live) { live.feeds.bond(who) }
-            PersonRow(app, live, who, who.note.ifEmpty { if (bond.known && bond.follower && !bond.following) "Follows you" else "" }) { end(who) }
-        }
+        row.person?.let { who -> PersonRow(app, live, who) { end(who) } }
     }
 
 /** Any list of people: followers, who liked a post, or suggestions. */

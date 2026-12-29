@@ -194,9 +194,7 @@ private fun ParcelSheet(app: App) {
     now.cover?.let { cover -> SheetRow("Save the cover to gallery", Icons.Photo) { app.hide(); app.outbox.save(now, listOf(cover)) } }
     SheetRow("Go on editing", Icons.Edit) { app.hide(); app.outbox.reopen() }
     SheetRow("Keep it in Drafts", Icons.Draft) { app.hide(); app.outbox.keep() }
-    SheetRow("Delete it", Icons.Trash, colors.danger) {
-        app.ask("Delete this ${draft.name}?", "Its pictures, your edits and what you wrote are only kept here.", "Delete", no = "Keep it") { app.outbox.discard() }
-    }
+    SheetRow("Delete it", Icons.Trash, colors.danger) { app.outbox.discard() }
 }
 
 /** What the reader still sets on Instagram, within reach while they go back and forth. */

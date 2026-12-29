@@ -12,6 +12,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
@@ -38,13 +39,15 @@ class Finding {
     var failed by mutableStateOf(false)
     var waiting by mutableStateOf(false)
     var asked by mutableStateOf("")
+    /** Goes up when the reader wants the same search once more. */
+    var tries by mutableIntStateOf(0)
 }
 
 @Composable
 fun rememberPeople(live: Live, words: () -> String): Finding {
     val found = remember(live) { Finding() }
     val now by rememberUpdatedState(words)
-    LaunchedEffect(live) {
+    LaunchedEffect(live, found.tries) {
         snapshotFlow { now().trim().trimStart('@').take(100) }.collectLatest { text ->
             found.failed = false
             if (text.isEmpty()) { found.rows = emptyList(); found.asked = ""; found.waiting = false; return@collectLatest }
@@ -58,7 +61,7 @@ fun rememberPeople(live: Live, words: () -> String): Finding {
                 if (came) withTimeoutOrNull(2_000) { while (!list.known) delay(30) }
                 found.failed = !list.known
             }
-            // The last names stay in sight until the next ones are there.
+            // The last names stay in sight until the next ones are there, but nobody can choose them meanwhile.
             found.rows = list.rows.mapNotNull { it.person }.distinctBy { it.id }
             found.waiting = false
             if (before.isNotEmpty() && before != text) live.feeds.forget("search:$before")
@@ -74,7 +77,7 @@ private fun PersonLine(who: Author, modifier: Modifier, sub: String = who.name, 
 
 @Composable
 private fun Nobody(found: Finding) = when {
-    found.failed -> Blank("Couldn’t search", "Check your connection, then type again.", small = true)
+    found.failed -> Blank("Couldn’t search for “${found.asked}”", "Check the connection, then try again.", action = AGAIN, small = true) { found.tries++ }
     found.waiting && found.rows.isEmpty() -> Lines(count = 4, face = 44.dp)
     found.asked.isNotEmpty() && found.rows.isEmpty() -> Blank("Nobody found", "Try another name.", small = true)
     else -> Unit
@@ -83,7 +86,7 @@ private fun Nobody(found: Finding) = when {
 /** The first [most] of them, on a page or a sheet that scrolls by itself. */
 @Composable
 fun People(found: Finding, most: Int, choose: (Author) -> Unit) = Column(Modifier.fillMaxWidth()) {
-    for (who in found.rows.take(most)) key(who.id) { PersonLine(who, Modifier.clickable(role = Role.Button) { choose(who) }) }
+    for (who in found.rows.take(most)) key(who.id) { PersonLine(who, Modifier.alpha(if (found.waiting) .5f else 1f).clickable(!found.waiting, role = Role.Button) { choose(who) }) }
     Nobody(found)
 }
 
@@ -99,7 +102,8 @@ private fun ColumnScope.Choosing(live: Live, words: TextFieldState, chosen: List
         items(rows, { it.id }) { who ->
             val kept = held.any { it.id == who.id }
             val on = kept || chosen.any { it.id == who.id }
-            PersonLine(who, moving(Modifier).selectable(on, !kept, Role.Checkbox) { toggle(who) }, if (kept) "Already on the post" else if (on) said(who) else who.name) { Chosen(on) }
+            val ready = on || found.asked.isEmpty() || !found.waiting
+            PersonLine(who, moving(Modifier).alpha(if (ready) 1f else .5f).selectable(on, !kept && ready, Role.Checkbox) { toggle(who) }, if (kept) "Already on the post" else if (on) said(who) else who.name) { Chosen(on) }
         }
         item { Nobody(found) }
     }

@@ -43,7 +43,12 @@ class Recent {
 /** What the reader and another person are to each other. Every button for that person shows this one. */
 @Stable
 class Bond {
-    var known by mutableStateOf(false)
+    /** What Instagram has said something about, by name. Anything else is unknown, and shows as off here without being a no. */
+    private var told by mutableStateOf(emptySet<String>())
+    fun knows(fact: String) = fact in told
+    fun learn(vararg facts: String) { if (!told.containsAll(facts.asList())) told = told + facts }
+    /** Whether it is known if the reader follows them. */
+    val known get() = knows("following")
     var following by mutableStateOf(false)
     var requested by mutableStateOf(false)
     var follower by mutableStateOf(false)
@@ -59,8 +64,8 @@ class Bond {
     /** Takes what Instagram said. It says only some of it in each place, and the rest stays as it was. */
     fun take(json: JSONObject) {
         val asked = json.optLong("at")
-        fun told(name: String, set: (Boolean) -> Unit) { if (json.has(name) && !recent.beats(name, asked)) set(json.optInt(name) == 1 || json.optBoolean(name)) }
-        told("following") { following = it; known = true }
+        fun told(name: String, set: (Boolean) -> Unit) { if (json.has(name) && !recent.beats(name, asked)) { set(json.optInt(name) == 1 || json.optBoolean(name)); learn(name) } }
+        told("following") { following = it }
         told("requested") { requested = it }; told("follower") { follower = it }; told("asks") { asks = it }
         told("favorite") { favorite = it }; told("close") { close = it }; told("restricted") { restricted = it }; told("blocking") { blocking = it }
         told("muted") { muted = it }; told("mutedStories") { mutedStories = it }

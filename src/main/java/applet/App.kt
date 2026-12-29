@@ -172,6 +172,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         visits.push(screen)
     }
 
+    /** Opens search itself, ready to type. The Discover tab may still show an earlier search. */
+    fun seek() = open(DiscoverScreen(""))
+
     fun choose(tab: Tab) {
         when {
             tab.make == null -> reveal(tab.place, tab.label)

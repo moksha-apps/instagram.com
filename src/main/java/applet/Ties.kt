@@ -21,7 +21,10 @@ fun App.tie(live: Live, who: Author, tie: Tie, on: Boolean) {
         Tie.RESTRICT -> if (on) "Open the three dots, then Restrict." else "Open the three dots, then Unrestrict."
         Tie.BLOCK -> if (on) "Open the three dots, then Block." else "Tap Unblock at the top."
     }
-    finish(Effect.TIE, place, hint = hint) { live.web.at(place) { } }
+    // The menu may already say the opposite when Instagram never told how this is set.
+    val fact = when (tie) { Tie.CLOSE -> "close"; Tie.FAVORITE -> "favorite"; Tie.POSTS -> "muted"; Tie.STORIES -> "mutedStories"; Tie.RESTRICT -> "restricted"; Tie.BLOCK -> "blocking" }
+    val unsure = if (live.feeds.bond(who).knows(fact)) "" else " The menu there says if it’s already set."
+    finish(Effect.TIE, place, hint = hint + unsure) { live.web.at(place) { } }
 }
 
 fun App.unblock(live: Live, who: Author) = ask("Unblock ${who.handle}?", "They’ll be able to see your posts and write to you again. You unblock them on Instagram.", OPEN, danger = false) { tie(live, who, Tie.BLOCK, false) }

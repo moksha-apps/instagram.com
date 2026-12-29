@@ -91,7 +91,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         when (one.optString("kind")) {
             "follow" -> bonds.getOrPut(id) { Bond() }.apply {
                 val asked = one.optBoolean("asked")
-                known = true
+                learn("following", "requested")
                 following = on && !asked
                 requested = on && asked
                 recent.set(listOf("following", "requested"), false)

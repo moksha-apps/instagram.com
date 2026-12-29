@@ -185,8 +185,11 @@ class Outbox(private val app: App) {
         }
     }
 
-    /** Both pages have to be the reader's before anything is done with what they made. */
-    private fun act(work: suspend (Parcel, Live) -> Unit) {
+    /**
+     * Both pages have to be the reader's before anything is done with what they made. When that can't be shown, [stopped] says
+     * which thing did not happen, and [again] is how it can still happen. One that gives something away or drops it asks anew.
+     */
+    private fun act(stopped: String, again: (() -> Unit)? = null, work: suspend (Parcel, Live) -> Unit) {
         val now = current ?: return
         val live = app.live ?: return
         if (busy) return
@@ -194,7 +197,7 @@ class Outbox(private val app: App) {
         live.actions.scope.launch {
             try {
                 if (live.pair(now.scope) != null) { if (current === now) work(now, live) }
-                else app.tell("Couldn’t check whose draft this is. Nothing was sent.", AGAIN) { if (current === now) act(work) }
+                else app.tell("Couldn’t check whose draft this is. $stopped", AGAIN) { if (current === now) again?.invoke() ?: act(stopped, again, work) }
             } finally { busy = false }
         }
     }
@@ -206,12 +209,12 @@ class Outbox(private val app: App) {
         app.show { GiveSheet(app, now, files) }
     }
 
-    internal fun give(which: Parcel, files: List<File>) = act { now, _ -> if (now === which) now.give(files) }
+    internal fun give(which: Parcel, files: List<File>): Unit = act("It wasn’t handed to Instagram’s app.", ::give) { now, _ -> if (now === which) now.give(files) }
 
-    internal fun save(which: Parcel, files: List<File>) = act { now, _ -> if (now === which) app.toGallery(files) }
+    internal fun save(which: Parcel, files: List<File>) = act("${items(files.size).replaceFirstChar(Char::uppercase)} not saved to the gallery.") { now, _ -> if (now === which) app.toGallery(files) }
 
     /** The reader saw it on Instagram, so the copy has done its work. */
-    fun shared() = act { now, live ->
+    fun shared(): Unit = act("The draft wasn’t removed.", { current?.let { app.ask("Remove this ${it.draft.name} from the phone?", "Do this only if you see it on Instagram. The pictures, your edits and what you wrote are only kept here.", "Remove", no = "Keep it") { shared() } } }) { now, live ->
         val gone = now.folder?.let { live.drafts.remove(it) } != false
         end(now)
         if (gone) app.tell("Draft removed", glyph = Icons.Check) else app.tell("Couldn’t remove the draft. It is still in Drafts.")
@@ -219,7 +222,7 @@ class Outbox(private val app: App) {
     }
 
     /** It is an ordinary draft again. Only when the reader said that it was not shared, [sure], does the doubt about that go. */
-    fun keep(sure: Boolean = false, then: (Draft) -> Unit = { app.tell("It is in your drafts", glyph = Icons.Check) }) = act { now, live ->
+    fun keep(sure: Boolean = false, stopped: String = "It wasn’t moved to Drafts.", then: (Draft) -> Unit = { app.tell("It is in your drafts", glyph = Icons.Check) }) = act(stopped) { now, live ->
         if (sure) {
             now.folder?.let { if (!live.drafts.mark(it, false)) return@act app.tell("Couldn’t change the draft. Check the storage.") }
             now.draft.unsure = false
@@ -229,9 +232,12 @@ class Outbox(private val app: App) {
     }
 
     /** Opens the editor again with everything that was chosen and written. */
-    fun reopen() = keep { app.edit(it) }
+    fun reopen() = keep(stopped = "The editor wasn’t opened.") { app.edit(it) }
 
-    fun discard() = act { now, live ->
+    /** Asks first, also when it is tried again. */
+    fun discard() { current?.let { app.ask("Delete this ${it.draft.name}?", "Its pictures, your edits and what you wrote are only kept here.", "Delete", no = "Keep it") { remove() } } }
+
+    private fun remove(): Unit = act("It wasn’t deleted.", ::discard) { now, live ->
         if (now.folder?.let { live.drafts.remove(it) } == false) return@act app.tell("Couldn’t delete the draft")
         end(now)
         app.tell("Draft deleted")

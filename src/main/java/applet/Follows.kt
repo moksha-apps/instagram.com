@@ -81,7 +81,7 @@ class FollowsScreen(private val handle: String, private val id: String, part: St
         if (!own || page == 1) return@Box PersonRow(app, live, who)
         val bond = remember(who.id, live) { live.feeds.bond(who) }
         val note = if (!bond.known) who.note else if (bond.following) "You follow each other" else "You don’t follow back"
-        PersonRow(app, live, who, note) {
+        PersonRow(app, live, who, note, tie = false) {
             Button("Remove", kind = Kind.LINE, small = true) {
                 app.ask("Remove ${who.handle}?", "They aren’t told that you removed them. You do this on Instagram’s own page, beside their name.", "Open Instagram", danger = false) { app.reveal(place, "Your followers") }
             }
@@ -91,7 +91,7 @@ class FollowsScreen(private val handle: String, private val id: String, part: St
     @Composable
     private fun Tags(app: App) {
         val tags = app.library.followed.sorted()
-        if (tags.isEmpty()) return Blank("No tags yet", "Open a tag and choose Follow. Tags you follow are kept on this phone.", action = "Search") { app.choose(Tab.DISCOVER) }
+        if (tags.isEmpty()) return Blank("No tags yet", "Open a tag and choose Follow. Tags you follow are kept on this phone.", action = "Search") { app.seek() }
         LazyColumn(Modifier.fillMaxSize().background(colors.page), lists[2], PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)) { tags(app, tags) }
     }
 

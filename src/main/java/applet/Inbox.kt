@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.*
@@ -259,11 +260,14 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
         }
         val listing = if (asked.isEmpty()) first else live.feeds.follow("recipients:$asked")
         var kept by remember { mutableStateOf<List<Entry>>(emptyList()) }
-        LaunchedEffect(listing.rows, listing.known) { if (listing.known) kept = listing.rows }
+        LaunchedEffect(listing.rows, listing.known, failed) { if (listing.known) kept = listing.rows else if (failed) kept = emptyList() }
         LaunchedEffect(listing.known, asked) {
             if (to != null && asked == to.handle && listing.known) listing.rows.find { it.person?.id == to.id }?.let { open(app, live, it, true) } ?: run { failed = true }
         }
-        val rows = if (listing.known) listing.rows else kept
+        val missing = failed && !listing.known
+        // Whoever an earlier search found stays in sight while the next one runs, and nobody can choose them under other words.
+        val rows = if (listing.known) listing.rows else if (missing) emptyList() else kept
+        val current = listing.known && words.text.trim().take(100).toString() == asked
         val chats = live.feeds.live("inbox")
         val known = remember(chats.rows, asked) { if (asked.isEmpty()) emptyList() else chats.rows.map(::Talk).filter { talk -> talk.group && talk.title.contains(asked, true) } }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -282,10 +286,10 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
                 items(known, { "chat ${it.key}" }) { TalkRow(app, it, moving()) }
                 items(rows, { it.key }) { row -> row.person?.let { who ->
                     val on = chosen?.key == row.key
-                    ItemRow(who.handle, moving(Modifier.selectable(on, role = Role.RadioButton) { chosen = if (on) null else row }), who.name, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, true) }
+                    ItemRow(who.handle, moving(Modifier.alpha(if (current || on) 1f else .5f).selectable(on, current || on, role = Role.RadioButton) { chosen = if (on) null else row }), who.name, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, true) }
                 } }
-                if (rows.isEmpty() && known.isEmpty()) item("blank") { when {
-                    failed -> Blank("The people didn’t load", "Check the connection, then try again.", action = AGAIN) { tries++ }
+                if (missing || rows.isEmpty() && known.isEmpty()) item("blank") { when {
+                    missing -> Blank(if (asked.isEmpty()) "The people didn’t load" else "Couldn’t search for “$asked”", "Check the connection, then try again.", action = AGAIN) { tries++ }
                     !listing.known -> Lines(count = 5)
                     else -> Blank("Nobody found", "Try another name.", small = true)
                 } }
