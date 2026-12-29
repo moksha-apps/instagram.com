@@ -51,12 +51,16 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     override val dark = true
     override val grows get() = reels[pager.currentPage].takeIf { !it.highlight }?.let { "story:${it.place.list.substringAfter(':')}" } ?: "highlight:${reels[pager.currentPage].place.list.substringAfter(':')}"
     override val inner get() = typing || bubble != null
-    override val place get() = where
+    /** A story only borrows the website, so the page below keeps its place there. */
+    override val place get() = null
     override val clear get() = moving
-    /** Nothing until a story asks for the website. Showing this page alone takes it nowhere. */
-    private var where by mutableStateOf<Place?>(null)
-    /** Ends the website's visit to a story. It does not hang on what is drawn, so nothing can keep it from ending. */
-    private var leaving: Job? = null
+    /** The reader's leave for the story in front. Without a good one the story stands still and the website is taken nowhere. */
+    private var pass by mutableStateOf<Opening?>(null)
+    /** The website's visit to a story. It does not hang on what is drawn, so nothing can keep it from ending. */
+    private var visiting: Job? = null
+    private var closed = false
+    /** The reader heard that Instagram may not know what they saw. Once is enough. */
+    private var warned = false
     private val pager = PagerState(first) { reels.size }
     private val pull = Animatable(0f)
     /** The story is off its place. Only the change is worth drawing the page again for, not each step of the finger. */
@@ -72,7 +76,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     /** What was begun for each slide. It belongs to that slide's owner and must never reach another. */
     private val drafts = HashMap<String, TextFieldState>()
 
-    override fun close(live: Live) { copying?.cancel() }
+    override fun close(live: Live) { closed = true; pass?.end(); copying?.cancel() }
 
     override fun back(): Boolean = when {
         typing -> { typing = false; true }
@@ -80,46 +84,52 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         else -> false
     }
 
-    /**
-     * Brings the website to [place], where it says that this story was seen. After a photo it plays on by itself and would
-     * report slides nobody has seen, so it leaves as soon as [done] returns, or a moment later in any case. Films are kept
-     * from it, so there it stands still and may [stay].
-     */
-    private fun visit(app: App, live: Live, place: Place, stay: Boolean, most: Long = 3_000, done: suspend () -> Unit) {
-        leaving?.cancel()
-        where = place
-        leaving = if (stay) null else live.actions.scope.launch {
-            // The page may never come, so the wait for it ends as well.
-            withTimeoutOrNull(most + 20_000) {
-                while (live.web.path != place.path && where == place) delay(50)
-                withTimeoutOrNull(most) { done() }
-            }
-            if (where == place) leave(app)
+    /** The reader goes on with a story that stood still. */
+    private fun resume(app: App, live: Live, reel: Reel) { if (reel.stale) again(app, live, reel) else begin(live, reel) }
+
+    /** The reader wants to see [reel], by opening it, going to it or going on with it. */
+    private fun begin(live: Live, reel: Reel) { if (!closed) pass = live.web.open(reel.place.list) }
+
+    private fun visit(live: Live, work: suspend () -> Unit) {
+        visiting?.cancel()
+        visiting = live.actions.scope.launch { work() }
+    }
+
+    /** Brings the website to [place] so that it says there that [slide] was seen, and away again once it has, or after a moment. It would go on by itself and report slides nobody has seen. */
+    private fun tell(app: App, live: Live, slide: Slide, place: Place) {
+        val pass = pass?.takeIf { it.grants(place) && it.once(slide.id) } ?: return
+        val since = System.currentTimeMillis()
+        val receipt = live.feeds.info("seen")
+        visit(live) {
+            val there = live.web.story(place, pass, true, 3_000) { snapshotFlow { receipt.value }.first { it != null && it.optString("id") == slide.id && it.optLong("at") >= since } }
+            if (!there && pass.grants(place) && app.net.on && !warned) { warned = true; app.tell("Instagram may not count what you see here as seen") }
         }
     }
 
-    private fun leave(app: App) { where = app.visits.stack.getOrNull(app.visits.stack.lastIndex - 1)?.place?.takeIf { !it.desk && !it.path.startsWith("/stories/") } ?: Site.home }
-
     /**
-     * Brings the website to a story whose slides are not known, once for each time the reader opened it or asked again. It
-     * starts to play once it has them, and left alone goes on into the next person's story, so it does not stay for an
-     * answer that never comes. A story that is gone would lead straight to somebody else's.
+     * Brings the website to a story whose slides are not known, once for each time the reader opened it or asked again. Its pictures stay
+     * away meanwhile. It does not stay for an answer that never comes, since left alone it goes on into the next person's story.
      */
-    private fun ask(app: App, live: Live, reel: Reel, listing: Listing) {
+    private fun ask(live: Live, reel: Reel, listing: Listing, anew: Boolean = false) {
+        val pass = pass?.takeIf { it.grants(reel.place) } ?: return
         reel.asked = true
+        reel.stale = false
         val since = System.currentTimeMillis()
-        visit(app, live, reel.place, false, 8_000) { snapshotFlow { listing.at }.first { it >= since }; delay(1_000) }
+        reel.since = since
+        visit(live) {
+            live.web.story(reel.place, pass, false, 8_000, anew) { snapshotFlow { listing.at }.first { it >= since }; delay(300) }
+            if (pass.good && listing.at < since && listing.problem.isEmpty()) listing.problem = "failed"
+        }
     }
 
-    /** The reader asked again, so the story is loaded from the start. */
+    /** The reader asked again, which is a new leave. */
     private fun again(app: App, live: Live, reel: Reel) {
         if (app.visits.top !== this) return
         val listing = live.feeds.follow(reel.place.list)
         listing.problem = ""
-        // While the website is still on its way there, wanting the same place again would do nothing.
-        if (where == reel.place) live.actions.scope.launch { live.web.again(reel.place) } else live.web.outdate(reel.place)
+        begin(live, reel)
         reel.tries++
-        ask(app, live, reel, listing)
+        ask(live, reel, listing, true)
     }
 
     /** Goes on after a slide. Only with [asked], a tap of the reader, does it leave one person's story for another's. Highlights are all of one person. */
@@ -127,9 +137,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val page = reels.indexOf(reel)
         when {
             reel.spot < count - 1 -> reel.spot++
-            page < reels.lastIndex && (asked || reel.highlight) -> pager.animateScrollToPage(page + 1)
+            page < reels.lastIndex && (asked || reel.highlight) -> pager.animateScrollToPage(page + 1, animationSpec = Motion.page())
             asked || reel.highlight || own(live, reel) -> if (app.visits.top === this) app.back()
-            else -> { rested = reel; app.playback.hold(true); leaving?.cancel(); leave(app) }
+            else -> { rested = reel; app.playback.hold(true); pass?.end() }
         }
     }
 
@@ -140,7 +150,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val self = live.account.self?.id
         val rows = live.feeds.follow(reel.place.list).rows
         if (self != owner || !reel.mine(rows, self)) return null
-        return rows.find { it.kind == "slide" && it.key == id }?.let { Slide(it.data) }?.takeIf { !it.noShare && !it.film }
+        return rows.find { it.kind == "slide" && it.key == id }?.let { Slide(it.data, reel.highlight) }?.takeIf { !it.noShare && !it.film }
     }
 
     /** Copies a picture of the reader's own story, for the gallery or for a new post. Whose it is and the choice are looked at again once the copy is there. */
@@ -164,9 +174,6 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         job.start()
     }
 
-    /** Whether the slide still has an address. Past its time that leads to somebody else's story. */
-    private fun current(reel: Reel, slide: Slide) = reel.highlight || slide.until == 0L || slide.until > System.currentTimeMillis() / 1000
-
     /** Who comes after [reel], or null when that is the last one. */
     private fun after(reel: Reel) = reels.getOrNull(reels.indexOf(reel) + 1)
 
@@ -175,7 +182,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val page = reels.indexOf(reel)
         return when {
             reel.spot > 0 -> { reel.spot--; true }
-            page > 0 -> { pager.animateScrollToPage(page - 1); true }
+            page > 0 -> { pager.animateScrollToPage(page - 1, animationSpec = Motion.page()); true }
             else -> false
         }
     }
@@ -199,6 +206,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { bubble = null; paused = false; typing = false; rested = null } }
         val front = LocalFront.current && app.fronted
         LaunchedEffect(front) { if (!front) { delay(200); if (app.playback.owner === this@StoriesScreen) app.playback.stop() } }
+        // Under another page nobody looks at the story, so a visit on its way is given up.
+        val top = LocalFront.current
+        LaunchedEffect(top) { if (!top) visiting?.cancel() }
         DisposableEffect(this) { onDispose { if (app.playback.owner === this@StoriesScreen) app.playback.stop() } }
         Box(Modifier.fillMaxSize().drawBehind { drawRect(back, alpha = 1f - (abs(pull.value) / size.height * 1.6f).coerceIn(0f, 1f)) }) {
             CompositionLocalProvider(LocalOverscrollFactory provides null) {
@@ -223,8 +233,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     private fun One(app: App, live: Live, paper: Palette, reel: Reel, front: Boolean, active: Boolean) {
         val listing = live.feeds.follow(reel.place.list)
         val slides = remember(listing.rows) {
-            val now = System.currentTimeMillis() / 1000
-            listing.rows.filter { it.kind == "slide" }.map { Slide(it.data) }.filter { reel.highlight || it.until == 0L || it.until > now }.also { slides ->
+            listing.rows.filter { it.kind == "slide" }.map { Slide(it.data, reel.highlight) }.filter { !it.over }.also { slides ->
                 if (slides.isNotEmpty() && reel.spot < 0) reel.spot = if (reel.highlight) 0 else {
                     val seen = maxOf(reel.seen, live.feeds.looked.seen[reel.place.list.substringAfter(':')] ?: 0)
                     slides.indexOfFirst { it.at > seen }.coerceAtLeast(0)
@@ -233,10 +242,14 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             }
         }
         val slide = slides.getOrNull(reel.spot.coerceIn(0, slides.lastIndex.coerceAtLeast(0)))
-        val ended = listing.known && slide == null && listing.problem.isEmpty()
-        LaunchedEffect(active, front, slide == null) {
-            if (!active || !front) return@LaunchedEffect
-            if (slide != null) reel.asked = true else if (!reel.asked) ask(app, live, reel, listing)
+        val ended = slide == null && (reel.place.over || listing.problem.isEmpty() && reel.gone(listing))
+        // The reader's leave ended while this story was in front, as when they left the applet. Only their tap goes on.
+        val stopped = pass?.let { !it.good && it.list == reel.place.list } == true
+        LaunchedEffect(active, front, slide == null, pass) {
+            if (!active || !front || closed) return@LaunchedEffect
+            // A story comes to the front because the reader opened it or went to it.
+            if (pass?.list != reel.place.list) begin(live, reel)
+            if (slide != null) reel.asked = true else if (!reel.asked && !ended) ask(live, reel, listing)
         }
         // How long the answer takes only decides what is said here. It never moves the website.
         var late by remember(reel.tries) { mutableStateOf(false) }
@@ -245,15 +258,15 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val resting = rested === reel
         val self = live.account.self?.id
         val own = remember(listing.rows, self) { reel.mine(listing.rows, self) }
-        val place = if (slide == null || reel.highlight) reel.place else Site.slide(reel.handle, reel.place.list.substringAfter(':'), slide.id)
+        val place = if (slide == null || reel.highlight) reel.place else Site.slide(reel.handle, reel.place.list.substringAfter(':'), slide.id, slide.end)
         // The bar below keeps its place when the keyboard comes. The reply then rises over it.
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (resting) Rest(app, reel)
-                else if (slide != null) Stage(app, live, reel, slides, slide, front && active, place, own)
+                if (resting) Rest(app, live, reel)
+                else if (slide != null) Stage(app, live, reel, slides, slide, front && active && !stopped, stopped, place, own)
                 else if (ended) Ended(app, reel)
                 else {
-                    if (listing.problem.isNotEmpty() || late) Blank("This story didn’t load", problem(listing), Modifier.align(Alignment.Center), action = AGAIN, broken = true, site = { app.reveal(reel.place, reel.name) }) { again(app, live, reel) }
+                    if (listing.problem.isNotEmpty() || late || stopped) Blank("This story didn’t load", problem(listing), Modifier.align(Alignment.Center), action = AGAIN, broken = true, site = { app.reveal(reel.place, reel.name) }) { again(app, live, reel) }
                     else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                         Late { Ring(size = 34.dp, color = OnPlate) }
                         if (!app.net.on) Label("You’re offline", Modifier.padding(top = 12.dp), 14, colors.quiet)
@@ -280,8 +293,8 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
 
     /** One person's story is over. Whose comes next is said before it is opened. */
     @Composable
-    private fun Rest(app: App, reel: Reel) = Pause(app, reel, "That’s all from ${reel.name}", if (after(reel) == null) "This was the last story in the row." else "The next story opens when you tap or swipe.", { Avatar(reel.face, 64.dp) }) {
-        Button("Watch again", Modifier.padding(top = 10.dp), kind = Kind.LINE) { reel.spot = 0; rested = null }
+    private fun Rest(app: App, live: Live, reel: Reel) = Pause(app, reel, "That’s all from ${reel.name}", if (after(reel) == null) "This was the last story in the row." else "The next story opens when you tap or swipe.", { Avatar(reel.face, 64.dp) }) {
+        Button("Watch again", Modifier.padding(top = 10.dp), kind = Kind.LINE) { reel.spot = 0; begin(live, reel); rested = null }
         if (after(reel) == null) Button("Close", Modifier.padding(top = 10.dp), kind = Kind.GOLD) { app.back() }
     }
 
@@ -292,14 +305,14 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             lead()
             Label(title, Modifier.padding(top = 18.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite }, 21, colors.strong, FontWeight.Bold, align = androidx.compose.ui.text.style.TextAlign.Center)
             Label(text, Modifier.padding(top = 10.dp, bottom = 16.dp), 15, colors.soft, align = androidx.compose.ui.text.style.TextAlign.Center)
-            after(reel)?.let { next -> Button("Next: ${next.name}", Modifier.padding(top = 10.dp), kind = Kind.GOLD) { scope.launch { pager.animateScrollToPage(reels.indexOf(next)) } } }
+            after(reel)?.let { next -> Button("Next: ${next.name}", Modifier.padding(top = 10.dp), kind = Kind.GOLD) { scope.launch { pager.animateScrollToPage(reels.indexOf(next), animationSpec = Motion.page()) } } }
             more()
         }
         Tap(Icons.Close, "Close", Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp)) { app.back() }
     }
 
     @Composable
-    private fun Stage(app: App, live: Live, reel: Reel, slides: List<Slide>, slide: Slide, active: Boolean, place: Place, own: Boolean) {
+    private fun Stage(app: App, live: Live, reel: Reel, slides: List<Slide>, slide: Slide, active: Boolean, stopped: Boolean, place: Place, own: Boolean) {
         val playback = app.playback
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
@@ -313,7 +326,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val film = if (slide.film) playback.slot(shot.id) else null
         val ready = if (slide.film) film?.drawn == true && !film.waiting else picture == true
         val failed = if (slide.film) film?.failed == true else picture == false
-        val still = held || paused || typing || bubble != null || app.sheet != null || app.question != null || copying != null || moving || pager.isScrollInProgress
+        val still = stopped || held || paused || typing || bubble != null || app.sheet != null || app.question != null || copying != null || moving || pager.isScrollInProgress
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val width = constraints.maxWidth
@@ -326,15 +339,11 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 playback.play(shot.id, shot.video)
             }
             LaunchedEffect(slide.id, active, still, again) { if (active) playback.hold(still || !slide.film) }
-            LaunchedEffect(slide.id, active, ready) {
+            LaunchedEffect(slide.id, active, ready, pass) {
                 if (!active || !ready) return@LaunchedEffect
                 if (!reel.highlight) live.feeds.looked.see(reel.place.list.substringAfter(':'), slide.at)
                 // Only the first slide of a highlight has an address.
-                if (current(reel, slide) && (!reel.highlight || slide === slides.first())) {
-                    val since = System.currentTimeMillis()
-                    val receipt = live.feeds.info("seen")
-                    visit(app, live, place, slide.film) { snapshotFlow { receipt.value }.first { it != null && it.optString("id") == slide.id && it.optLong("at") >= since } }
-                }
+                if (!own && (!reel.highlight || slide === slides.first())) tell(app, live, slide, place)
                 // Only what the same person shows next. The next person's story would count as seen.
                 slides.getOrNull(slides.indexOf(slide) + 1)?.let { next ->
                     app.images.soon(next.shot.url(app.wide(width)), width)
@@ -365,7 +374,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 Size(shot.width * scale, shot.height * scale)
             }
             val whole = frame.width <= constraints.maxWidth + 1f && frame.height <= constraints.maxHeight + 1f
-            Box(Modifier.fillMaxSize().clipToBounds().pointerInput(slide.id) {
+            Box(Modifier.fillMaxSize().clipToBounds().pointerInput(slide.id, stopped) {
                 var pressed = 0L
                 detectTapGestures(
                     onPress = {
@@ -378,6 +387,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                     onLongPress = { },
                     onTap = { spot ->
                         when {
+                            stopped -> resume(app, live, reel)
                             typing -> typing = false
                             bubble != null -> bubble = null
                             System.nanoTime() - pressed > 220_000_000 -> Unit
@@ -409,7 +419,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 }
             }.semantics {
                 contentDescription = "Story by ${reel.handle.ifEmpty { reel.name }}, ${slides.indexOf(slide) + 1} of ${slides.size}. ${shot.alt}"
-                onClick("Next") { forward(); true }
+                onClick(if (stopped) "Go on" else "Next") { if (stopped) resume(app, live, reel) else forward(); true }
                 customActions = listOf(CustomAccessibilityAction("Previous") { back(); true })
             }) {
                 Picture(url, width, Modifier.fillMaxSize(), fit = whole, back = colors.page, again = again) { picture = it }
@@ -419,6 +429,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             val shown = remember { Animatable(1f) }
             LaunchedEffect(held) { shown.animateTo(if (held) 0f else 1f, Motion.quick()) }
             if (failed) Button("Try again", Modifier.align(Alignment.Center), small = true) { picture = null; again++ }
+            else if (stopped) Button("Go on", Modifier.align(Alignment.Center), kind = Kind.GOLD, glyph = Icons.Play) { resume(app, live, reel) }
             else if (!ready && active) Late { Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) }
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
                 Head(app, live, reel, slide, Modifier.align(Alignment.TopCenter), slides, clock, place, own)
@@ -498,7 +509,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             }
             if (!reel.highlight) SheetRow("Delete", Icons.Trash, colors.danger) {
                 app.ask("Delete this ${if (slide.film) "video" else "picture"}?", "It disappears for everyone now, and isn’t kept in your archive. You confirm it on Instagram.", "Delete") {
-                    app.finish(Effect.STORY, place, hint = "Open the three dots on this story, then choose Delete.") { again(app, live, reel) }
+                    app.finish(Effect.STORY, place, hint = "Open the three dots on this story, then choose Delete.") { reel.stale = true }
                 }
             }
             return

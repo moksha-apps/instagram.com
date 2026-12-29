@@ -74,6 +74,7 @@ fun App.carry(text: String) {
 fun App.finish(effect: Effect, place: Place, text: String = "", hint: String = effect.hint, back: suspend () -> Unit = {}) {
     val live = live ?: return
     if (away || live.desk.visiting) return
+    if (place.over) { hide(); return tell("This story has ended") }
     val owner = live.account.verifiedScope ?: return tell("Couldn’t open Instagram")
     fun current() = this.live === live && live.account.verifiedScope == owner
     rest()

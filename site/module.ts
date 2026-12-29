@@ -2,7 +2,7 @@ import { definePageModule, value, type Command, type Step } from "@moksha/page";
 import { commands } from "./commands.ts";
 import { buttonEvidence, viewEvidence, writeEvidence } from "./evidence.ts";
 import { account } from "./identity.ts";
-import { feeds, start } from "./start.ts";
+import { feeds, pictures, start } from "./start.ts";
 
 /** Instagram slides its sheets in, and a control is covered until they rest. Each press waits a moment for its own unless it says how long. */
 const patient = (command: Command<any>): Command<any> => (context, args) => {
@@ -20,6 +20,7 @@ export default definePageModule({
     buttonEvidence: value(buttonEvidence),
     viewEvidence: value(viewEvidence),
   },
+  controls: { pictures },
   commands: Object.fromEntries(Object.entries(commands).map(([name, command]) => [name, patient(command)])),
   // Every command names the account it was asked for, so none can run for another.
   allowCommand: (doc, _, args) => {

@@ -278,6 +278,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun reveal(place: Place, title: String, detail: String = "You’re on the real page. Close to come back.") {
         val live = live ?: return
         sheet = null
+        if (place.over) return tell("This story has ended")
         playback.stop()
         scope.launch { if (!live.web.reveal(place, website(title, detail))) tell("Couldn’t open Instagram") }
     }

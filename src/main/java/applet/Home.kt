@@ -135,9 +135,9 @@ class HomeScreen : Screen {
         val self = live.account.self
         if (tray.rows.isEmpty() && !tray.known) return TrayBones()
         LazyRow(Modifier.fillMaxWidth().line().padding(top = 4.dp, bottom = 8.dp), stories, PaddingValues(horizontal = 11.dp)) {
-            val own = tray.rows.find { it.key == self?.id }
+            val own = tray.rows.find { it.key == self?.id && !it.past }
             item("own") { Story(app, "own", "Your story", self?.avatar.orEmpty(), own != null && fresh(live, own), add = own == null) { if (own != null) app.story(tray, own) else app.make(Make.STORY) } }
-            items(tray.rows.filter { it !== own }, { it.key }) { row -> row.person?.let { who -> Story(app, row.key, who.handle, who.avatar, fresh(live, row), row.data.optBoolean("close")) { app.story(tray, row) } } }
+            items(tray.rows.filter { it.key != self?.id && !it.past }, { it.key }) { row -> row.person?.let { who -> Story(app, row.key, who.handle, who.avatar, fresh(live, row), row.data.optBoolean("close")) { app.story(tray, row) } } }
         }
     }
 

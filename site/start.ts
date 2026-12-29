@@ -38,6 +38,22 @@ function quiet() {
   document.adoptedStyleSheets.push(style);
 }
 
+/** The one address whose pictures may load, and until when. A new document starts without. */
+let allowed = { path: "", until: 0 };
+let gate = () => {};
+
+/**
+ * Instagram counts a slide as seen when its picture loads. So pictures load at the address of the slide that the reader has in front of
+ * them and nowhere else: neither on the slide that Instagram goes on to, nor at a story whose slides are only being asked for.
+ */
+export function pictures({ path, ms }: { path: string; ms: number }) {
+  if (path && !/^\/stories\/[\w.]+\/\d+\/$/.test(path) || !(ms >= 0 && ms <= 60_000)) throw new Error("Not a slide");
+  allowed = { path, until: path ? Date.now() + ms : 0 };
+  gate();
+  if (path) setTimeout(() => gate(), ms);
+  return true;
+}
+
 /** Runs once per document. Instagram keeps the document on its own moves, so this lasts for the visit. */
 export function start(page: PageRuntime) {
   if (page.location.origin !== "https://www.instagram.com") return;
@@ -52,12 +68,14 @@ export function start(page: PageRuntime) {
   startNetwork(page);
   startDirect(page);
 
+  gate = () => {
+    const now = composing || !!allowed.path && page.location.pathname === allowed.path && Date.now() < allowed.until;
+    if (now !== open) images(page, open = now);
+  };
+
   let phase = "";
   const look = () => {
-    // Instagram counts a slide as seen when its picture loads. The page is at a slide's own address only while that
-    // slide is on screen, so pictures are let through there and nowhere else.
-    const story = composing || /^\/stories\/[\w.]+\/\d+\//.test(page.location.pathname);
-    if (story !== open) images(page, open = story);
+    gate();
     const current = viewer(page.document);
     const next = current ? "ready" : current === false ? "signin" : "pending";
     if (next !== phase) page.feed("session").set({ phase: phase = next });

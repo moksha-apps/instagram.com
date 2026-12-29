@@ -1,6 +1,10 @@
 package applet
 
 import android.os.SystemClock
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.Session
@@ -8,6 +12,27 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+
+/**
+ * The reader's leave to bring the website to one person's story, or to one highlight, since being there counts as seeing it.
+ * It begins with their tap and ends for good when they close the story, leave the applet, go to the website or change account.
+ * Whoever wants to go on after that needs a new one, and so another tap.
+ */
+@Stable
+class Opening(val list: String) {
+    private val over = CompletableDeferred<Unit>()
+    var good by mutableStateOf(true)
+        private set
+    /** The slides the website was already brought to. Each is worth one visit. */
+    private val told = HashSet<String>()
+
+    /** Whether the website may go to [place] now. */
+    fun grants(place: Place) = good && place.list == list && !place.over
+    fun once(slide: String) = good && told.add(slide)
+    fun end() { good = false; over.complete(Unit) }
+    suspend fun ended() = over.await()
+}
 
 /**
  * The hidden website, which can be in one place at a time.
@@ -36,9 +61,13 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** Goes up when the person changes. What was asked for before that is no longer wanted by anyone. */
     private var generation = 0L
     /** Whose wish a move is. Taken before anything waits, and compared again after every wait, because a wait can end with somebody else signed in. */
-    private data class Claim(val reader: Reader?, val generation: Long)
-    private fun claim() = Claim(reader(), generation)
-    private fun holds(claim: Claim) = claim.generation == generation && claim.reader == reader()
+    private data class Claim(val reader: Reader?, val generation: Long, val pass: Opening?)
+    private fun claim(pass: Opening? = null) = Claim(reader(), generation, pass)
+    private fun holds(claim: Claim) = claim.generation == generation && claim.reader == reader() && claim.pass?.good != false
+    /** The one story that is open. */
+    private var opening: Opening? = null
+    /** How many visits to a story are under way or waiting for their turn. */
+    private var stories = 0
     /** Who opened the website that the reader is on, or has just closed. */
     private var left: Reader? = null
     /** The website was closed and nobody has been proven since, at an address that says nothing about anyone. */
@@ -62,13 +91,13 @@ class WebPage(private val session: Session, private val account: Account, privat
         }
     }
 
-    fun want(place: Place) { if (place != wanted.value) retried = null; wanted.value = place }
+    /** A story is never wanted. It is only borrowed with [story], so nothing that loads the wanted place again can open one. */
+    fun want(place: Place) { if (place.story) return; if (place != wanted.value) retried = null; wanted.value = place }
 
     /** Instagram draws some pages from what it already holds and asks nothing. What is then still missing is loaded once. */
     private fun check(place: Place) {
         checking?.cancel()
-        // A story is only gone to when the reader opens it, since being there counts.
-        if (place.list.isEmpty() || retried == place || place.path.startsWith("/stories/")) return
+        if (place.list.isEmpty() || retried == place) return
         checking = scope.launch {
             delay(10_000)
             if (wanted.value == place && !known(place.list) && !account.visiting && net.on) { retried = place; again(place) }
@@ -77,6 +106,7 @@ class WebPage(private val session: Session, private val account: Account, privat
 
     /** Loads [place] from the start, for a refresh or after a failure. */
     suspend fun again(place: Place): Boolean {
+        if (place.story) return false
         val claim = claim()
         return lane.withLock { withContext(NonCancellable) {
             cleared(place, claim) && moving { recover(place.path, claim) && proven(claim) }
@@ -107,10 +137,75 @@ class WebPage(private val session: Session, private val account: Account, privat
         try { return work() } finally { account.pressing-- }
     }
 
-    /** Takes the website off a story when the applet leaves the screen, since a story plays on by itself. What the screen wants is brought back later. */
+    /** Ends the open story when the applet leaves the screen, and takes the website off it, since a story plays on by itself. What the screen wants is brought back later. */
     fun shelter() {
-        scope.launch { lane.withLock { if (account.stopped && trail.last().startsWith("/stories/")) move(Site.home.path, claim()) } }
+        opening?.end()
+        scope.launch { lane.withLock { if (account.stopped && !account.visiting && (trail.last().isEmpty() || trail.last().startsWith("/stories/"))) move(Site.home.path, claim()) } }
     }
+
+    /** The reader opened the story or highlight that is named [list]. Whatever story was open before ends with that. */
+    fun open(list: String): Opening { opening?.end(); return Opening(list).also { opening = it } }
+
+    /**
+     * Runs [work] with the website at a story, for at most [most] milliseconds, and takes it back to what the screen wants. False when
+     * it was never there. All of it ends with [pass], also while the website is still on its way.
+     *
+     * Only with [seen] may the slide's picture load, which is what tells its owner. Without, the website answers what the slides are.
+     * With [anew] it starts from its first page, because it would give the same answer again.
+     */
+    suspend fun story(place: Place, pass: Opening, seen: Boolean, most: Long, anew: Boolean = false, work: suspend () -> Unit): Boolean {
+        val claim = claim(pass)
+        stories++
+        try {
+            return lane.withLock {
+                if (!pass.grants(place) || account.visiting) return@withLock false
+                try {
+                    coroutineScope {
+                        val job = async {
+                            if (!arrive(place, claim, if (seen) most + 15_000 else 0, anew)) return@async false
+                            // The address may end sooner than that.
+                            val left = if (place.until > 0) place.until * 1000 - System.currentTimeMillis() else most
+                            withTimeoutOrNull(minOf(most, left)) { pressing(work) }
+                            true
+                        }
+                        val leave = launch { pass.ended(); job.cancel() }
+                        try { job.await() } catch (left: CancellationException) { currentCoroutineContext().ensureActive(); false } finally { leave.cancel() }
+                    }
+                } finally { withContext(NonCancellable) { confine("", 0) } }
+            }
+        } finally { stories--; resume() }
+    }
+
+    /**
+     * The only way to a story. The website is asked for that one address and is never loaded from it, since a load that comes late would
+     * open the story after the reader has gone. When it ignores the move, it gets one more try from its first page.
+     */
+    private suspend fun arrive(place: Place, claim: Claim, pictures: Long, anew: Boolean = false): Boolean {
+        if (!cleared(place, claim)) return false
+        return moving {
+            if (anew && !(recover(Site.home.path, claim) && proven(claim))) return@moving false
+            reach(place, claim, pictures) || recover(Site.home.path, claim) && proven(claim) && reach(place, claim, pictures)
+        }
+    }
+
+    private suspend fun reach(place: Place, claim: Claim, pictures: Long): Boolean {
+        // A page that can't keep its pictures to this one slide is not taken there. Each new document has to be told.
+        if (!holds(claim) || !confine(if (pictures > 0) place.path else "", pictures)) return false
+        if (!holds(claim) || claim.pass?.grants(place) != true || !net.on) return false
+        // Wherever the website ends up, it is not where the last screen left it.
+        trail.clear()
+        trail.addLast("")
+        val came = try { session.openPath(PRIMARY, place.path) } catch (_: ClientFailure) { false }
+        if (!came || !proven(claim)) return false
+        trail.clear()
+        trail.addLast(place.path)
+        return true
+    }
+
+    /** Lets pictures load at [path] alone, for [length] milliseconds. With "" none load anywhere. */
+    private suspend fun confine(path: String, length: Long): Boolean = withTimeoutOrNull(3_000) {
+        try { session.control(PRIMARY, "pictures", JSONObject().put("path", path).put("ms", length), Json) { it == "true" } } catch (_: ClientFailure) { false }
+    } == true
 
     /** Runs [work] with the website at [place]. Null when it could not be brought there. */
     suspend fun <T> at(place: Place, work: suspend () -> T): T? {
@@ -124,7 +219,8 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** Brings the website back to what the screen wants, once it is free. */
     private fun resume() {
         val claim = claim()
-        scope.launch { lane.withLock { if (!account.visiting) go(wanted.value, claim) } }
+        // The next story goes there straight from this one.
+        scope.launch { lane.withLock { if (!account.visiting && stories == 0) go(wanted.value, claim) } }
     }
 
     /** Like [at], but only while the screen wants the website at [place]. Reading on is not worth a move, or a wait. */
@@ -136,22 +232,6 @@ class WebPage(private val session: Session, private val account: Account, privat
                 val job = async { pressing(work) }
                 val leave = launch { wanted.first { it.path != place.path }; job.cancel() }
                 try { job.await() } catch (left: CancellationException) { currentCoroutineContext().ensureActive(); null } finally { leave.cancel() }
-            }
-        }
-    }
-
-    /** Lends the website to something that needs its pictures, such as a story in the making, which also takes it to addresses of its own. It is loaded again afterwards. */
-    suspend fun <T> compose(place: Place = Site.home, work: suspend () -> T): T? {
-        val asked = claim()
-        return lane.withLock {
-            try { if (go(place, asked)) pressing(work) else null }
-            finally {
-                withContext(NonCancellable) {
-                    // What is wanted now and who wants it are read together. Before the person is known again only the first page may be loaded.
-                    val claim = claim()
-                    val next = if (unsettled || account.visiting) Site.home else wanted.value
-                    moving { recover(next.path, claim); account.prove() }
-                }
             }
         }
     }
@@ -200,6 +280,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** The person changed, so nothing that was wanted or being waited for goes on. */
     fun drop() {
         generation++
+        opening?.end()
         wanted.value = Site.home
         left = null
         visit?.second?.cancel()
@@ -207,7 +288,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     }
 
     private suspend fun go(place: Place, claim: Claim): Boolean = withContext(NonCancellable) {
-        if (!cleared(place, claim)) return@withContext false
+        if (place.story || !cleared(place, claim)) return@withContext false
         val there = if (trail.last() == place.path && place.path !in stale) proven(claim) && (stands(place.path, claim) || moving { recover(place.path, claim) && proven(claim) })
             else moving { move(place.path, claim) && proven(claim) }
         if (there) stood = account.proof.value
@@ -216,11 +297,11 @@ class WebPage(private val session: Session, private val account: Account, privat
 
     /**
      * Whether the website is still at [path]. Every change of address ends the account proof, so an unbroken proof is answer enough.
-     * Reels and stories change their own address while they play, which is only looked into when they are in doubt.
+     * Reels change their own address while they play, which is only looked into when they are in doubt.
      */
     private suspend fun stands(path: String, claim: Claim): Boolean {
         if (stood == account.proof.value) return true
-        val own = path.startsWith("/reels/") || path.startsWith("/stories/")
+        val own = path.startsWith("/reels/")
         if (own && stood != 0L) return true
         return moving { try { session.openPath(PRIMARY, path, back = own) && proven(claim) } catch (_: ClientFailure) { false } }
     }
@@ -228,8 +309,8 @@ class WebPage(private val session: Session, private val account: Account, privat
     private suspend fun move(path: String, claim: Claim): Boolean = moving {
         try {
             if (stale.remove(path)) return@moving recover(path, claim)
-            // Each step back is a move of its own, so a place far behind is gone to again instead. The way back from a story leads past its first address, which would show the next slide.
-            while (!trail.last().startsWith("/stories/") && trail.size > 1 && trail.last() != path && trail.lastIndexOf(path) >= maxOf(0, trail.size - 3)) {
+            // Each step back is a move of its own, so a place far behind is gone to again instead.
+            while (trail.size > 1 && trail.last() != path && trail.lastIndexOf(path) >= maxOf(0, trail.size - 3)) {
                 if (!holds(claim)) return@moving false
                 trail.removeLast()
                 if (!session.openPath(PRIMARY, trail.last(), back = true)) return@moving recover(path, claim)
@@ -281,10 +362,12 @@ class WebPage(private val session: Session, private val account: Account, privat
 
     /** Shows the real website at [place] until the reader closes it. */
     suspend fun reveal(place: Place, sheet: WebsiteSheet): Boolean {
-        val claim = claim()
+        // The reader asked for the real page, which is leave enough for the one story on it.
+        val claim = claim(if (place.story) open(place.list) else null)
         return lane.withLock {
-            if (!cleared(place, claim)) return false
-            if ((place.path != trail.last() || place.path in stale) && !(move(place.path, claim) && proven(claim))) return false
+            if (place.story) { if (!arrive(place, claim, 0)) { claim.pass?.end(); resume(); return false } }
+            else if (!cleared(place, claim)) return false
+            else if ((place.path != trail.last() || place.path in stale) && !(move(place.path, claim) && proven(claim))) return false
             departed()
             account.visiting = true
             val shown = try { session.showWebsite(PRIMARY, sheet) }
@@ -296,7 +379,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     }
 
     /** The website, or the second page, is about to be the reader's. Their way back is theirs alone. */
-    fun departed() { if (left == null) left = reader() }
+    fun departed() { opening?.end(); if (left == null) left = reader() }
 
     private var visit: Pair<Place, CompletableDeferred<Unit>>? = null
 

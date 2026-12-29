@@ -5,6 +5,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import org.json.JSONObject
 
+/** How many seconds a story lasts. */
+internal const val LASTING = 86_400L
+
 /** Something on a slide that leads somewhere. Its place is a part of the picture, from its middle, or nothing. */
 @Immutable
 internal class Sticker(val kind: String, val to: String, val x: Float, val y: Float, val width: Float, val height: Float) {
@@ -20,10 +23,13 @@ internal class Sticker(val kind: String, val to: String, val x: Float, val y: Fl
 }
 
 @Immutable
-internal class Slide(json: JSONObject) {
+internal class Slide(json: JSONObject, lasting: Boolean = false) {
     val id: String = json.getString("id")
     val at = json.optLong("at")
-    val until = json.optLong("until")
+    private val until = json.optLong("until")
+    /** The second in which it goes, a day after it came when Instagram does not say. 0 for a slide of a highlight, which stays. */
+    val end = if (lasting) 0 else until.takeIf { it > 0 } ?: if (at > 0) at + LASTING else 0
+    val over get() = end > 0 && end <= System.currentTimeMillis() / 1000
     val shot = Read.shot(json.getJSONObject("shot"))
     val film get() = shot.video.isNotEmpty()
     val stickers = json.optJSONArray("marks").items { Sticker(it.getString("kind"), it.getString("to"), it.optDouble("x", .0).toFloat(), it.optDouble("y", .0).toFloat(), it.optDouble("w", .0).toFloat(), it.optDouble("h", .0).toFloat()) }
@@ -36,15 +42,34 @@ internal class Slide(json: JSONObject) {
     val music = json.optJSONObject("music")?.let { listOf(it.optString("by"), it.optString("title")).filter(String::isNotEmpty).joinToString(" · ") }.orEmpty()
 }
 
-/** The stories of one person, or one highlight. */
+/**
+ * The stories of one person, or one highlight. [latest] is the second of the newest one, as far as the ring that was tapped knows, and
+ * [told] the millisecond in which Instagram drew that ring. Both are 0 when unknown. Its place says until when there is one.
+ */
 @Stable
-class Reel(val name: String, val face: String, val handle: String, val place: Place, val seen: Long, val highlight: Boolean) {
+class Reel(val name: String, val face: String, val handle: String, val place: Place, val seen: Long, val highlight: Boolean, val latest: Long = 0, internal val told: Long = 0) {
     /** Which slide is shown. Below zero until the slides are known. */
     var spot by mutableIntStateOf(-1)
     /** The website was asked for this story, or it was shown. It is asked again only when the reader says so. */
     internal var asked = false
+    /** When it was asked for last, in milliseconds. */
+    internal var since by mutableLongStateOf(0L)
+    /** The reader may have changed it on Instagram, so it is asked for again when they go on. */
+    internal var stale = false
     /** How often the reader asked. Each time starts the wait for an answer again. */
     internal var tries by mutableIntStateOf(0)
+}
+
+/**
+ * Whether there is nothing to see any more, so that Instagram is not asked. That is certain past the time on the ring. It is also so when
+ * Instagram had nothing the last time, unless the ring is newer than that answer.
+ */
+internal fun Reel.gone(listing: Listing): Boolean {
+    if (place.over) return true
+    val slides = listing.rows.filter { it.kind == "slide" }.map { Slide(it.data, highlight) }
+    if (!listing.known || slides.any { !it.over }) return false
+    if (since > 0 && listing.at >= since) return true
+    return if (slides.isEmpty()) latest * 1000 <= listing.at && told <= listing.at else latest <= slides.maxOf { it.at }
 }
 
 /** Whether this is [self]'s own, by the number Instagram gives for the owner. A name can belong to somebody else by now, so without the number it is not. */

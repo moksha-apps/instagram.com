@@ -43,12 +43,16 @@ fun App.story(tray: Listing, row: Entry) {
     val self = live?.account?.self?.id
     val who = row.person?.id ?: return
     if (tray.rows.none { it.key == row.key && it.person?.id == who }) return
-    val rows = if (row.key == self) listOf(row) else tray.rows.filter { it.key != self }
-    val reels = rows.mapNotNull { one -> one.person?.let { Reel(it.handle, it.avatar, it.handle, Site.story(it.handle, it.id), one.data.optLong("seen"), false) } }
+    // Rings past their time are left out, but the one that was tapped says so.
+    val rows = if (row.key == self) listOf(row) else tray.rows.filter { it.key != self && (it.key == row.key || !it.past) }
+    val reels = rows.mapNotNull { one -> one.person?.let { Reel(it.handle, it.avatar, it.handle, Site.story(it.handle, it.id, one.data.optLong("until")), one.data.optLong("seen"), false, one.data.optLong("latest"), tray.at) } }
     val first = reels.indexOfFirst { it.place.list == "story:$who" }
     if (first >= 0) open(StoriesScreen(reels, first))
 }
-fun App.stories(who: Author) = open(StoriesScreen(listOf(Reel(who.handle, who.avatar, who.handle, Site.story(who.handle, who.id), 0, false)), 0))
+/** The ring on a picture only says when the newest story came. */
+fun App.stories(who: Author) = open(StoriesScreen(listOf(Reel(who.handle, who.avatar, who.handle, Site.story(who.handle, who.id, if (who.story > 0) who.story + LASTING else 0), 0, false, who.story)), 0))
+/** Whether the story behind a ring over Home has ended. */
+internal val Entry.past get() = data.optLong("until").let { it > 0 && it <= System.currentTimeMillis() / 1000 }
 fun App.highlight(shelf: Listing, row: Entry, handle: String) {
     val rows = shelf.rows.filter { one -> one.data.optString("id").let { it.isNotEmpty() && it.all(Char::isDigit) } }
     val reels = rows.map { Reel(it.data.optString("title"), it.data.optString("cover"), handle, Site.highlight(it.data.getString("id")), 0, true) }
