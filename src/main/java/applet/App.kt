@@ -46,6 +46,8 @@ interface Screen {
     val checks: Boolean get() = false
     /** The leave this whole page needs, when it came from a post that not everybody may see. Without it nothing of the page is drawn. */
     val grant: Grant? get() = null
+    /** The leave for what is in front on the page, where it shows one person after the other. Whatever is opened over it takes it along. */
+    val facing: Grant? get() = grant
     /** The leave [post] needs on this page. Whatever is opened from the post takes it along. */
     fun grants(post: Post): Grant? = grant
     /** What the page grows out of and goes back into, as named by [origin]. Null for a page that slides in. */
@@ -356,7 +358,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
             return false
         }
         if (over == 0) { pairs.retainAll(::holds); terms.keys.retainAll(::holds) }
-        val needs = (terms.values.flatten() + listOfNotNull(page.grant, about?.let(page::grants)).map { it.stands } + listOfNotNull(still)).distinct()
+        val needs = (terms.values.flatten() + listOfNotNull(page.facing, about?.let(page::grants)).map { it.stands } + listOfNotNull(still)).distinct()
         if (needs.any { !it() }) return false
         if (needs.isEmpty()) terms.remove(layer) else terms[layer] = needs
         if (paired || page.direct) pairs.add(layer) else pairs.remove(layer)

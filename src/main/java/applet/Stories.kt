@@ -78,6 +78,16 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     /** What was begun for each slide. It belongs to that slide's owner and must never reach another. */
     private val drafts = HashMap<String, TextFieldState>()
 
+    /** The leave for each person's story. The page, whatever is opened over it and the page on its way out ask the same one. */
+    private val leaves = HashMap<Reel, Grant>()
+    override val facing get() = leaves[reels[pager.currentPage]]
+
+    /** Only a story says by number whose it is. A highlight goes by the name it was opened from. */
+    private fun leave(live: Live, reel: Reel) = leaves.getOrPut(reel) {
+        val who = if (reel.highlight) null else Author(reel.place.list.substringAfter(':'), reel.handle, reel.name, reel.face, false, null, 0, "", null)
+        Grant(Access(live.feeds, reel.handle, System.currentTimeMillis()) { who })
+    }
+
     override fun close(live: Live) { closed = true; pass?.end(); copying?.cancel() }
 
     override fun back(): Boolean = when {
@@ -238,6 +248,8 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
 
     @Composable
     private fun One(app: App, live: Live, paper: Palette, reel: Reel, front: Boolean, active: Boolean) {
+        val leave = leave(live, reel)
+        if (!leave.allowed) return Shut(app, reel, leave.access, active)
         val listing = live.feeds.follow(reel.place.list)
         val slides = remember(listing.rows) {
             listing.rows.filter { it.kind == "slide" }.map { Slide(it.data, reel.highlight) }.filter { !it.over }.also { slides ->
@@ -290,6 +302,29 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         if (slide != null && active && !own && !resting) {
             val field = remember(reel.place.list, slide.id) { drafts.getOrPut("${reel.place.list}/${slide.id}") { TextFieldState() } }
             Reply(paper, typing, visit, reel.name, field, { typing = false }) { text -> if (typing) { typing = false; app.finish(Effect.STORY_REPLY, place, text) } }
+        }
+    }
+
+    /** Instagram says now that the reader may not see this person. Nothing of the story is drawn, played or asked for, and what was typed under it is out of sight. */
+    @Composable
+    private fun Shut(app: App, reel: Reel, access: Access, active: Boolean) {
+        val viewer = LocalViewer.current
+        SideEffect { reel.now = null }
+        LaunchedEffect(active) {
+            if (!active) return@LaunchedEffect
+            viewer.hush()
+            viewer.stop()
+            visiting?.cancel()
+            copying?.cancel()
+            // The ended leave of this story stays, so that it goes on only when the reader says so.
+            pass?.end()
+            if (pass?.list != reel.place.list) pass = null
+            typing = false
+            bubble = null
+        }
+        val (glyph, title, text) = closed(access)
+        Pause(app, reel, title, text, { Icon(glyph, colors.text, size = 34.dp) }) {
+            if (reel.handle.isNotEmpty() && !access.wrong) Button("See their profile", Modifier.padding(top = 10.dp), kind = if (after(reel) == null) Kind.GOLD else Kind.LINE) { app.person(reel.handle) }
         }
     }
 
