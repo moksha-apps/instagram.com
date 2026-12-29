@@ -38,6 +38,21 @@ private val UNREAD = Roll(emptyList(), null, emptySet(), Unsure.LIST, true)
 private val nothing = Regex("""\s*(<\?xml[^>]*\?>)?\s*<map\s*(/>|>\s*</map>)\s*""")
 private val parts = setOf("number", "who", "gone", "from", "unshown", "opened")
 
+/** Whether [value] has the shape that every build stores under [key]. What says that an account was removed is read before this. */
+private fun whole(key: String, value: Any?): Boolean = when (key.substringBefore('.')) {
+    "who" -> out(value) != null
+    "from" -> place(value)
+    "number", "next" -> value is Int
+    "unshown", "opened", "asks", "flushFailed" -> value is Boolean
+    "previous" -> value is String
+    else -> true
+}
+
+/** What a stored status says: true when the person was signed out. Null for a record that can't be read, which then stays as it is. */
+private fun out(value: Any?): Boolean? = try {
+    (value as? String)?.let(::JSONObject)?.let { if (it.has("out")) it.get("out") as? Boolean else false }
+} catch (_: org.json.JSONException) { null }
+
 private fun added(id: Any?) = id is String && handlePattern.matches(id)
 private fun place(id: Any?) = id == ORIGINAL || added(id)
 
@@ -70,7 +85,7 @@ internal fun roll(all: Map<String, *>, raw: String?): Roll {
     fun number(id: String) = if (id == ORIGINAL) all["number.$id"] ?: 1 else all["number.$id"]
     val numbers = order.distinct().groupingBy(::number).eachCount()
     for (id in order) if (id != ORIGINAL && ((number(id) as? Int ?: 0) < 1 || numbers[number(id)] != 1)) { doubted += id; damaged = true }
-    if ("next" in all && all["next"] !is Int) damaged = true
+    if (all.any { (key, value) -> !whole(key, value) }) damaged = true
 
     val sound = order.distinct().filter { it !in doubted }
     if (sound.isEmpty()) return UNREAD
@@ -103,7 +118,6 @@ class Accounts(private val context: Context) {
         private set
     var current = "nobody"
         private set
-    private var previous: String? = null
     val handle get() = current.takeUnless { it == ORIGINAL }
     var switching by mutableStateOf(false)
         private set
@@ -112,6 +126,8 @@ class Accounts(private val context: Context) {
         private set
     /** Who is proven to be signed in here now. */
     internal var self: () -> Self? = { null }
+    /** Somebody was proven to be signed in here since the applet opened. */
+    private var proven = false
     /** The places somebody signed in to, and whether Instagram has asked them to sign in since. */
     private val signed = mutableStateMapOf<String, Boolean>()
 
@@ -133,9 +149,8 @@ class Accounts(private val context: Context) {
         current = open ?: "nobody"
         unsure = read.unsure.takeIf { open == null }
         if (unsure != Unsure.LIST) {
-            previous = text("previous")?.takeIf { it in order && it != current && !damaged }
             asks = all["asks"] as? Boolean ?: true
-            for (id in order) text("who.$id")?.let { signed[id] = try { JSONObject(it).optBoolean("out") } catch (_: org.json.JSONException) { true } }
+            for (id in order) out(all["who.$id"])?.let { signed[id] = it }
         }
         loaded = true
     }
@@ -162,18 +177,20 @@ class Accounts(private val context: Context) {
     val staying get() = "Sign in with the other account. The one you came from stays as it is."
 
     /** Instagram proved that somebody is signed in here. */
-    fun known() { eager = false; keep(false) { remove("from.$current").remove("unshown.$current") } }
+    fun known() { eager = false; proven = true; keep(false) { remove("from.$current").remove("unshown.$current") } }
 
-    /** Instagram asks this place to sign in. */
-    fun out() { if (current in signed) keep(true) }
+    /** Instagram asks this place to sign in. That is stored only when somebody was proven here since the applet opened. */
+    fun out() {
+        if (current !in signed) return
+        signed[current] = true
+        if (proven) keep(true)
+    }
 
-    /** Only that somebody signed in here is kept, and not who. */
+    /** Stores a proven change, and only that somebody signed in or out here, not who. A record that already says so is left alone, and so is what waits beside it. */
     private fun keep(out: Boolean, also: SharedPreferences.Editor.() -> Unit = {}) {
         signed[current] = out
-        if (damaged) return
-        val record = JSONObject().put("out", out).toString()
-        if (text("who.$current") == record && !store.contains("from.$current")) return
-        store.edit().putString("who.$current", record).apply { also() }.apply()
+        if (damaged || out(store.all["who.$current"]) == out) return
+        store.edit().putString("who.$current", JSONObject().put("out", out).toString()).apply { also() }.apply()
     }
 
     fun ask(on: Boolean) { if (damaged) return; asks = on; store.edit().putBoolean("asks", on).apply() }
@@ -359,11 +376,13 @@ class Accounts(private val context: Context) {
         if (whose != null && leaving(app) != whose) { switching = false; return app.tell(CHANGED) }
         val written = if (damaged) !drop && id != null else stored {
             if (id == null) remove("current") else putString("current", id)
-            putBoolean("flushFailed", !flushed)
-            if (drop) { remove("previous"); drop(current) } else putString("previous", current)
+            // Older builds stored what is only said once after a switch.
+            remove("previous").remove("flushFailed")
+            if (drop) drop(current)
         }
         if (!written) { switching = false; return app.tell(UNSTORED) }
         if (damaged) passing = id
+        came = if (drop || damaged) null else Came(current, flushed)
         if (drop) {
             closed = closed + current
             order = order - current
@@ -385,11 +404,10 @@ class Accounts(private val context: Context) {
         news = ""
         // A place nobody signed in to yet has its own screen, with its own way back.
         if (from != null) return
-        if (damaged) return
-        val before = previous ?: return
-        if (!store.contains("previous")) return
-        val warning = if (flag("flushFailed")) " ${title(before)} may have to sign in again." else ""
-        store.edit().remove("previous").remove("flushFailed").apply()
+        val (before, whole) = came ?: return
+        came = null
+        if (damaged || before !in order || before == current) return
+        val warning = if (whole) "" else " ${title(before)} may have to sign in again."
         app.tell("${if (self() != null) "Now using" else "Now at"} ${title(current)}.$warning".let { if (warning.isEmpty()) it.dropLast(1) else it }, "Undo") { switch(app, before) }
     }
 
@@ -399,7 +417,10 @@ class Accounts(private val context: Context) {
         /** The account that is open while the list is [damaged]. It outlives a new start of the screen and nothing else. */
         private var passing: String? = null
         /** The applet was closed. */
-        fun closed() { passing = null; eager = false; news = "" }
+        fun closed() { passing = null; eager = false; news = ""; came = null }
+        /** The account that was open before the last switch, and whether its sign-in was [whole] when it was left. */
+        private data class Came(val place: String, val whole: Boolean)
+        private var came: Came? = null
         /** What to say once about a removal that ended while the applet was opening. It waits while the reader chooses an account. */
         private var news = ""
         /** The reader asked to sign in before the browser was open. */
