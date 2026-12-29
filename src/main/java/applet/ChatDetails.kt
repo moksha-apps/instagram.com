@@ -45,6 +45,7 @@ class ChatDetailsScreen(private val chat: ChatScreen, private val seed: Talk) : 
                 if (!talk.group) Go("Create a group chat", note = OPENS, glyph = Icons.People) { app.reveal(Site.writing, "New group", "Choose everyone who should be in the group, then Chat.") }
                 Go("Search in chat", glyph = Icons.Search) { app.open(ChatFindScreen(chat)) }
                 Go("Photos, reels and links", glyph = Icons.Grid) { app.open(ChatSharedScreen(chat)) }
+                Go("Call", note = "In Instagram’s app", glyph = Icons.Phone) { app.elsewhere("Call", "Calls need a microphone and a camera, and Instagram’s pages get neither here. Open the chat in Instagram’s app and tap the phone or the camera at the top.", place) }
                 Go("Nicknames", glyph = Icons.Edit) { app.open(NicknamesScreen(chat.real)) }
                 Toggle("Mute messages", "", talk.muted, glyph = Icons.BellOff) { on -> if (on) app.show { MuteFor(app) { chat.mute(live, it) } } else chat.mute(live, 0) }
                 Go("Mute calls", note = "In Instagram’s app", glyph = Icons.Phone) { app.elsewhere("Mute calls", "Calls from this chat can be silenced in Instagram’s app. Open the chat there, tap the name at the top, then Mute.", place) }
@@ -55,7 +56,7 @@ class ChatDetailsScreen(private val chat: ChatScreen, private val seed: Talk) : 
                 if (talk.group) {
                     Section("Group")
                     // Instagram's page opens these from the i beside the name of the chat.
-                    for ((label, glyph, words) in listOf(Triple("Change name", Icons.Edit, "Change beside the group’s name"), Triple("Add people", Icons.PersonAdd, "Add people"),
+                    for ((label, glyph, words) in listOf(Triple("Change name", Icons.Edit, "Change beside the group’s name"), Triple("Change picture", Icons.Photo, "the group’s picture, if Instagram offers it"), Triple("Add people", Icons.PersonAdd, "Add people"),
                         Triple("Approve new members", Icons.PersonTab, "Approval required to join, if you run this group"), Triple("Invite link", Icons.Link, "Invite link")))
                         SheetRow(label, glyph, note = OPENS) { group(app, talk, label, words) }
                     SheetRow("Leave chat", Icons.Logout, colors.danger) {

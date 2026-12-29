@@ -81,7 +81,7 @@ class ResultsScreen(private val words: String) : Screen {
             val sounds = remember(listing.rows) { listing.rows.mapNotNull { it.post?.sound }.filter { Site.hasSound(it.id) }.distinctBy { it.id } }
             LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
                 if (sounds.isEmpty()) item("none") { Blank("No audio in these results", "Sounds from the posts and reels found so far show here.", small = true) }
-                items(sounds, { it.id }) { sound ->
+                items(sounds, { it.id }, { "sound" }) { sound ->
                     ItemRow(sound.title.ifBlank { "Original audio" }, Modifier.clickable(onClickLabel = "Open audio", role = Role.Button) { app.sound(sound) }, sound.by, lead = {
                         if (sound.cover.isEmpty()) Sign(Icons.Music, size = 40.dp) else Picture(sound.cover, 120, Modifier.size(40.dp), RoundedCornerShape(2.dp))
                     }) { Icon(Icons.Right, colors.quiet, size = 18.dp) }
@@ -101,7 +101,7 @@ class ResultsScreen(private val words: String) : Screen {
         when {
             rows.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
                 if (failed || listing.problem.isNotEmpty()) item("old") { Banner("Couldn’t refresh. These results are from before.", action = AGAIN) { again++ } }
-                items(rows, { it.key }) { Proposed(app, live, it, follow = true) }
+                items(rows, { it.key }, { "person" }) { Proposed(app, live, it, follow = true) }
             }
             failed || listing.problem.isNotEmpty() -> Blank("This didn’t load", "Check the connection, then try again.", Modifier.padding(padding), AGAIN, site = { app.reveal(posts, "Instagram") }) { again++ }
             listing.known -> Blank(none.first, none.second, Modifier.padding(padding), fewer?.let { "Search “$it”" }.orEmpty()) { fewer?.let { app.search(it) } }

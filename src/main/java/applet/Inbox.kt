@@ -140,13 +140,13 @@ class ChatSearchScreen : Screen {
             }
             LazyColumn(Modifier.weight(1f).imePadding(), scroll, PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                 if (term.isEmpty()) item("scope") { Note("This looks through the chats loaded on this phone: names, and the latest message of each. It doesn’t search older messages.") }
-                if (people.isNotEmpty()) { item("people") { Section("People") }; items(people, { "who ${it.key}" }) { talk ->
+                if (people.isNotEmpty()) { item("people") { Section("People") }; items(people, { "who ${it.key}" }, { "chat" }) { talk ->
                     ItemRow(talk.title, moving(Modifier.clickable(role = Role.Button) { app.chat(talk) }), if (talk.group) "${talk.mates.size + 1} people" else talk.mates.firstOrNull()?.who?.handle.orEmpty(), lead = { Faces(talk.faces, 44.dp) })
                 } }
-                if (others.isNotEmpty()) { item("others") { Section("No chat yet") }; items(others, { "new ${it.id}" }) { who ->
+                if (others.isNotEmpty()) { item("others") { Section("No chat yet") }; items(others, { "new ${it.id}" }, { "person" }) { who ->
                     ItemRow(who.name.ifEmpty { who.handle }, moving(Modifier.clickable(role = Role.Button) { app.write(who) }), who.handle, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) })
                 } }
-                if (said.isNotEmpty()) { item("messages") { Section("Messages") }; items(said, { "said ${it.key}" }) { TalkRow(app, it, moving()) } }
+                if (said.isNotEmpty()) { item("messages") { Section("Messages") }; items(said, { "said ${it.key}" }, { "chat" }) { TalkRow(app, it, moving()) } }
                 if (term.isNotEmpty()) {
                     if (people.isEmpty() && said.isEmpty() && others.isEmpty() && listing.known) item("blank") { Blank("Nothing for “$term”", "This looks at the chats that are loaded and their latest messages.", small = true) }
                     item("write") { SheetRow("Write to someone new", Icons.Edit) { app.open(NewChatScreen(null, term)) } }
@@ -192,7 +192,7 @@ class AsksScreen(private val closed: Boolean = false) : Screen {
                 LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
                     if (loaded.isNotEmpty()) item("about") { Label(if (closed) "Instagram moved these here because they may be spam or rude." else "They won’t know you’ve seen it until you accept.", Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp), 13.5f, colors.quiet) }
                     if (loaded.size > SEARCHED || term.isNotEmpty()) item("search") { SearchField(query, "Search requests", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
-                    items(rows, { it.key }) { TalkRow(app, it, moving(), ask = true, closed = closed) }
+                    items(rows, { it.key }, { "chat" }) { TalkRow(app, it, moving(), ask = true, closed = closed) }
                     if (rows.isEmpty()) item("blank") { when {
                         listing.problem.isNotEmpty() || late.value -> Blank("The requests didn’t load", problem(listing), action = AGAIN) { late.value = false; pull.run() }
                         !listing.known -> Lines(face = 48.dp)
@@ -291,8 +291,8 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
                     item("group") { Go("Create a group chat", note = OPENS, glyph = Icons.People) { app.reveal(place, "New group", "Choose everyone who should be in the group, then Chat.") } }
                     if (rows.isNotEmpty()) item("suggested") { Section("Suggested") }
                 }
-                items(known, { "chat ${it.key}" }) { TalkRow(app, it, moving()) }
-                items(rows, { it.key }) { row -> row.person?.let { who ->
+                items(known, { "chat ${it.key}" }, { "chat" }) { TalkRow(app, it, moving()) }
+                items(rows, { it.key }, { "person" }) { row -> row.person?.let { who ->
                     val on = chosen?.key == row.key
                     ItemRow(who.handle, moving(Modifier.alpha(if (current || on) 1f else .5f).selectable(on, current || on, role = Role.RadioButton) { chosen = if (on) null else row }), who.name, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, true) }
                 } }

@@ -160,7 +160,7 @@ class ShareScreen(private val item: Shared) : Screen {
         Panel(app, this, panel, "Choose people", { if (chosen.isNotEmpty()) Review(app) }) {
             SearchField(words, "Find people or groups", Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = (if (chosen.isEmpty()) 24.dp else 150.dp) + (if (panel.shift > 0f) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
-                if (picking) items(shown, { it.key }) { row -> row.person?.let { who ->
+                if (picking) items(shown, { it.key }, { "person" }) { row -> row.person?.let { who ->
                     val on = chosen.any { it.key == row.key }
                     val ready = current || on
                     ItemRow(who.name.ifEmpty { who.handle }, moving(Modifier.alpha(if (ready) 1f else .5f).toggleable(on, ready, role = Role.Checkbox) { choose(row) }), who.handle, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, false) }
@@ -206,6 +206,7 @@ class ShareScreen(private val item: Shared) : Screen {
                     ItemRow(if (names.size == 1) "Send this ${item.word} to" else "Send this ${item.word} to ${names.size} people", sub = names.joinToString("\n"), subLines = 40, top = true)
                     if (text.isNotEmpty()) ItemRow("Your message", sub = text, subLines = 20, top = true)
                     Note("Your choice doesn’t carry over. Tap the paper plane on Instagram and choose ${if (names.size == 1) "them" else "the same people"} there." + if (text.isEmpty()) "" else " Your message is copied when it opens.")
+                    if (names.size > 1) Note("If Instagram asks, you can send it to each person separately or start a group.")
                     Button(OPEN, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), wide = true) { app.finish(Effect.SHARE, item.page, text, HINT) }
                 }
             }

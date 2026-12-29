@@ -44,6 +44,6 @@ internal fun matchesPost(query: String, handle: String, caption: String, place: 
 
 internal fun friendContext(author: String, following: Boolean, likers: List<String>, hidden: Boolean): String? = when {
     following -> "You follow @$author"
-    !hidden && likers.isNotEmpty() -> "Liked by @" + likers.joinToString(", @")
+    !hidden && likers.isNotEmpty() -> "Liked by @" + likers.first() + when (likers.size) { 1 -> ""; 2 -> " and @" + likers[1]; else -> " and ${likers.size - 1} others you follow" }
     else -> null
 }

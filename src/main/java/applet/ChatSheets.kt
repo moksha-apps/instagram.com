@@ -40,7 +40,8 @@ internal fun ChatScreen.Options(app: App, live: Live, talk: Talk?, line: Line, a
     if (line.kind == "text" && !big(line.text)) SheetRow(if (version(live, line).shown) "Show the original" else "Translate", Icons.Translate) { app.hide(); translate(live, line) }
     SheetRow(if (line.pinned) "Unpin" else "Pin", Icons.Pin) { app.hide(); act(live, line, if (line.pinned) "unpinMessage" else "pinMessage", if (line.pinned) "unpin" else "pin") {} }
     if (line.mine) SheetRow("Unsend", Icons.Trash, colors.danger) { if (!Effect.MESSAGE_CHANGE.on) app.changeMessage(this, line, "unsend") else app.ask("Unsend this message?", "It’s removed for everyone. Some people may already have read it.", "Unsend") { unsend(live, line) } }
-    else SheetRow("Report", Icons.Flag, colors.danger, OPENS) { app.reveal(place, "Report", "Find the message from ${app.moment(line.at / 1000)}, press and hold it, then choose Report.") }
+    SheetRow("Delete for you", Icons.Close, note = "In Instagram’s app") { app.elsewhere("Delete for you", "Instagram’s app can remove a message from your side only. Press and hold the message there. Everyone else still has it.", place) }
+    if (!line.mine) SheetRow("Report", Icons.Flag, colors.danger, OPENS) { app.reveal(place, "Report", "Find the message from ${app.moment(line.at / 1000)}, press and hold it, then choose Report.") }
     Note(date("dMMMjmm", line.at))
 }
 

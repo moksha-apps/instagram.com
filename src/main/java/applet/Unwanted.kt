@@ -80,7 +80,7 @@ internal class AsideScreen : Screen {
             }
             if (posts.isNotEmpty()) {
                 item("posts", { GridItemSpan(maxLineSpan) }) { Column { if (people.isNotEmpty()) Section("Posts"); Note("Tap a post to take back “Not interested”. This is only on this phone.") } }
-                items(posts, { "post ${it.id}" }) { one ->
+                items(posts, { "post ${it.id}" }, contentType = { "post" }) { one ->
                     Column(moving(Modifier).clickable(role = Role.Button, onClickLabel = "Take back") {
                         if (!app.fronted) return@clickable
                         app.library.aside(owner, one, false)

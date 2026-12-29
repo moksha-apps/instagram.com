@@ -73,8 +73,9 @@ class Actions(val session: Session, private val account: Account, private val ne
      * the one this work was started for. What was chosen before may go on only then.
      */
     suspend fun same(): Boolean {
-        snapshotFlow { account.phase == Phase.READY && !account.covered }.first { it }
-        return owner() != null
+        // Nothing that was started long ago may go on by surprise.
+        val ready = withTimeoutOrNull(300_000) { snapshotFlow { account.phase == Phase.READY && !account.covered }.first { it } }
+        return ready != null && owner() != null
     }
 
     private class Wish(var on: Boolean, var job: Job?) { val done = mutableListOf<Pair<Boolean, (Outcome) -> Unit>>() }

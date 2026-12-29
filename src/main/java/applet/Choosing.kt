@@ -115,7 +115,7 @@ private class SelectScreen(private val app: App, private val handle: String, pri
         val again = "Your selection doesn’t carry over, so choose the same ${if (chosen.size == 1) "post" else "posts"} there."
         return when (plan) {
             is Errand.Add -> "You add $many to “${plan.to.name}” on Instagram. $again"
-            is Errand.New -> "You make “${plan.name}” on Instagram. Its name is copied when it opens." + if (chosen.isEmpty()) "" else " $again"
+            is Errand.New -> "You make “${plan.name}” on Instagram. Its name is copied when it opens. To share it with others, turn that on there." + if (chosen.isEmpty()) "" else " $again"
             is Errand.Remove -> "You take $many out of “${plan.from.name}” on Instagram. They stay in All posts. $again"
             Errand.Unsave -> "You unsave $many on Instagram. They leave All posts and every collection. $again"
         }

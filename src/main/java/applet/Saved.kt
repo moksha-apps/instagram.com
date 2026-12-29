@@ -141,7 +141,7 @@ class ShelvesScreen(private val handle: String) : Screen {
                             Card("All posts", if (!saved.known || saved.more) "Everything you saved" else if (saved.rows.isEmpty()) "Nothing yet" else size(saved.rows.count { it.post != null }), covers, width) { app.open(SavedScreen(handle)) }
                         }
                         if (term.isNotEmpty() && rows.isEmpty()) whole("none") { Blank(if (listing.more) "No matches loaded" else "No matching collections", action = "Clear search") { query.clearText() } }
-                        items(rows, { it.key }) { row ->
+                        items(rows, { it.key }, contentType = { "collection" }) { row ->
                             val folder = remember(row) { row.folder }
                             Card(folder.name, size(folder.count), folder.covers, width, moving(Modifier)) { app.shelf(folder) }
                         }

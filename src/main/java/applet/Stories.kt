@@ -488,6 +488,14 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             if (!reel.highlight) SheetRow("Insights", Icons.Stats, note = OPENS) { app.reveal(Site.insights(slide.id), "Insights") }
             SheetRow("Story settings", Icons.Settings, note = OPENS) { app.reveal(place, "Story settings", "Open the three dots on this story, then Story settings.") }
             if (!reel.highlight) SheetRow("Turn off replies", Icons.Comment, note = OPENS) { app.reveal(place, "Turn off replies", "Open the three dots on this story, then Story settings. Replies are set there for all your stories.") }
+            if (reel.highlight) {
+                val menu = { title: String, choice: String -> app.reveal(place, title, "Open the three dots on this highlight, then choose $choice.") }
+                SheetRow("Edit highlight", Icons.Edit, note = OPENS) { menu("Edit highlight", "Edit highlight. Its name, cover and stories are there") }
+                SheetRow("Remove this ${if (slide.film) "video" else "picture"}", Icons.Close, note = OPENS) { menu("Remove from highlight", "Remove from highlight. The story stays in your archive") }
+                SheetRow("Delete highlight", Icons.Trash, colors.danger) {
+                    app.ask("Delete ${reel.name.ifEmpty { "this highlight" }}?", "The stories stay in your archive. You confirm it on Instagram.", "Delete") { menu("Delete highlight", "Delete highlight") }
+                }
+            }
             if (!reel.highlight) SheetRow("Delete", Icons.Trash, colors.danger) {
                 app.ask("Delete this ${if (slide.film) "video" else "picture"}?", "It disappears for everyone now, and isn’t kept in your archive. You confirm it on Instagram.", "Delete") {
                     app.finish(Effect.STORY, place, hint = "Open the three dots on this story, then choose Delete.") { again(app, live, reel) }
