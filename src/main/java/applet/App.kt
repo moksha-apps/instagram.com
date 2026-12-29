@@ -109,8 +109,12 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     val away get() = websiteContext != null
     /** The reader can see the applet's window. */
     var shown by mutableStateOf(true)
+    /** The window also has the reader's attention, so something may start by itself. A question of the system takes it away. */
+    var resumed by mutableStateOf(true)
     /** The applet is on screen, with nothing over it and the person proven. Only then does anything play. */
-    val fronted get() = !accounts.switching && shown && !away && live?.account?.phase == Phase.READY && live?.account?.covered == false
+    val fronted get() = present && resumed
+    /** The same without [resumed], for what may stay on screen behind a question of the system. */
+    val present get() = !accounts.switching && shown && !away && live?.account?.phase == Phase.READY && live?.account?.covered == false
     lateinit var palette: Palette
 
     private val began = System.currentTimeMillis()
@@ -243,6 +247,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     fun tell(text: String, action: String? = null, glyph: Glyph? = null, run: () -> Unit = {}) { toast = Toast(text, action, glyph, run) }
     fun quiet(which: Toast) { if (toast === which) toast = null }
+    /** The button of [which] works once, and only for as long as the message stands. */
+    fun take(which: Toast) { if (toast === which) { toast = null; which.run() } }
 
     fun website(title: String, detail: String = "") = WebsiteSheet(title, detail, color = palette.page.argb(), accent = palette.action.argb())
 
@@ -303,6 +309,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         menu = null
         question = null
         toast = null
+        // A Back gesture that was halfway has no page to come back to.
+        pulled = null
+        scope.launch { pull.snapTo(0f) }
         visits.clear()
     }
 

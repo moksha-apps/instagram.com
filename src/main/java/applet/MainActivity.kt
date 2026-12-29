@@ -184,11 +184,24 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        pace.scaleFactor = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         app.shown = true
         val account = app.live?.account ?: return
         account.stopped = false
         if (account.phase == Phase.READY && !app.away) scope.launch { account.prove() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        pace.scaleFactor = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        app.resumed = true
+        app.playback.awake = true
+    }
+
+    override fun onPause() {
+        app.resumed = false
+        app.playback.awake = false
+        app.speaker.pause()
+        super.onPause()
     }
 
     override fun onStop() {

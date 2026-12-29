@@ -37,7 +37,7 @@ internal class Owners {
 internal fun rememberOwners(app: App, live: Live): Owners {
     val phone by live.account.proof.collectAsState()
     val desktop by live.desk.proof.collectAsState()
-    val shown = app.fronted
+    val shown = app.present
     val owners = remember(live) { Owners() }
     var checked by remember(live, phone, shown) { mutableStateOf<OwnerProof?>(null) }
     if (shown) DisposableEffect(live) {
@@ -48,7 +48,7 @@ internal fun rememberOwners(app: App, live: Live): Owners {
         if (!shown || phone == 0L || checked?.current(phone, desktop) == true) return@LaunchedEffect
         owners.failed = false
         val match = live.desk.matchReader()
-        if (phone == live.account.proof.value && app.fronted) {
+        if (phone == live.account.proof.value && app.present) {
             checked = if (match) OwnerProof(phone, live.desk.proof.value) else null
             owners.failed = checked?.current(phone, live.desk.proof.value) != true
         }
@@ -60,7 +60,7 @@ internal fun rememberOwners(app: App, live: Live): Owners {
 /** In place of what may not be shown before both pages are known to be the reader's. */
 @Composable
 internal fun Checking(owners: Owners, modifier: Modifier = Modifier) {
-    if (owners.failed) Blank("Couldn’t check whose messages these are",
+    if (owners.failed) Blank("Couldn’t check whose these are",
         "Check the connection, and that Instagram is signed in to this account.", modifier, AGAIN) { owners.tries++ }
     else Lines(modifier.semantics { contentDescription = "Checking your account" })
 }

@@ -187,6 +187,9 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
     private var held = false
     /** A panel or a menu lies over the film. */
     private var veiled = false
+    /** The activity has the reader's attention. Nothing starts without it, also not what was asked for a moment before. */
+    var awake = true
+        set(on) { field = on; drive() }
     /** The film the reader had stopped when everything stopped. */
     private var resting = ""
 
@@ -215,7 +218,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         drive()
     }
 
-    private fun drive() { slot(current)?.player?.playWhenReady = !paused && !held && !veiled }
+    private fun drive() { slot(current)?.player?.playWhenReady = awake && !paused && !held && !veiled }
 
     /** Stops the film but keeps it loaded, for a touch that holds it. */
     fun hold(on: Boolean) { held = on; drive() }

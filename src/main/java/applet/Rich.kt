@@ -78,6 +78,7 @@ class Speaker(private val playback: Playback) {
     private var player: ExoPlayer? = null
 
     fun press(what: String, url: String) {
+        if (!playback.awake) return
         failed = false
         if (id == what && player?.playerError == null) {
             val now = player ?: return
