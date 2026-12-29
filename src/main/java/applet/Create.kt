@@ -208,6 +208,9 @@ class LookScreen(app: App, draft: Draft, private val item: Item, private val nes
 /** The pictures of a post in their order, and what can be done with each. */
 @Stable
 class OrderScreen(app: App, draft: Draft) : Making(app, draft, true) {
+    /** There is nothing left to put a picture back into. */
+    override fun close(live: Live) = app.withdraw("removed")
+
     override val key = "order"
 
     private fun shift(item: Item, by: Int): Boolean {
@@ -224,7 +227,7 @@ class OrderScreen(app: App, draft: Draft) : Making(app, draft, true) {
         if (at < 0 || draft.items.size < 2) return
         draft.items.removeAt(at)
         draft.current = draft.current.coerceAtMost(draft.items.lastIndex)
-        app.tell("Removed", "Undo", paired = draft.private) { if (draft.items.size < 20 && item !in draft.items) { val to = at.coerceAtMost(draft.items.size); draft.items.add(to, item); draft.current = to } }
+        app.undo("Removed", paired = draft.private, key = "removed") { if (draft.items.size < 20 && item !in draft.items) { val to = at.coerceAtMost(draft.items.size); draft.items.add(to, item); draft.current = to } }
     }
 
     @Composable

@@ -405,7 +405,7 @@ class Accounts(private val context: Context) {
         came = null
         if (damaged || before !in order || before == current) return
         val said = "${if (self() != null) "Now using" else "Now at"} ${title(current)}"
-        if (whole) app.tell(said, "Undo") { switch(app, before) }
+        if (whole) app.undo(said) { switch(app, before) }
         else app.warn("$said. ${title(before)} may have to sign in again.", "Undo") { switch(app, before) }
     }
 

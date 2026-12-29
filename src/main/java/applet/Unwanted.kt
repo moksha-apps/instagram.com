@@ -48,7 +48,7 @@ internal fun App.away(live: Live, who: Author, on: Boolean) {
     hide()
     val owner = live.account.verifiedScope ?: return
     if (!fronted) return
-    if (library.away(owner, who, on)) tell(if (on) "Posts from ${who.handle} won’t show on Home or Discover" else "Posts from ${who.handle} show again", "Undo") {
+    if (library.away(owner, who, on)) undo(if (on) "Posts from ${who.handle} won’t show on Home or Discover" else "Posts from ${who.handle} show again") {
         if (fronted && live.account.verifiedScope == owner) library.away(owner, who, !on)
     }
 }
@@ -85,7 +85,7 @@ internal class AsideScreen : Screen {
                         if (!app.fronted) return@clickable
                         if (!app.library.aside(owner, one, false)) return@clickable
                         live.feeds.post(one.id)?.let { live.feeds.mark(it).out = null }
-                        app.tell("The post can show again", "Undo") { if (app.fronted && live.account.verifiedScope == owner) app.library.aside(owner, one, true) }
+                        app.undo("The post can show again") { if (app.fronted && live.account.verifiedScope == owner) app.library.aside(owner, one, true) }
                     }.semantics(mergeDescendants = true) { contentDescription = "Post by ${one.handle}" }) {
                         Picture(one.cover, 320, Modifier.fillMaxWidth().aspectRatio(1f))
                         Label(one.handle, Modifier.padding(horizontal = 6.dp, vertical = 5.dp).clearAndSetSemantics { }, 12.5f, colors.quiet, lines = 1)

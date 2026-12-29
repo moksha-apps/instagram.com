@@ -72,9 +72,11 @@ class Question(val title: String, val text: String, val yes: String, val run: ()
 enum class Layer { QUESTION, SHEET, PAGE }
 
 /** A short message. One that [warns] is shown at once and stays until it was seen. Any other is only for now. */
-class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: () -> Unit, val warns: Boolean = false, internal val paired: Boolean = false, internal val proven: Int = 0,
+class Toast(val text: String, val action: String?, val glyph: Glyph?, internal var run: () -> Unit, val warns: Boolean = false, internal val paired: Boolean = false, internal val proven: Int = 0,
             /** What its button acts on. The same words about something else are another message. */
-            internal val key: String = "")
+            internal val key: String = "",
+            /** It takes back what the reader just did, so it waits until it was seen. */
+            internal val undoes: Boolean = false)
 
 /** What the applet holds while one session is open. */
 @Stable
@@ -125,11 +127,13 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     var menu by mutableStateOf<Popover?>(null)
         private set
     private val warnings = mutableStateListOf<Toast>()
+    /** The way back from the reader's last change. Only their next change takes its place. */
+    private var undone by mutableStateOf<Toast?>(null)
     /** The newest thing said that is no warning. */
     var notice by mutableStateOf<Toast?>(null)
         private set
     /** What the short message says now. Warnings come first, in their order. */
-    val toast get() = (warnings.firstOrNull { !barred(it) } ?: notice)?.takeIf { !barred(it) }
+    val toast get() = warnings.firstOrNull { !barred(it) } ?: undone?.takeIf { !barred(it) } ?: notice?.takeIf { !barred(it) }
     /** The website layer is over the applet. */
     var websiteContext by mutableStateOf<String?>(null)
     val away get() = websiteContext != null
@@ -372,6 +376,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         proofs++
         warnings.removeAll(::barred)
         if (notice?.let(::barred) == true) notice = null
+        if (undone?.let(::barred) == true) undone = null
         if (!direct) {
             if (sheet == null && question == null && menu == null && over == 0) return
             dismiss()
@@ -413,25 +418,32 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     /** Says that something went as asked, or is new. It may be left out when there is no room for it. [paired] is for whatever holds something from Direct or acts on it. */
     fun tell(text: String, action: String? = null, glyph: Glyph? = null, paired: Boolean = false, run: () -> Unit = {}) { if (!paired || pair()) notice = Toast(text, action, glyph, run, false, paired, proofs) }
+    /** Says what the reader just changed on this phone, with [run] to take it back. */
+    fun undo(text: String, paired: Boolean = false, key: String = "", run: () -> Unit) {
+        if (paired && !pair()) return
+        undone = Toast(text, "Undo", null, run, false, paired, proofs, key, true)
+        notice = null
+    }
     private fun pair() = live?.run { !account.covered && desk.proof.value != 0L } == true
     /** Says that something didn't happen, or that words may be lost. Nothing said later takes its place. [key] names what its button acts on. */
     fun warn(text: String, action: String? = null, paired: Boolean = false, key: String = "", run: () -> Unit = {}) {
         if (paired && !pair()) return
-        val toast = Toast(text, action, null, run, true, paired, proofs, key)
-        val at = warnings.indexOfFirst { it.text == text && it.key == key }
-        if (at < 0) warnings += toast else warnings[at] = toast
+        // One that is said again stays the same message, so it doesn't hold up the next one for longer.
+        val same = warnings.firstOrNull { it.text == text && it.key == key && it.action == action && it.paired == paired }
+        if (same != null) same.run = run else warnings += Toast(text, action, null, run, true, paired, proofs, key)
         // What was still being done has now failed.
         if (notice?.text?.endsWith("…") == true) notice = null
     }
-    fun quiet(which: Toast) { if (!warnings.remove(which) && notice === which) notice = null }
+    fun quiet(which: Toast) { if (warnings.remove(which)) return; if (undone === which) undone = null else if (notice === which) notice = null }
     /** Which post the reader was last offered to open for a like. */
     internal var offered: String? = null
     /** What the messages with [key] act on is not there any more. Their buttons do nothing, also while they leave. */
     internal fun withdraw(key: String) {
         warnings.removeAll { it.key == key }
         if (notice?.key == key) notice = null
+        if (undone?.key == key) undone = null
     }
-    private fun mute() { warnings.clear(); notice = null }
+    private fun mute() { warnings.clear(); notice = null; undone = null }
     /** The button of [which] works once, and only for as long as the message stands. */
     fun take(which: Toast) { if (toast === which) { quiet(which); which.run() } }
 

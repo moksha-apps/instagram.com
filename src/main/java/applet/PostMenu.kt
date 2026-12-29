@@ -51,7 +51,7 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place, reel: B
         SheetRow("Not interested", Icons.EyeOff) {
             app.hide()
             app.unwanted(live, post, true)
-            app.tell("Reel hidden on this phone", "Undo") { app.unwanted(live, post, false) }
+            app.undo("Reel hidden on this phone") { app.unwanted(live, post, false) }
         }
         if (bond.known && !bond.following) SheetRow("Why you’re seeing this", Icons.Info) { app.show { Why(app, post) } }
     }

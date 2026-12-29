@@ -120,7 +120,7 @@ internal fun Peek(app: App, live: Live, post: Post, cover: Shot, place: Place, l
     if (!post.noShare) MenuRow(app, "Share", Icons.Plane) { app.share(post) }
     if (place == Site.explore && !own) MenuRow(app, "Not interested", Icons.EyeOff) {
         app.unwanted(live, post, true)
-        app.tell("Post hidden on this phone", "Undo") { app.unwanted(live, post, false) }
+        app.undo("Post hidden on this phone") { app.unwanted(live, post, false) }
     }
 }
 

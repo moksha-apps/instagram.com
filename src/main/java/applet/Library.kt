@@ -181,7 +181,7 @@ internal fun SuggestionAction(app: App) {
         if (app.fronted) {
             val until = if (paused) 0L else System.currentTimeMillis() + PAUSE_LENGTH
             val owner = app.live?.account?.verifiedScope
-            if (app.library.pause(until)) app.tell(if (paused) "Suggested posts are back" else "Suggested posts paused until " + android.text.format.DateFormat.format("d MMMM", until), "Undo") {
+            if (app.library.pause(until)) app.undo(if (paused) "Suggested posts are back" else "Suggested posts paused until " + android.text.format.DateFormat.format("d MMMM", until)) {
                 if (app.fronted && owner != null && app.live?.account?.verifiedScope == owner && app.library.pausedUntil == until)
                     app.library.pause(before)
             }
@@ -214,7 +214,7 @@ private fun Kept(title: String, glyph: Glyph, drop: String, remove: () -> Unit, 
 internal fun App.placeSaved(id: String, title: String, save: Boolean) {
     hide()
     if (!fronted) return
-    if (library.place(id, if (save) title else null)) tell(if (save) "Place saved on this phone" else "Place removed", "Undo") {
+    if (library.place(id, if (save) title else null)) undo(if (save) "Place saved on this phone" else "Place removed") {
         if (fronted) library.place(id, if (save) null else title)
     }
 }
@@ -225,10 +225,10 @@ internal fun App.changeTag(tag: String, follow: Boolean, hideTag: Boolean) {
     if (!fronted) return
     val wasFollowed = tag in library.followed
     val wasHidden = tag in library.hidden
-    if (library.tag(tag, follow, hideTag)) tell(when {
+    if (library.tag(tag, follow, hideTag)) undo(when {
         hideTag -> "Posts with #$tag won’t show on Home"
         wasHidden -> "Posts with #$tag show on Home again"
         follow -> "Following #$tag on this phone"
         else -> "Unfollowed #$tag"
-    }, "Undo") { if (fronted) library.tag(tag, wasFollowed, wasHidden) }
+    }) { if (fronted) library.tag(tag, wasFollowed, wasHidden) }
 }

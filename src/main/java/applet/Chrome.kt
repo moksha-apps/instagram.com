@@ -218,8 +218,9 @@ fun ToastHost(app: App) {
         val under = { voice.needs(low!!) }
         val up = if (current.warns || !under()) under() && !voice.needs(high!!) else {
             if (last != null) fall()
-            snapshotFlow { !under() || overdue }.first { it }
-            if (under() && voice.needs(high!!)) { app.quiet(current); return@LaunchedEffect }
+            // A way back waits as long as it takes.
+            snapshotFlow { !under() || (if (current.undoes) !voice.needs(high!!) else overdue) }.first { it }
+            if (!current.undoes && under() && voice.needs(high!!)) { app.quiet(current); return@LaunchedEffect }
             under()
         }
         if (last != null && up != top) fall()

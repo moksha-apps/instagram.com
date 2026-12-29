@@ -45,7 +45,7 @@ internal class SavedAudioScreen : Screen {
                     Tap(Icons.Close, "Remove ${sound.title}") {
                         if (mine()) {
                             app.library.keepSound(owner, sound, false)
-                            app.tell("Removed from saved audio here", "Undo") { if (mine()) app.library.keepSound(owner, sound, true) }
+                            app.undo("Removed from saved audio here") { if (mine()) app.library.keepSound(owner, sound, true) }
                         }
                     }
                 }
