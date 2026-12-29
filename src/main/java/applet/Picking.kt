@@ -1,6 +1,7 @@
 package applet
 
 import android.content.ActivityNotFoundException
+import android.content.ContentProviderOperation
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
@@ -126,8 +127,8 @@ internal suspend fun Context.keepAll(files: List<File>): Placed {
 }
 
 /**
- * Writes all of [pieces] before any of them shows, so a full phone or a lost file leaves nothing behind. Then each is shown, and
- * the phone is asked again about any that it did not answer for.
+ * Writes all of [pieces] before any of them shows, so a full phone or a lost file leaves nothing behind. Then the
+ * phone shows them all in one step, or none of them, and is asked afterwards what it did.
  */
 internal suspend fun Context.keep(pieces: List<Piece>): Placed = withContext(Dispatchers.IO) {
     if (Build.VERSION.SDK_INT < 29) return@withContext Placed(pieces.size, 0, 0)
@@ -148,18 +149,13 @@ internal suspend fun Context.keep(pieces: List<Piece>): Placed = withContext(Dis
     if (!whole) return@withContext Placed(pieces.size, 0, made.size)
     // From here on some may show, so it is finished even if the page is gone.
     withContext(NonCancellable) {
-        var shown = 0
-        var unsure = 0
-        for (uri in made) {
-            val done = runCatching { files.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) }.getOrDefault(0) == 1
-            when (if (done) SHOWN else pending(uri)) {
-                SHOWN -> shown++
-                GONE -> Unit
-                WAITING -> if (!away(uri)) unsure++
-                else -> unsure++
-            }
-        }
-        Placed(pieces.size, shown, unsure)
+        runCatching { files.applyBatch(MediaStore.AUTHORITY, ArrayList(made.map { ContentProviderOperation.newUpdate(it).withValue(MediaStore.MediaColumns.IS_PENDING, 0).withExpectedCount(1).build() })) }
+        val after = made.map { pending(it) }
+        if (after.all { it == SHOWN }) return@withContext Placed(pieces.size, pieces.size, 0)
+        // Some of a set would look like all of it. These are copies made just now, so they go again. What the phone won't answer for stays, and is said.
+        val left = made.indices.filter { after[it] != GONE && (after[it] == null || !away(made[it])) }
+        val shown = left.count { after[it] == SHOWN }
+        Placed(pieces.size, shown, left.size - shown)
     }
 }
 
