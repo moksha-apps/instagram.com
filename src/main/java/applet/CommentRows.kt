@@ -98,6 +98,7 @@ private fun CommentsScreen.CommentMenu(app: App, live: Live, comment: Said, repl
         SheetRow("Edit", Icons.Edit, note = "For 15 minutes after posting. $OPENS") { app.changeComment(post, comment, "Edit comment") }
     if (notice(live) == null && !mine) SheetRow("Reply", Icons.Reply) { app.hide(); reply(comment) }
     if (comment.text.isNotEmpty()) SheetRow("Copy text", Icons.Copy) { app.hide(); app.copy(comment.text, private = true) }
+    if (!post.noShare && post.code.isNotEmpty() && comment.id.isNotEmpty() && comment.id.all(Char::isDigit)) SheetRow("Send to someone", Icons.Share) { app.hide(); app.send(Site.comment(post.code, comment.id)) }
     if (comment.likes > 0 && !app.library.counts.hideComment(comment.by.id, self)) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.hearts(post, comment) }
     if (!mine) TieRows(app, live, comment.by)
     if (mine || host) SheetRow("Delete", Icons.Trash, colors.danger, note = if (comment.replies > 0) "Its replies are deleted too. $OPENS" else OPENS) { app.changeComment(post, comment, "Delete comment") }

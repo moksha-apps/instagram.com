@@ -42,6 +42,7 @@ class ChatDetailsScreen(private val chat: ChatScreen, private val seed: Talk) : 
                         ItemRow(mate.name, Modifier.clickable(onClickLabel = "Options", role = Role.Button) { app.show { Member(app, mate) } }, mate.who.handle.takeIf { it != mate.name }.orEmpty(), verified = mate.who.verified, lead = { Avatar(mate.who.avatar, 44.dp) }) { Icon(Icons.More, colors.quiet, size = 20.dp) }
                     }
                 } else if (other != null) Go("Profile", glyph = Icons.Person) { app.person(other.who.handle) }
+                if (!talk.group) Go("Create a group chat", note = OPENS, glyph = Icons.People) { app.reveal(Site.writing, "New group") }
                 Go("Search in chat", glyph = Icons.Search) { app.open(ChatFindScreen(chat)) }
                 Go("Photos, reels and links", glyph = Icons.Grid) { app.open(ChatSharedScreen(chat)) }
                 Go("Nicknames", glyph = Icons.Edit) { app.open(NicknamesScreen(chat.real)) }

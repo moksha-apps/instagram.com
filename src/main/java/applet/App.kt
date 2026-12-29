@@ -281,7 +281,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun signIn() {
         val live = live ?: return
         val sheet = when {
-            live.account.phase == Phase.STUCK -> website("Instagram", "Instagram may want to check it’s you. Finish here and the applet carries on by itself.")
+            live.account.phase == Phase.STUCK -> website("Security check", "Instagram may want to check it’s you. Finish here and the applet carries on by itself.")
             accounts.from != null -> website("Add an account", accounts.staying)
             else -> website("Sign in", "This is the real instagram.com page. Moksha doesn’t read or keep what you type here.")
         }

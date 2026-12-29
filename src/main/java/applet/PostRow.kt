@@ -125,8 +125,8 @@ private fun MadeWith(app: App, post: Post) {
 /** One of those who liked it, by name, and the way to all of them. */
 @Composable
 private fun LikedBy(app: App, post: Post, mark: Mark) {
-    if (app.hideCounts(post)) return
-    val name = post.likers.firstOrNull() ?: if (mark.liked && mark.likes > 1) "you" else return
+    // A name says nothing about how many there are, so it stays where the count is hidden.
+    val name = post.likers.firstOrNull() ?: if (mark.liked && mark.likes > 1 && !app.hideCounts(post)) "you" else return
     BasicText(buildAnnotatedString {
         append("Liked by ")
         withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(name) }

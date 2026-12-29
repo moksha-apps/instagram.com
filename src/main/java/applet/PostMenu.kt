@@ -29,6 +29,7 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place, reel: B
     } else if (away) {
         if (from == Site.home || post.offer != null) SheetRow(if (post.offer != null) "Hide this ad" else "Not interested", Icons.EyeOff) { app.hide(); live.actions.unwanted(post, true) }
         if (post.suggested && from == Site.home) SuggestionAction(app)
+        if (post.suggested) SheetRow("Content preferences", Icons.Sliders) { app.hide(); app.open(SettingScreen(Topic.CONTENT)) }
         if (post.offer == null) SheetRow("Copy link", Icons.Link, action = copy)
     } else {
         if (bond.following) SheetRow(if (bond.favorite) "Remove from favorites" else "Add to favorites", if (bond.favorite) Icons.StarFill else Icons.Star) {
@@ -36,12 +37,15 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place, reel: B
             app.tie(live, who, Tie.FAVORITE, on)
         }
         if (bond.following || bond.requested) SheetRow(if (bond.requested) "Cancel request" else "Unfollow ${who.handle}", Icons.PersonOff) { app.unfollow(live, who, bond) }
+        // Only these lists draw the note that stands for a hidden post, with its Undo.
+        if (!reel && (from == Site.home || from == Site.following || from == Site.favorites)) SheetRow("Not interested", Icons.EyeOff) { app.hide(); live.actions.unwanted(post, true) }
     }
     if (reel && !own && !away) SheetRow("Copy link", Icons.Link, action = copy)
     SheetRow("Add to collection", Icons.Folder) { app.collect(post) }
     if (post.offer == null && post.likers.isEmpty() && !app.hideCounts(post) && mark.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.likers(post) }
     if (app.visits.top.key != "post:${post.code}" && post.offer == null) SheetRow("Go to post", Icons.Photo) { app.hide(); app.post(post) }
     if (!own && post.offer == null && who.locked == false) SheetRow("Embed", Icons.Code) { app.show { EmbedSheet(app, post) } }
+    if (!own) SheetRow("About this account", Icons.Info, note = OPENS) { app.reveal(Site.profile(who.handle), who.handle) }
     if (!own) SheetRow(if (post.offer != null) "Report ad" else "Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(Site.post(post.code), "Report") }
     if (own) SheetRow("Delete", Icons.Trash, colors.danger) {
         app.ask("Delete this ${if (post.film) "reel" else "post"}?", "You can restore it from Recently deleted on Instagram for 30 days.", OPEN) { app.own(live, post, "Delete", Site.profile(post.author.handle)) }
