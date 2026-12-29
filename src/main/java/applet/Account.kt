@@ -1,5 +1,6 @@
 package applet
 
+import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -158,6 +159,9 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         before == null || before.id == found.id
     }
 
+    /** How long a line has to hold before the next break counts as the first one. */
+    private val STEADY = 30_000L
+
     /** Reads the profile line once, then keeps it current until the proof ends. */
     private suspend fun read(): Self? {
         profile?.cancel()
@@ -166,18 +170,22 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         profile = scope.launch {
             var wait = 400L
             while (true) {
+                var since = 0L
                 try {
                     session.observe(Query(PRIMARY, "self", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)) { self(JSONObject(it)) }.use { watch ->
                         watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { state ->
                             val found = (state as? FeedState.Rows)?.items?.singleOrNull()?.value ?: return@collect
-                            wait = 400
+                            if (since == 0L) since = SystemClock.elapsedRealtime()
                             if (!first.complete(found) && began == epoch && found.id == self?.id) self = found
                         }
                     }
                 } catch (_: ClientFailure) { }
                 // One that ends before it said anything is no proof. One that ends later is opened again, or the numbers would stand still.
                 if (first.complete(null) || first.await() == null || began != epoch || session.failure.value != null) return@launch
+                // One row and then the end is no sound line yet. Only one that held for a while begins with a short wait again.
+                if (since != 0L && SystemClock.elapsedRealtime() - since >= STEADY) wait = 400
                 delay(wait)
+                if (began != epoch || session.failure.value != null) return@launch
                 wait = (wait * 2).coerceAtMost(30_000)
             }
         }
