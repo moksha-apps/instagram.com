@@ -60,6 +60,8 @@ class Bond {
     var muted by mutableStateOf(false)
     var mutedStories by mutableStateOf(false)
     val recent = Recent()
+    /** When a button first waited for the answer, or 0. */
+    var awaited = 0L
 
     /** Takes what Instagram said. It says only some of it in each place, and the rest stays as it was. */
     fun take(json: JSONObject) {

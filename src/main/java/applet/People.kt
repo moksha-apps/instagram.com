@@ -1,5 +1,6 @@
 package applet
 
+import android.os.SystemClock
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,8 +30,13 @@ fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifie
     if (who.id == live.account.self?.id) return
     val bond = remember(who.id, live) { live.feeds.bond(who) }
     // Instagram says who is followed a moment after the list itself.
-    val late by produceState(false, who.id) { delay(4_000); value = true }
-    if (!bond.known && !late) return Box(modifier.height(44.dp), Alignment.Center) { Spacer(Modifier.size(88.dp, 36.dp).background(colors.fog, Control)) }
+    val late by produceState(false, bond) {
+        if (bond.awaited == 0L) bond.awaited = SystemClock.uptimeMillis()
+        delay(bond.awaited + 1_000 - SystemClock.uptimeMillis())
+        value = true
+    }
+    // The place is kept free for a moment. After that it offers the profile, which is right whatever the answer will be.
+    if (!bond.known && !late) return Spacer(modifier.size(88.dp, 44.dp))
     val held = bond.following || bond.requested
     // Without an answer nothing says whether to offer Follow. A private account may also have been asked already.
     if (!held && !bond.blocking && (!bond.known || who.locked != false && !bond.knows("requested")))
