@@ -36,7 +36,16 @@ class Journal(private val session: Session, private val profile: String?) {
         } && present
     }
 
-    class Left(val identity: Submission, val reviewing: Boolean, val quiet: Boolean)
+    /** The reader wants no more reminders of [id]. It stays here as not confirmed, because their word is no answer from Instagram. */
+    suspend fun hide(owner: String, id: String, publication: Boolean): Boolean {
+        var present = false
+        return change(if (publication) PLEDGES else OPERATIONS, owner) { stored ->
+            if (publication) stored.optString(id).takeIf { it.isNotEmpty() }?.let { if (!it.startsWith(HIDDEN)) stored.put(id, HIDDEN + it); present = true }
+            else stored.optJSONObject(id)?.let { it.put("hidden", true); present = true }
+        } && present
+    }
+
+    class Left(val identity: Submission, val reviewing: Boolean, val quiet: Boolean, val hidden: Boolean = false)
 
     suspend fun left(owner: String): List<Left> = lock.withLock {
         listOf(OPERATIONS, VIEWS).flatMap { collection ->
@@ -44,15 +53,13 @@ class Journal(private val session: Session, private val profile: String?) {
             stored.keys().asSequence().map { id ->
                 val entry = stored.getJSONObject(id)
                 Left(Submission(entry.optString("context", PRIMARY), entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision")),
-                    entry.optBoolean("review"), collection == VIEWS)
+                    entry.optBoolean("review"), collection == VIEWS, entry.optBoolean("hidden"))
             }.toList()
         }
     }
 
-    suspend fun redeem(owner: String, ids: Collection<String>): Boolean = change(PLEDGES, owner) { ids.forEach(it::remove) }
-
     /** What an earlier build was making public and never got an answer for, by identifier: the word for each, such as "post". */
-    suspend fun pledges(owner: String): Map<String, String> = lock.withLock { read(PLEDGES, owner)?.let { stored -> stored.keys().asSequence().associateWith(stored::getString) }.orEmpty() }
+    suspend fun pledges(owner: String): Map<String, String> = lock.withLock { read(PLEDGES, owner)?.let { stored -> stored.keys().asSequence().associateWith(stored::getString).filterValues { !it.startsWith(HIDDEN) } }.orEmpty() }
 
     private suspend fun read(collection: String, owner: String) = try { session.get(collection, key(owner), Json)?.value } catch (_: ClientFailure) { null }
 
@@ -71,5 +78,6 @@ class Journal(private val session: Session, private val profile: String?) {
         /** Apart from the writes, so that many of these can never leave a write without a place. */
         const val VIEWS = "views"
         const val PLEDGES = "publications"
+        const val HIDDEN = "hidden:"
     }
 }

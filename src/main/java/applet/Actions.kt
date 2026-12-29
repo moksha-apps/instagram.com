@@ -209,17 +209,17 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     private fun doubt(one: Attempt) { if (unresolved.none { it.id == one.id }) unresolved += one }
 
-    /** The reader has looked at [one]. That permits a new gesture for its target. It never repeats the old one, and leaves every other. */
-    fun acknowledge(one: Attempt) {
+    /**
+     * The reader wants no more reminders of [one]. That is not an answer: it stays in the journal as not confirmed, and the
+     * same change is still not sent from here. The item's own page on Instagram stays open to them.
+     */
+    fun dismiss(one: Attempt) {
         scope.launch {
             val owner = owner() ?: return@launch
             tidying.withLock {
                 if (one !in unresolved || !proven(owner, PRIMARY)) return@withLock
-                val stored = if (one.identity == null) journal.redeem(owner, listOf(one.id)) else journal.review(owner, one.identity, false)
-                if (!stored) return@withLock tell("Couldn’t record your choice. Try again.", null) {}
+                if (!journal.hide(owner, one.id, one.identity == null)) return@withLock tell("Couldn’t hide this. Try again.", null) {}
                 unresolved.remove(one)
-                // Without the wide page's own proof, the decision waits in the journal until that page is there.
-                one.identity?.let { finishReview(owner, it, false) }
             }
         }
     }
@@ -345,7 +345,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         when (receiptStep(status, one.quiet)) {
             ReceiptStep.REMOVE -> journal.close(owner, identity, one.quiet)
             ReceiptStep.WAIT -> Unit
-            ReceiptStep.ASK -> doubt(Attempt(identity.submissionId, identity.command, identity.target, identity))
+            ReceiptStep.ASK -> if (!one.hidden) doubt(Attempt(identity.submissionId, identity.command, identity.target, identity))
             ReceiptStep.REVIEW -> review(owner, identity, one.quiet)
         }
     }

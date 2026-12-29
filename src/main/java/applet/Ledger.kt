@@ -13,8 +13,8 @@ import computer.nirvana.moksha.runtime.Submission
 import kotlinx.coroutines.launch
 
 /**
- * One change that Instagram never confirmed. It is stored for its account until Instagram answers, or until the reader has
- * looked at that very item and says so. [identity] is null for a publication, of which only its [id] was kept.
+ * One change that Instagram never confirmed. It is stored for its account until Instagram answers. The reader
+ * can hide the reminder, which settles nothing. [identity] is null for a publication, of which only its [id] was kept.
  */
 class Attempt(val id: String, val command: String, val target: String, val identity: Submission?) {
     /** What the reader was doing, as "your …". */
@@ -51,13 +51,13 @@ class Attempt(val id: String, val command: String, val target: String, val ident
     companion object { const val PUBLICATION = "publication" }
 }
 
-/** Opens Instagram where [one] can be seen. Only the reader's own answer afterwards lets go of it, and of nothing else. */
+/** Opens Instagram where [one] can be seen. The reader can hide the reminder afterwards, which says nothing about how it ended. */
 internal fun App.review(one: Attempt) {
     val live = live ?: return
     val self = live.account.self ?: return
     val place = one.place(self)
-    fun settle() = ask("Have you checked your ${one.word}?", if (place == null) "This phone didn’t keep which page it was on, so find it on Instagram first. Nothing is sent again by itself."
-        else "This clears the reminder, so you can try again if you need to. Nothing is sent again by itself.", "Yes, clear it", "Not yet", danger = false) { live.actions.acknowledge(one) }
+    fun settle() = ask("Hide this reminder?", if (place == null) "This phone didn’t keep which page your ${one.word} was on, so look for it on Instagram. It stays noted as not confirmed, and nothing is sent again."
+        else "Your ${one.word} stays noted as not confirmed, and nothing is sent again from here. You can still change it on Instagram’s own page.", "Hide it", "Keep it", danger = false) { live.actions.dismiss(one) }
     if (place == null) return settle()
     val owner = live.account.verifiedScope ?: return tell("Couldn’t open Instagram")
     fun current() = this.live === live && live.account.verifiedScope == owner
@@ -75,6 +75,6 @@ internal fun App.review(one: Attempt) {
 @Composable
 internal fun Doubt(app: App, one: Attempt, modifier: Modifier) = Row(modifier.fillMaxWidth().background(colors.cream).line(top = true).padding(start = 16.dp, end = 6.dp)
     .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
-    Label("Instagram didn’t confirm your ${one.word}. Check it before trying again.", Modifier.weight(1f).padding(vertical = 11.dp), 13.5f, colors.soft)
+    Label("Instagram didn’t confirm your ${one.word}. Look at it there first.", Modifier.weight(1f).padding(vertical = 11.dp), 13.5f, colors.soft)
     Word("Check") { app.review(one) }
 }
