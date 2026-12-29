@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DebugControls.install(this)
-        val appearance = Appearance(getSharedPreferences("appearance", MODE_PRIVATE), dark(resources.configuration))
+        val appearance = Appearance(Store(this, "appearance"), dark(resources.configuration))
         app = App(this, appearance, scope)
         app.picker = Picker(this)
         app.picker.excess = { most -> app.tell("Only the first $most were taken. Send the rest afterwards.") }

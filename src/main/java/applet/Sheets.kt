@@ -229,5 +229,8 @@ fun MenuRow(app: App, label: String, glyph: Glyph? = null, chosen: Boolean = fal
 @Composable
 fun LookSheet(app: App) {
     SheetTitle("Appearance")
+    if (!app.appearance.store.sound) return Banner("Your theme on this phone can’t be read, so the usual one is shown. Nothing was changed. Until it can be read, no other can be kept.", Icons.Warn, action = AGAIN) {
+        if (!app.appearance.reread()) app.tell("Your theme still can’t be read. Nothing was changed.")
+    }
     for (look in Look.entries) ChoiceRow(look.label, app.appearance.look == look) { app.appearance.choose(look) }
 }

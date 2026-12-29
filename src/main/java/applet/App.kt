@@ -134,6 +134,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun begin(session: Session, floor: android.widget.FrameLayout): Live {
         val live = Live(this, session, scope, floor)
         this.live = live
+        // An account was chosen. Until then nothing that was stored is changed or deleted.
+        appearance.settle()
+        images.begin()
         // These observations wait for proof in Feeds. Both can receive their first
         // batch before Home composes, even if the other list has not arrived.
         live.feeds.follow(Site.home.list)

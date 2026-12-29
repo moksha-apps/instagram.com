@@ -82,7 +82,8 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
     /** A picture on its way. It is [seen] while a place on screen waits for it, and [places] counts those. A [small] one is a face or a sign. */
     private class Work(@Volatile var seen: Boolean, val small: Boolean) { lateinit var picture: Deferred<ImageBitmap?>; var places = 0 }
 
-    init { scope.launch(Dispatchers.IO) { shelf.sweep(); tidy() } }
+    /** Deletes the folders an earlier run left behind. What is stored for the open account is only trimmed once its limit is known. */
+    fun begin() { scope.launch(Dispatchers.IO) { shelf.sweep() } }
 
     private fun key(url: String, width: Int) = "${name(url)} ${size(width)}"
     /** Nearly equal widths share one decoded picture. */
