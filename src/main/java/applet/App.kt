@@ -83,6 +83,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     internal val library by lazy(LazyThreadSafetyMode.NONE) { Library(context, accounts.current) }
     internal val mediaSettings by lazy(LazyThreadSafetyMode.NONE) { MediaSettings(context, accounts.current) }
     val autoplay get() = mediaSettings.autoplay.allows(net.wifi)
+    /** How wide a picture in a list may be to fill [width] pixels. Less on mobile data, when the reader wants that. */
+    internal fun wide(width: Int) = if (mediaSettings.fullOnWifi && !net.wifi) minOf(width, 640) else width
     val images by lazy(LazyThreadSafetyMode.NONE) { Images(context.applicationContext, scope, net) }
     val visits by lazy(LazyThreadSafetyMode.NONE) { Visits(scope) }
     val bars by lazy(LazyThreadSafetyMode.NONE) { Bars() }

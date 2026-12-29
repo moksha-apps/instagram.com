@@ -157,8 +157,8 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
                 LaunchedEffect(pager) {
                     // The slide may have been changed on another page, such as the full screen one.
                     launch { snapshotFlow { mark.slide }.collect { if (it in post.shots.indices && it != pager.currentPage && !pager.isScrollInProgress) pager.scrollToPage(it) } }
-                    post.shots.getOrNull(first + 1)?.let { next -> app.images.soon(next.url(width), width) }
-                    snapshotFlow { pager.settledPage }.drop(1).collect { mark.slide = it; post.shots.getOrNull(it + 1)?.let { next -> app.images.soon(next.url(width), width) } }
+                    post.shots.getOrNull(first + 1)?.let { next -> app.images.soon(next.url(app.wide(width)), width) }
+                    snapshotFlow { pager.settledPage }.drop(1).collect { mark.slide = it; post.shots.getOrNull(it + 1)?.let { next -> app.images.soon(next.url(app.wide(width)), width) } }
                 }
                 HorizontalPager(pager, Modifier.fillMaxSize(), key = { post.shots[it].id }) { page -> Slide(app, post.shots[page], hidden, width, touch, whole, frame, names, "${page + 1} of ${post.shots.size}") { names = !names } }
                 Plated("${pager.currentPage + 1}/${post.shots.size}", Modifier.align(Alignment.BottomStart).padding(10.dp).clearAndSetSemantics { })
@@ -177,7 +177,8 @@ private fun Slide(app: App, shot: Shot, hidden: Boolean, width: Int, touch: Modi
     Box(Modifier.fillMaxSize().then(touch)) {
         var again by remember(shot.id) { mutableIntStateOf(0) }
         var lost by remember(shot.id) { mutableStateOf(false) }
-        Picture(shot.url(width), width, Modifier.fillMaxSize().then(if (film) Modifier else Modifier.origin(app, "shot:${shot.id}")), label = what, fit = fit, again = again) { lost = !it }
+        val url = remember(shot, width) { shot.url(if (fit) width else app.wide(width)) }
+        Picture(url, width, Modifier.fillMaxSize().then(if (film) Modifier else Modifier.origin(app, "shot:${shot.id}")), label = what, fit = fit, again = again) { lost = !it }
         if (lost && !film) Button(AGAIN, Modifier.align(Alignment.Center), Kind.LINE, small = true) { lost = false; again++ }
         if (names && !film) {
             // A fitted photo is smaller than its frame, and the names keep to the photo.

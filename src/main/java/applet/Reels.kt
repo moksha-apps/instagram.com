@@ -92,7 +92,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 app.playback.play(shot.id, quality.choose(shot.video, shot.qualities), true)
                 app.playback.slot(shot.id)?.player?.setPlaybackSpeed(speed)
                 val next = films.getOrNull(pager.settledPage + 1)?.shots?.firstOrNull() ?: return@collectLatest
-                app.images.soon(next.url(width), width)
+                app.images.soon(next.url(app.wide(width)), width)
                 snapshotFlow { app.playback.slot(shot.id)?.let { it.drawn && !it.waiting } == true }.collect { if (it) app.playback.prepare(next.id, quality.choose(next.video, next.qualities), true) }
             }
         }
@@ -197,7 +197,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
                 onLongPress = { },
                 onTap = { toggle() })
         }.semantics { contentDescription = "Reel by ${post.author.handle}. " + mediaDescription(shot.alt, hidden); onClick("Play or pause") { toggle(); true } }) {
-            Picture(shot.url(width), width, Modifier.fillMaxSize(), fit = !fill, back = Color.Black)
+            Picture(remember(shot, width) { shot.url(app.wide(width)) }, width, Modifier.fillMaxSize(), fit = !fill, back = Color.Black)
             if (slot != null) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill)
             Burst(burst)
         }

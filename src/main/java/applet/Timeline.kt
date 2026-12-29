@@ -83,7 +83,7 @@ private fun Coming(app: App, scroll: LazyListState, listing: Listing, places: Ma
     LaunchedEffect(scroll, listing.rows, width) {
         snapshotFlow { scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.key }.collectLatest { last ->
             val at = (last?.let(places::get) ?: -1) + 1
-            for (row in listing.rows.subList(at, minOf(at + 2, listing.rows.size))) row.post?.let { post -> post.shots.getOrNull(post.start)?.let { app.images.soon(it.url(width), width) } }
+            for (row in listing.rows.subList(at, minOf(at + 2, listing.rows.size))) row.post?.let { post -> post.shots.getOrNull(post.start)?.let { app.images.soon(it.url(app.wide(width)), width) } }
         }
     }
 }

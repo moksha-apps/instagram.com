@@ -34,21 +34,27 @@ internal class MediaSettings(context: Context, profile: String) {
     var cacheMiB by mutableIntStateOf(64)
         private set
 
+    /** Whether lists show smaller pictures on mobile data. */
+    var fullOnWifi by mutableStateOf(false)
+        private set
+
     fun bind(owner: String?) {
         key = owner?.let(::ownerKey).orEmpty()
         autoplay = Autoplay.entries.firstOrNull { it.name == kept(null) { store.getString("$key.autoplay", null) } } ?: Autoplay.ALWAYS
         quality = Quality.entries.firstOrNull { it.name == kept(null) { store.getString("$key.quality", null) } } ?: Quality.AUTO
         textScale = kept(100) { store.getInt("$key.text", 100) }.coerceIn(100, 130)
         cacheMiB = kept(64) { store.getInt("$key.pictures", 64) }.coerceIn(16, 128)
+        fullOnWifi = kept(false) { store.getBoolean("$key.wifiPictures", false) }
     }
 
-    fun choose(auto: Autoplay = autoplay, rate: Quality = quality, scale: Int = textScale, cache: Int = cacheMiB) {
+    fun choose(auto: Autoplay = autoplay, rate: Quality = quality, scale: Int = textScale, cache: Int = cacheMiB, wifi: Boolean = fullOnWifi) {
         if (key.isEmpty()) return
         autoplay = auto
         quality = rate
         textScale = scale
         cacheMiB = cache
+        fullOnWifi = wifi
         store.edit().putString("$key.autoplay", auto.name).putString("$key.quality", rate.name)
-            .putInt("$key.text", scale).putInt("$key.pictures", cache).apply()
+            .putInt("$key.text", scale).putInt("$key.pictures", cache).putBoolean("$key.wifiPictures", wifi).apply()
     }
 }
