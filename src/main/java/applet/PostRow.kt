@@ -147,6 +147,7 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
     val scope = rememberCoroutineScope()
     val hidden = app.hideCounts(post)
     val like = { at: Offset -> if (mark.liked) { scope.launch { burst.play(at) }; mark.burst++ } else app.offerLike(live, post) }
+    Offered(app, post, LocalFront.current)
     val taps = remember(post.id) { Taps(app.gestures) }
     val touch = Modifier.noted(taps).pointerInput(post.id, whole) { detectTapGestures(onDoubleTap = { if (taps.twice()) like(it) }, onLongPress = { app.options(post, from) }, onTap = { if (taps.once()) { if (whole) app.media(post, mark.slide) else app.post(post) } }) }
         .semantics { onClick("Open") { if (whole) app.media(post, mark.slide) else app.post(post); true } }
@@ -246,7 +247,18 @@ private fun Dots(pager: PagerState, modifier: Modifier) {
 }
 
 /** A double tap is easily made by accident, so it only offers the way to Instagram's own heart. */
-fun App.offerLike(live: Live, post: Post) = warn("Likes are made on Instagram", "Open post") { live.actions.like(post) }
+fun App.offerLike(live: Live, post: Post) {
+    // Only the post that was pressed last is on offer.
+    offered?.takeIf { it != post.id }?.let { withdraw("like:$it") }
+    offered = post.id
+    warn("Likes are made on Instagram", "Open post", key = "like:${post.id}") { live.actions.like(post) }
+}
+
+/** An offer to open [post] ends once the post isn't [there] in front any more. */
+@Composable
+internal fun Offered(app: App, post: Post, there: Boolean) {
+    if (there) DisposableEffect(app, post.id) { onDispose { app.withdraw("like:${post.id}") } }
+}
 
 /** The heart that jumps up where a double tap landed. */
 @Stable

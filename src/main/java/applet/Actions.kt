@@ -135,7 +135,7 @@ class Actions(val session: Session, private val account: Account, private val ne
                 // The page may still show the press and not what Instagram holds, so it is loaded again before it is believed.
                 web.outdate(place)
                 web.at(place) { bookmark(post) }?.let(mark::saved)
-                warn("Not confirmed by Instagram", "Check on Instagram") { check(post) }
+                check(post)
             }
             done(result)
         }

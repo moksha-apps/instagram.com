@@ -72,7 +72,9 @@ class Question(val title: String, val text: String, val yes: String, val run: ()
 enum class Layer { QUESTION, SHEET, PAGE }
 
 /** A short message. One that [warns] is shown at once and stays until it was seen. Any other is only for now. */
-class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: () -> Unit, val warns: Boolean = false, internal val paired: Boolean = false, internal val proven: Int = 0)
+class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: () -> Unit, val warns: Boolean = false, internal val paired: Boolean = false, internal val proven: Int = 0,
+            /** What its button acts on. The same words about something else are another message. */
+            internal val key: String = "")
 
 /** What the applet holds while one session is open. */
 @Stable
@@ -83,7 +85,7 @@ class Live(val app: App, val session: Session, scope: CoroutineScope, floor: and
     val feeds = Feeds(session, account, desk.proof, scope)
     val web = WebPage(session, account, scope, app.net, desk, feeds::known, feeds::holds)
     val journal = Journal(session, app.accounts.handle)
-    val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.warn(text, action, run = run) }, { app.reveal(Site.post(it.code), "Post") }) { effect, place -> app.finish(effect, place) }
+    val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.warn(text, action, run = run) }, { post -> app.warn("Not confirmed by Instagram", "Check on Instagram", key = "save:${post.id}") { app.reveal(Site.post(post.code), "Post") } }) { effect, place -> app.finish(effect, place) }
 }
 
 @Stable
@@ -412,16 +414,23 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** Says that something went as asked, or is new. It may be left out when there is no room for it. [paired] is for whatever holds something from Direct or acts on it. */
     fun tell(text: String, action: String? = null, glyph: Glyph? = null, paired: Boolean = false, run: () -> Unit = {}) { if (!paired || pair()) notice = Toast(text, action, glyph, run, false, paired, proofs) }
     private fun pair() = live?.run { !account.covered && desk.proof.value != 0L } == true
-    /** Says that something didn't happen, or that words may be lost. Nothing said later takes its place. */
-    fun warn(text: String, action: String? = null, paired: Boolean = false, run: () -> Unit = {}) {
+    /** Says that something didn't happen, or that words may be lost. Nothing said later takes its place. [key] names what its button acts on. */
+    fun warn(text: String, action: String? = null, paired: Boolean = false, key: String = "", run: () -> Unit = {}) {
         if (paired && !pair()) return
-        val toast = Toast(text, action, null, run, true, paired, proofs)
-        val at = warnings.indexOfFirst { it.text == text }
+        val toast = Toast(text, action, null, run, true, paired, proofs, key)
+        val at = warnings.indexOfFirst { it.text == text && it.key == key }
         if (at < 0) warnings += toast else warnings[at] = toast
         // What was still being done has now failed.
         if (notice?.text?.endsWith("…") == true) notice = null
     }
     fun quiet(which: Toast) { if (!warnings.remove(which) && notice === which) notice = null }
+    /** Which post the reader was last offered to open for a like. */
+    internal var offered: String? = null
+    /** What the messages with [key] act on is not there any more. Their buttons do nothing, also while they leave. */
+    internal fun withdraw(key: String) {
+        warnings.removeAll { it.key == key }
+        if (notice?.key == key) notice = null
+    }
     private fun mute() { warnings.clear(); notice = null }
     /** The button of [which] works once, and only for as long as the message stands. */
     fun take(which: Toast) { if (toast === which) { quiet(which); which.run() } }

@@ -135,5 +135,5 @@ internal class SourcePostScreen(
 internal fun App.outside(address: String) {
     if (outsideHost(address) == null) return warn("This link can’t be opened")
     try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)) }
-    catch (_: ActivityNotFoundException) { warn("No browser on this phone opens links", "Copy link") { copy(address) } }
+    catch (_: ActivityNotFoundException) { warn("No browser on this phone opens links", "Copy link", key = address) { copy(address) } }
 }

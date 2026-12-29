@@ -98,7 +98,7 @@ fun App.link(address: String) {
             if (!address.startsWith("https://")) return warn("This link can’t be opened")
             live?.actions?.scope?.launch {
                 val opened = try { session.openLink(PRIMARY, address, website("")) } catch (_: ClientFailure) { false }
-                if (!opened) warn("This browser couldn’t open the link", "Copy link") { copy(address) }
+                if (!opened) warn("This browser couldn’t open the link", "Copy link", key = address) { copy(address) }
             }
         }
         inside.list.startsWith("info whole:") -> open(PostScreen(inside.list.substringAfter(':'), null))

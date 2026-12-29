@@ -191,6 +191,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
     val hidden = app.hideCounts(post)
     val mark = remember(post.id, live) { live.feeds.mark(post) }
     val burst = remember(post.id) { Burst() }
+    Offered(app, post, LocalFront.current && settled())
     val scope = rememberCoroutineScope()
     val slot = viewer.slot(shot.id)
     val active = viewer.film == shot.id
