@@ -185,10 +185,13 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
                 live.account.again { live.web.back() }
             }
         }
-        // The website lost its line for messages for a while. What came meanwhile is read again, but no other chat is opened.
+        // The website lost its line for messages for a while. Any page of Messages it shows after that is loaded once more first.
         scope.launch {
-            snapshotFlow { live.feeds.info("socket").value?.optLong("again") ?: 0L }.filter { it > began }.collect {
-                visits.top.place?.takeIf { !it.desk && it.direct }?.let { place -> live.web.again(place) }
+            snapshotFlow { live.feeds.info("socket").value?.optLong("back") ?: 0L }.filter { it > began }.collect { back ->
+                live.web.missed(back)
+                // Only the page that is open now is read by itself. One the reader goes to later is read then, and if the website was
+                // loaded meanwhile there is nothing left to do.
+                visits.top.place?.takeIf { !it.desk && it.direct }?.let(live.web::catchUp)
             }
         }
         // A message came for a chat that is not in the list, or some may have been missed. The list is read once more on the next visit.

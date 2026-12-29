@@ -49,7 +49,15 @@ class WebPage(private val session: Session, private val account: Account, privat
     private var checking: Job? = null
     /** The place that was already loaded again for want of an answer. */
     private var retried: Place? = null
-    private val stale = HashSet<String>()
+    /** The places of which the website holds something out of date, and since when. */
+    private val stale = HashMap<String, Long>()
+    /** When the document that the website shows was asked for, and since when one has to be to hold every message. */
+    private var loaded = 0L
+    private var missed = 0L
+    /** When messages were last read again by themselves, and the one that waits for its turn. */
+    private var caught = 0L
+    private var catching: Job? = null
+    private fun owes(path: String) = path in stale || missed > loaded && path.startsWith("/direct/")
     private var signing = false
     private var moved = 0L
     /** The account proof that was current when the website was last known to be at [path]. 0 when that is in doubt. */
@@ -124,7 +132,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** The connection is back. A page that broke off, or never got its rows, is loaded again. */
     suspend fun back() {
         val place = wanted.value
-        val whole = account.proof.value != 0L && place.path !in stale && (place.list.isEmpty() || known(place.list))
+        val whole = account.proof.value != 0L && !owes(place.path) && (place.list.isEmpty() || known(place.list))
         if (!whole) again(place)
     }
 
@@ -245,7 +253,25 @@ class WebPage(private val session: Session, private val account: Account, privat
     }
 
     /** What the website holds of [place] is out of date, so the next time it is shown it is loaded again. */
-    fun outdate(place: Place) { stale += place.path }
+    fun outdate(place: Place) { stale[place.path] = System.currentTimeMillis() }
+
+    /** Messages that came before [back] may never have reached the website. Only a document that is asked for after it has them all. */
+    fun missed(back: Long) { missed = maxOf(missed, back) }
+
+    /**
+     * Reads [place] again for what was missed, if nothing did so meanwhile and the reader is still there. A line that keeps breaking has
+     * it read once a minute, and the last break is never left out.
+     */
+    fun catchUp(place: Place) {
+        catching?.cancel()
+        catching = scope.launch {
+            delay((caught + 60_000 - SystemClock.elapsedRealtime()).coerceIn(0, 60_000))
+            if (wanted.value != place || !owes(place.path)) return@launch
+            caught = SystemClock.elapsedRealtime()
+            // The load itself is not given up when the line breaks once more.
+            scope.launch { renew(place) }
+        }
+    }
 
     /** Loads [place] again if it is out of date and still what the screen wants, but never while the reader is on the website itself. */
     suspend fun renew(place: Place) {
@@ -279,7 +305,7 @@ class WebPage(private val session: Session, private val account: Account, privat
                 drop()
                 return place == Site.home && proven(claim())
             }
-            visit?.let { (seen, closed) -> stale += seen.path; closed.complete(Unit) }
+            visit?.let { (seen, closed) -> stale[seen.path] = System.currentTimeMillis(); closed.complete(Unit) }
         }
         if (place.direct && !(proven(claim) && desk.matchReader() && account.proof.value != 0L)) return false
         return holds(claim) && !account.visiting
@@ -297,7 +323,7 @@ class WebPage(private val session: Session, private val account: Account, privat
 
     private suspend fun go(place: Place, claim: Claim): Boolean = withContext(NonCancellable) {
         if (place.story || !cleared(place, claim)) return@withContext false
-        val there = if (trail.last() == place.path && place.path !in stale) proven(claim) && (stands(place.path, claim) || moving { recover(place.path, claim) && proven(claim) })
+        val there = if (trail.last() == place.path && !owes(place.path)) proven(claim) && (stands(place.path, claim) || moving { recover(place.path, claim) && proven(claim) })
             else moving { move(place.path, claim) && proven(claim) }
         if (there) stood = account.proof.value
         there
@@ -316,7 +342,7 @@ class WebPage(private val session: Session, private val account: Account, privat
 
     private suspend fun move(path: String, claim: Claim): Boolean = moving {
         try {
-            if (stale.remove(path)) return@moving recover(path, claim)
+            if (owes(path)) return@moving recover(path, claim)
             // Each step back is a move of its own, so a place far behind is gone to again instead.
             while (trail.size > 1 && trail.last() != path && trail.lastIndexOf(path) >= maxOf(0, trail.size - 3)) {
                 if (!holds(claim)) return@moving false
@@ -340,16 +366,21 @@ class WebPage(private val session: Session, private val account: Account, privat
         if (!net.on) {
             // Loading would only lose what the website still holds. The place counts as out of date until the connection is back.
             if (trail.last() != path) { trail.clear(); trail.addLast("") }
-            stale += path
+            stale[path] = System.currentTimeMillis()
             return false
         }
         val before = document()
+        val began = System.currentTimeMillis()
         trail.clear()
         // Somebody else may be signed in since. Where the website is then is not known, and it is not taken anywhere for them.
         if (path != Site.home.path && !holds(claim)) { trail.addLast(""); return false }
         trail.addLast(path)
         val asked = try { session.loadPath(PRIMARY, path) } catch (_: ClientFailure) { false }
-        return asked && (before.isEmpty() || replaced(before))
+        if (!asked || before.isNotEmpty() && !replaced(before)) return false
+        // What became out of date after this was asked for still is.
+        loaded = began
+        if ((stale[path] ?: Long.MAX_VALUE) <= began) stale -= path
+        return true
     }
 
     /** Which document the website shows, or nothing while there is none. */
@@ -375,7 +406,7 @@ class WebPage(private val session: Session, private val account: Account, privat
         return lane.withLock {
             if (place.story) { if (!arrive(place, claim, 0)) { claim.pass?.end(); resume(); return false } }
             else if (!cleared(place, claim)) return false
-            else if ((place.path != trail.last() || place.path in stale) && !(move(place.path, claim) && proven(claim))) return false
+            else if ((place.path != trail.last() || owes(place.path)) && !(move(place.path, claim) && proven(claim))) return false
             val words = sheet()
             if (!holds(claim) || account.visiting) { claim.pass?.end(); return false }
             departed()

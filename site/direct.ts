@@ -110,8 +110,8 @@ function covered(sent: number) {
   if (!missed || sent > missed) listed = true;
 }
 
-/** When the open chat has to be read again, and since when the list of chats is out of date. */
-const signal = { again: 0, old: 0 };
+/** When the line for messages came back after a break, and since when the list of chats is out of date. */
+const signal = { back: 0, old: 0 };
 
 /** What the list of chats says is out of date. The applet reads it once more when the reader goes there. */
 function outdate() {
@@ -563,18 +563,15 @@ function frame(data: string | ArrayBuffer): Json[] {
 export function startDirect(runtime: PageRuntime) {
   page = runtime;
   let dropped = false;
-  let due: ReturnType<typeof setTimeout> | undefined;
   page.net.tapSocket(["/ws/lightspeed"], ({ event, data }: SocketEvent) => {
     if (event === "close") dropped = true;
-    // What came while the line was down is not sent again, so the applet reads the open chat and the list once more. A line that keeps
-    // breaking has the chat read once a minute, and never leaves out the last time.
+    // What came while the line was down is not sent again. The applet decides which page to read once more for it, and when.
     if (event === "open" && dropped) {
       dropped = false;
       listed = false;
-      missed = Date.now();
+      missed = signal.back = Math.max(Date.now(), missed + 1);
       publishChats();
-      outdate();
-      due ??= setTimeout(() => { due = undefined; signal.again = Date.now(); info("socket", { ...signal }); }, Math.max(0, signal.again + 60_000 - Date.now()));
+      info("socket", { ...signal });
     }
     if (event !== "message" || data === undefined) return;
     let changes: Json[] = [];
