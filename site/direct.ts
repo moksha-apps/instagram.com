@@ -33,7 +33,7 @@ export interface Chat {
   /** When the viewer last read it. */
   read: number;
   marked: boolean;
-  last: { at: number; mine: boolean; text: string };
+  last: { at: number; id: string; mine: boolean; text: string };
   seen: Map<string, number>;
   messages: Map<string, Message>;
   live: Set<string>;
@@ -65,8 +65,8 @@ function publish(key: string, rows: { key: string; value: Json }[]) {
 
 /** Whether the list of chats was read here, and nothing was missed since. */
 let listed = false;
-/** What came for a chat that nothing here knew: who wrote, the time on the newest of it, and when that arrived here. */
-interface Stranger { by: Set<string>; at: number; came: number }
+/** What came for a chat that nothing here knew: who wrote, the time on the newest of it, which messages had no time, and when the last of it arrived here. */
+interface Stranger { by: Set<string>; at: number; bare: Set<string>; came: number }
 const strangers = new Map<string, Stranger>();
 const STRANGERS_MAX = 500;
 /** More unknown chats wrote than are kept apart. */
@@ -78,8 +78,11 @@ let whole = 0;
 /** The number that messages have for the reader. It is only known once a chat was read. */
 const self = () => [...chats.values()].find(one => one.me)?.me ?? "";
 
-/** Whether the chat was read since, with all that came for it. */
-const met = (name: string, one: Stranger) => { const chat = chatOf(name); return !!chat && chat.last.at >= one.at; };
+/** Whether the chat was read since, with all that came for it. A message without a time can't be compared, so it has to be there itself. */
+const met = (name: string, one: Stranger) => {
+  const chat = chatOf(name);
+  return !!chat && chat.last.at >= one.at && [...one.bare].every(message => chat.last.id === message || chat.messages.has(message));
+};
 
 /** How many unknown chats hold something from somebody else, and in how many that can't be told yet. */
 function unmet() {
@@ -291,7 +294,7 @@ function meet(source: Json | null | undefined, folder?: Chat["folder"]): Chat | 
   let chat = chats.get(key);
   if (!chat) {
     if (!Array.isArray(source.users)) return null;
-    chats.set(key, chat = { key, me: "", folder: folder ?? "inbox", head: {}, read: 0, marked: false, last: { at: 0, mine: true, text: "" }, seen: new Map(), messages: new Map(), live: new Set() });
+    chats.set(key, chat = { key, me: "", folder: folder ?? "inbox", head: {}, read: 0, marked: false, last: { at: 0, id: "", mine: true, text: "" }, seen: new Map(), messages: new Map(), live: new Set() });
   }
   // A standalone link has no mailbox evidence. Keep its existing placement
   // for navigation, but only a mailbox answer may classify it for reading.
@@ -341,7 +344,7 @@ function latest(chat: Chat, source: Json | undefined) {
   const mine = !!chat.me && text(source.sender_fbid, 40) === chat.me;
   // Only some answers say "You:" themselves, so a text of one's own is always named here.
   const said = text(source.text_body, 200);
-  chat.last = { at, mine, text: mine && said ? `You: ${said}` : text(source.igd_snippet, 200) || said || chat.last.text };
+  chat.last = { at, id: text(source.message_id, 200), mine, text: mine && said ? `You: ${said}` : text(source.igd_snippet, 200) || said || chat.last.text };
 }
 
 function thread(source: Json, asked: { variables: Json }) {
@@ -494,8 +497,13 @@ function update(source: Json) {
     const by = text(source.message.sender_fbid, 40);
     const known = strangers.get(name);
     const at = number(source.message.timestamp_ms);
-    if (known) { known.came = Date.now(); known.at = Math.max(known.at, at); if (known.by.size < 20) known.by.add(by); }
-    else if (strangers.size < STRANGERS_MAX) strangers.set(name, { by: new Set([by]), at, came: Date.now() });
+    const one = known ?? { by: new Set<string>(), at: 0, bare: new Set<string>(), came: 0 };
+    one.came = Date.now();
+    if (one.by.size < 20) one.by.add(by);
+    if (at > 0) one.at = Math.max(one.at, at);
+    // Those past the first few leave a name that no chat holds, so only a newer list settles them.
+    else one.bare.add(one.bare.size < 20 ? text(source.message.message_id, 200) : "");
+    if (known || strangers.size < STRANGERS_MAX) strangers.set(name, one);
     else crowded = Date.now();
     publishChats();
     // One chat is asked about once until the list was read, however much it says.
