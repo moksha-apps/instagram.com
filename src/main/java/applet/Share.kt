@@ -2,6 +2,8 @@ package applet
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -41,7 +43,10 @@ class Shared(val id: String, val code: String, val page: Place, val story: Boole
  */
 @Stable
 class ShareScreen(private val item: Shared) : Screen {
-    override val direct = true
+    /** The link needs nobody's chats, so Instagram's page for a new message opens only once the reader goes to choose people. */
+    private var people by mutableStateOf(false)
+    override val direct get() = people
+    override val checks = true
     override val key = "share:${item.id}"
     override val place = null
     override val bare = true
@@ -59,9 +64,13 @@ class ShareScreen(private val item: Shared) : Screen {
     private var more by mutableStateOf(false)
     private val picking get() = more || chosen.isNotEmpty() || words.text.isNotEmpty()
     private val written get() = message.text.isNotBlank()
-    override val inner get() = picking || written
+    override val inner get() = people || written
 
-    override fun back(): Boolean = (more || words.text.isNotEmpty()).also { words.clearText(); more = false }
+    override fun back(): Boolean = when {
+        !people -> false
+        more || words.text.isNotEmpty() -> { words.clearText(); more = false; true }
+        else -> { people = false; true }
+    }
 
     override fun close(live: Live) { if (asked.isNotEmpty()) live.feeds.forget("$FIRST:$asked") }
 
@@ -70,17 +79,21 @@ class ShareScreen(private val item: Shared) : Screen {
     @Composable
     override fun Draw(app: App, live: Live) {
         val owners = LocalOwners.current
-        if (owners.matched) People(app, live) else Panel(app, this, panel, "Share") {
-            // A link needs nobody's chats, so it never waits for them.
-            Links(app)
-            Checking(owners)
+        when {
+            !people -> Panel(app, this, panel, "Share") { Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) { Ways(app) } }
+            owners.matched -> People(app, live)
+            else -> Panel(app, this, panel, "Choose people") { Checking(owners) }
         }
     }
 
     @Composable
-    private fun Links(app: App) {
-        SheetRow("Copy link", Icons.Link) { app.copy(Site.address(item.page), "Link copied"); app.back() }
-        SheetRow("More apps", Icons.Forward) { app.send(item.page) }
+    private fun Ways(app: App) {
+        val act = { run: () -> Unit -> if (app.visits.top === this) run() }
+        SheetRow("Choose people", Icons.People, value = if (chosen.isEmpty()) "" else "${chosen.size} chosen") { act { people = true } }
+        SheetRow("Choose on Instagram", Icons.Plane, note = OPENS) { act { app.back(); app.finish(Effect.SHARE, item.page, hint = HINT) } }
+        SheetRow("Copy link", Icons.Link) { act { app.copy(Site.address(item.page), "Link copied"); app.back() } }
+        SheetRow("More apps", Icons.Forward) { act { app.send(item.page) } }
+        Note("Choose people here first if you want to add a message. You send it on Instagram.")
     }
 
     @Composable
@@ -111,7 +124,7 @@ class ShareScreen(private val item: Shared) : Screen {
         // Someone found by a search stays in sight once the search is gone.
         val shown = if (asked.isNotEmpty()) rows else chosen.filter { one -> rows.none { it.key == one.key } } + rows
         val rest = with(LocalDensity.current) { panel.rest.toDp() }
-        Panel(app, this, panel, if (picking) "Choose people" else "Share", { if (chosen.isNotEmpty()) Review(app) }) {
+        Panel(app, this, panel, "Choose people", { if (chosen.isNotEmpty()) Review(app) }) {
             SearchField(words, "Find people or groups", Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = (if (chosen.isEmpty()) 24.dp else 150.dp) + (if (panel.shift > 0f) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
                 val missing = failed && !listing.known && shown.isEmpty()
@@ -119,13 +132,9 @@ class ShareScreen(private val item: Shared) : Screen {
                     val on = chosen.any { it.key == row.key }
                     ItemRow(who.name.ifEmpty { who.handle }, moving(Modifier.toggleable(on, role = Role.Checkbox) { choose(row) }), who.handle, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, false) }
                 } } else if (shown.isNotEmpty() || !listing.known && !missing) item("faces") { Faces(shown.take(SHOWN)) }
-                if (missing) item("blank") { Blank("The people didn’t load", "You can still copy the link or use another app.", action = AGAIN, small = true) { tries++ } }
+                if (missing) item("blank") { Blank("The people didn’t load", "Go back to copy the link or use another app.", action = AGAIN, small = true) { tries++ } }
                 else if (picking && shown.isEmpty()) item("blank") { if (listing.known) Blank("Nobody found", "Try another name.", small = true) else Lines(count = 4) }
-                if (!picking) {
-                    if (shown.size > SHOWN) item("more") { SheetRow("More people", Icons.People) { more = true } }
-                    item("message") { SheetRow("Choose on Instagram", Icons.Plane, note = OPENS) { app.back(); app.finish(Effect.SHARE, item.page, hint = HINT) } }
-                    item("links") { Column { Links(app) } }
-                }
+                if (!picking && shown.size > SHOWN) item("more") { SheetRow("More people", Icons.People) { more = true } }
             }
         }
     }
