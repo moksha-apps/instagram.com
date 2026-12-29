@@ -278,6 +278,39 @@ private fun App.snapped(held: Boolean = false, take: suspend () -> File?) {
     }
 }
 
+/** A copy of a picture from the reader's own story. Copies that an earlier run left are cleared on the way. */
+private suspend fun App.storyCopy(shot: Shot): File? {
+    val folder = File(context.cacheDir, "own")
+    withContext(Dispatchers.IO) { folder.listFiles()?.forEach { if (it.lastModified() < System.currentTimeMillis() - 86_400_000) it.delete() } }
+    val file = File(folder, "${java.util.UUID.randomUUID()}.jpg")
+    val url = (shot.pics.maxByOrNull { it.width } ?: return null).url
+    return file.takeIf { images.copy(url, it) }
+}
+
+/** Puts a picture of the reader's own story in the gallery. */
+internal fun App.keepStory(shot: Shot) {
+    val actions = live?.actions ?: return
+    hide()
+    actions.scope.launch {
+        val file = storyCopy(shot) ?: return@launch tell("Couldn’t load the picture. Nothing was saved.")
+        try { if (actions.same()) toGallery(listOf(file)) } finally { withContext(NonCancellable + Dispatchers.IO) { file.delete() } }
+    }
+}
+
+/** Begins a post with a picture of the reader's own story. */
+internal fun App.repeatStory(shot: Shot) {
+    val actions = live?.actions ?: return
+    hide()
+    outbox.current?.let { last -> return tell("Decide about your last ${last.draft.name} first. It is at the top of Home.") }
+    actions.scope.launch {
+        val file = storyCopy(shot) ?: return@launch tell("Couldn’t load the picture. Try again.")
+        val item = readItem(context, Uri.fromFile(file), false)
+        if (item != null && actions.same()) return@launch edit(Draft(Make.POST, listOf(item)).also { it.shot = file })
+        picker.drop(file)
+        if (item == null) tell("That picture couldn’t be read")
+    }
+}
+
 /** An empty picture, so that a story of words alone goes the same way as one with a photo. */
 private suspend fun App.blank(): Item? {
     val file = withContext(Dispatchers.IO) {

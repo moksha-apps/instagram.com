@@ -419,6 +419,10 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         for (mark in slide.stickers.distinctBy { it.kind to it.to }) SheetRow(mark.label, mark.glyph) { app.hide(); app.go(mark) }
         if (own) {
             if (!reel.highlight) SheetRow("Add to highlight", Icons.Star, note = OPENS) { app.reveal(place, "Your story") }
+            if (!slide.film) {
+                if (android.os.Build.VERSION.SDK_INT >= 29) SheetRow("Save picture", Icons.Download) { app.keepStory(slide.shot) }
+                SheetRow("Share as a post", Icons.Create) { app.repeatStory(slide.shot) }
+            }
             if (!slide.noShare) SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
             if (!reel.highlight) SheetRow("Insights", Icons.Stats, note = OPENS) { app.reveal(Site.insights(slide.id), "Insights") }
             SheetRow("Story settings", Icons.Settings, note = OPENS) { app.reveal(place, "Your story") }

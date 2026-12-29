@@ -140,6 +140,26 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         }.also { if (it.isNotEmpty() && era.current) flicks.put(name(url), it) }
     }
 
+    /** Writes the picture to [to] as a JPEG, for the reader to keep. Nothing is left there when that fails. */
+    suspend fun copy(url: String, to: File): Boolean = withContext(Dispatchers.IO) {
+        val era = era
+        var whole = false
+        try {
+            val file = file(era, url, true) ?: return@withContext false
+            to.parentFile?.mkdirs()
+            val jpeg = file.inputStream().use { it.read() == 0xFF && it.read() == 0xD8 }
+            if (jpeg) file.copyTo(to, true)
+            else decoding.withPermit {
+                val picture = decode(file, SIDE_MAX)
+                val made = to.outputStream().use { picture.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.JPEG, 95, it) }
+                if (!made) return@withContext false
+            }
+            whole = era.current && to.length() > 0
+            whole
+        } catch (_: java.io.IOException) { false }
+        finally { if (!whole) to.delete() }
+    }
+
     /** The stored picture, fetched first when it is not there yet. */
     private suspend fun file(era: Era, url: String, seen: Boolean): File? {
         val file = era.file(url)
