@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.*
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -273,13 +276,31 @@ fun Burst(burst: Burst) {
 fun ActionBar(app: App, live: Live, post: Post, mark: Mark, from: Place, comments: () -> Unit = { app.comments(post) }) {
     Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         val hidden = app.hideCounts(post)
-        Heart(mark, visibleCount(mark.likes, hidden), colors.strong) { live.actions.like(post) }
-        if (!post.noComments) Act(Icons.Comment, "Comments", mark.comments, action = comments)
-        if (post.offer == null) Act(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", visibleCount(mark.reposts, hidden), if (mark.reposted) colors.action else colors.strong, on = mark.reposted) { app.repost(live, post) }
-        if (!post.noShare) Act(Icons.Plane, "Share", visibleCount(post.shares, hidden)) { app.share(post) }
-        Spacer(Modifier.weight(1f))
+        Counted(Modifier.weight(1f).fillMaxHeight()) {
+            Heart(mark, visibleCount(mark.likes, hidden), colors.strong) { live.actions.like(post) }
+            if (!post.noComments) Act(Icons.Comment, "Comments", mark.comments, action = comments)
+            if (post.offer == null) Act(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", visibleCount(mark.reposts, hidden), if (mark.reposted) colors.action else colors.strong, on = mark.reposted) { app.repost(live, post) }
+            if (!post.noShare) Act(Icons.Plane, "Share", visibleCount(post.shares, hidden)) { app.share(post) }
+        }
         Act(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", 0, held = { app.collect(post) }, on = mark.saved) { app.save(post) }
     }
+}
+
+/** Actions side by side. Each gets the room that is left once every later one has its full touch size, so only counts give way. */
+@Composable
+private fun Counted(modifier: Modifier, actions: @Composable () -> Unit) = Layout(actions, modifier) { found, limits ->
+    val least = 44.dp.roundToPx()
+    var room = limits.maxWidth
+    val placed = found.mapIndexed { at, action ->
+        action.measure(Constraints(maxWidth = (room - least * (found.lastIndex - at)).coerceAtLeast(0), maxHeight = limits.maxHeight)).also { room -= it.width }
+    }
+    layout(limits.maxWidth, limits.maxHeight) { var x = 0; placed.forEach { it.placeRelative(x, 0); x += it.width } }
+}
+
+/** Shown whole or not at all. */
+private fun Modifier.whole() = layout { content, limits ->
+    val size = content.measure(Constraints(maxHeight = limits.maxHeight))
+    if (size.width > limits.maxWidth) layout(0, 0) { } else layout(size.width, size.height) { size.place(0, 0) }
 }
 
 /** One mark of a post with its count. [on] makes it jump once when it was just chosen. */
@@ -289,7 +310,7 @@ fun Act(glyph: Glyph, name: String, count: Long, tint: Color = colors.strong, mo
     Row(modifier.fillMaxHeight().defaultMinSize(minWidth = 44.dp).combinedClickable(source, null, role = Role.Button, onLongClickLabel = held?.let { "Choose a collection" }, onLongClick = held, onClick = action)
         .semantics(mergeDescendants = true) { contentDescription = countLabel(name, count) }.padding(horizontal = 8.dp), Arrangement.Center, Alignment.CenterVertically) {
         Icon(glyph, tint, Modifier.give(source).hop(on), size)
-        if (count > 0) Count(count, tint, touched, Modifier.padding(start = 6.dp).clearAndSetSemantics { }, 13.5f, if (on) FontWeight.Bold else FontWeight.Medium)
+        if (count > 0) Count(count, tint, touched, Modifier.whole().padding(start = 6.dp).clearAndSetSemantics { }, 13.5f, if (on) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
@@ -325,7 +346,7 @@ fun Heart(mark: Mark, count: Long, quiet: Color, modifier: Modifier = Modifier, 
         Icon(if (mark.liked) Icons.HeartFill else Icons.Heart, tint, Modifier.drawBehind {
             if (ring.value < 1f) drawCircle(burst, this.size.width * (.3f + ring.value * .7f), alpha = 1f - ring.value, style = Stroke(this.size.width * .16f * (1f - ring.value)))
         }.give(source).graphicsLayer { scaleX = swell.value; scaleY = swell.value }, size)
-        if (count > 0) Count(count, tint, mark.burst != seen, Modifier.padding(start = 6.dp).clearAndSetSemantics { }, 13.5f, if (mark.liked) FontWeight.Bold else FontWeight.Medium)
+        if (count > 0) Count(count, tint, mark.burst != seen, Modifier.whole().padding(start = 6.dp).clearAndSetSemantics { }, 13.5f, if (mark.liked) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
