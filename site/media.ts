@@ -4,6 +4,7 @@ import { https, id, list, media, number, slim, text, type Json } from "./values.
 
 /** When the answer that is being read was asked for, in milliseconds. It goes with everything the reader can change, so that what they changed since is known to be newer. */
 let asked = 0;
+export const askedAt = () => asked;
 export function dated(at: number | undefined, read: () => void) {
   const before = asked;
   asked = Math.round(at ?? 0);

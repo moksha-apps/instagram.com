@@ -1,7 +1,7 @@
 import type { SocketEvent, PageRuntime } from "@moksha/page";
 import { viewer } from "./identity.ts";
 import { denies, holdsAny } from "./evidence.ts";
-import { person } from "./media.ts";
+import { askedAt, person } from "./media.ts";
 import { setMessages } from "./self.ts";
 import { accept, hasMore, info, knows, type Row } from "./store.ts";
 import { id, list, media, number, outside, slim, text, type Json } from "./values.ts";
@@ -65,9 +65,50 @@ function publish(key: string, rows: { key: string; value: Json }[]) {
 
 /** Whether the list of chats was read here, and nothing was missed since. */
 let listed = false;
-/** Chats that a message came for and that nothing here knows, and whether somebody else wrote it. */
-const strangers = new Map<string, boolean>();
-const unmet = () => [...strangers].filter(([name, theirs]) => theirs && !chatOf(name)).length;
+/** What came for a chat that nothing here knew: who wrote, the time on the newest of it, and when that arrived here. */
+interface Stranger { by: Set<string>; at: number; came: number }
+const strangers = new Map<string, Stranger>();
+const STRANGERS_MAX = 500;
+/** More unknown chats wrote than are kept apart. */
+let crowded = 0;
+/** When the line for messages was last back after a break. */
+let missed = 0;
+/** When the newest whole list was asked for. */
+let whole = 0;
+/** The number that messages have for the reader. It is only known once a chat was read. */
+const self = () => [...chats.values()].find(one => one.me)?.me ?? "";
+
+/** Whether the chat was read since, with all that came for it. */
+const met = (name: string, one: Stranger) => { const chat = chatOf(name); return !!chat && chat.last.at >= one.at; };
+
+/** How many unknown chats hold something from somebody else, and in how many that can't be told yet. */
+function unmet() {
+  const me = self();
+  let theirs = 0;
+  let unsure = crowded ? 1 : 0;
+  for (const [name, one] of strangers) {
+    if (met(name, one)) { strangers.delete(name); continue; }
+    const { by } = one;
+    const others = [...by].filter(who => who !== me);
+    if (!others.length) continue;
+    // With an unknown reader, two who wrote can't both be the reader.
+    if (me ? others.some(Boolean) : by.size > 1 && !by.has("")) theirs++;
+    else unsure++;
+  }
+  return { theirs, unsure };
+}
+
+/**
+ * The whole list of chats was read by a question sent at [sent]. It says nothing about what arrived here after that, so those chats stay
+ * unknown until they are read themselves or a newer answer covers them.
+ */
+function covered(sent: number) {
+  for (const [name, one] of strangers) if (met(name, one) || one.came < sent) strangers.delete(name);
+  if (crowded < sent) crowded = 0;
+  whole = Math.max(whole, sent);
+  // An answer from before the line broke doesn't hold what was missed. Without its time that can't be told.
+  if (!missed || sent > missed) listed = true;
+}
 
 /** When the open chat has to be read again, and since when the list of chats is out of date. */
 const signal = { again: 0, old: 0 };
@@ -92,8 +133,8 @@ function publishChats() {
   }
   const count = all.filter(chat => chat.folder === "inbox" && unread(chat) && !chat.head.muted).length;
   // Without the whole list there may be more or fewer, so then it only says that something is unread.
-  const strange = unmet();
-  setMessages(count + strange, listed && !strange);
+  const { theirs, unsure } = unmet();
+  setMessages(count + theirs + unsure, listed && !theirs && !unsure);
 }
 
 function publishHead(chat: Chat) {
@@ -333,7 +374,7 @@ export const directAnswers = {
     for (const node of list(value.pinned_threads_v2)) { const chat = read(node.as_ig_direct_thread ?? node, "inbox"); if (chat) chat.head.pin = true; }
     if (asks) for (const node of nodes(whole.spamMailbox?.threads_by_folder)) read(node.as_ig_direct_thread, "hidden");
     const full = asks || nodes(value.threads_by_folder).some(node => Array.isArray(node.as_ig_direct_thread?.users)) || !asked.variables.folder && !found.length;
-    if (full && !asks && !asked.variables.cursor) { listed = true; strangers.clear(); }
+    if (full && !asks && !asked.variables.cursor) covered(askedAt());
     publishChats();
     if (full) accept(asks ? "asks" : "inbox", {
       rows: found.flatMap(chat => (chat ? [{ key: chat.key, kind: "chat" }] : [])), append: !!asked.variables.cursor, more: value.threads_by_folder?.page_info?.has_next_page === true,
@@ -449,12 +490,16 @@ function update(source: Json) {
   const chat = chatOf(source.thread_fbid ?? source.message?.thread_fbid ?? source.thread_id);
   if (!chat) {
     const name = text(source.thread_fbid ?? source.message?.thread_fbid ?? source.thread_id, 60);
-    // One chat is asked about once until the list was read, however much it says.
-    if (!name || !source.message?.message_id || strangers.has(name) || strangers.size >= 500) return;
+    if (!name || !source.message?.message_id) return;
     const by = text(source.message.sender_fbid, 40);
-    strangers.set(name, !by || ![...chats.values()].some(one => one.me === by));
+    const known = strangers.get(name);
+    const at = number(source.message.timestamp_ms);
+    if (known) { known.came = Date.now(); known.at = Math.max(known.at, at); if (known.by.size < 20) known.by.add(by); }
+    else if (strangers.size < STRANGERS_MAX) strangers.set(name, { by: new Set([by]), at, came: Date.now() });
+    else crowded = Date.now();
     publishChats();
-    outdate();
+    // One chat is asked about once until the list was read, however much it says.
+    if (!known || signal.old <= whole) outdate();
     return;
   }
   const type = text(source.__typename, 80).replace(/^SlideUQPP/, "");
@@ -526,6 +571,7 @@ export function startDirect(runtime: PageRuntime) {
     if (event === "open" && dropped) {
       dropped = false;
       listed = false;
+      missed = Date.now();
       publishChats();
       outdate();
       due ??= setTimeout(() => { due = undefined; signal.again = Date.now(); info("socket", { ...signal }); }, Math.max(0, signal.again + 60_000 - Date.now()));
