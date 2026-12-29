@@ -49,43 +49,51 @@ class Journal(private val session: Session, private val profile: String?) {
     /** [old] says that it was read back and not made just now. */
     class Left(val identity: Submission, val reviewing: Boolean, val quiet: Boolean, val hidden: Boolean = false, val old: Boolean = false)
 
-    /** Every entry that can be read, and whether some could not. Those stay as they are and never keep the others back. */
-    suspend fun left(owner: String): Pair<List<Left>, Boolean> = lock.withLock {
-        var broken = false
+    /**
+     * The entries that can be read. The [broken] ones stay as they are and never keep the others back. [unavailable] says that
+     * the phone could not open the notes this time, which is not the same as having none.
+     */
+    class Notes<T>(val found: T, val broken: Boolean, val unavailable: Boolean)
+
+    suspend fun left(owner: String): Notes<List<Left>> = lock.withLock {
         val found = ArrayList<Left>()
-        for (collection in listOf(OPERATIONS, VIEWS)) {
-            val quiet = collection == VIEWS
-            val stored = read(collection, owner) { if (!quiet) broken = true } ?: continue
-            for (id in stored.keys()) {
-                val one = entry(id, stored.opt(id), quiet)
-                if (one != null) found += one else if (!quiet) broken = true
-            }
-        }
-        found to broken
+        val writes = read(OPERATIONS, owner)
+        var broken = writes.broken
+        for (id in writes.found?.keys() ?: emptySet<String>().iterator()) entry(id, writes.found?.opt(id), false)?.let { found += it } ?: run { broken = true }
+        // These changed nothing on Instagram, so the reader hears of no trouble with them.
+        read(VIEWS, owner).found?.let { views -> for (id in views.keys()) entry(id, views.opt(id), true)?.let { found += it } }
+        Notes(found, broken, writes.unavailable)
     }
 
+    /** Null unless everything that is there makes sense. Older builds wrote no context and no marks, and only those may be absent. */
     private fun entry(id: String, stored: Any?, quiet: Boolean): Left? {
         val entry = stored as? JSONObject ?: return null
         fun word(name: String) = (entry.opt(name) as? String)?.takeIf(String::isNotEmpty)
-        val identity = runCatching { Submission(word("context") ?: PRIMARY, word("command") ?: return null, word("target") ?: return null, id, word("attempt") ?: return null, word("revision") ?: return null) }.getOrNull()
-        return identity?.let { Left(it, entry.optBoolean("review"), quiet, entry.optBoolean("hidden"), true) }
+        fun mark(name: String) = if (entry.has(name)) entry.opt(name) as? Boolean else false
+        val context = if (entry.has("context")) word("context")?.takeIf { it == PRIMARY || it == DESK } ?: return null else PRIMARY
+        val reviewing = mark("review") ?: return null
+        val hidden = mark("hidden") ?: return null
+        val identity = runCatching { Submission(context, word("command") ?: return null, word("target") ?: return null, id, word("attempt") ?: return null, word("revision") ?: return null) }.getOrNull()
+        return identity?.let { Left(it, reviewing, quiet, hidden, true) }
     }
 
     /** What an earlier build was making public and never got an answer for, by identifier: the word for each, such as "post". */
-    suspend fun pledges(owner: String): Pair<Map<String, String>, Boolean> = lock.withLock {
-        var broken = false
-        val stored = read(PLEDGES, owner) { broken = true }
+    suspend fun pledges(owner: String): Notes<Map<String, String>> = lock.withLock {
+        val stored = read(PLEDGES, owner)
+        var broken = stored.broken
         val found = HashMap<String, String>()
-        if (stored != null) for (id in stored.keys()) {
-            val word = (stored.opt(id) as? String)?.takeIf(String::isNotBlank)
-            if (word == null) broken = true else if (!word.startsWith(HIDDEN)) found[id] = word
+        stored.found?.let { all ->
+            for (id in all.keys()) {
+                val word = (all.opt(id) as? String)?.takeIf { it.removePrefix(HIDDEN).isNotBlank() }
+                if (word == null) broken = true else if (!word.startsWith(HIDDEN)) found[id] = word
+            }
         }
-        found to broken
+        Notes(found, broken, stored.unavailable)
     }
 
-    private suspend fun read(collection: String, owner: String, broken: () -> Unit) = try { session.get(collection, key(owner), Json)?.value }
-        catch (_: ClientFailure) { null }
-        catch (_: JSONException) { broken(); null }
+    private suspend fun read(collection: String, owner: String): Notes<JSONObject?> = try { Notes(session.get(collection, key(owner), Json)?.value, false, false) }
+        catch (_: ClientFailure) { Notes(null, false, true) }
+        catch (_: JSONException) { Notes(null, true, false) }
 
     private suspend fun change(collection: String, owner: String, edit: (JSONObject) -> Unit): Boolean = lock.withLock {
         try {

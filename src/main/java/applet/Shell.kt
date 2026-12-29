@@ -124,7 +124,7 @@ private fun Signed(app: App, live: Live) {
         if (!covered && app.fronted) {
             val low = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = if (visits.top.bare) 56.dp else DockHeight)
             val pending = live.actions.pending
-            if (pending != null) Doubt(app, pending, low) else if (live.actions.damaged) Damaged(live, low)
+            if (pending != null) Doubt(app, pending, low) else if (live.actions.unavailable) Unopened(live, low) else if (live.actions.damaged) Damaged(live, low)
         }
         if (known) { MenuHost(app); SheetHost(app); AskHost(app) }
         } }

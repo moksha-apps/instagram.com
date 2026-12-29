@@ -208,16 +208,26 @@ class Actions(val session: Session, private val account: Account, private val ne
     /** The first change that Instagram never confirmed. The journal keeps each of them, so a restart brings them back. */
     val pending get() = unresolved.firstOrNull()
 
-    /** An earlier build noted one post twice, as what it made public and as the press that did it. They are shown together. */
-    internal fun twin(one: Attempt) = unresolved.firstOrNull { it !== one && (it.identity == null) != (one.identity == null) && it.word == one.word }
-
     /** Some notes about earlier changes can't be read. They are kept, and the others are still looked at. */
     var damaged by mutableStateOf(false)
+        private set
+    /** The notes about earlier changes could not be opened, or what became of one could not be asked. There may be some. */
+    var unavailable by mutableStateOf(false)
         private set
     private var seen = false
     /** Hides that warning until the applet starts again. */
     fun warned() { seen = true; damaged = false }
     private fun unreadable(found: Boolean) { if (found && !seen) damaged = true }
+
+    /** Looks at the notes once more. */
+    fun retidy() {
+        unavailable = false
+        scope.launch {
+            val owner = owner() ?: return@launch
+            recall(owner)
+            if (desk.proof.value != 0L) tidy(owner, DESK)
+        }
+    }
 
     private fun doubt(one: Attempt) { if (unresolved.none { it.id == one.id }) unresolved += one }
 
@@ -230,10 +240,9 @@ class Actions(val session: Session, private val account: Account, private val ne
             val owner = owner() ?: return@launch
             tidying.withLock {
                 if (one !in unresolved || !proven(owner, PRIMARY)) return@withLock
-                for (each in listOfNotNull(one, twin(one))) {
-                    if (!journal.hide(owner, each.id, each.identity == null)) return@withLock tell("Couldn’t hide this. Try again.", null) {}
-                    unresolved.remove(each)
-                }
+                // Another note that reads the same can be about something else, so only this one goes.
+                if (!journal.hide(owner, one.id, one.identity == null)) return@withLock tell("Couldn’t hide this. Try again.", null) {}
+                unresolved.remove(one)
             }
         }
     }
@@ -347,9 +356,12 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     private suspend fun tidy(owner: String, context: String) = tidying.withLock {
         if (!proven(owner, context)) return@withLock
-        val (found, broken) = journal.left(owner)
-        unreadable(broken)
-        for (one in found) {
+        val notes = journal.left(owner)
+        // A look that ended after somebody else came says nothing about them.
+        if (!proven(owner, context)) return@withLock
+        unreadable(notes.broken)
+        if (notes.unavailable) unavailable = true
+        for (one in notes.found) {
             if (one.identity.context != context || one.identity.submissionId in running) continue
             reconcile(owner, one)
         }
@@ -359,7 +371,10 @@ class Actions(val session: Session, private val account: Account, private val ne
         val identity = one.identity
         if (!proven(owner, identity.context)) return
         if (one.reviewing) return finishReview(owner, identity, one.quiet)
-        val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) { return }
+        val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) {
+            if (one.old && !one.quiet && !one.hidden && proven(owner, identity.context)) unavailable = true
+            return
+        }
         if (!proven(owner, identity.context)) return
         // Without its receipt nobody knows how a change ended, and an earlier build took a press on Share for a post that is out.
         val step = when {
@@ -481,13 +496,17 @@ class Actions(val session: Session, private val account: Account, private val ne
     /** Watch every new proof, including one restored after a browser interruption. */
     suspend fun recover() {
         val owner = owner() ?: return
-        account.proof.filter { it != 0L }.collect {
-            tidy(owner, PRIMARY)
-            val (left, broken) = journal.pledges(owner)
-            if (!proven(owner, PRIMARY)) return@collect
-            unreadable(broken)
-            left.forEach { (id, word) -> doubt(Attempt(id, Attempt.PUBLICATION, word, null)) }
-        }
+        account.proof.filter { it != 0L }.collect { recall(owner) }
+    }
+
+    private suspend fun recall(owner: String) {
+        unavailable = false
+        tidy(owner, PRIMARY)
+        val pledges = journal.pledges(owner)
+        if (!proven(owner, PRIMARY)) return
+        unreadable(pledges.broken)
+        if (pledges.unavailable) unavailable = true
+        pledges.found.forEach { (id, word) -> doubt(Attempt(id, Attempt.PUBLICATION, word, null)) }
     }
 
     private companion object {
@@ -506,6 +525,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         wishes.clear()
         unresolved.clear()
         damaged = false
+        unavailable = false
         talks.clear()
     }
 }
