@@ -97,7 +97,9 @@ private fun Coming(app: App, scroll: LazyListState, listing: Listing, places: Ma
     val width = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
     LaunchedEffect(scroll, listing.rows, width) {
         snapshotFlow { scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.key }.collectLatest { last ->
-            val at = (last?.let(places::get) ?: -1) + 1
+            // Before the first layout nothing says what is on screen, and that goes first.
+            if (last == null) return@collectLatest
+            val at = (places[last] ?: -1) + 1
             for (row in listing.rows.subList(at, minOf(at + 2, listing.rows.size))) row.post?.let { post -> post.shots.getOrNull(post.start)?.let { app.images.soon(it.url(app.wide(width)), width) } }
         }
     }

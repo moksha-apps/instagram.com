@@ -23,8 +23,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 
 /** Instagram keeps its pictures and films on these servers and nowhere else. */
 fun onServer(uri: Uri?): Boolean {
@@ -49,25 +47,29 @@ class Drawer(private val root: File) {
 
 /** Loads pictures from Instagram's image servers, without cookies, at the size they are drawn. */
 class Images(context: Context, private val scope: CoroutineScope, private val net: Net) {
+    private var renewed by mutableIntStateOf(0)
     /** Goes up when pictures that did not come may be asked for again. */
-    val round get() = net.round
+    val round get() = net.round + renewed
 
     private val memory = object : LruCache<String, ImageBitmap>(((context.getSystemService(ActivityManager::class.java).memoryClass / 8).coerceAtMost(48)) shl 20) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
     private val shelf = Drawer(File(context.cacheDir, "pictures"))
-    private val fetching = Lane(6)
-    private val decoding = Semaphore(2)
+    private val fetching = Lane(6, 2)
+    private val decoding = Lane(2, 1)
 
     /** The work for one person. What it still brings after [forget] is thrown away. */
     private inner class Era {
         val folder = shelf.folder
         val scope = CoroutineScope(this@Images.scope.coroutineContext + SupervisorJob(this@Images.scope.coroutineContext[Job]))
-        val loading = HashMap<String, Deferred<ImageBitmap?>>()
+        val loading = HashMap<String, Work>()
         val current get() = this === era
         fun file(url: String) = File(folder, ownerKey(name(url)))
     }
     @Volatile private var era = Era()
+
+    /** A picture on its way. It is [seen] once a place on screen waits for it. */
+    private class Work(@Volatile var seen: Boolean) { lateinit var picture: Deferred<ImageBitmap?> }
 
     init { scope.launch(Dispatchers.IO) { shelf.sweep(); tidy() } }
 
@@ -81,13 +83,13 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         if (url.isEmpty()) return null
         val key = key(url, width)
         memory.get(key)?.let { return it }
-        if (seen) fetching.move(url, true)
         val era = era
         // Rows leave the screen while their pictures arrive. The picture is kept, since the row often comes back.
         val work = era.loading.getOrPut(key) {
-            era.scope.async { try { read(era, url, size(width), seen)?.also { if (era.current) memory.put(key, it) } } finally { era.loading.remove(key) } }
+            Work(seen).also { work -> work.picture = era.scope.async { try { read(era, url, size(width), work)?.also { if (era.current) memory.put(key, it) } } finally { era.loading.remove(key) } } }
         }
-        return try { work.await() } catch (cancelled: CancellationException) { currentCoroutineContext().ensureActive(); null }
+        if (seen) { work.seen = true; fetching.move(url, true); decoding.move(url, true) }
+        return try { work.picture.await() } catch (cancelled: CancellationException) { currentCoroutineContext().ensureActive(); null }
     }
 
     /** Fetches what is about to be scrolled to. */
@@ -110,6 +112,7 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         era = Era()
         last.scope.cancel()
         trim()
+        renewed++
         scope.launch(Dispatchers.IO) { last.folder.deleteRecursively() }
     }
 
@@ -117,7 +120,7 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
     @androidx.annotation.RequiresApi(28)
     suspend fun moving(url: String, width: Int): android.graphics.drawable.Drawable? = withContext(Dispatchers.IO) {
         val file = file(era, url, true) ?: return@withContext null
-        decoding.withPermit { runCatching { moving(file.readBytes(), width) }.getOrNull() }
+        decoding.pass(url, true) { runCatching { moving(file.readBytes(), width) }.getOrNull() }
     }
 
     private val flicks = LruCache<String, List<ImageBitmap>>(48)
@@ -128,13 +131,13 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
     suspend fun frames(url: String, width: Int): List<ImageBitmap> = withContext(Dispatchers.IO) {
         val era = era
         val file = file(era, url, true) ?: return@withContext emptyList()
-        decoding.withPermit {
+        decoding.pass(url, true) {
             runCatching {
                 val film = android.media.MediaMetadataRetriever()
                 try {
                     film.setDataSource(file.path)
                     val long = film.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                    (0 until FLICKS).mapNotNull { at -> ensureActive(); shot(film, long * at / FLICKS * 1_000, width, true)?.asImageBitmap() }
+                    (0 until FLICKS).mapNotNull { at -> currentCoroutineContext().ensureActive(); shot(film, long * at / FLICKS * 1_000, width, true)?.asImageBitmap() }
                 } finally { film.release() }
             }.getOrDefault(emptyList())
         }.also { if (it.isNotEmpty() && era.current) flicks.put(name(url), it) }
@@ -149,9 +152,11 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
             to.parentFile?.mkdirs()
             val jpeg = file.inputStream().use { it.read() == 0xFF && it.read() == 0xD8 }
             if (jpeg) file.copyTo(to, true)
-            else decoding.withPermit {
-                val picture = decode(file, SIDE_MAX)
-                val made = to.outputStream().use { picture.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            else {
+                val made = decoding.pass(url, true) {
+                    val picture = decode(file, SIDE_MAX)
+                    to.outputStream().use { picture.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.JPEG, 95, it) }
+                }
                 if (!made) return@withContext false
             }
             whole = era.current && to.length() > 0
@@ -167,9 +172,9 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
         return file.takeIf { fetching.pass(url, seen) { fetch(era, url, file) } }
     }
 
-    private suspend fun read(era: Era, url: String, width: Int, seen: Boolean): ImageBitmap? = withContext(Dispatchers.IO) {
-        val file = file(era, url, seen) ?: return@withContext null
-        decoding.withPermit { runCatching { decode(file, width).apply { prepareToDraw() }.asImageBitmap() }.onFailure { file.delete() }.getOrNull() }
+    private suspend fun read(era: Era, url: String, width: Int, work: Work): ImageBitmap? = withContext(Dispatchers.IO) {
+        val file = file(era, url, work.seen) ?: return@withContext null
+        decoding.pass(url, work.seen) { runCatching { decode(file, width).apply { prepareToDraw() }.asImageBitmap() }.onFailure { file.delete() }.getOrNull() }
     }
 
     @Volatile private var diskMax = DISK_MAX
@@ -194,7 +199,8 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
             var part: File? = null
             try {
                 val connection = URL(url).openConnection() as HttpURLConnection
-                connection.connectTimeout = 8_000
+                // One address of a server can be dead while the next answers, and each is tried for this long.
+                connection.connectTimeout = if (attempt == 0) 3_000 else 8_000
                 connection.readTimeout = 12_000
                 connection.instanceFollowRedirects = false
                 val status = connection.responseCode
@@ -252,27 +258,36 @@ class Images(context: Context, private val scope: CoroutineScope, private val ne
     }
 }
 
-/** Lets a few downloads run at once. Those on screen go first, in order; the others follow. */
-private class Lane(private var free: Int) {
-    private class Turn(val url: String) { val come = CompletableDeferred<Unit>() }
-    private val near = ArrayDeque<Turn>()
-    private val far = ArrayDeque<Turn>()
+/**
+ * Lets [most] works run at once. Those for the screen go first, in order. The others start only when no such work is left,
+ * and never more than [spare], so a reader who moves on finds room at once.
+ */
+private class Lane(private val most: Int, private val spare: Int) {
+    private class Turn(val url: String, var seen: Boolean) { val come = CompletableDeferred<Unit>() }
+    private val waiting = ArrayDeque<Turn>()
+    private val running = ArrayList<Turn>(most)
 
     suspend fun <T> pass(url: String, seen: Boolean, run: suspend () -> T): T {
-        val turn = synchronized(this) { if (free > 0) { free--; null } else Turn(url).also { (if (seen) near else far).addLast(it) } }
-        try { turn?.come?.await() } catch (gone: Throwable) {
-            // Whoever leaves while waiting gives up the turn, also one that was handed over just before.
-            synchronized(this) { if (!near.remove(turn) && !far.remove(turn)) next() }
-            throw gone
-        }
-        try { return run() } finally { synchronized(this) { next() } }
+        val turn = Turn(url, seen)
+        synchronized(this) { waiting.addLast(turn); start() }
+        // Whoever leaves while waiting gives up the turn, also one that was handed over just before.
+        try { turn.come.await(); return run() } finally { synchronized(this) { if (!running.remove(turn)) waiting.remove(turn); start() } }
     }
 
-    private fun next() { (near.removeFirstOrNull() ?: far.removeFirstOrNull())?.come?.complete(Unit) ?: free++ }
+    private fun start() {
+        while (true) {
+            val next = waiting.firstOrNull { it.seen }?.takeIf { running.size < most }
+                ?: waiting.firstOrNull()?.takeIf { !it.seen && running.size < spare && running.none(Turn::seen) } ?: return
+            waiting.remove(next)
+            running.add(next)
+            next.come.complete(Unit)
+        }
+    }
 
     fun move(url: String, seen: Boolean) = synchronized(this) {
-        val from = if (seen) far else near
-        from.find { it.url == url }?.let { from.remove(it); if (seen) near.addLast(it) else far.addFirst(it) }
+        for (turn in running) if (turn.url == url) turn.seen = seen
+        for (turn in waiting.filter { it.url == url && it.seen != seen }) { waiting.remove(turn); turn.seen = seen; if (seen) waiting.addLast(turn) else waiting.addFirst(turn) }
+        start()
     }
 }
 
