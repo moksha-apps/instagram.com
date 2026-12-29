@@ -59,6 +59,9 @@ private class FoldScroll(private val fold: Fold) : NestedScrollConnection {
     }
 }
 
+/** The account is private and this reader doesn't follow it. Its posts then stay away everywhere, also those read before. */
+internal fun shut(profile: Profile?, own: Boolean, bond: Bond?) = profile?.who?.locked == true && !own && bond?.following != true
+
 /** Anyone's profile. Without a [given] name it is the reader's own, as the first page of its tab. */
 @Stable
 class ProfileScreen(private val given: String = "") : Screen {
@@ -83,7 +86,7 @@ class ProfileScreen(private val given: String = "") : Screen {
     override fun close(live: Live) {
         for (part in parts) place(part).list.let { if (part == Part.POSTS) live.feeds.release(it, this) else live.feeds.forget(it) }
         for (list in listOf("highlights", "similar")) live.feeds.forget("$list:$name")
-        live.feeds.drop("profile:$name")
+        live.feeds.release("info profile:$name", this)
     }
 
     @Composable
@@ -102,12 +105,12 @@ class ProfileScreen(private val given: String = "") : Screen {
         val who = profile?.who ?: remember(live) { live.feeds.person(handle) } ?: self?.takeIf { own }?.let { Author(it.id, it.handle, it.name, it.avatar, false, null, 0, "", null) }
         val bond = who?.let { remember(it.id, live) { live.feeds.bond(it) } }
         val first = live.feeds.follow(place(Part.POSTS).list)
-        SideEffect { live.feeds.hold(first.key, this) }
+        SideEffect { live.feeds.hold(first.key, this); live.feeds.hold("info profile:$name", this) }
         var late by remember { mutableStateOf(false) }
         val front = LocalFront.current
         LaunchedEffect(profile == null, front, late) { if (!front) late = false else if (profile == null && !late) { delay(20_000); late = true } }
         val missing = profile == null && late && first.rows.isEmpty()
-        val shut = profile?.who?.locked == true && !own && bond?.following != true
+        val shut = shut(profile, own, bond)
         val blocked = bond?.blocking == true
         val open = !missing && !shut && !blocked
         val link = remember { FoldScroll(fold) }

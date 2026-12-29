@@ -158,7 +158,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         listings.remove(key)
     }
 
-    /** Several pages can show the list [key]. It is followed until the last of them has let it go. */
+    /** Several pages can show the list [key], or the record behind "info [key]". It is followed until the last of them has let it go. */
     fun hold(key: String, page: Screen) { holders.getOrPut(key) { HashSet() }.add(page) }
 
     fun release(key: String, page: Screen) {
@@ -166,7 +166,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         left?.remove(page)
         if (!left.isNullOrEmpty()) return
         holders.remove(key)
-        forget(key)
+        if (key.startsWith("info ")) drop(key.drop(5)) else forget(key)
     }
 
     /** A record published with `info(key, …)` on the page. Followed until [drop]. */

@@ -26,14 +26,23 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
 
     override fun close(live: Live) {
         live.feeds.drop("whole:$code")
-        next?.let { live.feeds.release(it.list, this) }
+        next?.let { leave(live, it) }
     }
+
+    private fun leave(live: Live, more: Place) {
+        live.feeds.release(more.list, this)
+        live.feeds.release(record(more), this)
+    }
+
+    /** The record of the person whose posts [more] has. */
+    private fun record(more: Place) = "info profile:" + more.list.substringAfter(':')
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        val post = seed ?: live.feeds.info("whole:$code").value?.let { json -> remember(json) { Read.post(json) } }
+        // What is known of it in full counts everywhere on this page, since a card can come with less, or with an older name.
+        val post = (seed ?: live.feeds.info("whole:$code").value?.let { json -> remember(json) { Read.post(json) } })?.let(live.feeds::now)
         if (post?.kind == "reel" && post.film) {
-            LaunchedEffect(post, app.visits.top) {
+            LaunchedEffect(post.id, app.visits.top) {
                 if (app.visits.top === this@PostScreen) {
                     app.visits.swap(ReelsScreen(title = "Reels", start = post.id, first = post))
                     close(live)
@@ -45,20 +54,33 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         Box(Modifier.fillMaxSize()) {
             if (seed?.scant == true) LaunchedEffect(live) { if (live.feeds.now(seed).scant) live.feeds.fill(seed) }
-            val more = next
+            val author = post?.author
+            val from = author?.handle?.takeIf { !post.scant && Site.isName(it) }?.let { Site.profile(it) }
+            // The post turned out to be somebody else's, or theirs under another name, so what was read under it doesn't belong here.
+            LaunchedEffect(from) { next?.takeIf { it != from }?.let { leave(live, it); next = null } }
+            val more = next?.takeIf { it == from }
             val listing = more?.let { live.feeds.follow(it.list) }
-            if (listing != null) SideEffect { live.feeds.hold(listing.key, this@PostScreen) }
-            val rows = remember(listing, listing?.rows, post?.id) { listing?.rows.orEmpty().filter { row -> row.post != null && row.post.id != post?.id } }
+            val about = more?.let { live.feeds.info(record(it).drop(5)) }?.value
+            val profile = remember(about) { about?.let(::Profile) }
+            if (more != null) SideEffect { live.feeds.hold(more.list, this@PostScreen); live.feeds.hold(record(more), this@PostScreen) }
+            val sure = author != null && profile != null && same(profile.who, author)
+            val bond = profile?.who?.let { who -> remember(who.id, live) { live.feeds.bond(who) } }
+            val shut = shut(profile, profile?.who?.id == live.account.self?.id, bond)
+            val blocked = bond?.blocking == true
+            // Only their own posts and those they made with others, and only as far as their profile shows them.
+            val open = sure && !shut && !blocked
+            val rows = remember(listing, listing?.rows, post?.id, author, open) {
+                if (!open || author == null) emptyList() else listing?.rows.orEmpty().filter { row -> row.post?.let { other -> other.id != post.id && (same(other.author, author) || other.with.any { same(it, author) }) } == true }
+            }
             val byKey = remember(rows) { rows.associate { it.key to it.post } }
             val viewer = autoPlay(app, live, scroll) { key -> if (key == "post") post else byKey[key]?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
-            if (listing != null) Ahead(live, listing, more) { rows.size - scroll.firstVisibleItemIndex < 8 }
+            if (listing != null && open) Ahead(live, listing, more) { rows.size - scroll.firstVisibleItemIndex < 8 }
             val front = LocalFront.current
-            val whole = post != null && !live.feeds.now(post).scant && Site.isName(post.author.handle)
-            LaunchedEffect(front, whole) {
-                if (!front || !whole || next != null) return@LaunchedEffect
+            LaunchedEffect(front, from) {
+                if (!front || from == null || next != null) return@LaunchedEffect
                 snapshotFlow { !scroll.isScrollInProgress && scroll.layoutInfo.run { visibleItemsInfo.any { it.key == "post" && it.offset + it.size <= viewportEndOffset - afterContentPadding } } }.collectLatest { end ->
                     // The page comes to rest first, and somebody who only looks in and leaves asks for nothing more.
-                    if (end) { delay(600); next = Site.profile(post.author.handle) }
+                    if (end) { delay(600); next = from }
                 }
             }
             var late by remember { mutableStateOf(false) }
@@ -69,16 +91,25 @@ class PostScreen(private val code: String, private val seed: Post?) : Screen {
                     else if (late) Blank("This post isn’t here", "It was deleted, or the account is private and you don’t follow it.", action = "Back to Home", broken = true, site = { app.reveal(here, "Post") }) { app.choose(Tab.HOME) }
                     else Bones(count = 1)
                 }
-                if (listing != null) {
+                if (listing != null && (shut || blocked)) item("closed") {
+                    Label(if (blocked) "You blocked ${author?.handle}, so their other posts aren’t shown." else "This account is private. Follow it to see the other posts.", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), 15, colors.quiet)
+                }
+                else if (listing != null && about != null && !sure) item("other") {
+                    Label("The other posts can’t be shown, because Instagram answered with another account.", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), 15, colors.quiet)
+                }
+                else if (listing != null) {
                     posts(app, live, rows, more)
                     if (rows.isNotEmpty() || listing.problem.isNotEmpty()) foot(live, listing, more)
-                    else if (!listing.known || listing.more) item("coming") { Coming(live, more, listing) }
+                    else if (!open || !listing.known || listing.more) item("coming") { Coming(live, more, listing) }
                 }
             } }
             Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, "Posts", post?.author?.handle.orEmpty()) }
         }
     }
 }
+
+/** The number decides who it is. A name can go to somebody else, so it counts only where one of them has no number. */
+private fun same(one: Author, other: Author) = if (one.id.isNotEmpty() && other.id.isNotEmpty()) one.id == other.id else one.handle.isNotEmpty() && one.handle.equals(other.handle, true)
 
 /** Stands in for the other posts until the first of them comes. They may never come, and the post above is whole without them. */
 @Composable
