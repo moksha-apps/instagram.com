@@ -235,11 +235,11 @@ fun ToastHost(app: App) {
         do { snapshotFlow(seen).first { it } } while (withTimeoutOrNull(time) { snapshotFlow(seen).first { !it } } != null)
         app.quiet(current)
     }
-    next?.let { toast -> key(toast) {
+    next?.takeIf { !app.barred(it) }?.let { toast -> key(toast) {
         Floating(app, { low = it }, false, false) { Message(app, toast, Modifier) }
         Floating(app, { high = it }, false, true) { Message(app, toast, Modifier) }
     } }
-    last?.let { toast ->
+    last?.takeIf { !app.barred(it) }?.let { toast ->
         val way = if (top) -1f else 1f
         Floating(app, { voice.over = it }, true, top) {
             Message(app, toast, Modifier.graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * Sink.toPx() * way }

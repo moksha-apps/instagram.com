@@ -224,7 +224,7 @@ class OrderScreen(app: App, draft: Draft) : Making(app, draft, true) {
         if (at < 0 || draft.items.size < 2) return
         draft.items.removeAt(at)
         draft.current = draft.current.coerceAtMost(draft.items.lastIndex)
-        app.tell("Removed", "Undo") { if (draft.items.size < 20 && item !in draft.items) { val to = at.coerceAtMost(draft.items.size); draft.items.add(to, item); draft.current = to } }
+        app.tell("Removed", "Undo", paired = draft.private) { if (draft.items.size < 20 && item !in draft.items) { val to = at.coerceAtMost(draft.items.size); draft.items.add(to, item); draft.current = to } }
     }
 
     @Composable

@@ -72,7 +72,7 @@ class Question(val title: String, val text: String, val yes: String, val run: ()
 enum class Layer { QUESTION, SHEET, PAGE }
 
 /** A short message. One that [warns] is shown at once and stays until it was seen. Any other is only for now. */
-class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: () -> Unit, val warns: Boolean = false)
+class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: () -> Unit, val warns: Boolean = false, internal val paired: Boolean = false, internal val proven: Int = 0)
 
 /** What the applet holds while one session is open. */
 @Stable
@@ -127,7 +127,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     var notice by mutableStateOf<Toast?>(null)
         private set
     /** What the short message says now. Warnings come first, in their order. */
-    val toast get() = warnings.firstOrNull() ?: notice
+    val toast get() = (warnings.firstOrNull { !barred(it) } ?: notice)?.takeIf { !barred(it) }
     /** The website layer is over the applet. */
     var websiteContext by mutableStateOf<String?>(null)
     val away get() = websiteContext != null
@@ -318,7 +318,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** What has to stay true for each of them, such as the leave to see the post it is about. One that opens from another needs all that the other needs. */
     private val terms: MutableMap<Any, List<() -> Boolean>> = java.util.IdentityHashMap()
     /** The one place that says whether anything of a sheet, question or menu may be drawn, also while it is on its way out. */
-    internal fun barred(layer: Any) = layer in lapsed || terms[layer]?.any { !it() } == true
+    internal fun barred(layer: Any) = layer in lapsed || terms[layer]?.any { !it() } == true || layer is Toast && layer.paired && layer.proven != proofs
+    /** Goes up when either of the reader's pages stops being known, and with it goes every message that needed both. */
+    private var proofs by mutableIntStateOf(0)
     /** What was [barred] is gone for good, so it doesn't come back when the leave does. Words typed there are kept. */
     internal fun bar(layer: Any) {
         if (layer !in lapsed) lapsed = lapsed + layer
@@ -365,6 +367,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
      * and so is what was just closing. What needs only the first page goes on when the second is lost.
      */
     internal fun unproven(direct: Boolean = false) {
+        proofs++
+        warnings.removeAll(::barred)
+        if (notice?.let(::barred) == true) notice = null
         if (!direct) {
             if (sheet == null && question == null && menu == null && over == 0) return
             dismiss()
@@ -404,11 +409,13 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun note(title: String, text: String) = ask(title, text, "OK", "", false) { }
     fun answered() { done(); question = null }
 
-    /** Says that something went as asked, or is new. It may be left out when there is no room for it. */
-    fun tell(text: String, action: String? = null, glyph: Glyph? = null, run: () -> Unit = {}) { notice = Toast(text, action, glyph, run) }
+    /** Says that something went as asked, or is new. It may be left out when there is no room for it. [paired] is for whatever holds something from Direct or acts on it. */
+    fun tell(text: String, action: String? = null, glyph: Glyph? = null, paired: Boolean = false, run: () -> Unit = {}) { if (!paired || pair()) notice = Toast(text, action, glyph, run, false, paired, proofs) }
+    private fun pair() = live?.run { !account.covered && desk.proof.value != 0L } == true
     /** Says that something didn't happen, or that words may be lost. Nothing said later takes its place. */
-    fun warn(text: String, action: String? = null, run: () -> Unit = {}) {
-        val toast = Toast(text, action, null, run, true)
+    fun warn(text: String, action: String? = null, paired: Boolean = false, run: () -> Unit = {}) {
+        if (paired && !pair()) return
+        val toast = Toast(text, action, null, run, true, paired, proofs)
         val at = warnings.indexOfFirst { it.text == text }
         if (at < 0) warnings += toast else warnings[at] = toast
         // What was still being done has now failed.
