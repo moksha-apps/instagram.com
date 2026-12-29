@@ -29,8 +29,8 @@ internal fun ProfileSheet(app: App, live: Live, handle: String, who: Author?) {
     SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
     if (who == null) return
     SheetRow("QR code", Icons.Qr) { app.open(CodeScreen(who, false)) }
-    SheetRow("About this account", Icons.Info, note = OPENS) { app.reveal(place, who.handle) }
-    SheetRow("Hide your story from them", Icons.EyeOff, note = OPENS) { app.reveal(Place("/accounts/hide_story_and_live/"), "Hide story") }
+    SheetRow("About this account", Icons.Info, note = OPENS) { app.reveal(place, "About this account", ABOUT) }
+    SheetRow("Hide your story from them", Icons.EyeOff, note = OPENS) { app.reveal(Place("/accounts/hide_story_and_live/"), "Hide your story", "Add ${who.handle} to the list, then close to come back.") }
     TieRows(app, live, who)
-    SheetRow("Report", Icons.Flag, colors.danger, OPENS) { app.reveal(place, who.handle) }
+    SheetRow("Report", Icons.Flag, colors.danger, OPENS) { app.reveal(place, "Report", "Open the three dots beside ${who.handle}, then Report. Instagram asks for the reason next.") }
 }

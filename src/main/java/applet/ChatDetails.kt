@@ -39,21 +39,32 @@ class ChatDetailsScreen(private val chat: ChatScreen, private val seed: Talk) : 
                     Section("${talk.mates.size + 1} people")
                     live.account.self?.let { self -> ItemRow(self.handle, sub = "You", lead = { Avatar(self.avatar, 44.dp) }) }
                     for (mate in talk.mates) key(mate.fbid) {
-                        ItemRow(mate.name, Modifier.clickable(onClickLabel = "Options", role = Role.Button) { app.show { Member(app, mate) } }, mate.who.handle.takeIf { it != mate.name }.orEmpty(), verified = mate.who.verified, lead = { Avatar(mate.who.avatar, 44.dp) }) { Icon(Icons.More, colors.quiet, size = 20.dp) }
+                        ItemRow(mate.name, Modifier.clickable(onClickLabel = "Options", role = Role.Button) { app.show { Member(app, talk, mate) } }, mate.who.handle.takeIf { it != mate.name }.orEmpty(), verified = mate.who.verified, lead = { Avatar(mate.who.avatar, 44.dp) }) { Icon(Icons.More, colors.quiet, size = 20.dp) }
                     }
                 } else if (other != null) Go("Profile", glyph = Icons.Person) { app.person(other.who.handle) }
-                if (!talk.group) Go("Create a group chat", note = OPENS, glyph = Icons.People) { app.reveal(Site.writing, "New group") }
+                if (!talk.group) Go("Create a group chat", note = OPENS, glyph = Icons.People) { app.reveal(Site.writing, "New group", "Choose everyone who should be in the group, then Chat.") }
                 Go("Search in chat", glyph = Icons.Search) { app.open(ChatFindScreen(chat)) }
                 Go("Photos, reels and links", glyph = Icons.Grid) { app.open(ChatSharedScreen(chat)) }
                 Go("Nicknames", glyph = Icons.Edit) { app.open(NicknamesScreen(chat.real)) }
                 Toggle("Mute messages", "", talk.muted, glyph = Icons.BellOff) { on -> if (on) app.show { MuteFor(app) { chat.mute(live, it) } } else chat.mute(live, 0) }
+                Go("Calls and disappearing messages", glyph = Icons.Clock) { app.elsewhere("Calls and disappearing messages",
+                    "Muting calls and choosing when messages disappear is only in Instagram’s app. Open the chat there and tap the name at the top. Disappearing messages change the chat for ${if (talk.group) "everyone" else "both of you"}.", place) }
                 Pinned(app, live, lines)
                 PinRow(app, live, talk)
-                if (talk.group) SheetRow("Name, people and leaving", Icons.People, note = OPENS) { app.reveal(place, talk.title) }
+                if (talk.group) {
+                    Section("Group")
+                    // Instagram's page opens these from the i beside the name of the chat.
+                    for ((label, glyph, words) in listOf(Triple("Change name", Icons.Edit, "Change beside the group’s name"), Triple("Add people", Icons.PersonAdd, "Add people"),
+                        Triple("Approve new members", Icons.PersonTab, "Approval required to join, if you run this group"), Triple("Invite link", Icons.Link, "Invite link")))
+                        SheetRow(label, glyph, note = OPENS) { group(app, talk, label, words) }
+                    SheetRow("Leave chat", Icons.Logout, colors.danger) {
+                        app.ask("Leave this chat?", "You won’t get its messages any more. Someone in the group has to add you back. You confirm it on Instagram.", "Leave") { group(app, talk, "Leave chat", "Leave chat") }
+                    }
+                }
                 val self = live.account.self?.id
                 if (other != null && other.who.id != self) {
                     TieRows(app, live, other.who)
-                    SheetRow("Report", Icons.Flag, colors.danger, OPENS) { app.reveal(place, talk.title) }
+                    SheetRow("Report", Icons.Flag, colors.danger, OPENS) { app.reveal(place, "Report", "Open the i beside the name, then Report. Instagram asks for the reason next.") }
                 }
                 // The chat itself is gone as well, so the reader is taken back to their inbox.
                 DeleteRow(app, live, talk) { app.back(); if (app.visits.top === chat) app.back() }
@@ -66,8 +77,10 @@ class ChatDetailsScreen(private val chat: ChatScreen, private val seed: Talk) : 
         Faces(talk.faces, 72.dp)
         Label(talk.title, Modifier.padding(top = 10.dp), 17, colors.strong, FontWeight.Bold, align = TextAlign.Center)
         if (other != null && other.who.handle != talk.title) Label(other.who.handle, Modifier.padding(top = 2.dp), 13.5f, colors.quiet, align = TextAlign.Center)
-        if (talk.group) Word("Change name", 14f) { app.reveal(place, talk.title) }
+        if (talk.group) Word("Change name", 14f) { group(app, talk, "Change name", "Change beside the group’s name") }
     }
+
+    private fun group(app: App, talk: Talk, title: String, words: String) = app.reveal(place, title, "Open the i beside “${talk.title}”, then choose $words.")
 
     @Composable
     private fun Pinned(app: App, live: Live, lines: List<Line>) {
@@ -77,10 +90,14 @@ class ChatDetailsScreen(private val chat: ChatScreen, private val seed: Talk) : 
     }
 
     @Composable
-    private fun Member(app: App, mate: Mate) {
+    private fun Member(app: App, talk: Talk, mate: Mate) {
         SheetTitle(mate.name)
         SheetRow("View profile", Icons.Person) { app.hide(); app.person(mate.who.handle) }
         SheetRow("Message", Icons.Comment) { app.hide(); app.write(mate.who) }
+        SheetRow("Make admin", Icons.Star, note = "If you run this group. $OPENS") { group(app, talk, "Make admin", "the dots beside ${mate.name}, then Make admin") }
+        SheetRow("Remove from group", Icons.PersonOff, colors.danger, "If you run this group") {
+            app.ask("Remove ${mate.name} from the group?", "They stop getting its messages. You confirm it on Instagram.", "Remove") { group(app, talk, "Remove from group", "the dots beside ${mate.name}, then Remove from group") }
+        }
     }
 }
 

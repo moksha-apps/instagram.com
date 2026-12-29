@@ -300,15 +300,15 @@ internal suspend fun App.keepStory(shot: Shot, chosen: suspend () -> Boolean) {
     finally { withContext(NonCancellable + Dispatchers.IO) { file.delete() } }
 }
 
-/** Begins a post with a picture of the reader's own story. The editor opens only while [chosen] still holds, and never over another page. */
-internal suspend fun App.repeatStory(shot: Shot, chosen: suspend () -> Boolean) {
+/** Begins a post, or with [make] a story, with a picture the reader shared before. The editor opens only while [chosen] still holds, and never over another page. */
+internal suspend fun App.repeatStory(shot: Shot, make: Make = Make.POST, chosen: suspend () -> Boolean) {
     val file = withTimeoutOrNull(COPY_MS) { storyCopy(shot) } ?: return tell("Couldn’t load the picture. Try again.")
     var given = false
     try {
         val item = readItem(context, Uri.fromFile(file), false) ?: return tell("That picture couldn’t be read")
         if (!chosen()) return
         given = true
-        edit(Draft(Make.POST, listOf(item)).also { it.shot = file })
+        edit(Draft(make, listOf(item)).also { it.shot = file })
     } finally { if (!given) picker.drop(file) }
 }
 

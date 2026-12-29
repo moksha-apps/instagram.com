@@ -31,6 +31,9 @@ class ActivityScreen : Screen {
     override val place = Site.activity
     /** The kinds that show. None chosen means all of them. */
     private var kinds by mutableStateOf(emptySet<EventType>())
+    /** Whether only the people the reader follows show. */
+    private var near by mutableStateOf(false)
+    private val all get() = kinds.isEmpty() && !near
     private val scroll = LazyListState()
 
     override suspend fun top(app: App) = glide(scroll)
@@ -39,11 +42,11 @@ class ActivityScreen : Screen {
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(place.list)
         val zone = ZoneId.systemDefault()
-        val rows = remember(listing.rows, kinds, zone) {
+        val rows = remember(listing.rows, kinds, near, zone) { derivedStateOf {
             val today = LocalDate.now(zone)
-            listing.rows.filter { it.kind == "event" && (kinds.isEmpty() || eventType(it.data.optString("name")) in kinds) }.groupBy { band(it.data.optLong("at"), today, zone) }
-        }
-        val requests = listing.rows.firstOrNull { it.kind == "requests" }?.takeIf { kinds.isEmpty() || EventType.FOLLOWS in kinds }
+            listing.rows.filter { it.kind == "event" && (kinds.isEmpty() || eventType(it.data.optString("name")) in kinds) && (!near || known(live, it)) }.groupBy { band(it.data.optLong("at"), today, zone) }
+        } }.value
+        val requests = listing.rows.firstOrNull { it.kind == "requests" }?.takeIf { !near && kinds.isEmpty() || EventType.FOLLOWS in kinds }
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         val padding = PaddingValues(top = top, bottom = bottom)
@@ -53,7 +56,7 @@ class ActivityScreen : Screen {
                 Stated(live, listing, place, Modifier.padding(padding), "No activity yet" to "Likes, comments and new followers show up here.", { Lines(face = 44.dp) }) {
                     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
                         if (requests != null) item(requests.key, "requests") { Requests(app, requests, moving()) }
-                        if (rows.isEmpty() && kinds.isNotEmpty()) item("none") { Blank("Nothing of this kind", "Other notifications are hidden by your choice.", small = true, action = "Show all") { kinds = emptySet() } }
+                        if (rows.isEmpty() && !all) item("none") { Blank("Nothing of this kind", "Other notifications are hidden by your choice.", small = true, action = "Show all") { kinds = emptySet(); near = false } }
                         for ((name, events) in rows) {
                             if (name.isNotEmpty()) item("band $name", "band") { Section(name, moving()) }
                             items(events, { it.key }, { it.kind }) { row -> Event(app, live, row, moving()) }
@@ -63,21 +66,27 @@ class ActivityScreen : Screen {
             }
             Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) {
                 TopBar(app, "Notifications") {
-                    Tap(Icons.Filters, if (kinds.isEmpty()) "Choose what shows" else "Choose what shows, some are hidden", tint = if (kinds.isEmpty()) colors.strong else colors.action) { app.show { KindSheet(kinds) { kinds = it; app.hide() } } }
+                    Tap(Icons.Filters, if (all) "Choose what shows" else "Choose what shows, some are hidden", tint = if (all) colors.strong else colors.action) { app.show { KindSheet(kinds, near) { some, close -> kinds = some; near = close; app.hide() } } }
                 }
             }
         }
     }
 }
 
+/** Whether somebody the reader follows did this, as far as Instagram has said whom they follow. */
+private fun known(live: Live, row: Entry): Boolean = (row.data.optJSONArray("links").items { it.optString("handle") } + row.data.optString("person"))
+    .any { name -> name.isNotEmpty() && live.feeds.person(name)?.let { live.feeds.bond(it).following } == true }
+
 /** Ticks change nothing until Apply. */
 @Composable
-private fun KindSheet(now: Set<EventType>, apply: (Set<EventType>) -> Unit) {
+private fun KindSheet(now: Set<EventType>, near: Boolean, apply: (Set<EventType>, Boolean) -> Unit) {
+    var close by remember { mutableStateOf(near) }
     var picked by remember { mutableStateOf(now) }
     SheetTitle("Show")
     for (kind in listOf(EventType.MENTIONS, EventType.COMMENTS, EventType.LIKES, EventType.FOLLOWS)) CheckRow(if (kind == EventType.MENTIONS) "Tags and mentions" else if (kind == EventType.COMMENTS) "Comments" else if (kind == EventType.FOLLOWS) "Follows" else kind.label, kind in picked) { on -> picked = if (on) picked + kind else picked - kind }
+    CheckRow("People you follow", close, note = "Only those Instagram has told the applet about") { close = it }
     Note("With nothing ticked, everything shows.")
-    Button("Apply", Modifier.fillMaxWidth().padding(horizontal = 16.dp), wide = true) { apply(picked) }
+    Button("Apply", Modifier.fillMaxWidth().padding(horizontal = 16.dp), wide = true) { apply(picked, close) }
 }
 
 /** People who ask to follow. Instagram's own page takes the answer. */
@@ -100,7 +109,7 @@ class RequestsScreen : Screen {
             Pulled(pull, top) {
                 Stated(live, listing, place, Modifier.padding(padding), "No follow requests" to "When someone asks to follow you, they show up here.", { Lines(face = 44.dp) }) {
                     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
-                        people(app, live, listing.rows) { who -> Button("Answer", kind = Kind.WINE, small = true) { app.reveal(place, "Follow requests") } }
+                        people(app, live, listing.rows) { who -> Button("Answer", kind = Kind.WINE, small = true) { app.reveal(place, "Follow requests", "Answer ${who.handle} in this list, then close to come back.") } }
                         item("how") { Note("Accept or delete a request on Instagram’s own page.") }
                         if (more.rows.isNotEmpty()) item("more") { Heading("Suggested for you", action = "See all") { app.suggestions() } }
                         people(app, live, more.rows.take(8))

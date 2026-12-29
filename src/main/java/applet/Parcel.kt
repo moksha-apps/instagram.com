@@ -8,7 +8,7 @@ import java.io.File
 import kotlinx.coroutines.*
 
 /** Instagram's own app. Its page can't open the phone's files inside the applet, so finished pictures and videos go there. */
-private const val INSTAGRAM = "com.instagram.android"
+internal const val INSTAGRAM = "com.instagram.android"
 
 /**
  * Offers finished [files] to Instagram's app, where the reader shares them. Each is a file of [Picker.folder]. False when the

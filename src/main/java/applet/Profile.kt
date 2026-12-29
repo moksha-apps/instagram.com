@@ -194,6 +194,9 @@ class ProfileScreen(private val given: String = "") : Screen {
             if (own) Icon(Icons.Down, colors.strong, size = 18.dp)
         }
         if (own) { Tap(Icons.Plus, "New") { app.create() }; Tap(Icons.Menu, "Menu") { app.show { MineSheet(app, who) } } }
-        else if (!missing) Tap(Icons.Dots, "More") { app.show { ProfileSheet(app, live, handle, who) } }
+        else if (!missing) {
+            if (who != null && live.feeds.bond(who).following) Tap(Icons.Bell, "Notifications from ${who.handle}") { app.bell(who) }
+            Tap(Icons.Dots, "More") { app.show { ProfileSheet(app, live, handle, who) } }
+        }
     }
 }

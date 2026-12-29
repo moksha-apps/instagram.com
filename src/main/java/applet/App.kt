@@ -282,6 +282,13 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         scope.launch { if (!live.web.reveal(place, website(title, detail))) tell("Couldn’t open Instagram") }
     }
 
+    /** Opens [place] in Instagram's own app, for what its website doesn't have. The reader is told when the phone lacks that app. */
+    fun outside(place: Place) {
+        hide()
+        val open = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Site.address(place))).setPackage(INSTAGRAM).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { context.startActivity(open) } catch (_: android.content.ActivityNotFoundException) { tell("Instagram’s app isn’t on this phone") }
+    }
+
     /** Signing in happens on Instagram. */
     fun signIn() {
         val live = live ?: return

@@ -48,7 +48,7 @@ class LocationScreen(private val id: String, private val name: String, start: Ar
                 } else if (part == Around.NEAR) LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
                     item("about") { Head(app, about) }
                     items(listing.rows, { it.key }) { Near(app, it.data) }
-                } else Mosaic(app, live, listing, scroll, here, padding, title, TILE) { item("about") { Head(app, about) } }
+                } else Mosaic(app, live, listing, scroll, here, padding, title, TILE) { item("about") { Head(app, about, listing.rows.firstOrNull()?.post?.small.orEmpty()) } }
             }
             Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, title.ifEmpty { "Place" }) {
                 val saved = id in app.library.places
@@ -59,7 +59,8 @@ class LocationScreen(private val id: String, private val name: String, start: Ar
     }
 
     @Composable
-    private fun Head(app: App, about: JSONObject?) = Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+    private fun Head(app: App, about: JSONObject?, cover: String = "") = Column(Modifier.fillMaxWidth().padding(top = if (cover.isEmpty()) 12.dp else 0.dp)) {
+        if (cover.isNotEmpty()) Picture(cover, 1080, Modifier.fillMaxWidth().padding(bottom = 14.dp).aspectRatio(2.4f))
         val said = { word: String -> about?.optString(word).orEmpty() }
         val posts = about?.optLong("posts") ?: 0
         val lines = listOf(listOf(said("category"), if (posts > 0) short(posts) + " posts" else ""), listOf(said("address")), listOf(said("hours"), said("phone")))

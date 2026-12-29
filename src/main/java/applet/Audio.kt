@@ -79,6 +79,9 @@ class SoundScreen(private val seed: Sound) : Screen {
                     }
                 }
             }
+            Button("Use this audio", Modifier.fillMaxWidth().padding(top = 14.dp), Kind.LINE, Icons.Music, wide = true) {
+                app.elsewhere("Use this audio", "Instagram’s website can’t add this audio to a reel, but Instagram’s app can. Open the audio there and tap Use audio.", place)
+            }
         }
     }
 }

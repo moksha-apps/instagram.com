@@ -70,3 +70,10 @@ internal fun App.revealComment(post: Post, comment: String, title: String = "Com
 /** [title] is what the reader chose: to edit, pin or delete one comment. */
 internal fun App.changeComment(post: Post, comment: Said, title: String) = revealComment(post, comment.id, title,
     "Look for the comment by ${comment.by.handle} from ${moment(comment.at)}. Press and hold it, then choose ${title.substringBefore(' ')}. Close to come back.")
+
+/** Says that [text] is only for Instagram's own app, and opens [place] there. */
+internal fun App.elsewhere(title: String, text: String, place: Place) = show {
+    SheetTitle(title)
+    Note(text)
+    Button("Open Instagram’s app", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), glyph = Icons.Open, wide = true) { outside(place) }
+}

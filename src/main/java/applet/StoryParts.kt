@@ -59,8 +59,8 @@ internal fun OwnBar(app: App, reel: Reel, slide: Slide, place: Place, more: () -
                 Label(name, size = 12, color = colors.text, lines = 1)
             }
         }
-        if (!reel.highlight) one("Viewers", Icons.Eye) { app.reveal(place, "Your story") }
-        one("Highlight", Icons.Star) { app.reveal(place, "Your story") }
+        if (!reel.highlight) one("Viewers", Icons.Eye) { app.reveal(place, "Viewers", "Tap Seen by under this story to see who looked.") }
+        one("Highlight", Icons.Star) { app.reveal(place, "Highlight", "Tap Highlight under this story, then choose where it goes.") }
         if (!slide.noShare) one("Send", Icons.Plane) { app.share(slide.id, reel, place) }
         one("More", Icons.More, more)
     }

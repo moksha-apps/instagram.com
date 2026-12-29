@@ -46,6 +46,7 @@ class NoteScreen : Screen {
                     Avatar(live.account.self?.avatar.orEmpty(), 80.dp, Modifier.padding(vertical = 14.dp))
                 }
                 Copying(Effect.NOTE, size > 0, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), "share")
+                Go("Add a song", glyph = Icons.Music) { app.elsewhere("Add a song", "Songs in a note are only in Instagram’s app. Tap your picture at the top of the messages there.", place) }
                 Section("Who can see it")
                 for ((label, on) in listOf("Followers you follow back" to false, "Close friends" to true)) ChoiceRow(label, close == on) { close = on }
                 Label("Notes disappear after 24 hours." + if (old.isNotEmpty()) " This one takes the place of the note you have." else "", Modifier.padding(16.dp), 13.5f, colors.quiet)

@@ -86,6 +86,7 @@ class InboxScreen : Screen {
         PinRow(app, live, talk)
         if (talk.muted) SheetRow("Turn messages back on", Icons.Bell) { app.hide(); app.alter(live, talk, Alter.UNMUTE) }
         else SheetRow("Mute messages", Icons.BellOff) { app.show { MuteFor(app) { app.alter(live, talk, Alter.MUTE, it) } } }
+        SheetRow("Move to General", Icons.Folder, note = OPENS) { app.reveal(Site.chat(talk.key), "Move to General", "Open the i beside “${talk.title}”, then Move to General, if Instagram offers it for your account.") }
         DeleteRow(app, live, talk) {}
     }
 }
@@ -128,6 +129,10 @@ class ChatSearchScreen : Screen {
         fun Talk.named() = title.contains(term, true) || mates.any { it.who.handle.contains(term, true) || it.name.contains(term, true) }
         val people = remember(all, term) { if (term.isEmpty()) emptyList() else all.filter { it.named() } }
         val said = remember(all, term, rules) { if (term.isEmpty()) emptyList() else all.filter { talk -> mailbox(talk.folder).preview(rules, talk.mine, talk.text)?.contains(term, true) == true } }
+        // People Instagram already named in this session, whom no loaded chat is with.
+        val proposed = live.feeds.live("recipients").rows
+        val others = remember(proposed, all, term) { if (term.isEmpty()) emptyList() else proposed.mapNotNull { it.person }
+            .filter { who -> (who.handle.contains(term, true) || who.name.contains(term, true)) && all.none { talk -> !talk.group && talk.mates.any { it.who.id == who.id } } }.distinctBy { it.id }.take(10) }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(start = 4.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Back, "Back") { app.back() }
@@ -138,9 +143,12 @@ class ChatSearchScreen : Screen {
                 if (people.isNotEmpty()) { item("people") { Section("People") }; items(people, { "who ${it.key}" }) { talk ->
                     ItemRow(talk.title, moving(Modifier.clickable(role = Role.Button) { app.chat(talk) }), if (talk.group) "${talk.mates.size + 1} people" else talk.mates.firstOrNull()?.who?.handle.orEmpty(), lead = { Faces(talk.faces, 44.dp) })
                 } }
+                if (others.isNotEmpty()) { item("others") { Section("No chat yet") }; items(others, { "new ${it.id}" }) { who ->
+                    ItemRow(who.name.ifEmpty { who.handle }, moving(Modifier.clickable(role = Role.Button) { app.write(who) }), who.handle, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) })
+                } }
                 if (said.isNotEmpty()) { item("messages") { Section("Messages") }; items(said, { "said ${it.key}" }) { TalkRow(app, it, moving()) } }
                 if (term.isNotEmpty()) {
-                    if (people.isEmpty() && said.isEmpty() && listing.known) item("blank") { Blank("Nothing for “$term”", "This looks at the chats that are loaded and their latest messages.", small = true) }
+                    if (people.isEmpty() && said.isEmpty() && others.isEmpty() && listing.known) item("blank") { Blank("Nothing for “$term”", "This looks at the chats that are loaded and their latest messages.", small = true) }
                     item("write") { SheetRow("Write to someone new", Icons.Edit) { app.open(NewChatScreen(null, term)) } }
                     if (listing.known && listing.more) loadMatches(live, listing, place)
                 }
@@ -192,7 +200,7 @@ class AsksScreen(private val closed: Boolean = false) : Screen {
                         else -> Blank("No requests", if (closed) "Requests that may be spam or rude wait here." else "Messages from people you don’t follow wait here.")
                     } }
                     if (!closed && aside > 0) item("hidden") { Go("Hidden requests", note = if (aside == 1) "1 that may be unwanted" else "$aside that may be unwanted", glyph = Icons.EyeOff) { app.open(AsksScreen(true)) } }
-                    if (loaded.isNotEmpty()) item("site") { Button("Delete or accept several on Instagram", Modifier.fillMaxWidth().padding(16.dp), Kind.LINE, wide = true) { app.reveal(place, "Requests") } }
+                    if (loaded.isNotEmpty()) item("site") { Button("Delete or accept several on Instagram", Modifier.fillMaxWidth().padding(16.dp), Kind.LINE, wide = true) { app.reveal(place, "Requests", "Open a request to accept or delete it. Delete all is at the bottom of the list.") } }
                     if (listing.known && (listing.more || listing.problem.isNotEmpty()) && listing.rows.isNotEmpty()) {
                         if (term.isEmpty()) foot(live, listing, place) else loadMatches(live, listing, place)
                     }
@@ -280,7 +288,7 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
             SearchField(words, "Search people", Modifier.padding(horizontal = 16.dp, vertical = 10.dp), focus)
             LazyColumn(Modifier.weight(1f).imePadding(), scroll, PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                 if (asked.isEmpty()) {
-                    item("group") { Go("Create a group chat", note = OPENS, glyph = Icons.People) { app.reveal(place, "New group") } }
+                    item("group") { Go("Create a group chat", note = OPENS, glyph = Icons.People) { app.reveal(place, "New group", "Choose everyone who should be in the group, then Chat.") } }
                     if (rows.isNotEmpty()) item("suggested") { Section("Suggested") }
                 }
                 items(known, { "chat ${it.key}" }) { TalkRow(app, it, moving()) }

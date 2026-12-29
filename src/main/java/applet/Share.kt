@@ -22,7 +22,11 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -59,6 +63,8 @@ class ShareScreen(private val item: Shared) : Screen {
     private val message = TextFieldState()
     private val chosen = mutableStateListOf<Entry>()
     private var asked by mutableStateOf("")
+    /** The picture being copied for a story. */
+    private var copying by mutableStateOf<Job?>(null)
     private var failed by mutableStateOf(false)
     private var tries by mutableIntStateOf(0)
     /** Whether everyone is listed instead of the first few faces. */
@@ -73,7 +79,7 @@ class ShareScreen(private val item: Shared) : Screen {
         else -> { people = false; true }
     }
 
-    override fun close(live: Live) { if (asked.isNotEmpty()) live.feeds.forget("$FIRST:$asked") }
+    override fun close(live: Live) { copying?.cancel(); if (asked.isNotEmpty()) live.feeds.forget("$FIRST:$asked") }
 
     private fun choose(row: Entry) { if (chosen.none { it.key == row.key }) chosen += row else chosen.removeAll { it.key == row.key } }
 
@@ -81,17 +87,41 @@ class ShareScreen(private val item: Shared) : Screen {
     override fun Draw(app: App, live: Live) {
         val owners = LocalOwners.current
         when {
-            !people -> Panel(app, this, panel, "Share") { Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) { Ways(app) } }
+            !people -> Panel(app, this, panel, "Share") { Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) { Ways(app, live) } }
             owners.matched -> People(app, live)
             else -> Panel(app, this, panel, "Choose people") { Checking(owners) }
         }
     }
 
+    /** The first picture of the reader's own post, which may be used again. Whose it is goes by number. */
+    private fun own(live: Live): Shot? {
+        val self = live.account.self?.id.orEmpty()
+        val post = live.feeds.post(item.id)?.takeIf { !item.story && it.author.id == self && self.isNotEmpty() && !it.noShare } ?: return null
+        return post.shots.firstOrNull()?.takeIf { it.video.isEmpty() && it.pics.isNotEmpty() }
+    }
+
+    /** Begins a story with that picture. Whose it is and this panel are looked at again once the copy is there. */
+    private fun retell(app: App, live: Live) {
+        val shot = own(live) ?: return
+        val owner = live.account.self?.id
+        if (copying != null) return
+        app.outbox.current?.let { last -> return app.tell("Decide about your last ${last.draft.name} first. It is at the top of Home.") }
+        lateinit var job: Job
+        job = live.actions.scope.launch(start = CoroutineStart.LAZY) {
+            try { app.repeatStory(shot, Make.STORY) {
+                withTimeoutOrNull(20_000) { live.account.proof.first { it != 0L } } != null && app.visits.top === this@ShareScreen && !people && live.account.self?.id == owner && own(live)?.id == shot.id
+            } } finally { if (copying === job) copying = null }
+        }
+        copying = job
+        job.start()
+    }
+
     @Composable
-    private fun Ways(app: App) {
+    private fun Ways(app: App, live: Live) {
         val act = { run: () -> Unit -> if (app.visits.top === this) run() }
         SheetRow("Choose people", Icons.People, value = if (chosen.isEmpty()) "" else "${chosen.size} chosen") { act { people = true } }
         SheetRow("Choose on Instagram", Icons.Plane, note = OPENS) { act { app.back(); app.finish(Effect.SHARE, item.page, hint = HINT) } }
+        if (own(live) != null) SheetRow(if (copying == null) "Add to your story" else "Getting the picture…", Icons.Create, enabled = copying == null) { act { retell(app, live) } }
         SheetRow("Copy link", Icons.Link) { act { app.copy(Site.address(item.page), "Link copied"); app.back() } }
         SheetRow("More apps", Icons.Forward) { act { app.send(item.page) } }
         Note("Choose people here first if you want to add a message. You send it on Instagram.")

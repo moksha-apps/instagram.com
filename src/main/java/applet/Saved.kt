@@ -258,7 +258,9 @@ class ShelfScreen(private val handle: String, private val folder: Folder) : Kept
         if (full) SheetRow("Select posts", Icons.Check) { app.select(now) }
         if (full) SheetRow("Search posts", Icons.Search) { app.hide(); finding = true }
         SheetRow("Invite people", Icons.People, note = OPENS) { app.shelve(place, "Open the menu of this collection to invite people.") }
-        SheetRow("Delete collection", Icons.Trash, colors.danger, note = OPENS) { app.shelve(place, "Open the menu of this collection to delete it. Its posts stay in All posts.") }
+        SheetRow("Delete collection", Icons.Trash, colors.danger) {
+            app.ask("Delete “${now.name}”?", "The posts in it stay in All posts. You confirm it on Instagram.", "Delete") { app.shelve(place, "Open the menu of this collection, then choose Delete collection.") }
+        }
     }
 }
 

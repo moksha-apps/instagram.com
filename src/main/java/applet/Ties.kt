@@ -29,7 +29,32 @@ fun App.tie(live: Live, who: Author, tie: Tie, on: Boolean) {
 
 fun App.unblock(live: Live, who: Author) = ask("Unblock ${who.handle}?", "They’ll be able to see your posts and write to you again. You unblock them on Instagram.", OPEN, danger = false) { tie(live, who, Tie.BLOCK, false) }
 
-fun App.mute(live: Live, who: Author) = tie(live, who, Tie.POSTS, true)
+/** What can be muted, in the order Instagram lists it. */
+private enum class Quiet(val label: String) { POSTS("Posts"), STORIES("Stories"), NOTES("Notes"), REPOSTS("Reposts") }
+
+/** What to mute is chosen here and set on Instagram. [stories] ticks those first, from a story. */
+fun App.mute(live: Live, who: Author, stories: Boolean = false) = show {
+    val bond = remember(who.id, live) { live.feeds.bond(who) }
+    val now = remember { buildSet { if (bond.muted) add(Quiet.POSTS); if (bond.mutedStories) add(Quiet.STORIES) } }
+    var picked by remember { mutableStateOf(now + if (stories) Quiet.STORIES else Quiet.POSTS) }
+    SheetTitle("Mute ${who.handle}?")
+    for (one in Quiet.entries) CheckRow(one.label, one in picked) { on -> picked = if (on) picked + one else picked - one }
+    Note("They aren’t told. Unmute from their profile." + if (bond.knows("muted") && bond.knows("mutedStories")) "" else " Instagram hasn’t said what is muted now, and its page shows it.")
+    Button(OPEN, Modifier.fillMaxWidth().padding(horizontal = 16.dp), wide = true, enabled = picked != now) {
+        val on = (picked - now).joinToString { it.label }
+        val off = (now - picked).joinToString { it.label }
+        val hint = "Tap Following, then Mute." + (if (on.isEmpty()) "" else " Turn on $on.") + if (off.isEmpty()) "" else " Turn off $off."
+        finish(Effect.TIE, Site.profile(who.handle), hint = hint) { live.web.at(Site.profile(who.handle)) { } }
+    }
+}
+
+/** Instagram's website has no bell on a profile, but its app does. So what to choose is said here, and the app opens there. */
+internal fun App.bell(who: Author) = show {
+    SheetTitle("Notify me about ${who.handle}")
+    Note("Instagram’s website can’t set this, but Instagram’s app can. Open the profile there and tap the bell at the top. It lists posts, stories, reels and live videos.")
+    Button("Open Instagram’s app", Modifier.fillMaxWidth().padding(horizontal = 16.dp), glyph = Icons.Open, wide = true) { outside(Site.profile(who.handle)) }
+    SheetRow("Notifications of this applet", Icons.Settings) { hide(); open(OwnScreen("Notifications") { app, owner -> AlertPage(app, owner) }) }
+}
 
 /** What a restriction does, before it is set. */
 fun App.restrict(live: Live, who: Author) = show {
@@ -44,10 +69,15 @@ fun App.restrict(live: Live, who: Author) = show {
 
 /** What a block does, before it is set. */
 fun App.block(live: Live, who: Author) = show {
+    var all by remember { mutableStateOf(true) }
     SheetTitle("Block ${who.handle}?")
     Note("They won’t be able to find your profile, posts or story. Their likes and comments on your posts are removed.")
+    ChoiceRow("Block ${who.handle} and any new accounts they make", all) { all = true }
+    ChoiceRow("Block only this account", !all) { all = false }
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), Arrangement.spacedBy(8.dp)) {
-        Button(OPEN, kind = Kind.DANGER, wide = true) { tie(live, who, Tie.BLOCK, true) }
+        Button(OPEN, kind = Kind.DANGER, wide = true) {
+            finish(Effect.TIE, Site.profile(who.handle), hint = "Open the three dots, then Block. If Instagram asks, choose ${if (all) "to block new accounts as well" else "only this account"}.") { live.web.at(Site.profile(who.handle)) { } }
+        }
         Button("Cancel", kind = Kind.LINE, wide = true) { hide() }
     }
 }

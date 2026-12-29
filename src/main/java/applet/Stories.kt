@@ -156,7 +156,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         }
         lateinit var job: Job
         job = live.actions.scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            try { if (post) app.repeatStory(slide.shot, chosen) else app.keepStory(slide.shot, chosen) }
+            try { if (post) app.repeatStory(slide.shot, chosen = chosen) else app.keepStory(slide.shot, chosen) }
             catch (left: CancellationException) { throw left }
             finally { if (copying === job) copying = null }
         }
@@ -479,15 +479,20 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     private fun Options(app: App, live: Live, reel: Reel, slide: Slide, place: Place, own: Boolean) {
         for (mark in slide.stickers.distinctBy { it.kind to it.to }) SheetRow(mark.label, mark.glyph) { app.hide(); app.go(mark) }
         if (own) {
-            if (!reel.highlight) SheetRow("Add to highlight", Icons.Star, note = OPENS) { app.reveal(place, "Your story") }
+            if (!reel.highlight) SheetRow("Add to highlight", Icons.Star, note = OPENS) { app.reveal(place, "Your story", "Tap Highlight under this story, then choose where it goes.") }
             if (!slide.film && !slide.noShare) {
                 if (android.os.Build.VERSION.SDK_INT >= 29) SheetRow("Save picture", Icons.Download) { reuse(app, live, reel, slide, false) }
                 SheetRow("Share as a post", Icons.Create) { reuse(app, live, reel, slide, true) }
             }
             if (!slide.noShare) SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
             if (!reel.highlight) SheetRow("Insights", Icons.Stats, note = OPENS) { app.reveal(Site.insights(slide.id), "Insights") }
-            SheetRow("Story settings", Icons.Settings, note = OPENS) { app.reveal(place, "Your story") }
-            if (!reel.highlight) SheetRow("Delete", Icons.Trash, colors.danger, note = OPENS) { app.finish(Effect.STORY, place, hint = "Open the three dots on this story, then choose Delete.") { again(app, live, reel) } }
+            SheetRow("Story settings", Icons.Settings, note = OPENS) { app.reveal(place, "Story settings", "Open the three dots on this story, then Story settings.") }
+            if (!reel.highlight) SheetRow("Turn off replies", Icons.Comment, note = OPENS) { app.reveal(place, "Turn off replies", "Open the three dots on this story, then Story settings. Replies are set there for all your stories.") }
+            if (!reel.highlight) SheetRow("Delete", Icons.Trash, colors.danger) {
+                app.ask("Delete this ${if (slide.film) "video" else "picture"}?", "It disappears for everyone now, and isn’t kept in your archive. You confirm it on Instagram.", "Delete") {
+                    app.finish(Effect.STORY, place, hint = "Open the three dots on this story, then choose Delete.") { again(app, live, reel) }
+                }
+            }
             return
         }
         // The story says whose it is by number. The handle may be somebody else's by now.
@@ -497,13 +502,13 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             // The row over Home only has people the reader follows, and only those can be muted.
             if (bond.following || !bond.known) {
                 if (bond.mutedStories) SheetRow("Unmute ${who.handle}", Icons.SoundOn) { app.tie(live, who, Tie.STORIES, false) }
-                else SheetRow("Mute ${who.handle}", Icons.SoundOff) { app.tie(live, who, Tie.STORIES, true) }
+                else SheetRow("Mute ${who.handle}", Icons.SoundOff) { app.mute(live, who, true) }
             }
         }
         if (reel.handle.isNotEmpty()) SheetRow("Go to profile", Icons.PersonTab) { app.hide(); app.person(reel.handle) }
         SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
-        if (reel.handle.isNotEmpty()) SheetRow("About this account", Icons.Info, note = OPENS) { app.reveal(Site.profile(reel.handle), reel.handle) }
-        SheetRow("Answer polls and questions", Icons.Poll, note = OPENS) { app.reveal(place, reel.name) }
-        SheetRow("Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(place, reel.name) }
+        if (reel.handle.isNotEmpty()) SheetRow("About this account", Icons.Info, note = OPENS) { app.reveal(Site.profile(reel.handle), "About this account", ABOUT) }
+        SheetRow("Answer polls and questions", Icons.Poll, note = OPENS) { app.reveal(place, reel.name, "Tap the poll or question on this story, then close to come back.") }
+        SheetRow("Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(place, "Report", "Open the three dots on this story, then Report. Instagram asks for the reason next.") }
     }
 }

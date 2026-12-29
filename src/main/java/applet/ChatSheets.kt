@@ -35,11 +35,12 @@ internal fun ChatScreen.Options(app: App, live: Live, talk: Talk?, line: Line, a
     SheetRow("Reply", Icons.Reply) { app.hide(); answer(line) }
     // Instagram takes changes for 15 minutes.
     if (line.mine && line.kind == "text" && withinEditWindow(line.at, System.currentTimeMillis())) SheetRow("Edit", Icons.Edit, note = "For 15 minutes") { app.hide(); if (Effect.MESSAGE_CHANGE.on) edit(line) else app.changeMessage(this, line, "edit") }
+    SheetRow("Forward", Icons.Forward, note = OPENS) { app.changeMessage(this, line, "forward") }
     if (line.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(line.text, private = true) }
     if (line.kind == "text" && !big(line.text)) SheetRow(if (version(live, line).shown) "Show the original" else "Translate", Icons.Translate) { app.hide(); translate(live, line) }
     SheetRow(if (line.pinned) "Unpin" else "Pin", Icons.Pin) { app.hide(); act(live, line, if (line.pinned) "unpinMessage" else "pinMessage", if (line.pinned) "unpin" else "pin") {} }
     if (line.mine) SheetRow("Unsend", Icons.Trash, colors.danger) { if (!Effect.MESSAGE_CHANGE.on) app.changeMessage(this, line, "unsend") else app.ask("Unsend this message?", "It’s removed for everyone. Some people may already have read it.", "Unsend") { unsend(live, line) } }
-    else SheetRow("Report", Icons.Flag, colors.danger, OPENS) { app.reveal(place, talk?.title ?: "Chat") }
+    else SheetRow("Report", Icons.Flag, colors.danger, OPENS) { app.reveal(place, "Report", "Find the message from ${app.moment(line.at / 1000)}, press and hold it, then choose Report.") }
     Note(date("dMMMjmm", line.at))
 }
 
@@ -70,6 +71,7 @@ internal fun ChatScreen.Extras(app: App, live: Live) {
     if (app.picker.camera) SheetRow("Camera", Icons.Camera) { app.hide(); snap(app, live) }
     SheetRow("GIF or sticker", Icons.Gif, note = OPENS) { app.hide(); tool(app, "Use the sticker button beside the message field.") }
     SheetRow("Song", Icons.Music, note = OPENS) { app.hide(); tool(app, "Choose a song with the buttons beside the message field.") }
+    SheetRow("Poll, location or a later time", Icons.Poll) { app.elsewhere("Poll, location or a later time", "Polls, your location and messages for later are only in Instagram’s app. Open the chat there and tap the plus beside the message field.", place) }
 }
 
 /** The files that wait for the reader to send them, with whose chat they go to. Each can be taken away. */

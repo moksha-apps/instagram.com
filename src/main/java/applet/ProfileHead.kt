@@ -147,7 +147,8 @@ private fun ColumnScope.About(app: App, who: Author?, profile: Profile?, own: Bo
 private fun Highlights(app: App, shelf: Listing, handle: String, own: Boolean) =
     LazyRow(Modifier.padding(bottom = 14.dp), contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (own) item("new") {
-            Highlight("New", Modifier.semantics { onClick(OPENS) { app.reveal(Site.profile(handle), "New highlight"); true } }, { app.reveal(Site.profile(handle), "New highlight") }) {
+            val highlight = { app.reveal(Site.profile(handle), "New highlight", "Tap New in the row of highlights, then choose stories from your archive.") }
+            Highlight("New", Modifier.semantics { onClick(OPENS) { highlight(); true } }, highlight) {
                 Box(Modifier.size(62.dp).border(1.dp, colors.edge, CircleShape), Alignment.Center) { Icon(Icons.Plus, colors.action, size = 24.dp) }
             }
         }

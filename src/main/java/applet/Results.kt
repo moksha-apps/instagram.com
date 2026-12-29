@@ -68,11 +68,14 @@ class ResultsScreen(private val words: String) : Screen {
         if (stack.getOrNull(stack.lastIndex - 1) is DiscoverScreen) app.back() else app.open(DiscoverScreen(words))
     }
 
+    /** Fewer words find more. The first is tried when there are several. */
+    private val fewer = words.trim().split(' ').first().takeIf { it.length > 1 && it != words.trim() }
+
     @Composable
     private fun Posts(app: App, live: Live, kind: Result, scroll: LazyListState, padding: PaddingValues) {
         val listing = live.feeds.follow(posts.list)
         val ratio = if (kind == Result.REELS) .5625f else TILE
-        Stated(live, listing, posts, Modifier.padding(padding), none, { if (kind == Result.AUDIO) Lines(face = 40.dp) else Tiles(ratio = ratio) }) {
+        Stated(live, listing, posts, Modifier.padding(padding), none, { if (kind == Result.AUDIO) Lines(face = 40.dp) else Tiles(ratio = ratio) }, fewer?.let { "Search “$it”" }.orEmpty(), { fewer?.let { app.search(it) } }) {
             if (kind != Result.AUDIO) return@Stated Mosaic(app, live, listing, scroll, posts, padding, words, ratio, films = true, reelsOnly = kind == Result.REELS)
             // Instagram has no list of sounds here. These are the ones the posts were made with.
             val sounds = remember(listing.rows) { listing.rows.mapNotNull { it.post?.sound }.filter { Site.hasSound(it.id) }.distinctBy { it.id } }
@@ -101,7 +104,7 @@ class ResultsScreen(private val words: String) : Screen {
                 items(rows, { it.key }) { Proposed(app, live, it, follow = true) }
             }
             failed || listing.problem.isNotEmpty() -> Blank("This didn’t load", "Check the connection, then try again.", Modifier.padding(padding), AGAIN, site = { app.reveal(posts, "Instagram") }) { again++ }
-            listing.known -> Blank(none.first, none.second, Modifier.padding(padding))
+            listing.known -> Blank(none.first, none.second, Modifier.padding(padding), fewer?.let { "Search “$it”" }.orEmpty()) { fewer?.let { app.search(it) } }
             else -> Lines(face = 46.dp)
         }
     }
@@ -145,8 +148,8 @@ class HashtagScreen(private val name: String, private val posts: Long) : Screen 
         val hidden = name in app.library.hidden
         SheetTitle("#$name")
         SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
-        SheetRow(if (hidden) "Show this tag on Home" else "Don’t show this tag on Home", if (hidden) Icons.Eye else Icons.EyeOff, note = "On this phone") { app.changeTag(name, false, !hidden) }
+        SheetRow(if (hidden) "Show this tag in suggestions" else "Don’t show this tag in suggestions", if (hidden) Icons.Eye else Icons.EyeOff, note = "On Home, on this phone") { app.changeTag(name, false, !hidden) }
         SheetRow("Your places and tags", Icons.Hash) { app.show { LibrarySheet(app) } }
-        SheetRow("Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(place, "#$name") }
+        SheetRow("Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(place, "Report", "Open the three dots on the post that breaks the rules, then Report.") }
     }
 }
