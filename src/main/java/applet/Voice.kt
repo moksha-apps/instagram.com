@@ -28,14 +28,17 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
     var heard by mutableStateOf<Run?>(null)
         private set
     /** What the reader asked to hear, also while that is being arranged. */
-    private var asked: Run? = null
+    var asked by mutableStateOf<Run?>(null)
+        private set
     private var asking: Job? = null
     private var ended: (Boolean) -> Unit = {}
     private var focus: AudioFocusRequest? = null
     /** Players that had sound and have not confirmed yet that they are silent. */
     private val loud = ArrayList<ExoPlayer>()
-    /** Tells the reader that what they pressed can't be heard now. */
-    var refused: () -> Unit = {}
+    /** A player didn't answer when it was put away. It may still be heard, so nothing else gets sound until the applet starts again. */
+    private var stuck = false
+    /** Tells the reader that what they pressed can't be heard now, with true when that is because of a player that is [stuck]. */
+    var refused: (Boolean) -> Unit = {}
 
     private val ear = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -54,7 +57,7 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
         asking = scope.launch {
             if (!hushed() || !take(run)) {
                 end()
-                return@launch refused()
+                return@launch refused(stuck)
             }
             loud += run.player
             run.player.addListener(ear)
@@ -85,12 +88,12 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
     /** Releases [player]. One that doesn't answer may still be heard, so then nothing else gets sound any more. */
     fun release(player: ExoPlayer) {
         asked?.takeIf { it.player === player }?.let(::end)
-        var stuck = false
+        var silent = true
         player.addListener(object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) { if (error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) stuck = true }
+            override fun onPlayerError(error: PlaybackException) { if (error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) silent = false }
         })
         player.release()
-        if (!stuck) loud -= player
+        if (silent) loud -= player else if (player in loud) stuck = true
     }
 
     /** Waits until every player that had sound says that it is silent. The answer comes from the thread that plays, after the change before it. */
@@ -105,9 +108,12 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
     }
 
     private fun take(run: Run): Boolean {
+        // The answer to an earlier press on the same film must not end this one, so it goes by the request and not by the film.
+        var mine: AudioFocusRequest? = null
         val wanted = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE).build())
-            .setOnAudioFocusChangeListener({ change -> if (change < 0 && asked === run) end(taken = true) }, Handler(Looper.getMainLooper())).build()
+            .setOnAudioFocusChangeListener({ change -> if (change < 0 && focus === mine) end(run, taken = true) }, Handler(Looper.getMainLooper())).build()
+        mine = wanted
         if (audio.requestAudioFocus(wanted) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
         focus = wanted
         return true

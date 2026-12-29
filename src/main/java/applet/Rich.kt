@@ -79,8 +79,11 @@ class Speaker(playback: () -> Playback) {
     private var player: ExoPlayer? = null
     private var run: Run? = null
     /** The reader wants to hear it, also while its sound is being arranged. */
-    private var wanted = false
+    private var wanted by mutableStateOf(false)
     private var closed = false
+
+    /** [what] plays, or will as soon as it can. A press stops either. */
+    fun on(what: String) = id == what && wanted
 
     fun press(what: String, url: String) {
         if (closed || !playback.awake) return
@@ -138,7 +141,7 @@ private fun progress(speaker: Speaker, what: String): State<Float> {
 
 @Composable
 fun SpokenRow(speaker: Speaker, id: String, spoken: Spoken, ink: Color, modifier: Modifier = Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-    val on = speaker.id == id && speaker.playing
+    val on = speaker.on(id)
     val far = progress(speaker, id)
     Tap(if (on) Icons.Pause else Icons.Play, if (on) "Pause voice message" else "Play voice message, ${length(spoken.ms / 1_000.0)}", tint = ink, size = 22.dp) { speaker.press(id, spoken.url) }
     // Without levels the bars are all alike, which reads as a line of time.
@@ -156,7 +159,7 @@ fun SpokenRow(speaker: Speaker, id: String, spoken: Spoken, ink: Color, modifier
 
 @Composable
 fun SongRow(speaker: Speaker, id: String, song: Song, modifier: Modifier = Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-    val on = speaker.id == id && speaker.playing
+    val on = speaker.on(id)
     val far = progress(speaker, id)
     val ring = colors.action
     Picture(song.cover, 144, Modifier.size(48.dp), Control)

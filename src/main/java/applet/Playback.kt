@@ -14,6 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
@@ -224,6 +227,10 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
             private set
         val stopped get() = has && this@Playback.stopped
         val loud get() = run.let { it != null && it === voice.heard }
+        /** Its sound was asked for and is on its way. */
+        val pending get() = !loud && run.let { it != null && it === voice.asked }
+        /** Where the pictures of each post are drawn, from the top of its row. Only this page's rows, since another page can draw the same post higher. */
+        internal val frames = mutableStateMapOf<String, IntRange>()
 
         fun slot(id: String): Slot? = if (has) this@Playback.slot(id) else null
 
@@ -278,7 +285,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         /** The reader's press on the sound button of [run]. Nothing else lets a film be heard. A press that began on another film does nothing. */
         fun press(run: Run) {
             if (!has || run !== this.run || !awake || Hold.PANEL in holds) return
-            if (loud) return voice.end()
+            if (loud || pending) return voice.end()
             voice.give(run) { taken ->
                 if (!taken) return@give
                 if (run === own) lost() else if (run === this.run) { this@Playback.stopped = true; drive() }
@@ -415,16 +422,32 @@ fun SoundTap(viewer: Playback.Viewer, id: String, modifier: Modifier = Modifier,
     val run = viewer.run.takeIf { viewer.film == id }
     key(run) {
         val on = viewer.loud
-        Tap(if (on) Icons.SoundOn else Icons.SoundOff, if (on) "Turn sound off" else "Turn sound on", modifier, enabled = run != null) { if (run != null) { pressed(); viewer.press(run) } }
+        val name = soundName(on, viewer.pending)
+        if (waits(viewer.pending)) Box(modifier.size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { if (run != null) viewer.press(run) }.semantics { contentDescription = name }, Alignment.Center) { Ring(Modifier.clearAndSetSemantics { }, 20.dp, colors.strong) }
+        else Tap(if (on) Icons.SoundOn else Icons.SoundOff, name, modifier, enabled = run != null) { if (run != null) { pressed(); viewer.press(run) } }
     }
+}
+
+private fun soundName(on: Boolean, pending: Boolean) = if (on) "Turn sound off" else if (pending) "Don’t turn sound on" else "Turn sound on"
+
+/** Sound mostly comes at once, so only a wait that can be noticed is shown. */
+@Composable
+private fun waits(pending: Boolean): Boolean {
+    var long by remember { mutableStateOf(false) }
+    LaunchedEffect(pending) { long = false; if (pending) { delay(150); long = true } }
+    return pending && long
 }
 
 /** The same on the picture itself. */
 @Composable
 fun SoundPlate(viewer: Playback.Viewer, run: Run, modifier: Modifier, pressed: () -> Unit = {}) = key(run) {
-    val on = viewer.loud && viewer.run === run
+    val mine = viewer.run === run
+    val on = mine && viewer.loud
+    val pending = mine && viewer.pending
+    val name = soundName(on, pending)
     Box(modifier.size(48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { pressed(); viewer.press(run) }, Alignment.Center) {
-        Icon(if (on) Icons.SoundOn else Icons.SoundOff, OnPlate, Modifier.background(Plate, Control).padding(6.dp), 16.dp, if (on) "Turn sound off" else "Turn sound on")
+        if (waits(pending)) Box(Modifier.background(Plate, Control).padding(6.dp).clearAndSetSemantics { contentDescription = name }) { Ring(size = 16.dp, color = OnPlate) }
+        else Icon(if (on) Icons.SoundOn else Icons.SoundOff, OnPlate, Modifier.background(Plate, Control).padding(6.dp), 16.dp, name)
     }
 }
 

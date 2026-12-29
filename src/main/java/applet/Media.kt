@@ -86,6 +86,9 @@ class MediaScreen(private val post: Post, start: Int, private val keep: Boolean 
                 }
                 val shown by animateFloatAsState(if (bars) 1f else 0f, Motion.quick(), label = "bars")
                 val seen by remember { derivedStateOf { shown > 0f && abs(pull.value) < FAR } }
+                // Without the bars there is no button to turn the sound off.
+                LaunchedEffect(seen, viewer) { if (!seen) viewer.hush() }
+                LaunchedEffect(pager, viewer) { snapshotFlow { pager.currentPage != pager.settledPage }.collect { if (it) viewer.hush() } }
                 val shot = post.shots.getOrNull(pager.currentPage)
                 if (seen) {
                     val fade = Modifier.graphicsLayer { alpha = shown * (1f - abs(pull.value) / FAR).coerceIn(0f, 1f) }

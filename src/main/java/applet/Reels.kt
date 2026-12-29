@@ -94,6 +94,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 snapshotFlow { viewer.slot(shot.id)?.let { it.drawn && !it.waiting } == true }.collect { if (it) viewer.prepare(next.id, quality.choose(next.video, next.qualities), true) }
             }
         }
+        LaunchedEffect(pager, viewer) { snapshotFlow { pager.currentPage != pager.settledPage }.collect { if (it) viewer.hush() } }
         // Lists that mix photos with videos may have to be read far for the next video.
         Ahead(live, listing, from) { !friends && films.size - pager.currentPage < 4 }
         filler.Fill(live, pager) { films.getOrNull(pager.currentPage) }

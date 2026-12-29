@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -148,7 +150,8 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
     // On a screen wider than high, a picture is as high as what is free between the bars, so all of it can be seen.
     val screen = LocalConfiguration.current
     val most = if (screen.screenWidthDp > screen.screenHeightDp) (screen.screenHeightDp * .72f * frame).dp else Dp.Infinity
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    val viewer = LocalViewer.current
+    Column(Modifier.fillMaxWidth().onPlaced { at -> at.positionInParent().y.toInt().let { viewer.frames[post.id] = it..it + at.size.height } }, horizontalAlignment = Alignment.CenterHorizontally) {
         BoxWithConstraints(Modifier.widthIn(max = most).fillMaxWidth().aspectRatio(frame).background(colors.fog)) {
             val width = constraints.maxWidth
             if (post.shots.size == 1) Slide(app, post.shots[0], hidden, width, touch, false, frame, names) { names = !names }
@@ -159,6 +162,10 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
                     launch { snapshotFlow { mark.slide }.collect { if (it in post.shots.indices && it != pager.currentPage && !pager.isScrollInProgress) pager.scrollToPage(it) } }
                     post.shots.getOrNull(first + 1)?.let { next -> app.images.soon(next.url(app.wide(width)), width) }
                     snapshotFlow { pager.settledPage }.drop(1).collect { mark.slide = it; post.shots.getOrNull(it + 1)?.let { next -> app.images.soon(next.url(app.wide(width)), width) } }
+                }
+                LaunchedEffect(pager, viewer) {
+                    // The button of a film goes with its slide.
+                    snapshotFlow { pager.currentPage != pager.settledPage }.collect { if (it && post.shots.getOrNull(pager.settledPage)?.id == viewer.film) viewer.hush() }
                 }
                 HorizontalPager(pager, Modifier.fillMaxSize(), key = { post.shots[it].id }) { page -> Slide(app, post.shots[page], hidden, width, touch, whole, frame, names, "${page + 1} of ${post.shots.size}") { names = !names } }
                 Plated("${pager.currentPage + 1}/${post.shots.size}", Modifier.align(Alignment.BottomStart).padding(10.dp).clearAndSetSemantics { })

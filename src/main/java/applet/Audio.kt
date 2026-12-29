@@ -73,7 +73,7 @@ class SoundScreen(private val seed: Sound) : Screen {
                     val count = said("count", "")
                     if (count.isNotEmpty()) Label(count, size = 13, color = colors.quiet, lines = 1)
                     if (file.isNotEmpty()) {
-                        val on = app.speaker.id == key && app.speaker.playing
+                        val on = app.speaker.on(key)
                         val failed = app.speaker.failed && app.speaker.id == key
                         Button(if (failed) AGAIN else if (on) "Pause" else "Play", Modifier.padding(top = 8.dp), Kind.LINE, if (failed) Icons.Reload else if (on) Icons.Pause else Icons.Play, small = true) { app.speaker.press(key, file) }
                     }

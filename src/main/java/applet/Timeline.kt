@@ -159,6 +159,21 @@ fun autoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?):
     val front by rememberUpdatedState(LocalFront.current && app.fronted)
     val head = with(LocalDensity.current) { HeadHeight.roundToPx() }
     val reason = with(LocalDensity.current) { ContextHeight.roundToPx() }
+    val plate = with(LocalDensity.current) { 48.dp.roundToPx() }
+    // The sound ends as soon as less than half of its button is left to press, also while the list still runs.
+    LaunchedEffect(scroll, viewer) {
+        snapshotFlow {
+            if (!viewer.loud && !viewer.pending) return@snapshotFlow true
+            val layout = scroll.layoutInfo
+            layout.visibleItemsInfo.any { item ->
+                val found = find(item.key)
+                val frame = found?.let { viewer.frames[it.id] }
+                if (found == null || frame == null || found.shots.none { it.id == viewer.film }) return@any false
+                val low = item.offset + frame.last
+                low - plate / 2 <= layout.viewportEndOffset - layout.afterContentPadding && low - plate / 2 >= layout.viewportStartOffset + layout.beforeContentPadding
+            }
+        }.collect { reachable -> if (!reachable) viewer.hush() }
+    }
     LaunchedEffect(front) { if (front) app.playback.warm() }
     LaunchedEffect(scroll, live, viewer) {
         snapshotFlow<Any?> {
@@ -169,8 +184,10 @@ fun autoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?):
             val seen = layout.visibleItemsInfo.mapNotNull { item ->
                 val found = find(item.key) ?: return@mapNotNull null
                 val shot = found.shots.getOrNull(live.feeds.mark(found).slide)?.takeIf { it.video.isNotEmpty() } ?: return@mapNotNull null
-                val start = item.offset + head + if (found.suggested) reason else 0
-                val height = (layout.viewportSize.width / found.frame).toInt().coerceAtLeast(1)
+                // Large text makes the lines above the film higher, so the place it was drawn at counts once that is known.
+                val frame = viewer.frames[found.id]
+                val start = item.offset + (frame?.first ?: (head + if (found.suggested) reason else 0))
+                val height = (frame?.run { last - first } ?: (layout.viewportSize.width / found.frame).toInt()).coerceAtLeast(1)
                 Triple(shot, (minOf(bottom, start + height) - maxOf(top, start)).coerceAtLeast(0).toFloat() / minOf(height, bottom - top), scroll.isScrollInProgress)
             }
             val best = seen.maxByOrNull { it.second }
@@ -189,6 +206,8 @@ fun autoPlay(app: App, live: Live, scroll: LazyListState, post: (Any) -> Post?):
             val shot = found as? Shot
             if (shot == null) return@collectLatest viewer.stop()
             if (shot.id != viewer.film) {
+                // The film before has lost its place, so its sound ends now and not when the next one starts.
+                viewer.hush()
                 // Loading a decoder and handing it a surface can hold up a frame, so nothing starts while the list runs.
                 do {
                     val at = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset

@@ -209,6 +209,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val viewer = rememberViewer(app.playback)
         SideEffect { this.viewer = viewer }
         LaunchedEffect(pager, viewer) { snapshotFlow { pager.settledPage }.collect { viewer.hush(); bubble = null; paused = false; typing = false; rested = null } }
+        LaunchedEffect(pager, viewer) { snapshotFlow { pager.currentPage != pager.settledPage }.collect { if (it) viewer.hush() } }
         val front = LocalFront.current && app.fronted
         LaunchedEffect(front, viewer) { if (!front) viewer.left() }
         // Whatever the reader does instead of watching ends the sound. A finger that only holds the film does not.
