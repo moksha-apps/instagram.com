@@ -80,9 +80,6 @@ class Picker(activity: ComponentActivity) {
     /** Deletes a picture of the camera that nothing needs any more. */
     fun drop(uri: Uri) { uri.lastPathSegment?.let { name -> io.launch { File(room, File(name).name).delete() } } }
 
-    /** Deletes every one. Nothing that is still open was made with them. */
-    /** What a day ago was given away or left behind. Anything newer may still be read by the app that got it. */
-    fun sweep() { io.launch { room.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.deleteRecursively() } } }
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 }
 

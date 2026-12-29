@@ -60,6 +60,13 @@ internal suspend fun Context.removeDrafts(profile: String) = withContext(Dispatc
     draftLock.withLock { drafts().resolve(ownerKey(profile)).deleteRecursively() }
 }
 
+/** How many drafts everybody who used this account's place left there. Null when they could not be counted. */
+internal suspend fun Context.countDrafts(profile: String): Int? = withContext(Dispatchers.IO) {
+    val folder = draftFolder(profile)
+    if (!folder.exists()) return@withContext 0
+    (folder.listFiles() ?: return@withContext null).sumOf { owner -> (owner.listFiles() ?: return@withContext null).count { it.isDirectory } }
+}
+
 private fun Author.identity() = JSONObject().put("id", id).put("handle", handle)
 private fun Item.record() = JSONObject().apply {
     put("video", film)
@@ -192,8 +199,9 @@ internal class DraftStore(private val context: Context, private val profile: Str
         return withContext(Dispatchers.IO) {
             draftLock.withLock {
                 val files = parent.listFiles() ?: return@withLock if (parent.exists()) null else emptyList()
-                files.filter { it.name.startsWith(".") && revision.matches(it.name.drop(1)) }.forEach { it.deleteRecursively() }
-                files.filter { it.isDirectory && revision.matches(it.name) }.sortedByDescending { it.lastModified() }
+                // A save that was cut off may be the only copy, so it is listed like the others. Whether it can be read shows there.
+                for (file in files) if (file.name.startsWith(".") && revision.matches(file.name.drop(1))) file.renameTo(parent.resolve(file.name.drop(1)))
+                (parent.listFiles() ?: return@withLock null).filter { it.isDirectory && revision.matches(it.name) }.sortedByDescending { it.lastModified() }
             }
         }
     }

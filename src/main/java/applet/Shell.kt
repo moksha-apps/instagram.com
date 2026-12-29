@@ -49,6 +49,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
             return@Box
         }
         when {
+            app.accounts.unsure != null -> Choosing(app)
             app.ended -> Blank("Instagram was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", run = reconnect)
             live == null || live.account.phase == Phase.STARTING -> Opening()
             live.account.phase == Phase.SIGN_IN -> SignIn(app)
@@ -58,7 +59,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
         if (!app.away && (live?.account?.phase != Phase.READY || live.account.covered)) {
             Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 6.dp, end = 4.dp)) {
                 if (live?.account?.self == null) {
-                    Tap(Icons.People, "Accounts") { app.accountsMenu() }
+                    if (app.accounts.unsure == null) Tap(Icons.People, "Accounts") { app.accountsMenu() }
                     Tap(Icons.Moon, "Appearance") { app.show { LookSheet(app) } }
                 }
                 Tap(Icons.Settings, "Moksha Settings") { MokshaSettings.show(app.context) }
@@ -216,7 +217,7 @@ private fun Adding(app: App, from: String) {
             }
         }
         Foot {
-            Button("Sign in on instagram.com", Modifier.fillMaxWidth(), wide = true) { app.signIn() }
+            Button(if (app.accounts.opening()) "Sign in on instagram.com" else "Resume sign-in", Modifier.fillMaxWidth(), wide = true) { app.signIn() }
             Button("Back to ${app.accounts.title(from)}", Modifier.fillMaxWidth().padding(top = 8.dp), Kind.LINE, wide = true) { app.accounts.cancel(app) }
         }
     }

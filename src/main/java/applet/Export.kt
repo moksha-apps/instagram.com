@@ -26,9 +26,6 @@ import kotlinx.coroutines.*
 class Export(private val context: Context) {
     private val folder = File(context.cacheDir, "outgoing")
 
-    /** Nothing of a post stays on the phone longer than it takes to send it. */
-    fun clear() { folder.deleteRecursively() }
-
     fun room(): File = File(folder, System.nanoTime().toString()).apply { mkdirs() }
 
     internal suspend fun photo(item: Item, ratio: Float, back: Int, wide: Int, room: File, art: StoryArt? = null): File = withContext(Dispatchers.IO) {

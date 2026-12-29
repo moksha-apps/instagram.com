@@ -44,9 +44,7 @@ class MainActivity : ComponentActivity() {
         app = App(this, appearance, scope)
         app.picker = Picker(this)
         app.picker.excess = { most -> app.tell("Only the first $most were taken. Send the rest afterwards.") }
-        app.picker.sweep()
         receiveLink(intent)
-        scope.launch(Dispatchers.IO) { Export(applicationContext).clear() }
         paint(appearance.palette())
         val root = FrameLayout(this)
         // The desktop page lies under everything, where it is laid out and never seen.
@@ -77,7 +75,8 @@ class MainActivity : ComponentActivity() {
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                app.accounts.clean(applicationContext)
+                app.accounts.finish()
+                if (app.accounts.unsure != null) return@launch
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE, profile = app.accounts.handle)
                 session = opened
                 root.removeAllViews()
@@ -101,7 +100,7 @@ class MainActivity : ComponentActivity() {
                 // owns all later transitions, including a return to STARTING.
                 opening?.let { first ->
                     if (!needsShell(app.live?.account?.phase, app.ended,
-                            app.sheet != null || app.question != null || app.toast != null)) return@setContent
+                            app.accounts.unsure != null || app.sheet != null || app.question != null || app.toast != null)) return@setContent
                     SideEffect {
                         first.isVisible = false
                         opening = null

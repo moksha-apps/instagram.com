@@ -75,7 +75,7 @@ class Live(val app: App, val session: Session, scope: CoroutineScope, floor: and
 
 @Stable
 class App(val context: Activity, val appearance: Appearance, val scope: CoroutineScope) {
-    val accounts = Accounts(context.getSharedPreferences("accounts", Context.MODE_PRIVATE))
+    val accounts = Accounts(context).also { it.proven = { live?.account?.run { phase == Phase.READY && self != null } == true } }
     val net by lazy(LazyThreadSafetyMode.NONE) { Net(context) }
     internal val alerts by lazy(LazyThreadSafetyMode.NONE) { Alerts(context, accounts.current) }
     internal val library by lazy(LazyThreadSafetyMode.NONE) { Library(context, accounts.current) }
@@ -262,8 +262,10 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
             accounts.from != null -> website("Add an account", accounts.staying)
             else -> website("Sign in", "This is the real instagram.com page. Moksha doesn’t read or keep what you type here.")
         }
-        if (!accounts.shows()) return tell("Couldn’t open the sign-in page. Try again.")
-        scope.launch { if (!live.web.signIn(sheet)) tell("Couldn’t open Instagram") }
+        scope.launch {
+            if (!accounts.shows()) tell("Couldn’t open the sign-in page. Try again.")
+            else if (this@App.live === live && !live.web.signIn(sheet)) tell("Couldn’t open Instagram")
+        }
     }
 
     suspend fun closeWebsite() {

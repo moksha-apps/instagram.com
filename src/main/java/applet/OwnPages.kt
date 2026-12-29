@@ -68,11 +68,14 @@ internal fun LinkPage(app: App, owner: String) {
     Toggle("Show the post under the page", "When this is off, the post starts as one line at the bottom", app.library.showSource) { if (app.fronted) app.library.showSource(owner, it) }
 }
 
-private class Sizes(val media: Long, val drafts: Long)
+private class Sizes(val media: Long, val drafts: Long, val left: Long)
+
+/** Camera pictures and prepared files that no post took with it. They go only when the reader says so. */
+private fun App.leftovers() = listOf(context.cacheDir.resolve("camera"), context.cacheDir.resolve("outgoing"))
 
 private suspend fun App.sizes(): Sizes = withContext(Dispatchers.IO) {
     fun File.total() = walkBottomUp().filter { it.isFile }.sumOf { it.length() }
-    Sizes(context.cacheDir.resolve("pictures").total() + context.cacheDir.resolve("clips").total(), context.draftFolder(accounts.current).total())
+    Sizes(context.cacheDir.resolve("pictures").total() + context.cacheDir.resolve("clips").total(), context.draftFolder(accounts.current).total(), leftovers().sumOf { it.total() })
 }
 
 private fun megabytes(bytes: Long) = if (bytes in 1..<1_048_576) "Under 1 MB" else "${bytes / 1_048_576} MB"
@@ -93,6 +96,18 @@ internal fun StoragePage(app: App) {
     }
     Line("Pictures and video") { Label(sizes?.let { megabytes(it.media) } ?: "…", size = 13.5f, color = colors.quiet) }
     Go("Drafts", sizes?.let { megabytes(it.drafts) } ?: "…") { app.open(DraftsScreen(app)) }
+    val left = sizes?.left ?: 0
+    if (left > 0) Go("Camera pictures and prepared files", megabytes(left)) {
+        val live = app.live ?: return@Go
+        if (app.outbox.current != null || live.actions.busy || live.feeds.staged.values.any { it.isNotEmpty() }) return@Go app.tell("Finish what you are about to send first")
+        app.ask("Delete ${megabytes(left)} of leftovers?", "Pictures you took here and files made ready to share. If you never saved or shared one, this may be the only copy.", "Delete", no = "Keep them") {
+            app.scope.launch {
+                val gone = withContext(Dispatchers.IO) { app.leftovers().map { it.deleteRecursively() }.all { it } }
+                sizes = app.sizes()
+                app.tell(if (gone) "Leftovers deleted" else "Couldn’t delete all of them")
+            }
+        }
+    }
     Section("Limits")
     Go("Keep pictures up to", "${settings.cacheMiB} MB") { app.show {
         SheetTitle("Keep pictures up to")
@@ -160,7 +175,7 @@ internal fun App.logOut() {
     val handle = live?.account?.self?.handle ?: return
     show {
         SheetTitle("Log out of $handle?")
-        Note("Instagram finishes this on its own page: choose Log out there." + (if (accounts.order.size > 1) " Your other accounts stay signed in." else "") + " Drafts for $handle are kept on this phone.")
+        Note("Instagram finishes this on its own page: choose Log out there." + (if (accounts.order.size > 1) " Your other accounts on this phone aren’t touched." else "") + " Drafts for $handle are kept on this phone.")
         Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(10.dp)) {
             Button("Continue on instagram.com", kind = Kind.DANGER, wide = true) { reveal(Site.settings, "Log out") }
             Button("Cancel", kind = Kind.LINE, wide = true) { hide() }
