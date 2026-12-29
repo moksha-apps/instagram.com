@@ -32,7 +32,7 @@ internal fun App.postLink(span: Span, post: Post, from: Place) {
 
 internal fun App.postLink(address: String, post: Post, from: Place) {
     if (Site.inside(address) != null) return link(address)
-    val host = outsideHost(address) ?: return tell("This link can’t be opened")
+    val host = outsideHost(address) ?: return warn("This link can’t be opened")
     val owner = live?.account?.verifiedScope ?: return
     if (fronted) open(SourcePostScreen(post, from, address, host, owner))
 }
@@ -132,7 +132,7 @@ internal class SourcePostScreen(
 
 /** Hands an outside page to the browser of this phone. */
 internal fun App.outside(address: String) {
-    if (outsideHost(address) == null) return tell("This link can’t be opened")
+    if (outsideHost(address) == null) return warn("This link can’t be opened")
     try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)) }
-    catch (_: ActivityNotFoundException) { tell("No browser on this phone opens links", "Copy link") { copy(address) } }
+    catch (_: ActivityNotFoundException) { warn("No browser on this phone opens links", "Copy link") { copy(address) } }
 }

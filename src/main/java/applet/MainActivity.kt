@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
         val appearance = Appearance(Store(this, "appearance"), dark(resources.configuration))
         app = App(this, appearance, scope)
         app.picker = Picker(this)
-        app.picker.excess = { most -> app.tell("Only the first $most were taken. Send the rest afterwards.") }
+        app.picker.excess = { most -> app.warn("Only the first $most were taken. Send the rest afterwards.") }
         receiveLink(intent)
         paint(appearance.palette())
         val root = FrameLayout(this)

@@ -327,14 +327,14 @@ class DraftsScreen(private val app: App) : Screen {
 
     private fun open(live: Live, row: Glance) {
         if (busy) return
-        if (row.folder == live.drafts.reserved) return app.tell(DEPARTING)
+        if (row.folder == live.drafts.reserved) return app.warn(DEPARTING)
         busy = true
         live.actions.scope.launch {
             try {
                 val checked = OwnerProof(live.account.proof.value, live.desk.proof.value)
                 val loaded = live.drafts.load(row.folder)?.takeIf { checked.current(live.account.proof.value, live.desk.proof.value) }
                 if (app.visits.top !== this@DraftsScreen || !app.fronted) return@launch
-                if (loaded == null) return@launch app.tell("Couldn’t open the draft. Check your connection and sign-in.")
+                if (loaded == null) return@launch app.warn("Couldn’t open the draft. Check your connection and sign-in.")
                 val (draft, interrupted) = loaded
                 if (interrupted) app.ask("Already shared?", "Look on Instagram first. You may have shared it there already. Opening it here won’t share it again.", "Open the draft", danger = false) { app.edit(draft) }
                 else app.edit(draft)
@@ -342,10 +342,10 @@ class DraftsScreen(private val app: App) : Screen {
         }
     }
 
-    private fun delete(live: Live, row: Glance) = if (row.folder == live.drafts.reserved) app.tell(DEPARTING) else app.ask("Delete this draft?", "Its copy on this phone and your edits will be lost.", "Delete", no = "Keep it") {
+    private fun delete(live: Live, row: Glance) = if (row.folder == live.drafts.reserved) app.warn(DEPARTING) else app.ask("Delete this draft?", "Its copy on this phone and your edits will be lost.", "Delete", no = "Keep it") {
         live.actions.scope.launch {
-            if (row.folder == live.drafts.reserved) app.tell(DEPARTING)
-            else if (live.drafts.remove(row.folder)) { rows = rows?.filter { it !== row }; app.tell("Draft deleted") } else app.tell("Couldn’t delete the draft")
+            if (row.folder == live.drafts.reserved) app.warn(DEPARTING)
+            else if (live.drafts.remove(row.folder)) { rows = rows?.filter { it !== row }; app.tell("Draft deleted") } else app.warn("Couldn’t delete the draft")
         }
     }
 

@@ -205,7 +205,7 @@ class CodeScreen(private val who: Author, private val own: Boolean) : Screen {
     /** The applet has no use of the camera, and the phone's own camera reads these codes. */
     private fun scan(app: App) = app.ask("Scan with your camera", "Your phone’s camera reads Instagram codes and opens the profile. Point it at the code and tap the link that shows.", "Open camera", danger = false) {
         try { app.context.startActivity(android.content.Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        catch (_: android.content.ActivityNotFoundException) { app.tell("No camera app found") }
+        catch (_: android.content.ActivityNotFoundException) { app.warn("No camera app found") }
     }
 
     private fun save(app: App, dots: QrDots) {

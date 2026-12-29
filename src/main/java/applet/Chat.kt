@@ -93,17 +93,17 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
 
     internal fun attach(app: App, live: Live) = live.actions.scope.launch {
         val room = MOST - staged.size
-        if (room <= 0) return@launch app.tell("A chat takes $MOST files at a time")
+        if (room <= 0) return@launch app.warn("A chat takes $MOST files at a time")
         val items = app.items(Make.POST, room)
         if (items.isNotEmpty() && live.actions.same()) staged += items.map { Staged(it, null) }
     }
 
     /** A new picture keeps its own file, in this chat's own folder, until the reader sends or discards it. */
     internal fun snap(app: App, live: Live) = live.actions.scope.launch {
-        if (staged.size >= MOST) return@launch app.tell("A chat takes $MOST files at a time")
+        if (staged.size >= MOST) return@launch app.warn("A chat takes $MOST files at a time")
         val folder = app.shots(real) ?: return@launch
         val file = app.picker.take(folder) ?: return@launch
-        val item = readItem(context, android.net.Uri.fromFile(file), false) ?: return@launch app.tell("That picture couldn’t be read. It is kept on this phone.")
+        val item = readItem(context, android.net.Uri.fromFile(file), false) ?: return@launch app.warn("That picture couldn’t be read. It is kept on this phone.")
         if (live.actions.same() && staged.none { it.shot == file }) staged += Staged(item, file)
     }
 
@@ -139,10 +139,10 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val scope = live.account.verifiedScope ?: return
         val self = live.account.self ?: return
         if (files.isEmpty() || packet(app)?.stage == Stage.PREPARING) return
-        val chat = talk?.title.orEmpty().ifBlank { return app.tell("This chat hasn’t loaded yet, so there is no name to look for. Try again in a moment.") }
+        val chat = talk?.title.orEmpty().ifBlank { return app.warn("This chat hasn’t loaded yet, so there is no name to look for. Try again in a moment.") }
         app.ask("Send ${if (files.size == 1) "it" else "these ${files.size}"} in Instagram’s app?", "For the chat with $chat, from ${self.handle}. Choose that account and that chat there. " +
             "Instagram’s app decides where ${if (files.size == 1) "it goes" else "they go"}.", "Open Instagram’s app", "Not now", danger = false) {
-            if (app.live === live && live.account.verifiedScope == scope && staged.toList() == files) hand(app, live, Packet(files, scope)) else app.tell("Something changed. Try again.")
+            if (app.live === live && live.account.verifiedScope == scope && staged.toList() == files) hand(app, live, Packet(files, scope)) else app.warn("Something changed. Try again.")
         }
     }
 
@@ -170,12 +170,12 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             } catch (gone: CancellationException) { why = ""; throw gone }
             catch (_: Exception) { }
             catch (_: OutOfMemoryError) { why = "There was not enough memory for these files" }
-            finally { if (!done) { finish(app, packet); if (why.isNotEmpty()) app.tell(why) } }
+            finally { if (!done) { finish(app, packet); if (why.isNotEmpty()) app.warn(why) } }
         }
     }
 
     internal fun gallery(app: App, live: Live, packet: Packet): Job = live.actions.scope.launch {
-        if (live.pair(packet.scope) == null) return@launch app.tell("Couldn’t check whose files these are. Nothing was saved.", AGAIN) { if (packet(app) === packet) gallery(app, live, packet) }
+        if (live.pair(packet.scope) == null) return@launch app.warn("Couldn’t check whose files these are. Nothing was saved.", AGAIN) { if (packet(app) === packet) gallery(app, live, packet) }
         if (packet(app) === packet) app.toGallery(packet.made)
     }
 
@@ -304,7 +304,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
 
     private suspend fun jump(app: App, spots: List<Held>, id: String) {
         val at = spots.indexOfFirst { it.line.id == id }
-        if (at < 0) return app.tell("That message is further back in the chat")
+        if (at < 0) return app.warn("That message is further back in the chat")
         val index = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key == spots[at].line.id }?.index
             ?: scroll.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
                 val near = spots.indexOfFirst { it.line.id == item.key }

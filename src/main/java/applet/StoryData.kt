@@ -97,6 +97,6 @@ internal fun Sticker.middle(width: Int, height: Int, frame: Size) = Offset((widt
 internal fun App.go(mark: Sticker) = when (mark.kind) {
     "person" -> person(mark.to)
     "place" -> location(mark.to, "")
-    "post", "reel" -> if (Site.isCode(mark.to)) open(PostScreen(mark.to, null)) else tell("This post isn’t available.")
+    "post", "reel" -> if (Site.isCode(mark.to)) open(PostScreen(mark.to, null)) else warn("This post isn’t available.")
     else -> link(mark.to)
 }

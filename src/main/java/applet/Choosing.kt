@@ -35,7 +35,7 @@ internal fun App.gather(folder: Folder?, name: String = "") = choosing { handle,
 private fun App.choosing(page: (String, String) -> Screen) {
     val account = live?.account ?: return
     hide()
-    val owner = account.verifiedScope ?: return tell("Couldn’t check whose posts these are. Try again in a moment.")
+    val owner = account.verifiedScope ?: return warn("Couldn’t check whose posts these are. Try again in a moment.")
     account.self?.let { open(page(it.handle, owner)) }
 }
 
@@ -125,7 +125,7 @@ private class SelectScreen(private val app: App, private val handle: String, pri
         if (!app.fronted || app.visits.top !== this) return
         val known = live.feeds.follow(place.list).rows.mapNotNull { it.post }.filter { available(live, it) }.mapTo(HashSet()) { it.id }
         val holds = if (chosen.isEmpty()) plan is Errand.New && live.account.verifiedScope == owner else SavedSelection(owner, folder?.id, chosen.toList()).current(live.account.verifiedScope, known)
-        if (!holds) return app.tell("Your selection changed. Choose the posts again.")
+        if (!holds) return app.warn("Your selection changed. Choose the posts again.")
         when (plan) {
             is Errand.Add -> app.shelve(Site.shelf(handle, plan.to.id), "Open the menu of this collection and add the same posts.")
             is Errand.New -> app.shelve(Site.shelves(handle), "Make a collection here. Its name is copied." + if (chosen.isEmpty()) "" else " Then choose the same posts.", plan.name)

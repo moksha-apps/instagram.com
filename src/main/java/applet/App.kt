@@ -67,7 +67,8 @@ class Question(val title: String, val text: String, val yes: String, val run: ()
 /** What the Back gesture is about to close. */
 enum class Layer { QUESTION, SHEET, PAGE }
 
-class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: () -> Unit)
+/** A short message. One that [warns] is shown at once and stays until it was seen. Any other is only for now. */
+class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: () -> Unit, val warns: Boolean = false)
 
 /** What the applet holds while one session is open. */
 @Stable
@@ -78,7 +79,7 @@ class Live(val app: App, val session: Session, scope: CoroutineScope, floor: and
     val feeds = Feeds(session, account, desk.proof, scope)
     val web = WebPage(session, account, scope, app.net, desk, feeds::known, feeds::holds)
     val journal = Journal(session, app.accounts.handle)
-    val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.tell(text, action, run = run) }, { app.reveal(Site.post(it.code), "Post") }) { effect, place -> app.finish(effect, place) }
+    val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.warn(text, action, run = run) }, { app.reveal(Site.post(it.code), "Post") }) { effect, place -> app.finish(effect, place) }
 }
 
 @Stable
@@ -87,7 +88,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     val net by lazy(LazyThreadSafetyMode.NONE) { Net(context) }
     /** What the applet keeps on this phone for the people of the open account. The next three all read and write through it. */
     internal val store by lazy(LazyThreadSafetyMode.NONE) {
-        Store(context, mediaFile(accounts.current)).also { it.refused = { tell("That can’t be kept. Your settings on this phone can’t be read.", AGAIN) { reread() } } }
+        Store(context, mediaFile(accounts.current)).also { it.refused = { warn("That can’t be kept. Your settings on this phone can’t be read.", AGAIN) { reread() } } }
     }
     internal val alerts by lazy(LazyThreadSafetyMode.NONE) { Alerts(store) }
     internal val library by lazy(LazyThreadSafetyMode.NONE) { Library(store) }
@@ -98,7 +99,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     val images by lazy(LazyThreadSafetyMode.NONE) { Images(context.applicationContext, scope, net) }
     val visits by lazy(LazyThreadSafetyMode.NONE) { Visits(scope) }
     val bars by lazy(LazyThreadSafetyMode.NONE) { Bars() }
-    val playback by lazy(LazyThreadSafetyMode.NONE) { Playback(context.applicationContext, scope).also { it.voice.refused = { stuck -> tell(if (stuck) "The last sound couldn’t be stopped, so no other can start. Close the applet and open it again." else "The sound couldn’t be turned on. The connection may be slow, or another app is using it. Press the button again to try.") } } }
+    val playback by lazy(LazyThreadSafetyMode.NONE) { Playback(context.applicationContext, scope).also { it.voice.refused = { stuck -> warn(if (stuck) "The last sound couldn’t be stopped, so no other can start. Close the applet and open it again." else "The sound couldn’t be turned on. The connection may be slow, or another app is using it. Press the button again to try.") } } }
     var speaker by mutableStateOf(Speaker { playback })
         private set
     val outbox = Outbox(this)
@@ -117,8 +118,12 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         private set
     var menu by mutableStateOf<Popover?>(null)
         private set
-    var toast by mutableStateOf<Toast?>(null)
+    private val warnings = mutableStateListOf<Toast>()
+    /** The newest thing said that is no warning. */
+    var notice by mutableStateOf<Toast?>(null)
         private set
+    /** What the short message says now. Warnings come first, in their order. */
+    val toast get() = warnings.firstOrNull() ?: notice
     /** The website layer is over the applet. */
     var websiteContext by mutableStateOf<String?>(null)
     val away get() = websiteContext != null
@@ -316,7 +321,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         if (hidden) return false
         val page = visits.top
         if ((paired || page.direct && !page.checks) && live?.desk?.proof?.value == 0L) {
-            if (paired && !page.direct) tell("Still checking whose this is", AGAIN, run = again)
+            if (paired && !page.direct) warn("Still checking whose this is", AGAIN, run = again)
             return false
         }
         if (over == 0) pairs.retainAll { it === sheet || it === question || it === menu }
@@ -376,10 +381,20 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun note(title: String, text: String) = ask(title, text, "OK", "", false) { }
     fun answered() { done(); question = null }
 
-    fun tell(text: String, action: String? = null, glyph: Glyph? = null, run: () -> Unit = {}) { toast = Toast(text, action, glyph, run) }
-    fun quiet(which: Toast) { if (toast === which) toast = null }
+    /** Says that something went as asked, or is new. It may be left out when there is no room for it. */
+    fun tell(text: String, action: String? = null, glyph: Glyph? = null, run: () -> Unit = {}) { notice = Toast(text, action, glyph, run) }
+    /** Says that something didn't happen, or that words may be lost. Nothing said later takes its place. */
+    fun warn(text: String, action: String? = null, run: () -> Unit = {}) {
+        val toast = Toast(text, action, null, run, true)
+        val at = warnings.indexOfFirst { it.text == text }
+        if (at < 0) warnings += toast else warnings[at] = toast
+        // What was still being done has now failed.
+        if (notice?.text?.endsWith("…") == true) notice = null
+    }
+    fun quiet(which: Toast) { if (!warnings.remove(which) && notice === which) notice = null }
+    private fun mute() { warnings.clear(); notice = null }
     /** The button of [which] works once, and only for as long as the message stands. */
-    fun take(which: Toast) { if (toast === which) { toast = null; which.run() } }
+    fun take(which: Toast) { if (toast === which) { quiet(which); which.run() } }
 
     fun website(title: String, detail: String = "") = WebsiteSheet(title, detail, color = palette.page.argb(), accent = palette.action.argb())
 
@@ -388,16 +403,16 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         val live = live ?: return
         rest()
         sheet = null
-        if (place.over) return tell("This story has ended")
+        if (place.over) return warn("This story has ended")
         playback.leave()
-        scope.launch { if (!live.web.reveal(place) { website(title, detail) }) tell("Couldn’t open Instagram") }
+        scope.launch { if (!live.web.reveal(place) { website(title, detail) }) warn("Couldn’t open Instagram") }
     }
 
     /** Opens [place] in Instagram's own app, for what its website doesn't have. The reader is told when the phone lacks that app. */
     fun outside(place: Place) {
         hide()
         val open = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Site.address(place))).setPackage(INSTAGRAM).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try { context.startActivity(open) } catch (_: android.content.ActivityNotFoundException) { tell("Instagram’s app isn’t on this phone") }
+        try { context.startActivity(open) } catch (_: android.content.ActivityNotFoundException) { warn("Instagram’s app isn’t on this phone") }
     }
 
     /** Signing in happens on Instagram. */
@@ -409,8 +424,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
             else -> website("Sign in", "This is the real instagram.com page. Moksha doesn’t read or keep what you type here.")
         }
         scope.launch {
-            if (!accounts.shows()) tell(if (accounts.damaged) "Nobody has signed in to this account yet. ${Accounts.PARTLY}" else "Couldn’t open the sign-in page. Try again.")
-            else if (this@App.live === live && !live.web.signIn(sheet)) tell("Couldn’t open Instagram")
+            if (!accounts.shows()) warn(if (accounts.damaged) "Nobody has signed in to this account yet. ${Accounts.PARTLY}" else "Couldn’t open the sign-in page. Try again.")
+            else if (this@App.live === live && !live.web.signIn(sheet)) warn("Couldn’t open Instagram")
         }
     }
 
@@ -448,7 +463,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         images.forget()
         dismiss()
         typed.clear()
-        toast = null
+        mute()
         // A Back gesture that was halfway has no page to come back to.
         pulled = null
         settling = false
@@ -468,7 +483,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     /** Tries once more to read what this phone keeps for the open account. */
     internal fun reread() {
-        if (store.look()) bind(live?.account?.verifiedScope) else tell("Your settings still can’t be read. Nothing was changed.")
+        if (store.look()) bind(live?.account?.verifiedScope) else warn("Your settings still can’t be read. Nothing was changed.")
     }
 
     /** Empties the stored pictures and films when they are not [owner]'s. The account can also change while the applet is closed. */
@@ -487,7 +502,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         outbox.clear()
         dismiss()
         typed.clear()
-        toast = null
+        mute()
         live = null
         websiteContext = null
         ended = true

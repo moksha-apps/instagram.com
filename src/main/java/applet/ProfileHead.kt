@@ -177,7 +177,7 @@ internal fun LinksSheet(app: App, profile: Profile) {
 /** The ways this business gives to reach it. Each opens the phone's own app for it. */
 @Composable
 internal fun ContactSheet(app: App, profile: Profile) {
-    val start = { action: String, address: String -> app.hide(); try { app.context.startActivity(Intent(action, Uri.parse(address))) } catch (_: android.content.ActivityNotFoundException) { app.tell("No app on this phone can open that") } }
+    val start = { action: String, address: String -> app.hide(); try { app.context.startActivity(Intent(action, Uri.parse(address))) } catch (_: android.content.ActivityNotFoundException) { app.warn("No app on this phone can open that") } }
     SheetTitle("Contact ${profile.who.name.ifEmpty { profile.who.handle }}")
     if (profile.email.isNotEmpty()) SheetRow("Email", Icons.Mail, note = profile.email) { start(Intent.ACTION_SENDTO, "mailto:" + Uri.encode(profile.email, "@")) }
     if (profile.phone.isNotEmpty()) SheetRow("Call", Icons.Phone, note = profile.phone) { start(Intent.ACTION_DIAL, "tel:" + Uri.encode(profile.phone, "+")) }

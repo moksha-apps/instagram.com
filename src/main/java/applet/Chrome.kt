@@ -33,6 +33,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 
 val BarHeight = 56.dp
@@ -173,15 +174,19 @@ fun Ringed(url: String, size: Dp, fresh: Boolean, modifier: Modifier = Modifier)
 }
 
 /**
- * The short message above the tabs, with at most one next step. It can be pushed down and away. One that would lie over the button of
- * something that is heard waits until it no longer would. If that button comes under one that is there already, the sound ends.
+ * The short message above the tabs, with at most one next step. It can be pushed down and away. Nothing is put over the button of
+ * something that is heard. A warning then goes under the top bar instead, at once. Anything else waits a moment for its usual place, and is
+ * left out when there is room for it nowhere. If that button comes under a message that is there already, the sound ends.
  */
 @Composable
 fun ToastHost(app: App) {
     val voice = app.playback.voice
     var next by remember { mutableStateOf<Toast?>(null) }
-    var place by remember { mutableStateOf<Rect?>(null) }
+    var low by remember { mutableStateOf<Rect?>(null) }
+    var high by remember { mutableStateOf<Rect?>(null) }
     var last by remember { mutableStateOf<Toast?>(null) }
+    var top by remember { mutableStateOf(false) }
+    var overdue by remember { mutableStateOf(false) }
     val shown = remember { Animatable(0f) }
     val current = app.toast
     suspend fun fall() {
@@ -190,45 +195,73 @@ fun ToastHost(app: App) {
         voice.over = null
     }
     DisposableEffect(voice) { onDispose { voice.over = null } }
+    // The wait belongs to all that is said meanwhile, so a newer message doesn't begin it again.
+    val waiting = app.notice != null && app.notice !== last
+    LaunchedEffect(waiting) {
+        overdue = false
+        if (!waiting) return@LaunchedEffect
+        delay(PATIENCE)
+        overdue = true
+        // Behind a warning there is no place for it either.
+        app.notice?.takeIf { it !== app.toast }?.let(app::quiet)
+    }
     LaunchedEffect(current) {
         next = null
         if (current == null) { if (last != null) fall(); return@LaunchedEffect }
         // It is measured before it is seen, since its words decide how high it is.
-        place = null
+        low = null
+        high = null
         next = current
-        val free = { place?.let { !voice.needs(it) } }
-        if (!snapshotFlow(free).first { it != null }!!) {
+        snapshotFlow { low != null && high != null }.first { it }
+        val under = { voice.needs(low!!) }
+        val up = if (current.warns || !under()) under() && !voice.needs(high!!) else {
             if (last != null) fall()
-            snapshotFlow(free).first { it == true }
+            snapshotFlow { !under() || overdue }.first { it }
+            if (under() && voice.needs(high!!)) { app.quiet(current); return@LaunchedEffect }
+            under()
         }
-        voice.over = place
+        if (last != null && up != top) fall()
+        top = up
+        voice.over = if (up) high else low
         last = current
         next = null
         shown.animateTo(1f, Motion.rise())
         // One that ends in an ellipsis is replaced by its result.
-        delay(when { current.action != null -> 8_000; current.text.endsWith("…") -> 30_000; else -> 3_000 })
+        val time = when { current.action != null -> 8_000L; current.text.endsWith("…") -> 30_000L; current.warns -> 5_000L; else -> 3_000L }
+        // Only time in which it could be read counts.
+        val seen = { app.shown && !app.away }
+        do { snapshotFlow(seen).first { it } } while (withTimeoutOrNull(time) { snapshotFlow(seen).first { !it } } != null)
         app.quiet(current)
     }
-    next?.let { toast -> key(toast) { Floating(app, { place = it }, false) { Message(app, toast, Modifier) } } }
+    next?.let { toast -> key(toast) {
+        Floating(app, { low = it }, false, false) { Message(app, toast, Modifier) }
+        Floating(app, { high = it }, false, true) { Message(app, toast, Modifier) }
+    } }
     last?.let { toast ->
-        Floating(app, { voice.over = it }, true) {
-            Message(app, toast, Modifier.graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * Sink.toPx() }
-                .off { app.toast !== toast }.clip(Control).background(colors.toast).draggable(rememberDraggableState { if (it > 6f) app.quiet(toast) }, Orientation.Vertical).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite })
+        val way = if (top) -1f else 1f
+        Floating(app, { voice.over = it }, true, top) {
+            Message(app, toast, Modifier.graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * Sink.toPx() * way }
+                .off { app.toast !== toast }.clip(Control).background(colors.toast).draggable(rememberDraggableState { if (it * way > 6f) app.quiet(toast) }, Orientation.Vertical).pointerInput(Unit) { detectTapGestures { } }
+                .semantics { liveRegion = if (toast.warns) LiveRegionMode.Assertive else LiveRegionMode.Polite })
         }
     }
 }
 
-/** How far a message rises when it comes. */
+/** How far a message moves when it comes. */
 private val Sink = 28.dp
 
-/** Holds a message at its place above the tabs and tells [at] what it covers there, with the way it rises. Until it is [drawn] it only takes its size. */
+/** How long something that is no warning waits for room. */
+private const val PATIENCE = 4_000L
+
+/** Holds a message at its place above the tabs, or under the top bar when it is [high], and tells [at] what it covers there, with the way it comes. Until it is [drawn] it only takes its size. */
 @Composable
-private fun Floating(app: App, at: (Rect) -> Unit, drawn: Boolean, message: @Composable () -> Unit) {
+private fun Floating(app: App, at: (Rect) -> Unit, drawn: Boolean, high: Boolean, message: @Composable () -> Unit) {
     val lift = if (app.live?.account?.phase == Phase.READY && !app.visits.top.bare) DockHeight + 12.dp else 84.dp
     val sink = with(LocalDensity.current) { Sink.toPx() }
-    Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, bottom = lift), Alignment.BottomCenter) {
+    val room = if (high) Modifier.statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = BarHeight + 8.dp) else Modifier.navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, bottom = lift)
+    Box(Modifier.fillMaxSize().then(room), if (high) Alignment.TopCenter else Alignment.BottomCenter) {
         // The place is only told for something that is itself placed, so what isn't drawn stays one step further in.
-        Box(Modifier.widthIn(max = 560.dp).fillMaxWidth().onGloballyPositioned { it.boundsInWindow().run { at(copy(bottom = bottom + sink)) } }) {
+        Box(Modifier.widthIn(max = 560.dp).fillMaxWidth().onGloballyPositioned { it.boundsInWindow().run { at(if (high) copy(top = top - sink) else copy(bottom = bottom + sink)) } }) {
             Box(Modifier.layout { content, limits -> content.measure(limits).run { layout(width, height) { if (drawn) place(0, 0) } } }) { message() }
         }
     }

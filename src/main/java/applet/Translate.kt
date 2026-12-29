@@ -47,8 +47,8 @@ fun Actions.translate(id: String, version: Version = feeds.version(id), of: Stri
             val text = if (ask()) withTimeoutOrNull(3_000) { while (info.value == null || of != null && info.value?.optString("of") != of) delay(30); info.value?.optString("text") } else null
             feeds.drop(key)
             when {
-                text == null -> tell("Couldn’t translate this", null) {}
-                text.isBlank() -> { version.text = ""; tell("Instagram has no translation for this", null) {} }
+                text == null -> warn("Couldn’t translate this", null) {}
+                text.isBlank() -> { version.text = ""; warn("Instagram has no translation for this", null) {} }
                 else -> { version.text = text; version.shown = true }
             }
         } finally { version.busy = false }

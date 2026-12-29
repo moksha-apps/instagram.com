@@ -107,13 +107,13 @@ internal fun StoragePage(app: App) {
         val owner = live.account.verifiedScope ?: return@Go
         app.ask("Delete ${megabytes(shots)} of camera pictures?", "You took them here for a chat or a story and haven’t sent them. This may be the only copy.", "Delete", no = "Keep them") {
             live.actions.scope.launch {
-                if (live.pair(owner) == null) return@launch app.tell("Couldn’t check whose pictures these are. Try again.")
+                if (live.pair(owner) == null) return@launch app.warn("Couldn’t check whose pictures these are. Try again.")
                 live.feeds.run {
                     for ((chat, files) in staged) if (files.any { it.shot != null }) { packets.remove(chat)?.end(app.picker); files.removeAll { it.shot != null } }
                 }
                 val gone = withContext(Dispatchers.IO) { app.context.shotFolder(app.accounts.current, owner).deleteRecursively() }
                 sizes = app.sizes()
-                app.tell(if (gone) "Camera pictures deleted" else "Couldn’t delete all of them")
+                if (gone) app.tell("Camera pictures deleted") else app.warn("Couldn’t delete all of them")
             }
         }
     }
@@ -123,7 +123,7 @@ internal fun StoragePage(app: App) {
             app.scope.launch {
                 val gone = withContext(Dispatchers.IO) { app.picker.loose().map { it.deleteRecursively() }.all { it } }
                 sizes = app.sizes()
-                app.tell(if (gone) "Copies deleted" else "Couldn’t delete all of them")
+                if (gone) app.tell("Copies deleted") else app.warn("Couldn’t delete all of them")
             }
         }
     }
@@ -146,7 +146,7 @@ internal fun StoragePage(app: App) {
             for (i in 0..<20) { delay(150); after = app.sizes().media; if (after < 1_048_576) break }
             sizes = app.sizes()
             clearing = false
-            app.tell(if (after < before) "${megabytes(before - after)} freed. Drafts and sign-ins kept." else "Couldn’t clear pictures and video")
+            if (after < before) app.tell("${megabytes(before - after)} freed. Drafts and sign-ins kept.") else app.warn("Couldn’t clear pictures and video")
         }
     }
 }

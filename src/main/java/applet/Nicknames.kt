@@ -51,7 +51,7 @@ class NicknamesScreen(private val chat: String) : Screen {
                     val nick = one.optString("nick")
                     val locked = one.optBoolean("locked")
                     ItemRow(who.handle + if (who.id == self) " · You" else "", Modifier.clickable(onClickLabel = "Change the nickname", role = Role.Button) {
-                        if (locked) app.tell("${who.handle} doesn’t let you change their nickname") else name(app, live, who, nick)
+                        if (locked) app.warn("${who.handle} doesn’t let you change their nickname") else name(app, live, who, nick)
                     }, nick.ifEmpty { "None" }, lead = { Avatar(who.avatar, 44.dp) }) { Icon(if (locked) Icons.Lock else Icons.Edit, colors.quiet, size = 20.dp) }
                 }
                 Section("Who can change your nickname")

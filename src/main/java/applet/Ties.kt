@@ -12,7 +12,7 @@ enum class Tie(val word: String) { CLOSE("close"), FAVORITE("favorite"), POSTS("
 /** Opens the profile of [who] on Instagram, where the reader sets [tie] themselves, and reads afterwards what it is now. */
 fun App.tie(live: Live, who: Author, tie: Tie, on: Boolean) {
     if (tie == Tie.FAVORITE && on && live.feeds.knownFavorites >= 50)
-        return tell("Remove someone from your 50 favorites before adding another.")
+        return warn("Remove someone from your 50 favorites before adding another.")
     val place = Site.profile(who.handle)
     val hint = when (tie) {
         Tie.CLOSE -> if (on) "Tap Following, then Add to close friends list." else "Tap Following, then Close friend."

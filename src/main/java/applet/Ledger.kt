@@ -59,7 +59,7 @@ internal fun App.review(one: Attempt) {
     fun settle() = ask("Hide this reminder?", if (place == null) "This phone didn’t keep which page your ${one.word} was on, so look for it on Instagram. It stays noted as not confirmed, and nothing is sent again."
         else "Your ${one.word} stays noted as not confirmed, and nothing is sent again from here. You can still change it on Instagram’s own page.", "Hide it", "Keep it", danger = false) { live.actions.dismiss(one) }
     if (place == null) return settle()
-    val owner = live.account.verifiedScope ?: return tell("Couldn’t open Instagram")
+    val owner = live.account.verifiedScope ?: return warn("Couldn’t open Instagram")
     fun current() = this.live === live && live.account.verifiedScope == owner
     if (away || live.desk.visiting) return
     playback.leave()
@@ -67,7 +67,7 @@ internal fun App.review(one: Attempt) {
         val sheet = website("Check your ${one.word}", "See whether it’s there, then close to come back.")
         val shown = if (place.desk) live.desk.visit(place, sheet, ::current) else live.web.visit(place) { sheet }
         if (!current()) return@launch
-        if (shown) { if (live.actions.same() && current()) settle() } else tell("Couldn’t open Instagram")
+        if (shown) { if (live.actions.same() && current()) settle() } else warn("Couldn’t open Instagram")
     }
 }
 

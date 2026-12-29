@@ -97,8 +97,8 @@ class StoryEditor(app: App, draft: Draft) : Making(app, draft, true) {
                 val file = export.photo(item, draft.ratio, draft.back, Export.STORY, room, art)
                 app.tell(app.context.keepAll(listOf(file)))
             } catch (gone: CancellationException) { throw gone }
-            catch (_: Exception) { app.tell("Couldn’t save the picture") }
-            catch (_: OutOfMemoryError) { app.tell("There was not enough memory to save the picture") }
+            catch (_: Exception) { app.warn("Couldn’t save the picture") }
+            catch (_: OutOfMemoryError) { app.warn("There was not enough memory to save the picture") }
             finally { room.deleteRecursively(); storing = false }
         }
     }

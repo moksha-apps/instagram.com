@@ -111,7 +111,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false)
                 else live.web.at(place) { live.actions.view("openReplies", "more $list", comment.args().put("list", list)) }) == true
             if (came) withTimeoutOrNull(2_000) { while (!listing.known) delay(30) }
             asking.remove(comment.id)
-            if (!came) { if (!listing.known) opened -= comment.id; live.actions.tell("The replies didn’t load", null) {} }
+            if (!came) { if (!listing.known) opened -= comment.id; live.actions.warn("The replies didn’t load", null) {} }
         }
     }
 

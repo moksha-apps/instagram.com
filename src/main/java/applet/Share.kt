@@ -105,7 +105,7 @@ class ShareScreen(private val item: Shared) : Screen {
         val shot = own(live) ?: return
         val owner = live.account.self?.id
         if (copying != null) return
-        app.outbox.current?.let { last -> return app.tell("Decide about your last ${last.draft.name} first. It is at the top of Home.") }
+        app.outbox.current?.let { last -> return app.warn("Decide about your last ${last.draft.name} first. It is at the top of Home.") }
         lateinit var job: Job
         job = live.actions.scope.launch(start = CoroutineStart.LAZY) {
             try { app.repeatStory(shot, Make.STORY) {

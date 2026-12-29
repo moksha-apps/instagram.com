@@ -104,7 +104,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val receipt = live.feeds.info("seen")
         visit(live) {
             val there = live.web.story(place, pass, true, 3_000) { snapshotFlow { receipt.value }.first { it != null && it.optString("id") == slide.id && it.optLong("at") >= since } }
-            if (!there && pass.grants(place) && app.net.on && !warned) { warned = true; app.tell("Instagram may not count what you see here as seen") }
+            if (!there && pass.grants(place) && app.net.on && !warned) { warned = true; app.warn("Instagram may not count what you see here as seen") }
         }
     }
 
@@ -162,8 +162,8 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         app.hide()
         val owner = live.account.self?.id ?: return
         if (copying != null) return
-        if (mine(live, reel, slide.id, owner) == null) return app.tell("This picture can’t be used again.")
-        if (post) app.outbox.current?.let { last -> return app.tell("Decide about your last ${last.draft.name} first. It is at the top of Home.") }
+        if (mine(live, reel, slide.id, owner) == null) return app.warn("This picture can’t be used again.")
+        if (post) app.outbox.current?.let { last -> return app.warn("Decide about your last ${last.draft.name} first. It is at the top of Home.") }
         val chosen: suspend () -> Boolean = {
             // The website may just be moving, which ends the proof for a moment.
             withTimeoutOrNull(20_000) { live.account.proof.first { it != 0L } } != null && app.visits.top === this && reels[pager.currentPage] === reel && !pager.isScrollInProgress && reel.now == slide.id && mine(live, reel, slide.id, owner)?.shot?.id == slide.shot.id

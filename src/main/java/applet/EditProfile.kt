@@ -99,7 +99,7 @@ class EditProfileScreen(private val app: App) : Screen {
         app.hide()
         live.actions.scope.launch {
             val uri = choose() ?: return@launch
-            val item = readItem(app.context, uri, if (folder == null) null else false)?.takeIf { !it.film } ?: return@launch app.tell("This file can’t be opened. Use a JPEG, PNG, HEIC, AVIF or WebP photo.")
+            val item = readItem(app.context, uri, if (folder == null) null else false)?.takeIf { !it.film } ?: return@launch app.warn("This file can’t be opened. Use a JPEG, PNG, HEIC, AVIF or WebP photo.")
             if (live.actions.same()) app.open(FaceScreen(app, item, uri.takeIf { folder != null }?.path?.let(::File)))
         }
     }
@@ -202,8 +202,8 @@ private class FaceScreen(private val app: App, private val item: Item, private v
                     if (!kept) app.tell(saved)
                 }
             } catch (gone: CancellationException) { throw gone }
-            catch (_: Exception) { app.tell("Couldn’t make this picture. Try another one.") }
-            catch (_: OutOfMemoryError) { app.tell("This picture is too large. Try another one.") }
+            catch (_: Exception) { app.warn("Couldn’t make this picture. Try another one.") }
+            catch (_: OutOfMemoryError) { app.warn("This picture is too large. Try another one.") }
             finally { saving = false; room?.let(app.picker::drop) }
             if (!kept) return@launch
             shot?.let(app.picker::drop)

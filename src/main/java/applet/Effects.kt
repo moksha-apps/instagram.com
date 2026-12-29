@@ -84,8 +84,8 @@ fun App.carry(text: String) {
 fun App.finish(effect: Effect, place: Place, text: String = "", hint: String = effect.hint, look: (suspend () -> String)? = null, back: suspend () -> Unit = {}) {
     val live = live ?: return
     if (away || live.desk.visiting) return
-    if (place.over) { hide(); return tell("This story has ended") }
-    val owner = live.account.verifiedScope ?: return tell("Couldn’t open Instagram")
+    if (place.over) { hide(); return warn("This story has ended") }
+    val owner = live.account.verifiedScope ?: return warn("Couldn’t open Instagram")
     fun current() = this.live === live && live.account.verifiedScope == owner
     rest()
     hide()
@@ -95,7 +95,7 @@ fun App.finish(effect: Effect, place: Place, text: String = "", hint: String = e
     scope.launch {
         val shown = if (place.desk) live.desk.visit(place, website(effect.title, hint), ::current)
             else live.web.visit(place) { website(effect.title, look?.invoke() ?: hint) }
-        if (!shown) { if (current()) tell("Couldn’t open Instagram"); return@launch }
+        if (!shown) { if (current()) warn("Couldn’t open Instagram"); return@launch }
         // The page may have changed what the applet read before.
         if (live.actions.same() && current()) back()
     }

@@ -70,7 +70,7 @@ abstract class Making(protected val app: App, val draft: Draft, private val firs
         live.actions.scope.launch {
             try {
                 val kept = live.drafts.save(draft)
-                if (kept == null) app.tell("Couldn’t save the draft. Check storage and file access.") else { leave(); draft.shot?.let(app.picker::drop); app.tell("Draft saved", glyph = Icons.Check) }
+                if (kept == null) app.warn("Couldn’t save the draft. Check storage and file access.") else { leave(); draft.shot?.let(app.picker::drop); app.tell("Draft saved", glyph = Icons.Check) }
             } finally { saving = false }
         }
     }
@@ -78,7 +78,7 @@ abstract class Making(protected val app: App, val draft: Draft, private val firs
     /** On to what goes with the pictures, unless Instagram would refuse them. */
     protected fun details() {
         val problem = draft.problem
-        if (problem != null) app.tell(problem) else app.open(DetailsScreen(app, draft))
+        if (problem != null) app.warn(problem) else app.open(DetailsScreen(app, draft))
     }
 
     /** The first page goes on, and one opened from the order of the pictures goes back there. */

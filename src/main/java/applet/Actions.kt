@@ -53,7 +53,7 @@ class Permit(private val id: String, private val code: String, private val owner
  * act on the page the website shows now, so call them inside [WebPage.at].
  */
 class Actions(val session: Session, private val account: Account, private val net: Net, val web: WebPage, val desk: Desk, val feeds: Feeds,
-              private val journal: Journal, private val base: CoroutineScope, val tell: (String, String?, () -> Unit) -> Unit,
+              private val journal: Journal, private val base: CoroutineScope, val warn: (String, String?, () -> Unit) -> Unit,
               private val check: (Post) -> Unit, private val finish: (Effect, Place) -> Unit) {
     /** Whose work a coroutine is. It is set at the gesture and never read again. */
     private class Bearer(val id: String) : AbstractCoroutineContextElement(Bearer) { companion object Key : CoroutineContext.Key<Bearer> }
@@ -130,12 +130,12 @@ class Actions(val session: Session, private val account: Account, private val ne
                 mark.busy -= SAVED
                 if (result == Outcome.DONE) mark.saved(on) else { mark.recent.drop(listOf(SAVED)); show(before) }
             }
-            if (result == Outcome.FAILED) tell(if (on) "Couldn’t save that post" else "Couldn’t remove that post", null) {}
+            if (result == Outcome.FAILED) warn(if (on) "Couldn’t save that post" else "Couldn’t remove that post", null) {}
             else if (result != Outcome.DONE) {
                 // The page may still show the press and not what Instagram holds, so it is loaded again before it is believed.
                 web.outdate(place)
                 web.at(place) { bookmark(post) }?.let(mark::saved)
-                tell("Not confirmed by Instagram", "Check on Instagram") { check(post) }
+                warn("Not confirmed by Instagram", "Check on Instagram") { check(post) }
             }
             done(result)
         }
@@ -184,7 +184,7 @@ class Actions(val session: Session, private val account: Account, private val ne
             tidying.withLock {
                 if (one !in unresolved || !proven(owner, PRIMARY)) return@withLock
                 // Another note that reads the same can be about something else, so only this one goes.
-                if (!journal.hide(owner, one.id, one.identity == null)) return@withLock tell("Couldn’t hide this. Try again.", null) {}
+                if (!journal.hide(owner, one.id, one.identity == null)) return@withLock warn("Couldn’t hide this. Try again.", null) {}
                 unresolved.remove(one)
             }
         }
@@ -410,7 +410,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         if (done) withTimeoutOrNull(10_000) { while (listing.asked) delay(30) }
         val came = !listing.asked
         listing.asked = false
-        if (!came) tell("Couldn’t refresh", null) {}
+        if (!came) warn("Couldn’t refresh", null) {}
         return came
     }
 

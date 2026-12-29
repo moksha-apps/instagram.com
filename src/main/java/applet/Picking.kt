@@ -235,7 +235,7 @@ private suspend fun App.again(title: String, text: String): Boolean {
 
 fun App.make(make: Make) {
     hide()
-    outbox.current?.let { last -> return tell("Decide about your last ${last.draft.name} first. It is at the top of Home.") }
+    outbox.current?.let { last -> return warn("Decide about your last ${last.draft.name} first. It is at the top of Home.") }
     if (make == Make.STORY) return show { StoryStart(this@make) }
     begin(make) { items(make, 20) }
 }
@@ -274,7 +274,7 @@ private fun App.snapped(held: Boolean = false, take: suspend () -> File?) {
     val actions = live?.actions ?: return
     actions.scope.launch {
         val file = take() ?: return@launch
-        val item = readItem(context, Uri.fromFile(file), false) ?: return@launch tell("That picture couldn’t be read. It is kept on this phone.")
+        val item = readItem(context, Uri.fromFile(file), false) ?: return@launch warn("That picture couldn’t be read. It is kept on this phone.")
         if (actions.same()) edit(Draft(Make.STORY, listOf(item)).also { it.shot = file; it.held = held })
     }
 }
@@ -292,17 +292,17 @@ private const val COPY_MS = 60_000L
 
 /** Puts a picture of the reader's own story in the gallery, while [chosen] still holds. */
 internal suspend fun App.keepStory(shot: Shot, chosen: suspend () -> Boolean) {
-    val file = withTimeoutOrNull(COPY_MS) { storyCopy(shot) } ?: return tell("Couldn’t load the picture. Nothing was saved.")
-    try { if (chosen()) toGallery(listOf(file)) else tell("Nothing was saved. The story changed meanwhile.") }
+    val file = withTimeoutOrNull(COPY_MS) { storyCopy(shot) } ?: return warn("Couldn’t load the picture. Nothing was saved.")
+    try { if (chosen()) toGallery(listOf(file)) else warn("Nothing was saved. The story changed meanwhile.") }
     finally { withContext(NonCancellable + Dispatchers.IO) { file.delete() } }
 }
 
 /** Begins a post, or with [make] a story, with a picture the reader shared before. The editor opens only while [chosen] still holds, and never over another page. */
 internal suspend fun App.repeatStory(shot: Shot, make: Make = Make.POST, chosen: suspend () -> Boolean) {
-    val file = withTimeoutOrNull(COPY_MS) { storyCopy(shot) } ?: return tell("Couldn’t load the picture. Try again.")
+    val file = withTimeoutOrNull(COPY_MS) { storyCopy(shot) } ?: return warn("Couldn’t load the picture. Try again.")
     var given = false
     try {
-        val item = readItem(context, Uri.fromFile(file), false) ?: return tell("That picture couldn’t be read")
+        val item = readItem(context, Uri.fromFile(file), false) ?: return warn("That picture couldn’t be read")
         if (!chosen()) return
         given = true
         edit(Draft(make, listOf(item)).also { it.shot = file })

@@ -246,7 +246,7 @@ private fun Dots(pager: PagerState, modifier: Modifier) {
 }
 
 /** A double tap is easily made by accident, so it only offers the way to Instagram's own heart. */
-fun App.offerLike(live: Live, post: Post) = tell("Likes are made on Instagram", "Open post") { live.actions.like(post) }
+fun App.offerLike(live: Live, post: Post) = warn("Likes are made on Instagram", "Open post") { live.actions.like(post) }
 
 /** The heart that jumps up where a double tap landed. */
 @Stable

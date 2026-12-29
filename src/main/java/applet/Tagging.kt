@@ -120,8 +120,8 @@ class MatesScreen(private val app: App, private val mates: SnapshotStateList<Aut
         Note("You invite them on Instagram. If they accept, the post shows on both profiles. Up to $MATES.")
         Choosing(live, words, mates, held, { who -> if (asked.any { it.id == who.id }) "Invited" else LISTED }) { who -> when {
             mates.removeAll { it.id == who.id } -> Unit
-            who.id == live.account.self?.id -> app.tell("This is your own post already")
-            mates.size + held.size >= MATES -> app.tell("You can invite $MATES people")
+            who.id == live.account.self?.id -> app.warn("This is your own post already")
+            mates.size + held.size >= MATES -> app.warn("You can invite $MATES people")
             else -> mates.add(who)
         } }
     }
@@ -140,7 +140,7 @@ class NamesScreen(private val app: App, private val people: SnapshotStateList<Fa
         Note("You tag them in Instagram’s app. Your list goes with you. Up to $TAGS people.")
         Choosing(live, words, people.map { it.who }, emptyList(), { LISTED }) { who -> when {
             people.removeAll { it.who.id == who.id } -> Unit
-            people.size >= TAGS -> app.tell("You can tag $TAGS people in one reel")
+            people.size >= TAGS -> app.warn("You can tag $TAGS people in one reel")
             else -> people.add(Face(who, .5f, .5f))
         } }
     }
@@ -156,7 +156,7 @@ class TagScreen(private val app: App, private val draft: Draft) : Screen {
     private var item by mutableStateOf(draft.items.first { !it.film })
 
     private fun ask(live: Live, at: Offset) {
-        if (draft.items.sumOf { it.people.size } >= TAGS) return app.tell("You can tag $TAGS people in one post")
+        if (draft.items.sumOf { it.people.size } >= TAGS) return app.warn("You can tag $TAGS people in one post")
         val photo = item
         val id = "tag:${photo.key}"
         val words = app.words(id)

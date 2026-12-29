@@ -218,14 +218,14 @@ class Accounts(private val context: Context) {
         switching = true
         eager = unsure == Unsure.NEW
         if (damaged) { passing = id; return app.context.recreate() }
-        app.scope.launch { if (stored { putString("current", id).putString("order", order.joinToString(",")) }) app.context.recreate() else { switching = false; app.tell(UNSTORED) } }
+        app.scope.launch { if (stored { putString("current", id).putString("order", order.joinToString(",")) }) app.context.recreate() else { switching = false; app.warn(UNSTORED) } }
     }
 
     fun add(app: App) {
         if (switching || !loaded || unsure != null) return
         app.hide()
-        if (damaged) return app.tell(PARTLY)
-        if (app.outbox.current != null) return app.tell("Finish your upload before adding an account")
+        if (damaged) return app.warn(PARTLY)
+        if (app.outbox.current != null) return app.warn("Finish your upload before adding an account")
         switching = true
         app.playback.leave()
         app.scope.launch {
@@ -238,7 +238,7 @@ class Accounts(private val context: Context) {
                 if (spare == null) putInt("number.$id", number).putInt("next", number + 1).putBoolean("unshown.$id", true)
                     .putString("order", (order + id).joinToString(",")).putString("current", current)
             }
-            if (!written) { switching = false; app.tell(UNSTORED); return@launch }
+            if (!written) { switching = false; app.warn(UNSTORED); return@launch }
             if (spare == null) order = order + id
             leave(app, id)
         }
@@ -286,7 +286,7 @@ class Accounts(private val context: Context) {
                 1 -> "1 draft."
                 else -> "$drafts drafts."
             } + (if (shots) " Camera pictures you haven’t sent are deleted too." else "") + " If anyone else used this account’s place here, their drafts stay on this phone. The Instagram account itself stays as it is.", "Remove") {
-                if (removable(app) && leaving(app) == asked) go(app, null, asked) else app.tell(CHANGED)
+                if (removable(app) && leaving(app) == asked) go(app, null, asked) else app.warn(CHANGED)
             }
         }
     }
@@ -339,7 +339,7 @@ class Accounts(private val context: Context) {
         if (damaged) return
         for ((id, owner) in confirmed.toMap()) {
             confirmed -= id
-            news = if (erase(id, owner)) "The account is removed from this phone" else "The account is off the list. Some of its data is still on this phone."
+            news = if (erase(id, owner)) REMOVED else "The account is off the list. Some of its data is still on this phone."
         }
     }
 
@@ -349,7 +349,7 @@ class Accounts(private val context: Context) {
     private fun go(app: App, id: String?, whose: Leaving? = null, detach: Boolean = false) {
         if (switching || !loaded || unsure != null) return
         app.hide()
-        if (app.outbox.current != null) return app.tell("Finish your upload or reopen the draft before switching")
+        if (app.outbox.current != null) return app.warn("Finish your upload or reopen the draft before switching")
         switching = true
         app.playback.leave()
         app.scope.launch { leave(app, id, whose, detach) }
@@ -365,19 +365,19 @@ class Accounts(private val context: Context) {
         }
         if (idle != true) {
             switching = false
-            return app.tell("A change is still on its way to Instagram. Try again in a moment.")
+            return app.warn("A change is still on its way to Instagram. Try again in a moment.")
         }
         val flushed = drop || live == null || withTimeoutOrNull(2_000) {
             try { live.session.flushProfile() } catch (_: ClientFailure) { false }
         } == true
-        if (whose != null && leaving(app) != whose) { switching = false; return app.tell(CHANGED) }
+        if (whose != null && leaving(app) != whose) { switching = false; return app.warn(CHANGED) }
         val written = if (damaged) !drop && id != null else stored {
             if (id == null) remove("current") else putString("current", id)
             // Older builds stored what is only said once after a switch.
             remove("previous").remove("flushFailed")
             if (drop) drop(current)
         }
-        if (!written) { switching = false; return app.tell(UNSTORED) }
+        if (!written) { switching = false; return app.warn(UNSTORED) }
         if (damaged) passing = id
         came = if (drop || damaged) null else Came(current, flushed)
         if (drop) {
@@ -397,15 +397,16 @@ class Accounts(private val context: Context) {
 
     /** Says what changed, once the account that is open now has been proven or has to sign in. */
     fun announce(app: App) {
-        if (news.isNotEmpty()) app.tell(news)
+        if (news == REMOVED) app.tell(news) else if (news.isNotEmpty()) app.warn(news)
         news = ""
         // A place nobody signed in to yet has its own screen, with its own way back.
         if (from != null) return
         val (before, whole) = came ?: return
         came = null
         if (damaged || before !in order || before == current) return
-        val warning = if (whole) "" else " ${title(before)} may have to sign in again."
-        app.tell("${if (self() != null) "Now using" else "Now at"} ${title(current)}.$warning".let { if (warning.isEmpty()) it.dropLast(1) else it }, "Undo") { switch(app, before) }
+        val said = "${if (self() != null) "Now using" else "Now at"} ${title(current)}"
+        if (whole) app.tell(said, "Undo") { switch(app, before) }
+        else app.warn("$said. ${title(before)} may have to sign in again.", "Undo") { switch(app, before) }
     }
 
     internal companion object {
@@ -420,6 +421,7 @@ class Accounts(private val context: Context) {
         private var came: Came? = null
         /** What to say once about a removal that ended while the applet was opening. It waits while the reader chooses an account. */
         private var news = ""
+        private const val REMOVED = "The account is removed from this phone"
         /** The reader asked to sign in before the browser was open. */
         private var eager = false
         private const val CHANGED = "Instagram couldn’t confirm the account. Nothing was removed."

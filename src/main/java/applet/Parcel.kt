@@ -43,7 +43,7 @@ internal const val REFUSED = "Instagram’s app isn’t on this phone, or it did
 
 /** Puts [files] in the gallery because the reader asked for it, and says what became of them. */
 internal suspend fun App.toGallery(files: List<File>) = tell(context.keepAll(files))
-internal fun App.tell(kept: Placed) = tell(kept.said, glyph = Icons.Check.takeIf { kept.whole })
+internal fun App.tell(kept: Placed) = if (kept.whole) tell(kept.said, glyph = Icons.Check) else warn(kept.said)
 
 enum class Stage { STORING, PREPARING, READY, GIVEN, FAILED }
 
@@ -117,15 +117,15 @@ class Parcel internal constructor(private val app: App, private val live: Live, 
     internal suspend fun give(files: List<File>) {
         val folder = folder ?: return
         val proof = live.pair(scope)
-        if (proof == null || ready !== files) return app.tell("Couldn’t check whose draft this is. Try again.")
+        if (proof == null || ready !== files) return app.warn("Couldn’t check whose draft this is. Try again.")
         // From here on it may be public, which a restart has to know. An earlier handoff that nobody answered for stays noted.
         val before = draft.unsure
-        if (!live.drafts.mark(folder, true)) return app.tell("Couldn’t note this on the phone. Check the storage.")
+        if (!live.drafts.mark(folder, true)) return app.warn("Couldn’t note this on the phone. Check the storage.")
         var went = false
         try {
             currentCoroutineContext().ensureActive()
             // Nothing waits between this look and the handoff.
-            if (!live.holds(proof, scope) || !app.fronted || ready !== files) return app.tell("Something changed before it was handed over. Try again.")
+            if (!live.holds(proof, scope) || !app.fronted || ready !== files) return app.warn("Something changed before it was handed over. Try again.")
             went = app.give(files)
             refused = !went
             if (went) { app.carry(draft.words.text.trim().toString()); draft.unsure = true; stage = Stage.GIVEN }
@@ -172,12 +172,12 @@ class Outbox(private val app: App) {
      * its editor stays open and takes no changes, so nothing is written that the copy does not have.
      */
     fun begin(live: Live, draft: Draft, failed: () -> Unit, stored: () -> Unit) {
-        current?.let { failed(); return app.tell("Decide about your last ${it.draft.name} first. It is at the top of Home.") }
+        current?.let { failed(); return app.warn("Decide about your last ${it.draft.name} first. It is at the top of Home.") }
         val next = Parcel(app, live, draft).also { current = it }
         live.actions.scope.launch {
             var safe = false
             try { safe = next.store() } finally { if (!safe) { if (current === next) current = null; failed() } }
-            if (!safe) return@launch app.tell("Couldn’t keep a copy on this phone, so nothing was started. Check the storage.")
+            if (!safe) return@launch app.warn("Couldn’t keep a copy on this phone, so nothing was started. Check the storage.")
             if (current !== next) return@launch
             stored()
             draft.shot?.let(app.picker::drop)
@@ -197,7 +197,7 @@ class Outbox(private val app: App) {
         live.actions.scope.launch {
             try {
                 if (live.pair(now.scope) != null) { if (current === now) work(now, live) }
-                else app.tell("Couldn’t check whose draft this is. $stopped", AGAIN) { if (current === now) again?.invoke() ?: act(stopped, again, work) }
+                else app.warn("Couldn’t check whose draft this is. $stopped", AGAIN) { if (current === now) again?.invoke() ?: act(stopped, again, work) }
             } finally { busy = false }
         }
     }
@@ -217,14 +217,14 @@ class Outbox(private val app: App) {
     fun shared(): Unit = act("The draft wasn’t removed.", { current?.let { app.ask("Remove this ${it.draft.name} from the phone?", "Do this only if you see it on Instagram. The pictures, your edits and what you wrote are only kept here.", "Remove", no = "Keep it", paired = true) { shared() } } }) { now, live ->
         val gone = now.folder?.let { live.drafts.remove(it) } != false
         end(now)
-        if (gone) app.tell("Draft removed", glyph = Icons.Check) else app.tell("Couldn’t remove the draft. It is still in Drafts.")
+        if (gone) app.tell("Draft removed", glyph = Icons.Check) else app.warn("Couldn’t remove the draft. It is still in Drafts.")
         live.account.self?.let { live.web.outdate(Site.profile(it.handle)) }
     }
 
     /** It is an ordinary draft again. Only when the reader said that it was not shared, [sure], does the doubt about that go. */
     fun keep(sure: Boolean = false, stopped: String = "It wasn’t moved to Drafts.", then: (Draft) -> Unit = { app.tell("It is in your drafts", glyph = Icons.Check) }) = act(stopped) { now, live ->
         if (sure) {
-            now.folder?.let { if (!live.drafts.mark(it, false)) return@act app.tell("Couldn’t change the draft. Check the storage.") }
+            now.folder?.let { if (!live.drafts.mark(it, false)) return@act app.warn("Couldn’t change the draft. Check the storage.") }
             now.draft.unsure = false
         }
         end(now)
@@ -238,7 +238,7 @@ class Outbox(private val app: App) {
     fun discard() { current?.let { app.ask("Delete this ${it.draft.name}?", "Its pictures, your edits and what you wrote are only kept here.", "Delete", no = "Keep it", paired = true) { remove() } } }
 
     private fun remove(): Unit = act("It wasn’t deleted.", ::discard) { now, live ->
-        if (now.folder?.let { live.drafts.remove(it) } == false) return@act app.tell("Couldn’t delete the draft")
+        if (now.folder?.let { live.drafts.remove(it) } == false) return@act app.warn("Couldn’t delete the draft")
         end(now)
         app.tell("Draft deleted")
     }
