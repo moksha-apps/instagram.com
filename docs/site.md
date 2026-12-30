@@ -1,6 +1,48 @@
-# Instagram website behavior
+# How the applet reads Instagram
 
-The mobile and desktop observations below came from the same Android 17 WebView in December 2026. A narrow desktop layout gave different results from the mobile site. Check the user agent and viewport together. Treat these as integration observations. The [spec](../SPEC.md) owns scope.
+[The manifest](../moksha.json) admits one data origin, `https://www.instagram.com`. [The page entry](../page.ts) starts the [adapter](../site/module.ts). The mobile context `main` starts at Home. The desktop context `desk` starts at the edit profile page on demand. A feed or command name in the manifest describes an interface. It does not establish that the applet uses it to change Instagram.
+
+## Identity and navigation
+
+[WebPage.kt](../src/main/java/applet/WebPage.kt) coordinates mobile moves, visits and recovery. Check the document as well as its address. Instagram can rewrite a Reels path or change the address before replacing the old content. Returning to a loaded tab can leave the page where it is. A fresh identity check establishes who can see a row. It does not refresh that row.
+
+[OwnerProof.kt](../src/main/java/applet/OwnerProof.kt) compares the mobile and desktop identities and tracks both proofs. Messages, drafts and queued work require a current match. A missing proof hides private content immediately. The applet can keep the editor in memory behind the cover. If a field disappears, [Handoffs.kt](../src/main/java/applet/Handoffs.kt) can offer unsent words again under the original key and current matching proof. A comment reply whose parent disappeared needs an explicit choice before reuse as a top-level comment.
+
+## Reads and their limits
+
+[Effects.kt](../src/main/java/applet/Effects.kt) admits ten commands for reading.
+
+| Purpose | Commands |
+| --- | --- |
+| Continue a list or chat | `loadMore`, `deskMore`, `loadOlder` |
+| Expand discussion | `openReplies`, `deskReplies` |
+| Find results | `search` |
+| Read another language | `translate`, `translateMessage` |
+| Reveal chat information | `showMessage`, `openNicknames` |
+
+The separate `look` revision identifies a document or inspects a bookmark. The registered `findPeople` lacks a verified recipient field container. Recipient entry filters existing suggestions locally. Explore search can send text as the reader types. A website visit can itself mark content seen.
+
+[Network responses](../site/network.ts), route changes and [embedded answers](../site/embedded.ts) can each supply rows. The first batch can replace the content of existing IDs. Later batches extend a list. A collection summary can lack details available on a permalink. A search that rewrites spaces or reuses an already scanned script node can miss a fallback. Keep a failed refresh distinct from an empty result.
+
+[Website changes](../site/changes.ts) associate a successful response with the numeric target for Like, Save, Repost or Follow. Request time orders these confirmations. A delayed response does not acquire a newer date just by arriving later. Embedded answers use document start time. [Relationship data](../src/main/java/applet/Model.kt) tracks dates per field. Equal times favor the more restrictive value for following, requested, blocking and private. Other fields do not share that rule. A known private refusal can precede profile loading. Unknown access and a public profile without a follow are distinct.
+
+## Story visits
+
+[Stories.kt](../src/main/java/applet/Stories.kt) distinguishes a visit to read slide data from a visit that lets Instagram load a displayed slide. Reuse requires current access and rows no older than the latest applicable proof, refusal and five-minute cutoff at opening. Expiry and highlight membership also matter. A new signature for the same video need not restart the player. An old picture can remain until the first frame or the transition timeout. Its presence does not make new actions safe.
+
+[The image gate](../site/start.ts) checks a slide path and time window. When open it allows images across the document, including possible adjacent preloads. It cannot isolate one image. The seen signal records observation of the mutation with a local receipt time. It proves neither acceptance nor playback. A read answer, a cover, a decoded frame and a recorded view are different events. Highlight addresses refer to the entire highlight. Only its first slide offers a reply.
+
+## Changes and recovery
+
+The enabled effect set is empty. Like, Save and other writes stay on Instagram pending separate observation and review of each control. On 29 December 2026 the observed Save or Remove button lacked a numeric post ID. A single article and the post address supplied the association. [The locator](../site/dom.ts) infers the target from links. The disabled [setSaved command](../site/commands.ts) can accept an icon that stays changed for 1.5 seconds. Neither observation proves the server accepted that attempt. [Saved.kt](../src/main/java/applet/Saved.kt) reads the bookmark for guidance before showing the page. The hint stays fixed after a manual press.
+
+A handoff can copy text before opening a page. Confirm the recipient, comment parent, visible account and actual result there. A comment ID can lose precision. A reply can appear at the top level. [The journal](../src/main/java/applet/Journal.kt) and [receipt handling](../src/main/java/applet/ReceiptStep.kt) remain relevant to earlier submissions. Reconcile outstanding work under the right owner, including the desktop context when available. Acknowledgement is never a retry. Neither a clipboard copy nor a return from Instagram certifies a send.
+
+The SDK browser has no Android file chooser and gives pages no microphone or camera. [Parcel.kt](../src/main/java/applet/Parcel.kt) offers prepared files to Instagram's Android app. The reader must choose the destination and apply the remaining settings. Camera capture uses a separate Android activity. Saving gallery copies requires its own action. No automatic upload or publication confirmation follows.
+
+## Historical website observations
+
+The mobile and desktop observations below came from the same Android 17 WebView in December 2026. A narrow desktop layout gave different results from the mobile site. Check the user agent and viewport together. These observations describe forms offered by the website. They do not establish file support in the current embedded browser. See [the current product behavior](../SPEC.md).
 
 | Need | Mobile user agent | Desktop user agent, 1280 wide |
 | --- | --- | --- |
@@ -12,7 +54,7 @@ The mobile and desktop observations below came from the same Android 17 WebView 
 | Photo story | Works, `/create/story/` | **Not offered**, the route redirects home |
 | Video story | **Not offered** | **Not offered** |
 
-## Pages
+### Observed pages
 
 | Page | Observed |
 | --- | --- |
@@ -28,24 +70,5 @@ The mobile and desktop observations below came from the same Android 17 WebView 
 | Settings `/accounts/settings/` | A single full-width list with a search box. `PolarisAccountSettingsRootQuery`, `PolarisSettingsMobileContainerQuery` |
 | Edit profile `/accounts/edit/` | Photo, Website, Bio, AI-generated profile, Gender, account suggestions, Submit. GET `/api/v1/accounts/edit/web_form_data/` supplies the values |
 
-## Contexts and ownership
 
-Only `https://www.instagram.com` supplies applet data. Mobile `main` starts at Home. Desktop `desk` starts at `/accounts/edit/` when needed. Check the current route after in-page navigation, particularly when a reel rewrites the address. A cookie mismatch can invalidate a viewer. Only fresh, matching proof authorizes private content or actions in the two contexts. Offline, keep already loaded content within that boundary and refuse writes.
-
-## Posts, stories and collections
-
-- A collection can omit fields present in the feed. Merge by post identity without replacing a complete record with a partial one. Read the permalink to fill gaps. Search can return people, tags, places and audio. Keep each result tied to its own destination.
-- The website can round a parent comment ID and publish a reply at the top level. Check the returned parent before describing it as a reply. Compare the actual comment, author and timestamp before acting on ambiguous text.
-- The site can advance a photo after five seconds. Leave the website viewer once the displayed slide is marked seen. Bind replies and deletion to that exact slide. The website exposes insights without a viewer list.
-
-## Direct and uploads
-
-Mobile chat accepts photos. Desktop handles other attachments, including recorded audio. Offer edited files through `Session.offerFiles` on a supported browser and confirm each upload and delivery separately. An interrupted batch can have delivered only part of its contents. Match GIF and sticker tiles by image filename and songs by title as well as artwork.
-
-Use desktop for inbox actions, pinning or deleting chats and scheduling. Muting from chat details uses mobile. Message requests and unfamiliar messages open the site. Forwarding to self did not prove delivery to an accepted chat.
-
-The mobile photo composer accepted one JPEG. The desktop composer offered multiple files and video at 1280 pixels. A single video can have a cover. The site did not offer video tagging or changing tags and slides after publication. Read captions back before sharing. The carousel and composer both have a Next button.
-
-## Recovery
-
-A matching website reply confirms a change. Reconcile receipts for both navigation and writes, including pending desktop receipts when that context reopens. An uncertain upload or send needs a visible warning. Never repeat it automatically. Passwords, challenges, reports and sensitive account settings stay on the visible site.
+The older mobile form accepted one JPEG. Desktop offered multiple files, video and a cover for a single video. No video tagging or post-publication slide changes were observed. The carousel and composer both used Next. Verify the container and read back the caption before submitting. Earlier Direct trials distinguished mobile photos from desktop attachments. A self-chat trial established nothing about delivery to another chat. See [earlier emulator evidence](verification.md#earlier-emulator-checks).

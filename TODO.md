@@ -1,252 +1,698 @@
 # Instagram tasks
 
-These sections follow the [product specification](SPEC.md). Each introduction describes the current code and identifies steps that open Instagram. Unchecked items cover missing controls, open decisions and device checks. [Verification](#remaining-verification) separates host checks from device observations.
+The applet reads Instagram and prepares changes. For example, a reader can review a collection here, but must choose the posts again on Instagram. See [current behavior](SPEC.md), [site boundaries](docs/site.md) and [verification evidence](docs/verification.md).
 
-## 1. Identity and sign-in
+| Inventory | Done | Handoff | Partial | Blocked | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Screens](#screen-inventory) | 121 | 113 | 50 | 56 | 340 |
+| [Flows](#flow-inventory) | 23 | 75 | 8 | 15 | 121 |
 
-Instagram handles sign-in and security checks. The applet opens Accounts from the Home avatar, the profile name or a long press on Me. It keeps a separate browser profile for each added sign-in. Messages, drafts and queued actions require matching mobile and desktop accounts.
+Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
 
-- [ ] Switch accounts from all three entries. Check the new identity, Undo, the order after a restart and isolation of drafts, preferences and counts.
-- [ ] Add an account, cancel sign-in and return to the original account. Sign out on Instagram, then sign in again.
-- [ ] Remove an inactive added profile. Verify cleanup on restart and after a failed browser start. Resolve removal of the original profile and cleanup of pending actions for removed owners.
-- [ ] Open an incoming post, reel, profile or chat link. Choose another account and check that the destination waits for identity confirmation.
+- ✅ Done means the applet supplies the named view or journey within the stated limits. It does not imply a phone check.
+- Handoff means the reader deliberately finishes on Instagram. Unless noted, the website owns the action and its result. The row names the intended outcome, including failures and confirmations that only Instagram can show.
+- ⚠️ Partial means part works here. The last column identifies what would complete it. Verify the missing part in both the normal and unavailable states before closing it.
+- Blocked means the applet cannot supply the named state. An unverified site reader needs evidence of the signed-in response for an eligible account. An unverified action needs the checks below. A link alone cannot close either gap.
 
-## 2. Reading Home
+## Due in priority order
 
-The applet draws a Home loading screen while the session opens. The feed has a story tray, Your story, a New posts button and a three-day catch-up marker. Following and Favorites filter the posts Instagram supplies. Each list keeps its own scroll position.
+File names below refer to the [Android source](src/main/java/applet/) unless a path is given. Each screen group links to its implementation.
 
-- [ ] Check chronological order, refresh, absence of suggestions and the transition to older posts in Following and Favorites. Verify that new posts wait while the reader scrolls.
-- [ ] Choose favorites from Home and Following options. Check the 50-person limit when the applet knows only part of the list. Verify whether Instagram prioritizes favorites on Home.
-- [ ] Open a single post, then a full-screen photo. Check Back, inline reels, carousel position, joint authors, timestamps, location, music, tags, ad labels, suggestions and disabled comments.
-- [ ] Check the AI label Instagram supplies on posts, reels and stories. Confirm it stays visible alongside a paid partnership label.
+### 1. Protect private data, retained work and sound
 
-## 3. Post actions and ownership
+- [ ] In `Stories.kt`, `StoryData.kt` and `WebPage.kt`, check expiry, empty results and access changes through arrival, Retry and the wait for a seen request. End a stale visit before it can open another slide. Require a new gesture after an uncertain visit. Check adjacent image loads in `site/start.ts` and `site/network.ts` with controlled stories. A request must never be described as an accepted view.
+- [ ] Verify that story slides are requested again after a website visit, a Reels address change or leaving the applet. Force failure and retry. Confirm that private slides stay hidden after refusal and no obsolete sticker or reply targets the next slide. In `Handoffs.kt`, check that losing proof at close keeps unsent words only for the original editor, even when the reader meant to discard them.
+- [ ] In `Picking.kt`, exercise interrupted and partially published gallery batches. Before cleanup, identify unchanged copies made by this attempt. Leave uncertain or edited rows alone and report exactly what remains. Check full storage, lost picker access and process death.
+- [ ] In `Voice.kt` and `Playback.kt`, verify wired and Bluetooth disconnects before, during and after buffering, calls, focus loss, locking, backgrounding and a second player. Sound must stop without a delayed start on the speaker. A deliberate tap pause may restore sound on the same film. Check a hold, the next film and a hidden stop button separately. Calls rely on audio focus alone.
+- [ ] Later, use a second controlled account to check switching, logout, removal and recovery in `Accounts.kt`, `OwnerProof.kt` and `Drafts.kt`. Lose either proof while reading messages or restoring a draft. Check the screen, spoken labels, clipboard actions, pending receipts and Back. Restore only the matching owner's work. Verify removal deletes the intended local data and reports partial cleanup.
 
-The post menu changes for authors, followed accounts and suggestions. Holding Save opens the collection picker. Sharing to Direct tracks the post and optional text separately for each person. Reporting and eligible post insights open Instagram.
+### 2. Resolve the test failures and keep writes on Instagram
 
-- [ ] Check double-tap, unlike, the liker list with visible counts, save, repost, copy link and Android sharing. Verify Undo wherever offered.
-- [ ] Share a post, reel or story. Refuse mismatched accounts before showing recipients and verify the owner before each send or manual retry.
-- [ ] Check Not interested, its feedback choices and Undo. Pause suggestions for 30 days on this phone. Verify early resume, expiry and account separation. Ads and suggested people should remain visible.
-- [ ] Unfollow from Following options. Check Undo for a public account and confirmation for a private one.
-- [ ] Check the author's edit, count, commenting and delete controls with controlled posts. Verify the destination of deleted posts.
-- [ ] Provide clear routes for embedding, recommendation explanations, ad options, account information and archiving. Check which actions Instagram actually offers under More.
-- [ ] Check reporting and Insights with eligible and ineligible posts. Distinguish views, reach, reactions, saves and follower breakdowns.
+- [ ] ❌ Four of ten site test results fail. [The story suite](src/test/site/story.test.mjs) imports the removed `site/compose.ts`, so its seven cases cannot start. [The selection suite](src/test/site/selection.test.mjs) calls the missing `commands.shelfDone` three times. The ten affected tests for removed write commands await the developer's approval to delete or rewrite. Preserve applicable origin and response checks in `site/network.ts`. Finish when the agreed suites load and pass without restoring removed commands.
+- [ ] Keep [Effects.kt](src/main/java/applet/Effects.kt) closed to writes. Review one operation at a time after observing its exact markup. Require a current owner, one enabled control bound to the numeric target and direction, one deliberate attempt and an independent result for that attempt. Reject ambiguity and never replay an uncertain change. Check interrupted historical receipts in `Actions.kt` and `Journal.kt` without dispatching anything.
+- [ ] Save needs a direct target ID, reliable confirmation beyond an icon change and a single expiring authorization that cannot be reused after restart. Check `site/dom.ts`, `site/commands.ts`, `site/evidence.ts` and `Saved.kt`. Keep the page instructions accurate even after a manual toggle. The current hint cannot update while the page is open.
+- [ ] Verify the recipient field and its container before enabling website lookup in `Choosing.kt` and `Effects.kt`. Check new groups, requests, accepted chats and forwarded posts separately. A name in the review must never imply a selected recipient or a delivery. Check copy failure and failed opening after a copy.
 
-## 4. Reading outside links
+### 3. Finish the partial screens
 
-Links in posts, reel captions and comments use the isolated browser for outside HTTPS pages. Tapping the Source post handle closes the page and returns to a panel with the destination host, Copy link and Reopen link. The panel saves only the expanded or collapsed choice for this account. Full posts offer Like and, when enabled, Comments. A failed open leaves the panel available.
+- [ ] Check repeated multiword queries, Back and refresh in `Site.kt`, `WebPage.kt` and `site/embedded.ts`. Exercise a space rewritten as a plus sign and changed text in a reused script element. Each query must show its own result or an explicit failure. Four earlier phone searches succeeded. Neither fallback failure was reproduced.
+- [ ] Check the site data for 05.04 and 05.10 in `Discover.kt` and `Results.kt`. Show a tag's post count and audio preview or reel total only when tied to the result. In `OwnPages.kt`, 11.36 still needs a verified Help Center address. Keep the terms link distinct.
+- [ ] Recheck the limits of the catch-up boundary, mutual followers, request deletion, hidden posts and account type choices in 02.07, 06.27, 08.06, 08.11, 11.22 and 11.35. A local list must state its scope. A site menu must identify the next step without promising a change. For 09.07, retain a safe preview on rejection when available and let Choose another reopen the picker.
+- [ ] For the remaining partial rows, start with the linked files in each group. Confirm each missing field on a suitable site page before displaying it. Keep unavailable values absent. Verify the corresponding flow after the screen changes.
 
-- [ ] In WebView, check the address, reload, page options, close, Reader text size and PDF cancellation. Use Back to return to the article, then the original feed position.
-- [ ] Check the Source post handle, Back, retry, copy, the expanded state after switching accounts and the return from Comments. Verify failure on an unsupported browser leaves the post usable.
-- [ ] Keep the article open while reacting or commenting if the browser gains support. The current isolated viewer closes on return. Reopening loads the link again.
+## Waiting for the developer or SDK
 
-## 5. Stories and highlights
-
-The viewer shows progress, credits and music. It handles taps, a hold to pause and a downward swipe to close. The applet plays highlights. It opens Instagram for viewer lists, highlight management, insights, reports and interactive stickers.
-
-- [ ] Move between photos, videos, people and highlights. Check labeled ads and paid partnerships separately. Start a story after an audible reel and verify muted playback and the sound control.
-- [ ] Check likes, muting, forwarding, text replies and quick reactions. Block replies if the desktop account differs.
-- [ ] Open link, mention, place and shared-post stickers by touch and through Story options. Verify whether Instagram offers questions, polls, quizzes and countdowns for the selected frame.
-- [ ] Check viewers, highlighting, sharing and individual frame deletion on your own story. Your own story and highlights share a link through Android. Check whether Instagram also permits forwarding your own frames in Direct.
-
-## 6. Discussion
-
-Comments group replies under their parent and keep pinned comments first. A viewer limit keeps the thread readable and replaces text and reply controls with a notice. The reader recognizes English audience notices on the disabled composer or in a status message. A visible GIF button adds a shortcut to Instagram. More comment options opens the same comments page when support is unclear. Choose the reply target and GIF there. Editing options and reports also open Instagram.
-
-- [ ] Compare For you, Most recent, Verified first and Following first on loaded comments. Expand replies, change order and check pinned groups.
-- [ ] Check text comments, replies, likes, liker lists, copy, translation, deletion and owner moderation. Verify the three-pin limit with partially loaded comments.
-- [ ] Verify editing on Instagram inside and outside 15 minutes. Confirm a website action before adding editing in the applet.
-- [ ] Check a restricted account and a post with comments off separately. Confirm Instagram’s audience text, missing or disabled GIF controls, selecting the right reply on Instagram and Back with the local draft. Native GIF search and sending remain open.
-
-## 7. Reels and audio
-
-The vertical viewer offers Reels and Friends. Friends uses followed authors and visible activity from people you follow in loaded reels. The audio page offers a preview, Save audio and related reels. Its bookmark opens Saved audio directly. In Settings, Saved opens Collections, which has a separate Saved audio entry. The list keeps up to 100 shortcuts to sounds this account saved here after Instagram confirmed the change. It stores no audio files or playback addresses.
-
-- [ ] Open a reel from Home, a grid and a link. Check the same viewer, swipe, tap to pause, friend attribution and Back. Check reactions, sharing, recommendation feedback and reporting on Instagram.
-- [ ] Try all six speeds. Check that Home returns to normal speed and a quality change keeps the current position using only available sizes.
-- [ ] Verify audio preview, save and related reels. Check that a refused save adds no shortcut and a confirmed removal clears it. Verify shortcut removal on this phone leaves Instagram unchanged. Check availability of a complete Instagram library and creation with a selected track.
-- [ ] Check the Create shortcut to the picker. Add playback captions, permitted downloads and direct camera capture where supported.
-
-## 8. Discovery
-
-Discover previews a grid item on hold. Search combines recent results and live suggestions with filters for accounts, tags and places. Reels and Audio use loaded posts. Tag shortcuts, hidden tags and saved places apply on this phone.
-
-- [ ] Preview a cover and caption, open options and check Back and TalkBack. Type two queries quickly and reject stale results. Check each filter and recent search removal.
-- [ ] Follow a tag locally or hide matching posts on Home. Verify Undo, restart and account separation. Check Instagram-wide tag support separately.
-- [ ] Switch a place between Top, Recent and Nearby. Open maps, share and copy its link. Reopen the saved place through Places and tags in Search and Settings.
-
-## 9. Profiles and relationships
-
-Profiles show a bio, links, highlights and grids. Following options include Favorites, Close friends and separate post and story mutes. The editor handles the photo, bio, gender and profile suggestions. Name, username, links, pronouns and the QR code open Instagram.
-
-- [ ] Compare posts, reels, reposts and tagged grids for public, private, pending, blocked and empty profiles. Offer the first post only on your own empty grid.
-- [ ] Check follow, request, cancel, mute, restrict, block and their reversals. Verify similar accounts and follower and following lists.
-- [ ] Verify profile edits and QR sharing. Check whether the site supports scanning, follower removal, alerts for one person, business contact and shopping. Add missing routes for eligible accounts.
-
-## 10. Activity and alerts
-
-Activity groups events by local day. Optional banners use updates from the open account. Alerts for likes start off. The applet hides message text and offers a one-hour pause and adjustable quiet hours that default to 10 PM to 8 AM local time.
-
-- [ ] Check All activity, Likes, Comments and replies, Mentions and tags, Followers and Other activity. Answer follow requests under All activity and Followers. Check event links, post and profile fallbacks, unknown events on Instagram and Back to the same filter.
-- [ ] Opt in on Home. Test unread chats, comments, mentions, likes, follows, pause expiry and custom daytime and overnight windows. Cancel the time picker and restart after switching owners. Verify isolation after switching accounts.
-- [ ] Establish delivery before adding phone notifications, previews, polling choices or replies. Label other accounts only with verified counts and confirm the recipient account before replying.
-
-## 11. Conversations
-
-Inbox searches loaded chats and requests, including a separate folder for requests Instagram hid. Chat details offer message and media search, pins and nicknames. New groups, group settings, calls, reports and request decisions open Instagram.
-
-- [ ] Start a chat. Search by person and last message, combine with Unread and clear the filters. Verify mark unread, three chat pins, mute and deletion.
-- [ ] Publish, replace, delete and answer a note. Check the 80-character limit and 24-hour expiry.
-- [ ] Send text, voice, gallery media, GIFs, stickers, songs and shared posts. Check quoted replies, reactions, timestamps, Seen, copy, translation, nicknames, message pins, unsend and the 15-minute text edit window.
-- [ ] Search loaded messages, choose Shared media and jump to the same message after a new arrival. Verify filtered requests stay hidden during search.
-- [ ] Provide owner-only offline history. Define General inbox access and show presence and typing only when Instagram supplies them.
-- [ ] Add message forwarding, camera capture, view-once photos and disappearing messages. The chat currently labels forwarded messages.
-- [ ] Confirm support and outcomes for location, scheduled messages and group polls before adding send controls.
-- [ ] Check request handling, abuse controls and calls on Instagram. Resolve group creation and details for names, pictures, roles, invite links, admission and exit.
-
-## 12. Publishing
-
-Create opens the media picker for posts, a video reel or a photo story. Posts accept up to 20 items. The applet checks JPG, PNG and MP4 files against a 100 MB limit per file. Back in the editor offers Save draft. Live on Instagram opens the website to check availability.
-
-- [ ] Launch from Home and Profile. Reorder a mixed selection, cancel an addition and reject invalid files. Check the export size before upload and Back from details to the crop editor.
-- [ ] Compare original, square, portrait and landscape crops after pan and zoom. Check filters, brightness, contrast, fade, saturation, warmth and vignette against the exported media.
-- [ ] Publish controlled posts and reels. Check the 2,200-character caption limit, mentions, tags, place, collaborators, alt text, AI disclosure, comment and count choices. Verify initial engagement against Instagram.
-- [ ] Verify trim, cover, sound and Instagram-generated captions when offered. Add music selection, audience, reel audio name, grid visibility and reuse choices where Instagram supports them.
-- [ ] Check scheduling eligibility for professional and personal accounts. In Planned posts, change the time and caption, share now and remove a scheduled item.
-- [ ] Save on Back and reopen Drafts after restart. Compare media, crop, trim, cover, caption, alt text, tags, place, collaborators, disclosure and scheduling. Discard edits and verify the previous saved revision survives.
-- [ ] Edit a photo story with text and drawing. Check stroke Undo, previews, restored drafts, exports at different sizes and controlled sharing. The editor exports static artwork. Check Instagram for story music and interactive stickers.
-- [ ] Check whether an eligible account can reach a live broadcast from the Instagram page that Create opens.
-
-## 13. Personal library
-
-In Saved, search matches the handle, caption, place or audio of loaded posts in the grid or the open collection. The Collections screen searches the names of loaded collections separately. The collection menu offers Add from saved, Rename and Delete. Archive and Your activity open Instagram.
-
-Select posts in Saved or in a collection, then choose Next. Adding to a collection keeps the originals in place. The picker excludes the source and collections already known to contain a selected post. Confirmation names the destination and count. Unsave everywhere removes the selected posts from Saved and all collections. It stops at the first unconfirmed result and reports how many removals Instagram confirmed.
-
-- [ ] Try each search field, load more and clear the query. Check that returning from a collection keeps its title filter and clearing it restores the unfiltered grid position. Create and rename a collection, add a selection, unsave one post and delete the collection while keeping the remaining posts saved.
-- [ ] Check Select, Next, Cancel, destination names, counts and the original collection on a controlled account. Confirm that the site reports each added post and the right collection. Interrupt Unsave everywhere after one confirmation and check the remaining posts. Switch accounts during confirmation and check that the next removal stops.
-- [ ] Open the collection on Instagram from its menu or the selection sheet. Check the desktop page, Back, refresh and sign-in changes. The selection stays in the applet until return. Verify whether Instagram offers sharing, moving or removing only from that collection before adding native actions.
-- [ ] Check whether Archive supports creating and editing highlights. Verify activity filters, undoing likes in bulk and account history on Instagram. Add routes for any missing steps.
-
-## 14. Settings and support
-
-Search includes applet settings and Instagram destinations. A globe marks entries that open Instagram. About this applet shows the installed version and explains how the reader updates. Appearance applies to the phone across accounts.
-
-- [ ] Find Media and text, Appearance, account settings and version through search. Confirm a fresh install starts with the Moksha theme. Restart after each choice. Check Zen Maru Gothic and IBM Plex Mono in Moksha, Android sans in Classic and fallback for other scripts.
-- [ ] Open Moksha Settings at startup, during recovery and through search. Switch between WebView and GeckoView, confirm the active browser and check the separate sign-in.
-- [ ] Verify the paths to passwords, supervision, account type changes, data export, account status, problem reports, support replies and sign-out on Instagram.
-- [ ] Open Licenses in Moksha Settings on a phone while offline. Read both complete font notices, check scrolling and TalkBack and return to Settings.
-
-## Interaction details
-
-- [ ] Check that account, timestamp, media, caption and actions stay together at large text sizes. Verify TalkBack reads the carousel position and image description.
-- [ ] Verify Undo across account switches, public unfollows and feed changes. Identify which archive and discussion actions Instagram can reverse before offering Undo.
-
-## Privacy and device preferences
-
-Reading filters and Media and text store choices for the active account on this phone. Instagram settings use separate forms. The applet sends account changes to Instagram and opens the site to edit the account-wide word list.
-
-- [ ] Check private profiles, activity status, message requests and group invitations, tags, manual approval, mentions, archiving and Sensitive content. Verify reposts, embeds, sharing stories in messages and sharing posts and reels in stories. Reopen the forms after changing a setting elsewhere.
-- [ ] Check Close friends, blocked, restricted and muted people, story visibility and replies, comment permissions and website permissions on Instagram.
-- [ ] Confirm support for local copies, sender groups, read receipts, sensitive image blur, GIF permissions, reel reuse and downloads. Check hidden topics, political suggestions and recommendation reset separately.
-- [ ] Test Instagram's built-in filters and personal list in Hidden words. Compare Instagram's hidden requests folder with Reading filters on this phone.
-- [ ] Open a linked chat before the mailbox loads. With request filtering on, keep matching previews, messages and search results hidden. Allow reveal for a confirmed request and display accepted chats normally.
-- [ ] Add and remove local words with two controlled accounts. Check comments, replies, translations, Activity, requests, pins, search and TalkBack. Reveal a match, follow its link and go Back to the same row. Check unread state, pagination and restart.
-- [ ] Compare the local count switch with Like and share counts on Instagram across accounts and restarts. Check own, other and restricted posts, comment likes, Reels, Friends, profile and preview grids and spoken labels.
-- [ ] Try each autoplay choice on Wi-Fi and mobile data. Check manual play, text scaling, captions, reduced motion and language.
-- [ ] Verify picture cache limits during downloads and network changes. Clear cached pictures and videos without losing drafts, sign-ins or messages. Check Wi-Fi loading separately from autoplay.
-- [ ] Establish where to manage saved forms and browsing data for each browser.
-
-## Recovery and decisions
-
-The applet keeps a journal of uncertain submissions. Acknowledging a warning must never repeat an action.
-
-- [ ] Distinguish loading, empty, missing, offline, expired, rate-limited and changed-site states. Recover feeds, links and media independently. Check how a reader finds an update after a site change.
-- [ ] Interrupt a post and a story after Share. Check one press per gesture and require matching upload and published media IDs for story success. Review the recovery copy, check Instagram before retrying and retire only the confirmed revision. Test full storage and a lost picker grant.
-- [ ] Interrupt a write on each browser, reconnect, acknowledge its warning and reopen. Confirm that acknowledgement survives a lost reply and dispatches no new action.
-- [ ] Confirm that sign-out hides saved drafts, matching account checks restore them and successful profile removal deletes them. Check the original profile separately.
+- [ ] Decide what may stay visible during a sign-in re-check. Private content currently disappears at once. Keep that rule until the owner requirements explicitly allow a change. A remembered account alone cannot establish access.
+- [ ] Decide the test changes above, whether to request gallery, location or camera access for custom selection, distances or scanning, and whether alerts should ever cover inactive accounts. The current picker, external camera and foreground banners avoid those permissions or background work.
+- [ ] The SDK browser layer does not support the Android file chooser. Pages get no microphone or camera. Keep file sharing and calls separate from website forms. A named footer with Done or Cancel, live post controls over a page and browser data controls need SDK support.
+- [ ] An updater, background notification delivery and polling need product and platform support. Keep account-specific tools such as insights, scheduling and moderation on Instagram until eligibility and the signed-in result can be verified.
 
 ## Remaining verification
 
-### Signed-in cold launches on Samsung
+The [phone record](docs/verification.md) covers only a short walk on the latest build.
 
-- [x] ✅ The Samsung phone stayed signed in after in-place updates to `0c290b7` and `597f4e5`. Both Dev APKs used the same signing certificate and version code 1.
-- [x] ✅ Home showed "Your story" after the three repeat launches of `0c290b7` and the first launch of `597f4e5`.
+- [ ] Repeat cold starts under matching conditions. Time first display, first live post, story cover, first video frame and first usable action separately. Measure frame times on long feeds in both directions and memory with desktop closed and open. Check pagination, return position, account covers, offline recovery and a failed image or film.
+- [ ] Walk all five tabs twice, open a post, request further posts and return. Check links, recent searches, the profile bell, Reposts, the saved audio route and Friends with comments open. Confirm that quick taps, Back during transitions and disabled animations cannot activate a departing control.
+- [ ] Use disposable text for comments, Share, notes, chat and first-slide highlight replies. Check interrupted editing, duplicate pages, repeated recovery, a removed reply target and a changed first slide. Check the keyboard at 200% text, scrolling to the first row, TalkBack focus, reduced motion and each theme.
+- [ ] Check the camera, crop, reorder, cover, draft restoration after restart, gallery choice, absent Instagram app and return without sharing. Verify no draft disappears merely because another app opened.
+- [ ] Check the launcher icon, welcome illustration, Accounts, Appearance and Moksha Settings after restart. Check diagnostics search, timer, Stop, preview and removal with synthetic data. Revisit the earlier emulator graphics exit before comparing startup results. Leave shared-renderer checks for a separate distribution task.
 
-| Dev build | Cold launch | First display | Janky frames / total frames |
-| --- | --- | ---: | ---: |
-| `0c290b7` | First after update | 1,816 ms | 53 / 66 |
-| `0c290b7` | Repeat 1 | 1,748 ms | 99 / 133 |
-| `0c290b7` | Repeat 2 | 1,657 ms | 89 / 129 |
-| `0c290b7` | Repeat 3 | 1,706 ms | 112 / 150 |
-| `597f4e5` | First after update | 1,972 ms | 52 / 75 |
+## Screen inventory
 
-For each update, the frame counts cover the first ten seconds of the first cold launch. The three repeats paired `am start -W` with `gfxinfo`. Network conditions varied. One run on the newer build cannot establish a change in startup speed. Both builds were debuggable, so these results cannot predict release performance.
+### Screen group 1. Start and accounts
 
-First display can show the Home loading screen. The "Your story" label can appear even with an empty story tray. The runs did not time the first live story, first live post or first usable action.
+[Accounts.kt](src/main/java/applet/Accounts.kt), [AccountPages.kt](src/main/java/applet/AccountPages.kt), [Account.kt](src/main/java/applet/Account.kt), [Shell.kt](src/main/java/applet/Shell.kt), [SourcePost.kt](src/main/java/applet/SourcePost.kt)
 
-### Saved audio navigation on Samsung
+| ID | Screen | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 01.01 | Welcome | ✅ Done |  |
+| 01.02 | Instagram sign-in | ⚠️ Partial | Sign-in works. The SDK window lacks the named footer and Cancel. |
+| 01.03 | Security check | ⚠️ Partial | Instagram runs the challenge. The SDK window lacks the footer and Cancel. |
+| 01.04 | Notifications, first time | ✅ Done | Banners inside the open applet. The applet has no background notifications. |
+| 01.05 | First load | ✅ Done |  |
+| 01.06 | Account switcher | ⚠️ Partial | Inactive entries lack verified unread totals and full names. |
+| 01.07 | Switching | ✅ Done |  |
+| 01.08 | Add an account | ⚠️ Partial | Instructions and Back precede the page. The SDK lacks the footer and Cancel. |
+| 01.09 | Manage accounts | ⚠️ Partial | Missing one switch for notifications from every account. Only the open account can notify. |
+| 01.10 | Account options | ⚠️ Partial | Missing the Notifications row, and signing out an account that is not open. |
+| 01.11 | Remove account | ⚠️ Partial | The underlying page lacks the notification switch. |
+| 01.12 | Offline | ✅ Done |  |
+| 01.13 | Couldn't load | ✅ Done |  |
+| 01.14 | Session ended | Blocked | Private rows disappear when proof lapses. Sign-in replaces the proposed overlay. |
+| 01.15 | A like didn't go through | Handoff | Only Instagram can report a failed Like. |
+| 01.16 | Instagram limited an action | Blocked | No reliable site signal distinguishes a limit from other failures. |
+| 01.17 | Applet needs an update | ⚠️ Partial | Missing Check for update. The applet has no updater. |
+| 01.18 | Original page | ⚠️ Partial | The SDK window lacks a named footer with Done. |
+| 01.19 | Page with the post | Blocked | The SDK cannot overlay a live post panel. |
+| 01.20 | Comments pulled up | Blocked | The SDK cannot overlay a live post panel. |
+| 01.21 | Tucked while reading | Blocked | The SDK cannot overlay a live post panel. |
+| 01.22 | Page options | ⚠️ Partial | Options appear after the SDK window closes. |
+| 01.23 | Page won't open | ⚠️ Partial | Retry works after failure. The SDK cannot keep the post beneath the page. |
+| 01.24 | Liked from the page | Blocked | The SDK cannot overlay a live post panel. |
 
-- [x] ✅ On `597f4e5`, the Profile menu opened Settings. Saved led to Collections, then Saved audio opened in a separate screen.
-- [x] ✅ Back returned through Collections and Settings to Profile. Returning to Home showed "Your story" again.
+### Screen group 2. Home and posts
 
-This check covered navigation only. It involved no actions on posts and verified no website writes. Audio playback, saving audio and changes to collections still need device checks.
+[Home.kt](src/main/java/applet/Home.kt), [PostRow.kt](src/main/java/applet/PostRow.kt), [PostScreen.kt](src/main/java/applet/PostScreen.kt), [PostMenu.kt](src/main/java/applet/PostMenu.kt), [Share.kt](src/main/java/applet/Share.kt), [Saved.kt](src/main/java/applet/Saved.kt)
 
-### Earlier device observations
+| ID | Screen | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 02.01 | For you | ✅ Done |  |
+| 02.02 | Choose a feed | ✅ Done |  |
+| 02.03 | Following | ✅ Done |  |
+| 02.04 | Favorites | ✅ Done |  |
+| 02.05 | Favorites, empty | ✅ Done |  |
+| 02.06 | New posts waiting | ✅ Done |  |
+| 02.07 | You're caught up | ✅ Done | The button reveals older posts at three days or the end of the list. |
+| 02.08 | Picture with place and music | ✅ Done |  |
+| 02.09 | Several pictures | ✅ Done |  |
+| 02.10 | Reel in the feed | ✅ Done |  |
+| 02.11 | Suggested | ✅ Done |  |
+| 02.12 | Made by two people | ✅ Done |  |
+| 02.13 | People tagged | ✅ Done |  |
+| 02.14 | Made with AI | ✅ Done |  |
+| 02.15 | What the AI label means | ✅ Done |  |
+| 02.16 | Like count hidden | ✅ Done |  |
+| 02.17 | Ad | ✅ Done |  |
+| 02.18 | Comments off | ✅ Done |  |
+| 02.19 | Liked | Handoff |  |
+| 02.20 | Double tap to like | Handoff | Double tap points to the heart. Tap the heart to open Instagram. |
+| 02.21 | Who liked it | ✅ Done |  |
+| 02.22 | Saved | Handoff |  |
+| 02.23 | Pick a collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
+| 02.24 | New collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
+| 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
+| 02.26 | Reposted | Handoff |  |
+| 02.27 | Share | Handoff | People, message and review work here. The choice does not carry over, and the review says so. Copy link and More apps finish here. |
+| 02.28 | Send to people | Handoff | People, message and review work here. The choice does not carry over, and the review says so. Copy link and More apps finish here. |
+| 02.29 | Sent | Handoff | Instagram alone shows delivery. |
+| 02.30 | Link copied | ✅ Done |  |
+| 02.31 | Picture, full screen | ✅ Done |  |
+| 02.32 | Someone you follow | Handoff | Follow, Mute, Report and About this account open Instagram. |
+| 02.33 | A suggested post | ✅ Done | Interested opens the post. Instagram supplies no explanation here. |
+| 02.34 | An ad | ✅ Done | The reasons open on the original page. |
+| 02.35 | Your own post | Handoff | Pin and Archive share one row that opens the original page. |
+| 02.36 | Your post | ✅ Done |  |
+| 02.37 | Edit post | Handoff |  |
+| 02.38 | Delete post | Handoff |  |
+| 02.39 | Archived | Handoff | Opens the original page with the steps. |
+| 02.40 | Post insights | Blocked | No verified signed-in reader. |
+| 02.41 | Not interested | ✅ Done | Hide a post or author locally. Undo in the hidden list. |
+| 02.42 | Why you're seeing this | ⚠️ Partial | The sheet links to the post. Reasons are unavailable. |
+| 02.43 | Suggestions paused | ✅ Done |  |
+| 02.44 | Added to favorites | Handoff |  |
+| 02.45 | Unfollow | Handoff |  |
+| 02.46 | About this account | Handoff | Guidance to the three dots. The facts are shown by Instagram only. |
+| 02.47 | Embed | ✅ Done |  |
+| 02.48 | Report, step 1 | Handoff | Guidance to Report. Instagram asks for the reason itself, so it is not asked twice. |
+| 02.49 | Report, step 2 | Blocked | No verified site controls or outcome. |
+| 02.50 | Report sent | Blocked | No verified site controls or outcome. |
+| 02.51 | Post | ✅ Done |  |
+| 02.52 | Post not available | ✅ Done |  |
 
-- [x] ✅ A phone reached Home after the user completed sign-in. An in-place Dev upgrade retained the session.
-- [x] ✅ A Samsung phone showed the signed-out welcome screen and Instagram login form. Appearance reflected Classic Dark, Classic Light and the Moksha theme in turn.
-- [x] ✅ On build `805c0dc`, the Samsung showed signed-in Home navigation and the story, Inbox and Appearance labels. In Me, the theme changed from Classic Dark to Classic Light and back to Moksha.
-- [x] ✅ [Earlier emulator checks](docs/verification.md) covered one signed-in account, including feeds, stories, reels, self-chat, settings and a draft across rotation. They do not establish cross-account isolation or draft recovery after process restart.
+### Screen group 3. Stories
 
-### Host and package checks
+[Stories.kt](src/main/java/applet/Stories.kt), [StoryParts.kt](src/main/java/applet/StoryParts.kt), [StoryData.kt](src/main/java/applet/StoryData.kt), [Handoffs.kt](src/main/java/applet/Handoffs.kt)
 
-Build `597f4e5` passed 62 Kotlin tests, 16 adapter tests, strict TypeScript checking and the applet check. The default Dev build passed. These host checks do not measure the first frame or confirm live website actions.
+| ID | Screen | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 03.01 | A story | ✅ Done |  |
+| 03.02 | Loading | ✅ Done |  |
+| 03.03 | Paused | ✅ Done |  |
+| 03.04 | Video story | ✅ Done |  |
+| 03.05 | Ad between stories | ⚠️ Partial | The reader lacks story ad data and a label. |
+| 03.06 | A highlight | ✅ Done |  |
+| 03.07 | Next person | ✅ Done | Reached only by a tap or a deliberate swipe. |
+| 03.08 | Story ended | ✅ Done | Playback stops before the next person. |
+| 03.09 | Reply | Handoff |  |
+| 03.10 | Reply sent | Handoff |  |
+| 03.11 | Liked | Handoff |  |
+| 03.12 | Poll sticker | Blocked | Voting was never observed. The row opens the story on Instagram. |
+| 03.13 | Poll, after voting | Blocked | No verified sticker interaction or result. |
+| 03.14 | Question sticker | Blocked | No verified sticker interaction or result. |
+| 03.15 | Quiz sticker | Blocked | No verified sticker interaction or result. |
+| 03.16 | Link, place and mention stickers | ✅ Done |  |
+| 03.17 | Someone else's story | ✅ Done | About this account and Report open the original page. |
+| 03.18 | Mute | Handoff |  |
+| 03.19 | Your own story | ⚠️ Partial | Missing the number of viewers. The button says Viewers. |
+| 03.20 | Who saw it | Blocked | No verified signed-in reader. |
+| 03.21 | No viewers yet | Blocked | No verified signed-in reader. |
+| 03.22 | Your story, options | ⚠️ Partial | The menu opens without a viewer count. |
+| 03.23 | Delete story | Handoff |  |
 
-- [x] ✅ Synthetic comment checks distinguished viewer limits from comments turned off for everyone. They covered audience notices, hidden and disabled GIF buttons and navigation away from the comments page.
-- [x] ✅ Saved fixtures covered account changes, disappearing rows, destination exclusions, ambiguous pictures and stale, duplicate or partial replies. The removal loop stopped on a refusal, uncertainty, a changed request or leaving the selection. A queued removal requires both account proofs.
+### Screen group 4. Comments and Reels
 
-- [x] ✅ The welcome screen sizes and clips the gradient flower to its illustration band. The [sample screens](README.md) show Welcome and Settings in Android Layoutlib.
-- [x] ✅ Moksha uses Zen Maru Gothic for body text and maps semibold to the bold file. Classic Light and Classic Dark use Android body text. Both use IBM Plex Mono for fixed-width labels. All four font files matched the Dev APK byte for byte.
-- [x] ✅ The Dev APK contains the shared offline license reader `LicenseNoticesKt`. Both bundled OFL notices and `res/raw/moksha_reader.js` matched their source files byte for byte.
-- [x] ✅ Synthetic link checks covered host display, account changes, repeated opens, explicit retries, cancellation, late failure and the per-account source panel preference. The Dev APK includes the panel.
-- [x] ✅ Host checks covered title matching, local audio shortcut limits and ordering, quiet hours across midnight and within a day, restart, owner separation and stale callbacks.
-- [x] ✅ Synthetic story replies distinguished a confirmed publication from a refusal. A press alone, processing, mismatched account or upload IDs and late replies left publication unconfirmed.
-- [x] ✅ The tested Direct commands required matching mobile and desktop accounts. Partial delivery checks allowed another send only for explicitly refused parts. The delivery rules flagged ambiguous results for review in the chat.
-- [x] ✅ Missing or mismatched account scopes and viewer IDs failed the owner check. Replacing either proof invalidated the pair.
-- [x] ✅ Host checks covered alert opt-in, event selection, pause expiry and the 30-day suggestion boundary.
-- [x] ✅ Host tests confirmed that an overlay, a disconnect or an account result triggers the decision to show Compose. Owner and image keys matched the previous format.
-- [x] ✅ Synthetic chat checks covered linked thread aliases, late mailbox classification, missing sender IDs and hidden request previews. Word filters stayed separate across accounts.
-- [x] ✅ Count checks covered own, other and restricted posts, comment likes and spoken labels. Hiding totals preserved descriptions such as "5 views of the canyon".
-- [x] ✅ Host checks covered whole hashtag matches, hidden likes in Friends, settings search, saved post search fields and event classification.
-- [x] ✅ The quality selector used only the supplied video sizes. The Wi-Fi autoplay rule rejected mobile data in host tests.
-- [x] ✅ Drawing checks covered coordinates, per-stroke color, Undo and draft drawing limits.
-- [x] ✅ Draft checks covered owner and profile separation, cancelled copies and byte limits. Upload checks covered file types and the 100 MB per-file limit.
-- [x] ✅ The Dev APK’s `assets/moksha-runtime.txt` matched the generated browser trust file byte for byte. The APK also contained the Comments and Saved selection screens.
-- [x] ✅ Host checks covered theme restoration, recovery decisions, profile handles, pending removal, supported incoming links and the three-day and 15-minute boundaries.
+[Comments.kt](src/main/java/applet/Comments.kt), [CommentRows.kt](src/main/java/applet/CommentRows.kt), [Reels.kt](src/main/java/applet/Reels.kt), [Audio.kt](src/main/java/applet/Audio.kt)
 
-### Device checks on the current build
+| ID | Screen | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 04.01 | Comments | ✅ Done |  |
+| 04.02 | Loading | ✅ Done |  |
+| 04.03 | No comments yet | ✅ Done |  |
+| 04.04 | Replies open | ✅ Done |  |
+| 04.05 | Reply | Handoff |  |
+| 04.06 | Posting | Handoff |  |
+| 04.07 | Posted | Handoff |  |
+| 04.08 | Couldn't post | Handoff |  |
+| 04.09 | Translated | ⚠️ Partial | Missing the name of the original language. It says See original. |
+| 04.10 | Comment with a GIF | Blocked | A missing image address leaves a GIF label. Choose a GIF on Instagram. |
+| 04.11 | Sort comments | ✅ Done |  |
+| 04.12 | Someone's comment | Handoff | Report, Block and Restrict open Instagram. |
+| 04.13 | Your comment | Handoff |  |
+| 04.14 | Comment on your own post | Handoff |  |
+| 04.15 | Comment deleted | Handoff |  |
+| 04.16 | Comments limited | ✅ Done | The line is general and does not name the author. |
+| 04.17 | Reel | ✅ Done |  |
+| 04.18 | Paused | ✅ Done |  |
+| 04.19 | Sound off | ✅ Done |  |
+| 04.20 | Liked | Handoff |  |
+| 04.21 | Friends | ✅ Done | Counts only people Instagram names as followed. |
+| 04.22 | Comments over a reel | ✅ Done |  |
+| 04.23 | Reel options | ⚠️ Partial | Missing Captions and Download. Neither captions nor download permission reaches the reader. |
+| 04.24 | Speed | ✅ Done |  |
+| 04.25 | Audio page | ✅ Done | Use this audio opens Instagram's app. Save audio opens the original page. |
+| 04.26 | Couldn't play | ✅ Done |  |
 
-- [ ] Investigate startup jank. Collect repeat launches for `597f4e5` on the same signed-in phone with WebView and diagnostics off. Record the build, compilation state and network conditions. Compare first display and the first ten seconds of frames across matching runs.
-- [ ] Time the first live story, first live post and first enabled action separately on each run. Check startup controls, response to a tap, recovery, return from the background and TalkBack.
-- [ ] Open a story and exchange test messages on the current build.
-- [ ] Check the gradient flower on the welcome screen after the artwork fix. Confirm petals stay inside the illustration at narrow widths and large font sizes.
-- [ ] Check welcome, Accounts, Appearance and Moksha Settings after restart on the latest build. Investigate the earlier emulator WebView graphics exit separately before comparing launch times.
-- [ ] Search Settings for "debug" and open Moksha Settings with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
-- [ ] With test data, start a diagnostic recording. Confirm the timer and Stop control stay visible across navigation, then stop and preview the report.
-- [ ] Delete the test report and reopen the menu. Confirm the report actions disappear.
-- [ ] Inspect the app icon in the Android launcher and confirm the artwork is centered and recognizable.
+### Screen group 5. Search and Explore
 
-### Distribution
+[Discover.kt](src/main/java/applet/Discover.kt), [Results.kt](src/main/java/applet/Results.kt), [Location.kt](src/main/java/applet/Location.kt)
 
-- [ ] When verifying Lite for distribution, repeat the menu and recording checks with the shared renderer.
+| ID | Screen | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 05.01 | Explore | ✅ Done |  |
+| 05.02 | Hold a picture | ✅ Done | Like opens Instagram. |
+| 05.03 | Couldn't load | ✅ Done |  |
+| 05.04 | Recent searches | ⚠️ Partial | People precede local words. The number of posts beside a tag is missing. |
+| 05.05 | Clear recents | Handoff |  |
+| 05.06 | No recents | ✅ Done |  |
+| 05.07 | While typing | ⚠️ Partial | Missing corrected spelling. |
+| 05.08 | For you | ✅ Done |  |
+| 05.09 | Accounts | ⚠️ Partial | Missing the follower count under a name, unless Instagram's own line gives it. |
+| 05.10 | Audio | ⚠️ Partial | Missing the play button and the number of reels. |
+| 05.11 | Tags | ✅ Done |  |
+| 05.12 | Places | ✅ Done |  |
+| 05.13 | Reels | ✅ Done |  |
+| 05.14 | Nothing found | ⚠️ Partial | Missing the button that searches a similar word. |
+| 05.15 | Tag page | ✅ Done | Following a tag is kept on the phone. |
+| 05.16 | Tag options | Handoff | Report opens the original page. Hiding the tag works on the phone. |
+| 05.17 | Place, top posts | ✅ Done | The first post for this place supplies the picture. |
+| 05.18 | Place, recent | ✅ Done |  |
+| 05.19 | Nearby places | ⚠️ Partial | Missing distances. |
 
-### Account and media checks
+### Screen group 6. Profiles
 
-- [ ] Lose either page's proof while reading Direct or restoring a draft. Check that private rows disappear and Retry and Back work. Verify that desktop actions do not interrupt a recording or replace a composer.
-- [ ] With two controlled accounts, check incoming messages, reactions, media, story replies, notes, follow requests and account switching. Verify the old owner's cache, accessibility actions and pending writes stay inaccessible on proof loss.
-- [ ] Verify sending a shared post to an accepted chat. Keep the reply composer unavailable for requests until Instagram confirms acceptance.
-- [ ] Interrupt a multi-recipient share, change a staged file and restart with unresolved desktop receipts. Confirm no completed delivery repeats and each remaining target is clear.
-- [ ] Delay a story image or advance while replying. Check the seen marker, reply, deletion and comment parent against the intended item.
-- [ ] Check voice recording on backgrounding, headphone removal, large story controls, bright reels in light and dark themes, interrupted media downloads and stale searches.
-- [ ] Check individual frame times and compare memory use with the desktop page closed and open. Check the cold offline error bar in each theme.
+[Profile.kt](src/main/java/applet/Profile.kt), [ProfileHead.kt](src/main/java/applet/ProfileHead.kt), [ProfileMenus.kt](src/main/java/applet/ProfileMenus.kt), [Follows.kt](src/main/java/applet/Follows.kt), [EditProfile.kt](src/main/java/applet/EditProfile.kt), [QrCode.kt](src/main/java/applet/QrCode.kt)
+
+| ID | Screen | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 06.01 | A profile you follow | ✅ Done | The bell opens Instagram's app. |
+| 06.02 | Reels | ✅ Done | The bell opens Instagram's app. |
+| 06.03 | Reposts | ✅ Done | The bell opens Instagram's app. |
+| 06.04 | Tagged | ✅ Done | The bell opens Instagram's app. |
+| 06.05 | Not following yet | ✅ Done | The bell says notifications start after following. |
+| 06.06 | A shop or business | ⚠️ Partial | Missing the Shop button. The site gives no shop field. |
+| 06.07 | Contact | ⚠️ Partial | Contact works. The profile lacks Shop. |
+| 06.08 | Links | ✅ Done | The bell opens Instagram's app. |
+| 06.09 | Private account | ✅ Done |  |
+| 06.10 | Asked to follow | ✅ Done |  |
+| 06.11 | Cancel the request | Handoff |  |
+| 06.12 | No posts yet | ✅ Done | The bell opens Instagram's app. |
+| 06.13 | Profile not found | ✅ Done |  |
+| 06.14 | Loading | ✅ Done |  |
+| 06.15 | Blocked | ✅ Done | Unblock opens Instagram's page. |
+| 06.16 | Followed | Handoff |  |
+| 06.17 | Following | Handoff |  |
+| 06.18 | Mute | Handoff |  |
+| 06.19 | Restrict | Handoff |  |
+| 06.20 | Restricted | ✅ Done | The bell opens Instagram's app. |
+| 06.21 | Block | Handoff |  |
+| 06.22 | Notifications from someone | Handoff | Opens Instagram's app with the steps. Choose notification types there. |
+| 06.23 | Profile options | ✅ Done | The bell opens Instagram's app. |
+| 06.24 | Similar accounts | ✅ Done | The bell opens Instagram's app. |
+| 06.25 | People to follow | ✅ Done |  |
+| 06.26 | Followers | ✅ Done | In common covers the loaded followers and says so. |
+| 06.27 | In common | ⚠️ Partial | The first tab shows only loaded mutual followers and any count supplied. |
+| 06.28 | Following | ⚠️ Partial | Sort loaded handles. No interaction ranking is available. |
+| 06.29 | Sort following | ⚠️ Partial | The reader lacks follow dates for either chronological order. |
+| 06.30 | Your followers | ✅ Done | Remove opens Instagram's page. |
+| 06.31 | Remove a follower | Handoff | Confirm here before continuing on Instagram. |
+| 06.32 | Your posts | ✅ Done |  |
+| 06.33 | Your reels | ✅ Done |  |
+| 06.34 | Your reposts | ✅ Done |  |
+| 06.35 | Tagged pictures of you | ✅ Done |  |
+| 06.36 | No posts yet | ✅ Done |  |
+| 06.37 | Your menu | Handoff | Archive and Insights open the original page. |
+| 06.38 | Your QR code | ✅ Done |  |
+| 06.39 | Scan a code | Blocked | The applet lacks camera permission. Use the phone camera. |
+| 06.40 | Edit profile | Handoff | Name, pronouns and bio are written here and reviewed with Copy. Username, links and gender open Instagram. Pronouns only when the current ones could be read. |
+| 06.41 | Gender | Handoff | Opens Instagram. |
+| 06.42 | Change picture | Handoff | Crop and preview here, saved to the gallery only by its own button. The picture is chosen on Instagram. |
+| 06.43 | Username taken | Blocked | Only Instagram validates the new username. |
+
+### Screen group 7. Notifications
+
+[ActivityFeed.kt](src/main/java/applet/ActivityFeed.kt), [Alerts.kt](src/main/java/applet/Alerts.kt)
+
+| ID | Screen | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 07.01 | Notifications | ✅ Done | This account only. |
+| 07.02 | Filter | ✅ Done | Counts only people Instagram has said you follow in this session. |
+| 07.03 | Nothing yet | ✅ Done |  |
+| 07.04 | Follow requests | Handoff | Answer on Instagram. |
+| 07.05 | Request accepted | Blocked | No verified site controls or outcome. |
+| 07.06 | Phone notification | Blocked | The applet has no background work or notification permission. A banner shows while it is open. |
+
+### Screen group 8. Messages
+
+[Inbox.kt](src/main/java/applet/Inbox.kt), [Chat.kt](src/main/java/applet/Chat.kt), [ChatLines.kt](src/main/java/applet/ChatLines.kt), [ChatDetails.kt](src/main/java/applet/ChatDetails.kt), [Notes.kt](src/main/java/applet/Notes.kt), [Choosing.kt](src/main/java/applet/Choosing.kt)
+
+| ID | Screen | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 08.01 | Messages | ⚠️ Partial | Missing the number of unread messages in a chat, and active status. |
+| 08.02 | No messages | ✅ Done |  |
+| 08.03 | Search messages | ⚠️ Partial | Message text search covers only loaded chats. |
+| 08.04 | Hold a chat | Handoff |  |
+| 08.05 | Mute for how long | Handoff |  |
+| 08.06 | Delete chat | Handoff | Find and delete the chat on Instagram. No local deletion receipt. |
+| 08.07 | Leave a note | Handoff | Opens the inbox, because a note has no address. The text is copied and the tile is named. |
+| 08.08 | Note shared | Handoff | Opens the inbox, because a note has no address. The text is copied and the tile is named. |
+| 08.09 | Your note | Handoff | Opens the inbox, because a note has no address. The text is copied and the tile is named. |
+| 08.10 | Reply to a note | Handoff | Opens the inbox, because a note has no address. The text is copied and the tile is named. |
+| 08.11 | Message requests | ✅ Done | Delete all opens the original page with the steps. |
+| 08.12 | Hidden requests | ✅ Done |  |
+| 08.13 | No requests | ✅ Done |  |
+| 08.14 | A request | Handoff | Answer on Instagram. |
+| 08.15 | Chat | Handoff | Reading and writing work here. The text is copied and sending is done on Instagram. |
+| 08.16 | Writing | Handoff | Reading and writing work here. The text is copied and sending is done on Instagram. |
+| 08.17 | Loading | ⚠️ Partial | The reader lacks active status in the header. |
+| 08.18 | Not sent | Handoff |  |
+| 08.19 | They're writing | Blocked | The reader receives no typing indicator. |
+| 08.20 | Pictures, voice and reels | ⚠️ Partial | Missing the View once mark. |
+| 08.21 | Hold a message | Handoff | Find the item on the page. It is not preselected. |
+| 08.22 | Hold your message | Handoff | Find the item on the page. It is not preselected. |
+| 08.23 | Reply to a message | Handoff | Find the item on the page. It is not preselected. |
+| 08.24 | Edit a message | Handoff | Find the item on the page. It is not preselected. |
+| 08.25 | Unsend | Handoff | Find the item on the page. It is not preselected. |
+| 08.26 | Add to a message | Handoff | Files are staged in the chat with the recipient and a remove button each, then the reader sends them in Instagram's app. GIF, sticker and song open the chat on Instagram. |
+| 08.27 | GIFs and stickers | Handoff |  |
+| 08.28 | Record a voice message | Blocked | The shared browser gives pages no microphone. |
+| 08.29 | Calls | Handoff | Explains why, then opens Instagram's app with the steps. |
+| 08.30 | Chat details | ✅ Done | Mute calls and Disappearing messages open Instagram's app. |
+| 08.31 | Nicknames | Handoff |  |
+| 08.32 | Disappearing messages | Handoff | Opens Instagram's app with the steps. |
+| 08.33 | Shared in this chat | ✅ Done | Covers the lines of the chat that are loaded. |
+| 08.34 | Group chat | ✅ Done |  |
+| 08.35 | Group details | Handoff | Reading works here. Name, picture and adding people open Instagram. |
+| 08.36 | A member | ⚠️ Partial | Roles are unknown. Instagram handles removal and promotion. |
+| 08.37 | Leave group | Handoff | Confirm here before continuing on Instagram. |
+| 08.38 | New message | Handoff | Filter suggestions here. Search everyone or start a group on Instagram. |
+| 08.39 | New group | Handoff | Opens the original page with the steps. |
+
+### Screen group 9. Create
+
+[Picking.kt](src/main/java/applet/Picking.kt), [Create.kt](src/main/java/applet/Create.kt), [Details.kt](src/main/java/applet/Details.kt), [StoryEditor.kt](src/main/java/applet/StoryEditor.kt), [Drafts.kt](src/main/java/applet/Drafts.kt), [Planned.kt](src/main/java/applet/Planned.kt)
+
+| ID | Screen | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 09.01 | New | ✅ Done | Live opens Instagram's app. Highlight opens the original page. |
+| 09.02 | Choose a picture | Blocked | Android owns the picker and its access prompts. |
+| 09.03 | Choose several | ⚠️ Partial | Android selects up to 20 items without the proposed numbered gallery. |
+| 09.04 | Nothing chosen | Blocked | Android owns the picker and its access prompts. |
+| 09.05 | Albums | Blocked | Android owns the picker and its access prompts. |
+| 09.06 | Photo access is off | Blocked | Android owns the picker and its access prompts. |
+| 09.07 | A file that won't work | ⚠️ Partial | Reason and retry work. The preview and gallery behind the warning are missing. |
+| 09.08 | Crop | ✅ Done |  |
+| 09.09 | Filters | ✅ Done |  |
+| 09.10 | Adjust | ✅ Done |  |
+| 09.11 | Several pictures | ✅ Done |  |
+| 09.12 | Reel cover, trim and sound | ✅ Done |  |
+| 09.13 | Reel details | Handoff | Review here. Apply the listed choices in the Android app. |
+| 09.14 | New post | Handoff | Review here. Apply the listed choices in the Android app. |
+| 09.15 | Filled in | Handoff | Review here. Apply the listed choices in the Android app. |
+| 09.16 | Mention someone | ✅ Done | Continue keeps the preview and count visible after insertion. |
+| 09.17 | Caption too long | ✅ Done |  |
+| 09.18 | Tag people | Handoff | Review here and apply manually on Instagram. |
+| 09.19 | Who is this? | Handoff | Review here and apply manually on Instagram. |
+| 09.20 | Add a place | Handoff | Review here and apply manually on Instagram. |
+| 09.21 | Add music | Handoff | The song is noted with the draft and listed to set in Instagram's app. No search or trending list. |
+| 09.22 | Invite collaborators | Handoff | Review here and apply manually on Instagram. |
+| 09.23 | Alt text | Handoff | Review here and apply manually on Instagram. |
+| 09.24 | Audience | Handoff | Kept with the draft and listed to set in Instagram's app. |
+| 09.25 | Schedule | Handoff | The time stays in the draft. Schedule it on Instagram. |
+| 09.26 | Uploading | Handoff | Finish in the Android app. No publication receipt. |
+| 09.27 | Shared | Handoff | Finish in the Android app. No publication receipt. |
+| 09.28 | Upload failed | Handoff | Shows only that files could not be prepared here. A failure inside Instagram's app is not known. |
+| 09.29 | Leave the post | ✅ Done |  |
+| 09.30 | Drafts | ✅ Done |  |
+| 09.31 | Scheduled | ✅ Done |  |
+| 09.32 | A scheduled post | Handoff | Find the item on the page. It is not preselected. |
+| 09.33 | Pick for your story | Blocked | Android owns the picker and its access prompts. |
+| 09.34 | Edit the story | ⚠️ Partial | Close friends is a reminder. Set the audience, stickers and music and send in Instagram. |
+| 09.35 | Text | ⚠️ Partial | Missing the sticker and music tools. |
+| 09.36 | Stickers | Blocked | The site's story form takes a flat picture. |
+| 09.37 | Draw | ⚠️ Partial | Missing the sticker and music tools. |
+| 09.38 | More options | ✅ Done | Replies are set on Instagram's page. |
+| 09.39 | Leave the story | ⚠️ Partial | The editor behind the question lacks stickers, music and audience enforcement. |
+| 09.40 | Story shared | Handoff | Finish in the Android app. No publication receipt. |
+
+### Screen group 10. Saved, archive and activity
+
+[Saved.kt](src/main/java/applet/Saved.kt), [SavedSelection.kt](src/main/java/applet/SavedSelection.kt), [SavedAudio.kt](src/main/java/applet/SavedAudio.kt), [History.kt](src/main/java/applet/History.kt)
+
+| ID | Screen | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 10.01 | Collections | ✅ Done | All posts has a count once every saved post is loaded. |
+| 10.02 | Nothing saved | ✅ Done |  |
+| 10.03 | A collection | ⚠️ Partial | Membership is unknown. Never assume a collection is private. |
+| 10.04 | Empty collection | ✅ Done |  |
+| 10.05 | Collection options | Handoff | Find the item on the page. It is not preselected. |
+| 10.06 | New collection | Handoff | Name, selection and review grid work here. The selection does not carry over, and the review says so. |
+| 10.07 | Rename | Handoff | Find the item on the page. It is not preselected. |
+| 10.08 | Add from saved | Handoff | Name, selection and review grid work here. The selection does not carry over, and the review says so. |
+| 10.09 | Select posts | Handoff | Name, selection and review grid work here. The selection does not carry over, and the review says so. |
+| 10.10 | Delete collection | Handoff | Find the item on the page. It is not preselected. |
+| 10.11 | Story archive | Blocked | No verified signed-in reader. |
+| 10.12 | Post archive | Blocked | No verified signed-in reader. |
+| 10.13 | Live archive, empty | Blocked | No verified signed-in reader. |
+| 10.14 | Add to highlight | Handoff | Opens the original page with the steps. |
+| 10.15 | New highlight, choose stories | Blocked | No verified site controls or outcome. |
+| 10.16 | Name and cover | Blocked | No verified site controls or outcome. |
+| 10.17 | Your highlight, options | Handoff | Opens the original page with the steps. |
+| 10.18 | Delete highlight | Handoff | Confirm here before continuing on Instagram. |
+| 10.19 | Your activity | Handoff | Reposts appears once the profile is known. Each list opens on Instagram. |
+| 10.20 | Likes | Blocked | No verified signed-in reader. |
+| 10.21 | Sort | Blocked | No verified signed-in reader. |
+| 10.22 | Dates | Blocked | No verified signed-in reader. |
+| 10.23 | Authors | Blocked | No verified signed-in reader. |
+| 10.24 | Select | Blocked | No verified signed-in reader. |
+| 10.25 | Unlike in bulk | Blocked | No verified site controls or outcome. |
+| 10.26 | Comments | Blocked | No verified signed-in reader. |
+| 10.27 | Story replies | Blocked | No verified signed-in reader. |
+| 10.28 | Nothing here | Blocked | No verified signed-in reader. |
+| 10.29 | Account history | Blocked | No verified signed-in reader. |
+
+### Screen group 11. Settings
+
+[Settings.kt](src/main/java/applet/Settings.kt), [SettingPages.kt](src/main/java/applet/SettingPages.kt), [OwnPages.kt](src/main/java/applet/OwnPages.kt), [MediaSettings.kt](src/main/java/applet/MediaSettings.kt), [Alerts.kt](src/main/java/applet/Alerts.kt)
+
+| ID | Screen | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 11.01 | Settings | ⚠️ Partial | Language and account type values are missing. |
+| 11.02 | Search settings | ✅ Done |  |
+| 11.03 | Password and security | Blocked | No verified site controls or outcome. |
+| 11.04 | Account privacy | Handoff | The present value is read here. Changing it opens Instagram's page. |
+| 11.05 | Go private | Handoff | The present value is read here. Changing it opens Instagram's page. |
+| 11.06 | Close friends | Handoff | The present value is read here. Changing it opens Instagram's page. |
+| 11.07 | Favorites | Handoff | The present value is read here. Changing it opens Instagram's page. |
+| 11.08 | Blocked | Blocked | No verified signed-in reader. |
+| 11.09 | Unblock | Blocked | No verified site controls or outcome. |
+| 11.10 | Nobody blocked | Blocked | No verified signed-in reader. |
+| 11.11 | Story and live | Blocked | No verified site controls or outcome. |
+| 11.12 | Hide story from | Blocked | No verified site controls or outcome. |
+| 11.13 | Messages and story replies | Handoff | The present value is read here. Changing it opens Instagram's page. |
+| 11.14 | Who can write | Handoff | The present value is read here. Changing it opens Instagram's page. |
+| 11.15 | Tags and mentions | Handoff | The present value is read here. Changing it opens Instagram's page. |
+| 11.16 | Comments | Blocked | No verified site controls or outcome. |
+| 11.17 | Sharing and reuse | Handoff | The present value is read here. Changing it opens Instagram's page. |
+| 11.18 | Restricted accounts | Blocked | No verified signed-in reader. |
+| 11.19 | Hidden words | Handoff | Your own words on this phone work here. The switches show Instagram's value and change on its page. |
+| 11.20 | Muted accounts | Blocked | No verified signed-in reader. |
+| 11.21 | Content preferences | ✅ Done | Political content and starting over open the original page. |
+| 11.22 | Posts you hid | ✅ Done | Posts hidden on this phone, with undo. This local scope is wider than the drawing. |
+| 11.23 | Start suggestions over | Handoff | Confirm here before continuing on Instagram. |
+| 11.24 | Like and share counts | Handoff | A switch for this phone works here. The account switch changes on Instagram's page. |
+| 11.25 | Notifications | ⚠️ Partial | No calls, Live, message previews or polling interval. |
+| 11.26 | One kind of notification | ⚠️ Partial | Three choices work. The underlying list lacks the items in 11.25. |
+| 11.27 | Sleep mode | ⚠️ Partial | Quiet hours cover banners. Calls and the missing rows in 11.25 remain. |
+| 11.28 | How often to check | Blocked | Nothing is checked while the applet is closed. |
+| 11.29 | Archiving and downloading | Handoff | The present value is read here. Changing it opens Instagram's page. |
+| 11.30 | Accessibility | ⚠️ Partial | Missing captions. Reduce motion is built. |
+| 11.31 | Language | Blocked | No verified site controls or outcome. |
+| 11.32 | Website permissions | ⚠️ Partial | Missing saved form details and clearing browsing data. Both belong to the Moksha window. |
+| 11.33 | Storage on this phone | ⚠️ Partial | Missing the size of offline messages and a total limit. |
+| 11.34 | Storage cleared | ⚠️ Partial | Clearing works. The same figures as 11.33 are missing. |
+| 11.35 | Account type | Handoff | The three types are explained here. |
+| 11.36 | Help and status | ⚠️ Partial | No known Help Center address or row values. Privacy, terms and more opens instead. |
+| 11.37 | A report you made | Blocked | No verified site controls or outcome. |
+| 11.38 | About this applet | ⚠️ Partial | No updater or reader date. |
+| 11.39 | Log out | Handoff | One sheet lists all accounts up to the confirmation. Instagram logs out one account at a time. |
+
+## Flow inventory
+
+### Flow group 1. Start and accounts
+
+See screen group 1.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 1.1 | Sign in for the first time | ✅ Done |  |
+| 1.2 | Switch account | ✅ Done |  |
+| 1.3 | Add another account | ✅ Done |  |
+| 1.4 | Reorder accounts | ✅ Done |  |
+| 1.5 | Sign out of or remove one account | Handoff | Log out on Instagram. Only an open, added account can be removed locally. |
+| 1.6 | Sign in again after the session ends | ✅ Done | Through the sign-in page. |
+| 1.7 | Get the applet working after Instagram changes its pages | Blocked | Ends at the explanation and the original page. There is no updater. |
+
+### Flow group 2. Home
+
+See screen group 2.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 2.1 | Change feed | ✅ Done |  |
+| 2.2 | Catch up on the feed | ✅ Done |  |
+| 2.3 | Set up Favorites | Handoff |  |
+| 2.4 | See a picture full screen | ✅ Done |  |
+| 2.5 | Read one post on its own | ✅ Done |  |
+
+### Flow group 3. Post actions
+
+See screen group 2.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 3.1 | Like or unlike a post | Handoff |  |
+| 3.2 | See who liked a post | Handoff | The list works here. Follow opens Instagram. |
+| 3.3 | Save a post to a collection | Handoff |  |
+| 3.4 | Repost | Handoff |  |
+| 3.5 | Send a post to people | Handoff | People, message and review work here. The choice is made again on Instagram. |
+| 3.6 | Copy a link | ✅ Done |  |
+| 3.7 | Embed a post | ✅ Done |  |
+| 3.8 | Hide a post you don't want | Handoff |  |
+| 3.9 | Find out why a post was suggested | Blocked | No reasons on the site. |
+| 3.10 | Pause suggested posts | ✅ Done |  |
+| 3.11 | Unfollow from a post | Handoff |  |
+| 3.12 | Report something | Handoff | Opens the original page with the steps. |
+| 3.13 | Edit your own post | Handoff |  |
+| 3.14 | Archive your own post | Handoff | Opens the original page with the steps. |
+| 3.15 | Delete your own post | Handoff |  |
+| 3.16 | Check how your post did | Blocked | The signed-in outcome is unverified. |
+
+### Flow group 4. Outside links
+
+See screen group 1.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 4.1 | Read a linked page and keep the post in reach | ⚠️ Partial | Missing the panel over the open page. It returns when the page closes. |
+| 4.2 | Like or comment without leaving the page | Blocked | The panel is reached after closing the page, not over it. |
+
+### Flow group 5. Stories
+
+See screen group 3.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 5.1 | Watch stories | ✅ Done | Tap or swipe to open the next person. |
+| 5.2 | Reply to a story | Handoff |  |
+| 5.3 | Like a story | Handoff |  |
+| 5.4 | Use a sticker | Blocked | Polls, questions and quizzes open the original page. Links, places and mentions work. |
+| 5.5 | Mute someone's stories | Handoff |  |
+| 5.6 | See who watched your story | Blocked | The signed-in outcome is unverified. |
+| 5.7 | Delete a picture from your story | Handoff |  |
+
+### Flow group 6. Comments
+
+See screen group 4.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 6.1 | Read and sort comments | Handoff | Reading and sorting work here. The heart opens Instagram. |
+| 6.2 | Write a comment or reply | Handoff |  |
+| 6.3 | Comment with a GIF | Blocked | The signed-in outcome is unverified. |
+| 6.4 | Translate a comment | ⚠️ Partial | The original language is unknown. |
+| 6.5 | Edit or delete your comment | Handoff |  |
+| 6.6 | Manage a comment | Handoff |  |
+
+### Flow group 7. Reels
+
+See screen group 4.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 7.1 | Watch reels | ✅ Done |  |
+| 7.2 | Respond to a reel | Handoff |  |
+| 7.3 | Change how a reel plays | ⚠️ Partial | Missing captions. |
+| 7.4 | Use or save a sound | Handoff |  |
+
+### Flow group 8. Search and Explore
+
+See screen group 5.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 8.1 | Browse Explore | Handoff | Browsing works here. Like opens Instagram. |
+| 8.2 | Search | ⚠️ Partial | Missing audio preview, reel count and similar words. |
+| 8.3 | Remove recent searches | Handoff |  |
+| 8.4 | Follow or hide a tag | ✅ Done | On the phone, not on Instagram. |
+| 8.5 | Explore a place | ⚠️ Partial | Missing distances in Nearby. |
+
+### Flow group 9. Profiles
+
+See screen group 6.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 9.1 | Look at someone's profile | ✅ Done |  |
+| 9.2 | Follow someone | Handoff |  |
+| 9.3 | Ask to follow a private account | Handoff |  |
+| 9.4 | Contact a business | ✅ Done |  |
+| 9.5 | Change how you follow someone | Handoff |  |
+| 9.6 | Mute or unmute someone | Handoff |  |
+| 9.7 | Restrict or unrestrict someone | Handoff |  |
+| 9.8 | Block or unblock someone | Handoff |  |
+| 9.9 | Get notifications from one person | Handoff | Opens Instagram's app with the steps. |
+| 9.10 | Find similar accounts | Handoff | The list works here. Follow opens Instagram. |
+| 9.11 | Look through someone's followers | Handoff | Follow and remove open Instagram. |
+| 9.12 | Look after who you follow and who follows you | Handoff |  |
+| 9.13 | Edit your profile | Handoff | Written and cropped here, then set on Instagram. |
+| 9.14 | Share your code, or scan one | ⚠️ Partial | Share works. Scanning uses the phone camera. |
+| 9.15 | Post your first picture | Handoff | Finish in the Android app. No publication receipt. |
+
+### Flow group 10. Notifications
+
+See screen group 7.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 10.1 | See what happened | Handoff | Reading works here. Follow back opens Instagram. |
+| 10.2 | Filter notifications | ✅ Done |  |
+| 10.3 | Answer follow requests | Blocked | The signed-in outcome is unverified. |
+| 10.4 | Answer from a phone notification | Blocked | No phone notifications. |
+
+### Flow group 11. Messages
+
+See screen group 8.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 11.1 | Start a new chat | Handoff |  |
+| 11.2 | Send a message | Handoff |  |
+| 11.3 | Send something other than text | Handoff |  |
+| 11.4 | Send a voice message | Blocked | The shared browser gives pages no microphone. |
+| 11.5 | Reply to or react to a message | Handoff |  |
+| 11.6 | Edit or unsend your message | Handoff |  |
+| 11.7 | Search messages | ⚠️ Partial | Missing message text outside loaded chats. |
+| 11.8 | Mute a chat | Handoff |  |
+| 11.9 | Delete a chat | Handoff |  |
+| 11.10 | Leave, change or answer a note | Handoff | Opens the inbox, because a note has no address. |
+| 11.11 | Handle message requests | Handoff | Read here, answered on the original page. |
+| 11.12 | Create a group | Handoff | Opens the original page with the steps. |
+| 11.13 | Manage a group | Handoff | Opens the original page with the steps. |
+| 11.14 | Leave a group | Handoff | Asked here first. |
+| 11.15 | Set a nickname | Handoff |  |
+| 11.16 | Make messages disappear | Handoff | Opens Instagram's app with the steps. |
+| 11.17 | Find things shared in a chat | ✅ Done |  |
+| 11.18 | Call someone | Handoff | Opens Instagram's app with the steps. |
+
+### Flow group 12. Create
+
+See screen group 9.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 12.1 | Share a picture post | Handoff | Finish in the Android app. No publication receipt. |
+| 12.2 | Share several pictures in one post | Handoff | Finish in the Android app. No publication receipt. |
+| 12.3 | Share a reel | Handoff | Finish in the Android app. No publication receipt. |
+| 12.4 | Write a caption with a mention | Handoff | Finish in the Android app. No publication receipt. |
+| 12.5 | Tag people in a picture | Handoff | Review here and apply manually on Instagram. |
+| 12.6 | Add a place or music | Handoff | Prepare the place and a song reminder. Set the music in Instagram. |
+| 12.7 | Invite collaborators | Handoff | Review here and apply manually on Instagram. |
+| 12.8 | Describe the picture and choose who sees it | Handoff | The text is prepared here. Who sees it is chosen in Instagram's app. |
+| 12.9 | Schedule a post and look after it | Handoff | The time is a note here. Scheduling and changes happen on Instagram, where the post has to be found. |
+| 12.10 | Keep or drop an unfinished post | ✅ Done |  |
+| 12.11 | Make a story | Handoff | Finish in the Android app. No publication receipt. |
+| 12.12 | Go live | Handoff | Opens Instagram's app with the steps. |
+
+### Flow group 13. Saved, archive and activity
+
+See screen group 10.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 13.1 | Find something you saved | ✅ Done |  |
+| 13.2 | Create a collection | Handoff | Name and selection work here and do not carry over. |
+| 13.3 | Rename or share a collection | Handoff |  |
+| 13.4 | Move or remove several saved posts | Handoff | Selection and review work here and do not carry over. |
+| 13.5 | Delete a collection | Handoff |  |
+| 13.6 | Make or change a highlight | Handoff | Opens the original page with the steps. |
+| 13.7 | Look through your archive | Blocked | The signed-in outcome is unverified. |
+| 13.8 | Look back over what you did | Blocked | The signed-in outcome is unverified. |
+| 13.9 | Take back likes in bulk | Blocked | The signed-in outcome is unverified. |
+| 13.10 | See your account history | Blocked | The signed-in outcome is unverified. |
+
+### Flow group 14. Settings
+
+See screen group 11.
+
+| ID | Flow | Status | Scope or missing part |
+| --- | --- | --- | --- |
+| 14.1 | Find a setting | ✅ Done |  |
+| 14.2 | Make your account private | Handoff |  |
+| 14.3 | Choose who is in close friends | Handoff |  |
+| 14.4 | Control what is suggested to you | Handoff | The hidden list works here. The rest opens the original page. |
+| 14.5 | Hide words you don't want to see | Handoff | Your own words work on this phone. The switches for Instagram change on its page. |
+| 14.6 | Free up space on this phone | ✅ Done |  |
+| 14.7 | Log out | Handoff | The last step is on Instagram's page, one account at a time. |
+| 14.8 | Change your account type | Handoff | Opens the original page with the steps. |
+| 14.9 | Read the answer to a report | Blocked | The signed-in outcome is unverified. |
+| 14.10 | Limit when notifications arrive | ⚠️ Partial | Only foreground banners pause. Calls remain outside the applet. |

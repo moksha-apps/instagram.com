@@ -1,6 +1,79 @@
 # Instagram verification
 
-The December 2026 checks used a single emulator account. Standalone reached the signed-in feeds, reels, stories, self-chat, composer, scheduled posts, settings and offline states. Lite reached the login form only. These observations do not establish cross-account isolation, phone performance or coverage of every theme.
+## Current evidence
+
+The Dev build at `5363af6` was installed in place over `9c30c97` on 30 December 2026. The phone stayed signed in. Home, Search, Reels, Messages and Profile opened without a crash. The Reels track was muted and the walk was silent. Android reported first display at 2,170 ms. That single observation does not time live content, input readiness or a decoded video frame.
+
+The walk skipped stories, recent searches, notes and camera. It established neither delivery nor account isolation. Four two-word searches in one session on the preceding build each returned the expected results in about six to seven seconds. That run did not reproduce the conditional search failures in [the task list](../TODO.md).
+
+The default Dev build, applet check, strict TypeScript check and 62 Kotlin tests passed for the current code. The site runner reported six passes and four failures. One missing module prevents seven story cases from starting. Three selection cases call a removed command. See [the test decision](../TODO.md#2-resolve-the-test-failures-and-keep-writes-on-instagram).
+
+Host samples exercised access refusals, late confirmations, stale slides and sticker controls, recovered text and changes of audio output. Synthetic taps opened post media, avatars, chat rows, shared content and notes, then returned with Back. Host rendering cannot verify actual sound, hardware interruptions, website responses or device frame times. See [remaining verification](../TODO.md#remaining-verification).
+
+## Historical evidence
+
+The following results apply to earlier builds. Some included automated actions that the current applet disables. Earlier successes do not establish current support or override the current site test failures.
+
+### Signed-in cold launches on Samsung
+
+- The Samsung phone stayed signed in after in-place updates to `0c290b7` and `597f4e5`. Both Dev APKs used the same signing certificate and version code 1.
+- Home showed "Your story" after the three repeat launches of `0c290b7` and the first launch of `597f4e5`.
+
+| Dev build | Cold launch | First display | Janky frames / total frames |
+| --- | --- | ---: | ---: |
+| `0c290b7` | First after update | 1,816 ms | 53 / 66 |
+| `0c290b7` | Repeat 1 | 1,748 ms | 99 / 133 |
+| `0c290b7` | Repeat 2 | 1,657 ms | 89 / 129 |
+| `0c290b7` | Repeat 3 | 1,706 ms | 112 / 150 |
+| `597f4e5` | First after update | 1,972 ms | 52 / 75 |
+
+For each update, the frame counts cover the first ten seconds of the first cold launch. The three repeats paired `am start -W` with `gfxinfo`. Network conditions varied. One run on the newer build cannot establish a change in startup speed. Both builds were debuggable, so these results cannot predict release performance.
+
+First display can show the Home loading screen. The "Your story" label can appear even with an empty story tray. The runs did not time the first live story, first live post or first usable action.
+
+### Saved audio navigation on Samsung
+
+- On `597f4e5`, the Profile menu opened Settings. Saved led to Collections, then Saved audio opened in a separate screen.
+- Back returned through Collections and Settings to Profile. Returning to Home showed "Your story" again.
+
+This check covered navigation only. It involved no actions on posts and verified no website writes. Audio playback, saving audio and changes to collections still need device checks.
+
+### Earlier device observations
+
+- A phone reached Home after the user completed sign-in. An in-place Dev upgrade retained the session.
+- A Samsung phone showed the signed-out welcome screen and Instagram login form. Appearance reflected Classic Dark, Classic Light and the Moksha theme in turn.
+- On build `805c0dc`, the Samsung showed signed-in Home navigation and the story, Inbox and Appearance labels. In Me, the theme changed from Classic Dark to Classic Light and back to Moksha.
+- [Earlier emulator checks](#earlier-emulator-checks) covered one signed-in account, including feeds, stories, reels, self-chat, settings and a draft across rotation. They do not establish cross-account isolation or draft recovery after process restart.
+
+### Host and package checks
+
+Build `597f4e5` passed 62 Kotlin tests, 16 adapter tests, strict TypeScript checking and the applet check. The default Dev build passed. These host checks do not measure the first frame or confirm live website actions.
+
+- Synthetic comment checks distinguished viewer limits from comments turned off for everyone. They covered audience notices, hidden and disabled GIF buttons and navigation away from the comments page.
+- Saved fixtures covered account changes, disappearing rows, destination exclusions, ambiguous pictures and stale, duplicate or partial replies. The removal loop stopped on a refusal, uncertainty, a changed request or leaving the selection. The old queued removal required both account proofs.
+
+- The welcome screen sizes and clips the gradient flower to its illustration band. The [sample screens](../README.md) show Welcome and Settings in Android Layoutlib.
+- Moksha uses Zen Maru Gothic for body text and maps semibold to the bold file. Classic Light and Classic Dark use Android body text. Both use IBM Plex Mono for fixed-width labels. All four font files matched the Dev APK byte for byte.
+- That Dev APK contained the shared offline license reader `LicenseNoticesKt`. Both bundled OFL notices and `res/raw/moksha_reader.js` matched their source files byte for byte.
+- Synthetic link checks covered host display, account changes, repeated opens, explicit retries, cancellation, late failure and the per-account source panel preference. That Dev APK included the panel.
+- Host checks covered title matching, local audio shortcut limits and ordering, quiet hours across midnight and within a day, restart, owner separation and stale callbacks.
+- Synthetic story replies distinguished a confirmed publication from a refusal. A press alone, processing, mismatched account or upload IDs and late replies left publication unconfirmed.
+- The tested Direct commands required matching mobile and desktop accounts. Partial delivery checks allowed another send only for explicitly refused parts. The delivery rules flagged ambiguous results for review in the chat.
+- Missing or mismatched account scopes and viewer IDs failed the owner check. Replacing either proof invalidated the pair.
+- Host checks covered alert opt-in, event selection, pause expiry and the 30-day suggestion boundary.
+- Host tests confirmed that an overlay, a disconnect or an account result triggers the decision to show Compose. Owner and image keys matched the previous format.
+- Synthetic chat checks covered linked thread aliases, late mailbox classification, missing sender IDs and hidden request previews. Word filters stayed separate across accounts.
+- Count checks covered own, other and restricted posts, comment likes and spoken labels. Hiding totals preserved descriptions such as "5 views of the canyon".
+- Host checks covered whole hashtag matches, hidden likes in Friends, settings search, saved post search fields and event classification.
+- The quality selector used only the supplied video sizes. The Wi-Fi autoplay rule rejected mobile data in host tests.
+- Drawing checks covered coordinates, per-stroke color, Undo and draft drawing limits.
+- Draft checks covered owner and profile separation, cancelled copies and byte limits. Upload checks covered file types and the 100 MB per-file limit.
+- The earlier Dev APK's `assets/moksha-runtime.txt` matched the generated browser trust file byte for byte. The APK also contained the Comments and Saved selection screens.
+- Host checks covered theme restoration, recovery decisions, profile handles, pending removal, supported incoming links and the three-day and 15-minute boundaries.
+
+### Earlier emulator checks
+
+Earlier December 2026 emulator checks used a single emulator account. Standalone reached the signed-in feeds, reels, stories, self-chat, composer, scheduled posts, settings and offline states. Lite reached the login form only. These observations do not establish cross-account isolation, phone performance or coverage of every theme.
 
 The follow-up checks confirmed a warning on restart after interrupting a Like, delivery to one recipient, persistence of a comment Like after reopening the list, five reversible settings changes and deletion of two selected test stories. A draft survived rotation and a theme change. A full process restart was outside that draft check. See [remaining verification](../TODO.md#remaining-verification) for the untested cases.
 
@@ -24,7 +97,7 @@ After full loads, every destination except Explore also fetched Home and stories
 
 ## In-page moves
 
-One run on the same emulator. The move was `history.pushState` followed by a `popstate` event, which is what `Session.openPath` does. No move loaded a document.
+One run on the same emulator. The move was `history.pushState` followed by a `popstate` event, as used in that build. No move loaded a document.
 
 | Move to | Main content changed after (s) | Named query |
 | --- | --- | --- |
