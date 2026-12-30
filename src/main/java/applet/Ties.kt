@@ -49,8 +49,14 @@ fun App.mute(live: Live, who: Author, stories: Boolean = false) = show {
 }
 
 /** Instagram's website has no bell on a profile, but its app does. So what to choose is said here, and the app opens there. */
-internal fun App.bell(who: Author) = show {
+internal fun App.bell(live: Live, who: Author) = show {
+    val bond = live.feeds.bond(who)
     SheetTitle("Notify me about ${who.handle}")
+    if (!bond.following) {
+        Note(if (bond.requested) "Notifications start after ${who.handle} accepts your request." else "Notifications start after you follow ${who.handle}.")
+        if (!bond.requested) FollowButton(this@bell, live, who, Modifier.fillMaxWidth().padding(horizontal = 16.dp), wide = true)
+        return@show
+    }
     Note("Instagram’s website can’t set this, but Instagram’s app can. Open the profile there and tap the bell at the top. It lists posts, stories, reels and live videos.")
     Button("Open Instagram’s app", Modifier.fillMaxWidth().padding(horizontal = 16.dp), glyph = Icons.Open, wide = true) { outside(Site.profile(who.handle)) }
     SheetRow("Notifications of this applet", Icons.Settings) { hide(); open(OwnScreen("Notifications") { app, owner -> AlertPage(app, owner) }) }

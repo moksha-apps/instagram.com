@@ -313,7 +313,7 @@ class ProfileScreen(private val given: String = "") : Screen {
         }
         if (own) { Tap(Icons.Plus, "New") { app.create() }; Tap(Icons.Menu, "Menu") { app.show { MineSheet(app, who) } } }
         else if (!missing) {
-            if (who != null && live.feeds.bond(who).following) Tap(Icons.Bell, "Notifications from ${who.handle}") { app.bell(who) }
+            if (who != null && live.feeds.bond(who).let { it.known && !it.blocking }) Tap(Icons.Bell, "Notifications from ${who.handle}") { app.bell(live, who) }
             Tap(Icons.Dots, "More") { app.show { ProfileSheet(app, live, handle, who) } }
         }
     }
