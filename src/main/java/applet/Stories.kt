@@ -199,6 +199,13 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     /** Who comes after [reel], or null when that is the last one. */
     private fun after(reel: Reel) = reels.getOrNull(reels.indexOf(reel) + 1)
 
+    /** The story that can be opened from the end of [reel], and what its button says. The highlights of somebody who can't be seen say nothing more, and the name of anyone else who can't be seen isn't told. */
+    private fun follower(live: Live, reel: Reel): Pair<Reel, String>? {
+        val next = after(reel) ?: return null
+        val open = leave(live, next).allowed
+        return if (reel.highlight && !open) null else next to if (open) "Next: ${next.name}" else "Next story"
+    }
+
     /** False when this is the first slide of all. */
     private suspend fun previous(reel: Reel): Boolean {
         val page = reels.indexOf(reel)
@@ -257,7 +264,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     @Composable
     private fun One(app: App, live: Live, paper: Palette, reel: Reel, front: Boolean, active: Boolean) {
         val leave = leave(live, reel)
-        if (!leave.allowed) return Shut(app, reel, leave.access, active)
+        if (!leave.allowed) return Shut(app, live, reel, leave.access, active)
         val listing = live.feeds.follow(reel.place.list)
         val rows by remember(listing, leave) { derivedStateOf { leave.access.of(listing) } }
         val slides = remember(rows) {
@@ -293,7 +300,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (resting) Rest(app, live, reel)
                 else if (slide != null) Stage(app, live, reel, slides, slide, front && active && !stopped, stopped, place, own)
-                else if (ended) Ended(app, reel)
+                else if (ended) Ended(app, live, reel)
                 else {
                     if (listing.problem.isNotEmpty() || late || stopped) Blank("This story didn’t load", problem(listing), Modifier.align(Alignment.Center), action = AGAIN, broken = true, site = { app.reveal(reel.place, reel.name) }) { again(app, live, reel) }
                     else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -317,7 +324,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
 
     /** Instagram says now that the reader may not see this person. Nothing of the story is drawn, played or asked for, and what was typed under it is out of sight. */
     @Composable
-    private fun Shut(app: App, reel: Reel, access: Access, active: Boolean) {
+    private fun Shut(app: App, live: Live, reel: Reel, access: Access, active: Boolean) {
         val viewer = LocalViewer.current
         SideEffect { reel.now = null }
         LaunchedEffect(active) {
@@ -333,32 +340,32 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             bubble = null
         }
         val (glyph, title, text) = closed(access)
-        Pause(app, reel, title, text, { Icon(glyph, colors.text, size = 34.dp) }) {
-            if (reel.handle.isNotEmpty() && !access.wrong) Button("See their profile", Modifier.padding(top = 10.dp), kind = if (after(reel) == null) Kind.GOLD else Kind.LINE) { app.person(reel.handle) }
+        Pause(app, live, reel, title, text, { Icon(glyph, colors.text, size = 34.dp) }) {
+            if (reel.handle.isNotEmpty() && !access.wrong) Button("See their profile", Modifier.padding(top = 10.dp), kind = if (follower(live, reel) == null) Kind.GOLD else Kind.LINE) { app.person(reel.handle) }
         }
     }
 
     /** Shown for a story that is gone since its ring was drawn. */
     @Composable
-    private fun Ended(app: App, reel: Reel) = Pause(app, reel, "This story has ended", "Stories disappear after 24 hours.", { Icon(Icons.Clock, colors.text, size = 34.dp) }) {
-        if (reel.handle.isNotEmpty()) Button("See their profile", Modifier.padding(top = 10.dp), kind = if (after(reel) == null) Kind.GOLD else Kind.LINE) { app.person(reel.handle) }
+    private fun Ended(app: App, live: Live, reel: Reel) = Pause(app, live, reel, "This story has ended", "Stories disappear after 24 hours.", { Icon(Icons.Clock, colors.text, size = 34.dp) }) {
+        if (reel.handle.isNotEmpty()) Button("See their profile", Modifier.padding(top = 10.dp), kind = if (follower(live, reel) == null) Kind.GOLD else Kind.LINE) { app.person(reel.handle) }
     }
 
     /** One person's story is over. Whose comes next is said before it is opened. */
     @Composable
-    private fun Rest(app: App, live: Live, reel: Reel) = Pause(app, reel, "That’s all from ${reel.name}", if (after(reel) == null) "This was the last story in the row." else "The next story opens when you tap or swipe.", { Avatar(reel.face, 64.dp) }) {
+    private fun Rest(app: App, live: Live, reel: Reel) = Pause(app, live, reel, "That’s all from ${reel.name}", if (after(reel) == null) "This was the last story in the row." else "The next story opens when you tap or swipe.", { Avatar(reel.face, 64.dp) }) {
         Button("Watch again", Modifier.padding(top = 10.dp), kind = Kind.LINE) { reel.spot = 0; begin(live, reel); rested = null }
         if (after(reel) == null) Button("Close", Modifier.padding(top = 10.dp), kind = Kind.GOLD) { app.back() }
     }
 
     @Composable
-    private fun Pause(app: App, reel: Reel, title: String, text: String, lead: @Composable () -> Unit, more: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) {
+    private fun Pause(app: App, live: Live, reel: Reel, title: String, text: String, lead: @Composable () -> Unit, more: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) {
         val scope = rememberCoroutineScope()
         Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             lead()
             Label(title, Modifier.padding(top = 18.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite }, 21, colors.strong, FontWeight.Bold, align = androidx.compose.ui.text.style.TextAlign.Center)
             Label(text, Modifier.padding(top = 10.dp, bottom = 16.dp), 15, colors.soft, align = androidx.compose.ui.text.style.TextAlign.Center)
-            after(reel)?.let { next -> Button("Next: ${next.name}", Modifier.padding(top = 10.dp), kind = Kind.GOLD) { scope.launch { pager.animateScrollToPage(reels.indexOf(next), animationSpec = Motion.page()) } } }
+            follower(live, reel)?.let { (next, name) -> Button(name, Modifier.padding(top = 10.dp), kind = Kind.GOLD) { scope.launch { pager.animateScrollToPage(reels.indexOf(next), animationSpec = Motion.page()) } } }
             more()
         }
         Tap(Icons.Close, "Close", Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp)) { app.back() }
