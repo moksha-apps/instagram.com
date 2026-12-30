@@ -36,7 +36,7 @@ Tap the heart to like or unlike a post. Double tap to like and show a heart at t
 
 Share offers link copy, other Android apps and a recipient review. The review can include words and suggested recipients. Choose the recipients again on Instagram. Opening the destination does not prove delivery. The embed option supplies code for a link where offered.
 
-Options depend on the post. Hide one suggestion or an author locally, undo the choice or pause suggestions for 30 days. Instagram handles feedback, ad reasons, reporting, account details, favorites, muting and unfollowing. When the reason for a recommendation is absent, the explanation points back to the post. On your own post, review edits or open Instagram for pinning, archiving, deletion, counts, comments and insights. Instagram decides eligibility and shows results.
+Options depend on the post. Hide one suggestion or an author locally, undo the choice or pause suggestions for 30 days. Instagram handles feedback, ad reasons, reporting, account details, favorites and muting. When the reason for a recommendation is absent, the explanation points back to the post. On your own post, review edits or open Instagram for pinning, archiving, deletion, counts, comments and insights. Instagram decides eligibility and shows results.
 
 ## 4. Links and the source post
 
@@ -78,7 +78,7 @@ A profile can show a biography, links, mutual followers, contact methods, highli
 
 Open followers, following, similar accounts or suggestions. In common comes first and covers loaded followers. A supplied total can exceed the rows shown. Sort loaded people by handle. Follow dates and interaction ranking are unavailable. Business contact actions depend on the fields supplied. There is no reliable shop field.
 
-Before following, the bell explains when alerts start and offers Follow. For a followed profile, notification choices continue in Instagram's app. Follow checks the profile ID and header before sending. A private account can show Requested when Instagram confirms the request. Unfollowing, cancellation, favorites, close friends, mute, restrict, block and follower removal use Instagram. The applet cannot promise that a change took effect.
+Before following, the bell explains when alerts start and offers Follow. For a followed profile, notification choices continue in Instagram's app. Follow checks the profile ID and header before sending. A private account can show Requested when Instagram confirms the request. Unfollow asks first and requires a new dialog naming the same profile. Check the profile if the result is uncertain. Request cancellation, favorites, close friends, mute, restrict, block and follower removal use Instagram. The applet cannot promise that a change took effect.
 
 Your profile offers a first post, creation, a menu, settings and a shareable QR code. Scanning uses the phone camera. Review name, bio and available pronouns with Copy. Username, links and gender open Instagram. Crop and preview a profile picture locally. Saving a gallery copy is separate from choosing it on Instagram.
 

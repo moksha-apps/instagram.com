@@ -25,16 +25,17 @@ import kotlinx.coroutines.launch
 fun App.follow(live: Live, who: Author, on: Boolean) {
     val place = Site.profile(who.handle)
     val bond = live.feeds.bond(who)
-    if (!on) return finish(Effect.FOLLOW, place, hint = "Tap ${if (bond.requested) "Requested" else "Following"} at the top of ${who.handle}’s profile.")
-    if (bond.sendingFollow || bond.blocking || bond.following || bond.requested || who.id == live.account.self?.id) return
-    val args = JSONObject().put("id", who.id).put("handle", who.handle)
-    fun current() = this.live === live && fronted && !bond.following && !bond.requested && !bond.blocking
+    if (!on && bond.requested) return finish(Effect.FOLLOW, place, hint = "Tap ${if (bond.requested) "Requested" else "Following"} at the top of ${who.handle}’s profile.")
+    if (bond.sendingFollow || bond.blocking || bond.following == on || bond.requested || who.id == live.account.self?.id) return
+    val args = JSONObject().put("id", who.id).put("handle", who.handle).put("on", on)
+    val origin = visits.top
+    fun current() = this.live === live && fronted && visits.top === origin && bond.following != on && !bond.requested && !bond.blocking
     bond.sendingFollow = true
     live.actions.scope.launch {
         val outcome = try {
             live.actions.change(place, Effect.FOLLOW, "follow ${who.id}", args, ::current)
         } finally { bond.sendingFollow = false }
-        if (outcome == Outcome.FAILED && current()) warn("Couldn’t follow ${who.handle}", "Open profile") {
+        if (outcome == Outcome.FAILED && current()) warn(if (on) "Couldn’t follow ${who.handle}" else "Couldn’t unfollow ${who.handle}", "Open profile") {
             if (current()) finish(Effect.FOLLOW, place)
         }
     }

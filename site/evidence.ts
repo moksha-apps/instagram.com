@@ -124,8 +124,8 @@ export function pageEvidence(doc: Document, args: unknown) {
   if (typeof target !== "string") return null;
   const said = (revision: number) => ({ target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 });
   if (target === "document") return said(Math.round(performance.timeOrigin));
-  const profile = /^profile ([\w.]{1,30}) (\d{1,30})$/.exec(target);
-  if (profile) return said(follow(doc, profile[1]!, profile[2]!) ? 1 : 0);
+  const profile = /^(?:profile|following) ([\w.]{1,30}) (\d{1,30})$/.exec(target);
+  if (profile) return said(follow(doc, profile[1]!, profile[2]!, target.startsWith("profile ")) ? 1 : 0);
   const post = /^discussion ([\w-]{1,40}) (\d{1,30})$/.exec(target);
   if (post) return said(discussing(doc, post[1]!, post[2]!) && doc.querySelector("form textarea") ? 1 : 0);
   const [, kind, code] = /^(like|save) ([\w-]{1,40})$/.exec(target) ?? [];

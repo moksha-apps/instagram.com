@@ -203,7 +203,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         val leave = Permit(command, target, owner, args, current)
         return web.at(place) {
             val ready = when (effect) {
-                Effect.FOLLOW -> "profile ${args.getString("handle")} ${args.getString("id")}"
+                Effect.FOLLOW -> "${if (args.getBoolean("on")) "profile" else "following"} ${args.getString("handle")} ${args.getString("id")}"
                 Effect.COMMENT -> "discussion ${args.getString("code")} ${args.getString("post")}"
                 else -> null
             }

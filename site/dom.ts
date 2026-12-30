@@ -154,13 +154,13 @@ export function identified(handle: string, id: string) {
   profile = { handle: handle.toLowerCase(), id };
 }
 
-export function follow(doc: Document, handle: string, id: string) {
+export function follow(doc: Document, handle: string, id: string, on = true) {
   const name = handle.toLowerCase();
   if (doc.location.pathname.toLowerCase() !== `/${name}/` || profile?.id !== id || profile.handle !== name) return null;
   const header = sole([...doc.querySelectorAll("main header")].filter(one =>
     [...one.querySelectorAll("h1,h2")].some(title => title.textContent?.trim().toLowerCase() === name)));
   if (!header) return null;
-  const button = sole([...header.querySelectorAll('button,[role="button"]')].filter(one => /^(Follow|Follow back)$/i.test(one.textContent?.trim() ?? "")));
+  const button = sole([...header.querySelectorAll('button,[role="button"]')].filter(one => (on ? /^(Follow|Follow back)$/i : /^Following$/i).test(one.textContent?.trim() ?? "")));
   return button && !button.closest(':disabled,[aria-disabled="true"]') ? button : null;
 }
 

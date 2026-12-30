@@ -4,8 +4,8 @@ The applet reads Instagram and can act on an identified post, comment or profile
 
 | Inventory | Done | Handoff | Partial | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Screens](#screen-inventory) | 133 | 102 | 51 | 54 | 340 |
-| [Flows](#flow-inventory) | 23 | 65 | 18 | 15 | 121 |
+| [Screens](#screen-inventory) | 133 | 101 | 52 | 54 | 340 |
+| [Flows](#flow-inventory) | 23 | 64 | 19 | 15 | 121 |
 
 Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
 
@@ -33,7 +33,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 - [x] On the Samsung, the post toolbar on Instagram showed Save, Remove and Like taking effect from the applet on one public post. See [the phone check](docs/verification.md#current-evidence).
 - [x] On the Samsung, Check showed Not liked and Reviewed cleared the earlier reminder without replay. The comment list opened, Reply added a mention and Stop replying removed it. No comment was posted.
 - [ ] Recheck the revised Unlike tap. Also try an absent toolbar, an account switch and restart.
-- [ ] On a controlled account, verify the actual target, direction and server result for each action. Check public and private Follow, unfollow handoff, double taps, a busy bookmark and a missing toolbar. Verify failed, delayed and conflicting replies, a lost connection and a restart with an outstanding receipt. No check should replay a change.
+- [ ] On a controlled account, verify the actual target, direction and server result for each action. Check public and private Follow, Unfollow confirmation and fallback, double taps, a busy bookmark and a missing toolbar. Verify failed, delayed and conflicting replies, a lost connection and a restart with an outstanding receipt. No check should replay a change.
 - [ ] Check a first comment, a changed draft during posting, a prefilled website form, a removed parent and an unnumbered heart. Check an exact long ID and one that rounds. Only the exact reply should be eligible for Post. Confirm the actual parent on a controlled account.
 - [ ] Verify the recipient field and its container before enabling website lookup in `Choosing.kt` and `Effects.kt`. Check new groups, requests, accepted chats and forwarded posts separately. A name in the review must never imply a selected recipient or a delivery. Check copy failure and failed opening after a copy.
 
@@ -150,7 +150,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.42 | Why you're seeing this | ⚠️ Partial | The sheet links to the post. Reasons are unavailable. |
 | 02.43 | Suggestions paused | ✅ Done |  |
 | 02.44 | Added to favorites | Handoff |  |
-| 02.45 | Unfollow | Handoff |  |
+| 02.45 | Unfollow | ⚠️ Partial | Confirm in the app when the dialog identifies the profile. Verify on device. |
 | 02.46 | About this account | Handoff | Guidance to the three dots. The facts are shown by Instagram only. |
 | 02.47 | Embed | ✅ Done |  |
 | 02.48 | Report, step 1 | Handoff | Guidance to Report. Instagram asks for the reason itself, so it is not asked twice. |
@@ -530,7 +530,7 @@ See screen group 2.
 | 3.8 | Hide a post you don't want | Handoff |  |
 | 3.9 | Find out why a post was suggested | Blocked | No reasons on the site. |
 | 3.10 | Pause suggested posts | ✅ Done |  |
-| 3.11 | Unfollow from a post | Handoff |  |
+| 3.11 | Unfollow from a post | ⚠️ Partial | Confirm in the app when the dialog identifies the profile. Verify on device. |
 | 3.12 | Report something | Handoff | Opens the original page with the steps. |
 | 3.13 | Edit your own post | Handoff |  |
 | 3.14 | Archive your own post | Handoff | Opens the original page with the steps. |
