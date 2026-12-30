@@ -141,7 +141,7 @@ open class PeopleScreen(private val title: String, override val place: Place, pr
                 Stated(live, listing, place, Modifier.padding(padding), empty to detail, { Lines(face = 48.dp) }) {
                     val asked = words.text.toString()
                     val rows = remember(listing.rows, asked) { matching(listing.rows, asked) }
-                    Ahead(live, listing, place) { asked.isBlank() && listing.rows.size - scroll.firstVisibleItemIndex < 24 }
+                    Ahead(live, listing, place, scroll) { asked.isBlank() && listing.rows.size - scroll.firstVisibleItemIndex < 24 }
                     LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
                         if (search) item("search") { SearchField(words, "Search people", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) }
                         if (total.isNotEmpty()) item("total") { Label(total, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp), 13, colors.quiet) }

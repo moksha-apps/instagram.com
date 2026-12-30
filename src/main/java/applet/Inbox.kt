@@ -177,7 +177,7 @@ class AsksScreen(private val closed: Boolean = false) : Screen {
         // What Instagram set aside keeps its words to itself, in the list and in a search.
         val rows = remember(loaded, rules, term) { loaded.filter { talk -> term.isEmpty() || matchesRequest(term,
             listOf(talk.title) + talk.mates.flatMap { listOf(it.name, it.who.handle) }, if (closed) null else rules.preview(talk.mine, talk.text)) } }
-        Ahead(live, listing, place) { term.isEmpty() && scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
+        Ahead(live, listing, place, scroll) { term.isEmpty() && scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
         Headed({ TopBar(app, if (closed) "Hidden requests" else "Requests") }) { above ->
             val padding = above.space(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
             Pulled(pull, above) {

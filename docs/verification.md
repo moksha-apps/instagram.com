@@ -2,7 +2,39 @@
 
 ## Current evidence
 
-The current Samsung SM-M307F checks used Instagram Dev, code 1. The package, version and signer matched before each in-place upgrade. Build names are APK SHA-256 prefixes. The comparison app was the official Android Instagram app. The final installed build is `3f0f6c97`.
+The Samsung SM-M307F on Android 11 retained the signed-in session after the in-place Dev upgrades. The device, package, signer and version code 1 matched before each upgrade. Build identifiers are APK SHA-256 prefixes. The installed APK matched `cc7ff6427586`. The original APK matched `3f0f6c972f5f` built at `b8fc830`. These checks used the default debuggable Kotlin applet with live data. The applet's diagnostic mode was off. The navigation and input checks on these upgrades sent no messages, comments or posts.
+
+| Interaction | What the phone showed | Remaining check |
+| --- | --- | --- |
+| Hold Save | Originally the account cover hid the collection picker. On `49108a318211` the website was visible but the background cover still appeared in the accessibility tree. On `422532335425` and `cc7ff6427586` the collection website appeared without the background account label. On the installed build Back showed an account check before Home returned. No refresh warning appeared. | Check TalkBack focus, resume during a visit and the next collection read after a real change. |
+| Type into Share | The original field retained one of four characters in one trial. On `49108a318211`, `422532335425` and `cc7ff6427586`, one input command left all four in the field. The last two showed five choices and no interruption warning. | Check rapid edits on a slow connection, a changed account and a lost receipt. |
+| Reopen comments | On `422532335425` and `cc7ff6427586` the editor and reply controls appeared on both visits. On the installed build each sample had eight reply controls. Back returned to the same Home controls and comment count. | This verifies the visible return. It does not count browser requests or verify the cache lifetime. Check a delayed submission, a refusal and a lost response with controlled data. |
+| New message | On `cc7ff6427586` the field retained all four characters in a single input command. Six recipient controls appeared without an interruption warning. Back dismissed the keyboard, then returned to Messages. Home retained the same post controls. | No recipient was selected. Delivery and receipt recovery need controlled conversations. |
+| First display | Android reported 3,064 ms for the first launch after installing `cc7ff6427586`. A later inspection showed Home with a post. | One launch. The starting artwork, first live row time, first enabled action, dark theme and large text still need separate checks. |
+
+The applet check, 12 site tests, 64 JVM tests and default Dev build passed. Android lint reported no errors, 45 warnings and two hints.
+
+### Warm switching and scrolling
+
+The Samsung started on Profile after visiting Search and Profile. Each run selected Search, Profile, Search and Profile with a one-second wait after each command plus automation time. The endpoint was Profile. Android's cumulative `gfxinfo` counters kept the same start time within each pair. Each cell counts frames Android considered janky out of all frames during the interval.
+
+| Build | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| Official Android app | 71 of 292 | 49 of 258 |
+| Original Dev `3f0f6c972f5f` | 66 of 107 | 62 of 70 |
+| Dev `422532335425` at `0c9b74d` | 49 of 70 | 62 of 72 |
+| Experimental immediate switch `240d33ae53dd` | 67 of 69 | 62 of 72 |
+| Installed Dev `cc7ff6427586` | 57 of 58 | 55 of 70 |
+
+The immediate switch moved the selection indicator without blending two retained pages. It did not reliably reduce missed frames, so the installed build keeps the existing transition. The installed build had a worse first run than the original Dev build and a lower fraction on the second. Neither approached the official app in these samples.
+
+A separate control used one downward and one upward scroll command on Profile, each over 24 percent of the viewport in 450 ms. Android counted 28 of 30 and 26 of 27 on `422532335425`, 16 of 31 and 27 of 27 on the experiment, and 29 of 31 and 27 of 27 on the installed build. The distance actually travelled was unmeasured. The high counts also occur without a tab change.
+
+These short samples include other window activity. The apps had different rows, frame counts and compilation conditions. The official build was not debuggable. Network conditions were uncontrolled. The runs did not time the first usable destination frame or establish the cause of slow frames. A trace on controlled data should separate UI thread work, rendering, browser navigation and account checks before another motion change.
+
+### Prior delivery checks
+
+The earlier series below ended on `3f0f6c97`. The comparison app was the official Android Instagram app. References to the final build in this table refer to that earlier series.
 
 | Journey | What was checked | Limit |
 | --- | --- | --- |

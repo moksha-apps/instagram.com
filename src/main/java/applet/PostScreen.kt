@@ -76,7 +76,7 @@ class PostScreen(private val code: String, private val seed: Post?, override val
             }
             val byKey = remember(rows) { rows.associate { it.key to it.post } }
             val viewer = autoPlay(app, live, scroll) { key -> if (key == "post") post else byKey[key]?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
-            if (listing != null && open) Ahead(live, listing, more) { rows.size - scroll.firstVisibleItemIndex < 8 }
+            if (listing != null && open) Ahead(live, listing, more, scroll) { rows.size - scroll.firstVisibleItemIndex < 8 }
             val front = LocalFront.current
             var late by remember { mutableStateOf(false) }
             LaunchedEffect(post == null, front) { late = false; if (front && post == null) { delay(20_000); late = true } }

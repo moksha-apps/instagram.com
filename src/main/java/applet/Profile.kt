@@ -146,12 +146,11 @@ internal fun ClosedPage(app: App, page: Screen) = Themed(if (page.dark) colors.n
 @Composable
 internal fun Asked(live: Live, place: Place?, kept: Boolean) {
     val front = LocalFront.current
-    var done by remember(place) { mutableStateOf(false) }
-    LaunchedEffect(place, kept, front, live.account.covered) {
-        if (place == null || !kept || !front || done || live.account.covered) return@LaunchedEffect
+    val missing by rememberUpdatedState(kept && front)
+    LaunchedEffect(live, place, kept, front, live.account.covered) {
+        if (place == null || !missing || live.account.covered) return@LaunchedEffect
         delay(10_000)
-        done = true
-        live.actions.scope.launch { live.web.again(place) }
+        live.web.retryMissing(place) { missing }
     }
 }
 

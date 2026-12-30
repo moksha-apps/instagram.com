@@ -127,15 +127,20 @@ class WebPage(private val session: Session, private val account: Account, privat
         if (place.list.isEmpty() || retried == place) return
         checking = scope.launch {
             delay(10_000)
-            if (known(place.list)) return@launch
-            val claim = claim()
-            // A manual refresh, action or navigation may finish while we wait.
-            lane.withLock {
-                if (wanted.value != place || !canRetry(place) || known(place.list) || account.visiting ||
-                    account.stopped || !net.on || !holds(claim)) return@withLock
-                retried = place
-                reload(place, claim)
-            }
+            retryMissing(place) { !known(place.list) }
+        }
+    }
+
+    /** The list and its access check share one automatic retry per visit.
+     * Recheck after waiting for a manual refresh, action or navigation. */
+    suspend fun retryMissing(place: Place, missing: () -> Boolean) {
+        if (place.story || retried == place || !missing()) return
+        val claim = claim()
+        lane.withLock {
+            if (wanted.value != place || retried == place || !canRetry(place) || !missing() ||
+                account.visiting || account.stopped || !net.on || !holds(claim)) return@withLock
+            retried = place
+            reload(place, claim)
         }
     }
 
@@ -153,8 +158,15 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** The connection is back. A page that broke off, or never got its rows, is loaded again. */
     suspend fun back() {
         val place = wanted.value
-        val whole = account.proof.value != 0L && !owes(place.path) && (place.list.isEmpty() || known(place.list))
-        if (!whole) again(place)
+        if (place.story) return
+        val claim = claim()
+        lane.withLock {
+            if (wanted.value != place || account.visiting || account.stopped || !net.on || !holds(claim)) return@withLock
+            // A missing account still needs recovery. Once proven, reconnect
+            // only for a visible, incomplete page that can tolerate a reload.
+            if (account.proof.value == 0L || canRetry(place) &&
+                (owes(place.path) || place.list.isNotEmpty() && !known(place.list))) reload(place, claim)
+        }
     }
 
     /** A move lasts until the account is proven again, because the website may still correct its address after it has loaded. */

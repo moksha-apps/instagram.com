@@ -82,7 +82,7 @@ class FollowsScreen(private val handle: String, private val id: String, part: St
                     Order.LAST -> all.sortedByDescending { it.person?.handle }
                     Order.GIVEN -> all
                 } } }
-                if (!common) Ahead(live, listing, place) { asked.isBlank() && listing.rows.size - lists[page].firstVisibleItemIndex < 24 }
+                if (!common) Ahead(live, listing, place, lists[page]) { asked.isBlank() && listing.rows.size - lists[page].firstVisibleItemIndex < 24 }
                 LazyColumn(Modifier.fillMaxSize(), lists[page], padding) {
                     if (!common) item("search") { SearchField(words[page], "Search", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) }
                     if (common && (total == 0L || shared.size < total)) item("common") {

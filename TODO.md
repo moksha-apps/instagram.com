@@ -51,6 +51,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 - [ ] In New post, choose just one MP4. Next should show Edit reel with cover, trim and sound controls. Repeat with a picture and video, removing the picture in the order editor. Check Undo, then remove the picture again and tap Next.
 - [ ] Try New post with two suitable pictures and one rejected file. Keep the two thumbnails behind the warning. Cancel Choose another and check the order. Deselect both, verify Next is unavailable, then select them in reverse order and check the cover. Change accounts while a file opens and confirm no thumbnail appears for the other account.
 - [ ] Try a video with a supported text track in Reels and another without one. Confirm timing, pause, resume, turning captions off, then leaving and returning. Check that captions from one clip never appear over another. Search Settings for captions and confirm the switch reflects Reel options for this account.
+- [ ] Open a slow profile, leave during the delayed retry and confirm the next page keeps its place. Repeat after reconnecting while editing a comment. Check that a short list can still load more when the last visible row reaches the bottom.
 - [ ] Investigate the [first tab switch run](docs/verification.md#current-evidence). The 90th percentile rose from 44 ms to 89 ms. Repeat Search, Profile, Search, Profile, Search with first and warm runs for both builds. Check for a flash of the page color and for hidden pages that take taps. Include changes of direction during a switch.
 - [ ] On Storage, check the existing 64 MB picture choice appears as 112 MB including video. Try 500 MB and reopen. Verify that the video allocation stays at 48 MB and drafts stay outside this budget. Interrupt account verification and confirm that draft and camera sizes disappear until both pages match.
 - [ ] For the remaining partial rows, start with the linked files in each group. Confirm each missing field on a suitable site page before displaying it. Keep unavailable values absent. Verify the corresponding flow after the screen changes.
@@ -86,7 +87,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 01.02 | Instagram sign-in | ⚠️ Partial | Sign-in works. The SDK window lacks the named footer and Cancel. |
 | 01.03 | Security check | ⚠️ Partial | Instagram runs the challenge. The SDK window lacks the footer and Cancel. |
 | 01.04 | Notifications, first time | ✅ Done | Banners inside the open applet. The applet has no background notifications. |
-| 01.05 | First load | ✅ Done |  |
+| 01.05 | First load | ✅ Done | Check the starting window in both phone themes. Time the first useful row separately. |
 | 01.06 | Account switcher | ⚠️ Partial | Inactive entries lack verified unread totals and full names. |
 | 01.07 | Switching | ✅ Done |  |
 | 01.08 | Add an account | ⚠️ Partial | Instructions and Back precede the page. The SDK lacks the footer and Cancel. |

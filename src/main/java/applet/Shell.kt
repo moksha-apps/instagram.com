@@ -1,7 +1,6 @@
 package applet
 
 import computer.nirvana.moksha.runtime.MokshaSettings
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -160,7 +159,7 @@ private fun Signed(app: App, live: Live) {
         if (known) key(app.cast) { MenuHost(app); SheetHost(app); AskHost(app) }
         } } }
         if (covered) Box(Modifier.fillMaxSize().background(colors.page)) {
-            if (!stuck) Themed(if (visits.top.dark) colors.night else colors) { Cover(app, live) }
+            if (!stuck) Themed(if (visits.top.dark) colors.night else colors) { Cover(app) }
             Spacer(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }.clearAndSetSemantics { if (!stuck) contentDescription = "Checking your account" })
             if (stuck) Stuck(app, live)
         }
@@ -172,17 +171,14 @@ private fun Signed(app: App, live: Live) {
  * Nothing here says who is signed in, what they were reading or whether something is new, and nothing here can be pressed.
  */
 @Composable
-private fun Cover(app: App, live: Live) = Box(Modifier.fillMaxSize().background(colors.page).clearAndSetSemantics { }) {
+private fun Cover(app: App) = Box(Modifier.fillMaxSize().background(colors.page).clearAndSetSemantics { }) {
     val visits = app.visits
     val page = visits.top
     val first = visits.stack.size == 1 && !page.bare
-    // A page that showed only shapes keeps them, or it would be empty in between. Over a list they come in softly from the start: a longer
-    // check is never blank, and in a short one, as most are, they hardly show.
-    val blank = remember { page.place?.let { live.feeds.blank(it.list) } == true }
-    val shapes = remember { Animatable(if (blank) 1f else 0f) }
-    LaunchedEffect(Unit) { shapes.animateTo(1f, Motion.flow()) }
-    var long by remember { mutableStateOf(blank) }
-    LaunchedEffect(Unit) { delay(400); long = true }
+    // Private rows disappear immediately. Draw their neutral replacements
+    // in that same frame, without fading up from a blank window.
+    var long by remember(page) { mutableStateOf(false) }
+    LaunchedEffect(page) { delay(400); long = true }
     Headed({
         when {
             page.tall && !(first && visits.tab == Tab.ME) -> Unit
@@ -199,18 +195,19 @@ private fun Cover(app: App, live: Live) = Box(Modifier.fillMaxSize().background(
                 if (long) Label("Checking your account…", Modifier.align(Alignment.CenterHorizontally), 14, colors.quiet)
             }
         }
-        if (first && !page.dark) Box(Modifier.padding(above.space()).clipToBounds().graphicsLayer { alpha = shapes.value }) {
+        if (first && !page.dark) Box(Modifier.padding(above.space()).clipToBounds()) {
             Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true)) {
                 when (visits.tab) {
                     Tab.HOME -> { TrayBones(); Bones() }
                     Tab.DISCOVER -> Tiles(ratio = TILE)
                     Tab.INBOX -> Lines()
-                    else -> Unit
+                    Tab.ME -> { Lines(count = 1, face = 78.dp); Tiles() }
+                    Tab.REELS -> Unit
                 }
             }
         }
     }
-    if (long && (page.dark || first && visits.tab == Tab.ME)) Ring(Modifier.padding(bottom = if (page.bare) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight).align(Alignment.Center), 32.dp)
+    if (page.dark) Ring(Modifier.padding(bottom = if (page.bare) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight).align(Alignment.Center), 32.dp)
     if (!page.bare) BottomBar(app, null, Modifier.align(Alignment.BottomCenter), still = true)
 }
 
