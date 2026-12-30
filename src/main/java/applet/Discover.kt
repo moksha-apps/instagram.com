@@ -134,14 +134,14 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                 val people = recent.rows.filter { it.person != null }
                 val before = app.library.searched
                 if (people.isNotEmpty() || before.isNotEmpty()) item("recent") { Heading("Recent", moving(), "Clear all") { clear(app, live, people.isNotEmpty()) } }
+                items(people, { it.key }, { "person" }) { row -> row.person?.let { who -> Box(moving()) {
+                    PersonRow(app, live, who, if (live.feeds.bond(who).following) "Following" else "") { Tap(Icons.Close, "Remove ${who.handle}", tint = colors.quiet) { app.forgetRecent(live, "Remove ${who.handle} here, then close to come back.") } }
+                } } }
                 items(before, { "words $it" }) { one ->
                     Plain(if (tagName(one) != null) Icons.Hash else Icons.Clock, one.removePrefix("#"), "", moving(), plain = tagName(one) == null, end = {
                         Tap(Icons.Close, "Remove $one", tint = colors.quiet) { app.library.unlook(one) }
                     }) { app.search(one) }
                 }
-                items(people, { it.key }, { "person" }) { row -> row.person?.let { who -> Box(moving()) {
-                    PersonRow(app, live, who, if (live.feeds.bond(who).following) "Following" else "") { Tap(Icons.Close, "Remove ${who.handle}", tint = colors.quiet) { app.forgetRecent(live, "Remove ${who.handle} here, then close to come back.") } }
-                } } }
                 if (people.isEmpty() && (late.value || recent.problem.isNotEmpty())) item("late") { Blank("Recent searches didn’t load", "You can still search.", action = AGAIN, small = true) {
                     late.value = false; recent.problem = ""; recent.known = false
                     live.actions.scope.launch { live.actions.again(Site.typing) }
