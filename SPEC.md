@@ -100,7 +100,9 @@ Choose pictures or videos, or open the phone camera where available. Stage files
 
 ## 12. Create and keep drafts
 
-New offers Post, Reel, Story and Drafts. Highlight creation opens the profile on Instagram. Live uses Instagram's app. Android supplies the picker. Posts accept up to 20 items. The applet checks JPG, PNG or MP4, a known nonzero size and a 100 MB limit per file. An unsuitable file gets a reason and a way to choose again.
+New offers Post, Reel, Story and Drafts. Highlight creation opens the profile on Instagram. Live uses Instagram's app. Android supplies the picker. The applet checks JPG, PNG or MP4, a known nonzero size and a 100 MB limit per file.
+
+New post shows a grid of the files chosen in Android, up to 20 items. A number marks each selection. Tap a thumbnail to remove its number, then tap again to put it last. The preview fades to the last selected picture or video still. Next stays off with nothing selected. Add more asks Android for the remaining slots. Cancelling keeps the previous choices. A rejected file gets a reason and a way to choose again while valid files stay selected. The first item becomes the cover. Leaving this grid creates no draft.
 
 A single post starts at crop. Drag and zoom to frame it, change its shape, choose a filter and adjust strength, brightness, contrast, fade, saturation, temperature or vignette. Multiple items start in the order editor. Hold and drag to reorder. The first item is the cover. Add, remove or edit individual items. Trim video with the timeline handles. The editor checks a minute for post videos and 20 minutes for a reel. A reel also has cover and sound choices.
 

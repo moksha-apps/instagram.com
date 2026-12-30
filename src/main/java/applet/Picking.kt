@@ -212,7 +212,7 @@ suspend fun App.items(make: Make, most: Int): List<Item> {
 }
 
 /** What is wrong with a file before it is read, in words, or null. */
-private fun App.trouble(uri: Uri): String? = try {
+internal fun App.trouble(uri: Uri): String? = try {
     val files = context.contentResolver
     val type = files.getType(uri)
     val bytes = files.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
@@ -237,6 +237,7 @@ fun App.make(make: Make) {
     hide()
     outbox.current?.let { last -> return warn("Decide about your last ${last.draft.name} first. It is at the top of Home.") }
     if (make == Make.STORY) return show { StoryStart(this@make) }
+    if (make == Make.POST) return open(PostPicker())
     begin(make) { items(make, 20) }
 }
 

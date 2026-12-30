@@ -4,7 +4,7 @@ The applet reads Instagram and prepares changes. For example, a reader can revie
 
 | Inventory | Done | Handoff | Partial | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Screens](#screen-inventory) | 124 | 113 | 47 | 56 | 340 |
+| [Screens](#screen-inventory) | 127 | 113 | 46 | 54 | 340 |
 | [Flows](#flow-inventory) | 23 | 75 | 8 | 15 | 121 |
 
 Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
@@ -28,7 +28,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 
 ### 2. Keep writes on Instagram
 
-- [x] ✅ [Story handoffs](src/test/site/story.test.mjs) and [collection handoffs](src/test/site/selection.test.mjs) now cover the current page commands and responses. A view, upload or single bookmark cannot confirm a story share or collection copy. The site suite passes all 12 cases.
+- [x] ✅ [Story handoffs](src/test/site/story.test.mjs) and [collection handoffs](src/test/site/selection.test.mjs) now cover the current page commands and responses. They check the feeds for observed views and bookmarks and the absence of automatic story and collection commands. The site suite passes all 12 cases.
 - [ ] Keep [Effects.kt](src/main/java/applet/Effects.kt) closed to writes. Review one operation at a time after observing its exact markup. Require a current owner, one enabled control bound to the numeric target and direction, one deliberate attempt and an independent result for that attempt. Reject ambiguity and never replay an uncertain change. Check interrupted historical receipts in `Actions.kt` and `Journal.kt` without dispatching anything.
 - [ ] Save needs a direct target ID, reliable confirmation beyond an icon change and a single expiring authorization that cannot be reused after restart. Check `site/dom.ts`, `site/commands.ts`, `site/evidence.ts` and `Saved.kt`. Keep the page instructions accurate even after a manual toggle. The current hint cannot update while the page is open.
 - [ ] Verify the recipient field and its container before enabling website lookup in `Choosing.kt` and `Effects.kt`. Check new groups, requests, accepted chats and forwarded posts separately. A name in the review must never imply a selected recipient or a delivery. Check copy failure and failed opening after a copy.
@@ -38,13 +38,14 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 - [ ] Check repeated multiword queries, Back and refresh in `Site.kt`, `WebPage.kt` and `site/embedded.ts`. Exercise a space rewritten as a plus sign and changed text in a reused script element. Each query must show its own result or an explicit failure. Four earlier phone searches succeeded. Neither fallback failure was reproduced.
 - [ ] Check the search changes with two accounts. Select a tag with a known count, reopen it from Recent and remove it. Check that neither the tag nor its count returns after clearing or appears under the other account. Search for "night train" and then "night tarin". The arrow should fill the field and the row should submit. Confirm that the empty results button uses the same suggestion.
 - [ ] Check 05.09 and 05.19 on a signed-in page. Verify the follower count and the coordinates of both places against the search result and the selected pin. A missing field must leave its label out. For 05.10, show an audio preview or reel total only when tied to the result. In `OwnPages.kt`, 11.36 still needs a verified Help Center address. Keep the terms link distinct.
-- [ ] Recheck the limits of the catch-up boundary, mutual followers, request deletion, hidden posts and account type choices in 02.07, 06.27, 08.06, 08.11, 11.22 and 11.35. A local list must state its scope. A site menu must identify the next step without promising a change. For 09.07, retain a safe preview on rejection when available and let Choose another reopen the picker.
+- [ ] Recheck the limits of the catch-up boundary, mutual followers, request deletion, hidden posts and account type choices in 02.07, 06.27, 08.06, 08.11, 11.22 and 11.35. A local list must state its scope. A site menu must identify the next step without promising a change.
+- [ ] Try New post with two suitable pictures and one rejected file. Keep the two thumbnails behind the warning. Cancel Choose another and check the order. Deselect both, verify Next is unavailable, then select them in reverse order and check the cover. Change accounts while a file opens and confirm no thumbnail appears for the other account.
 - [ ] For the remaining partial rows, start with the linked files in each group. Confirm each missing field on a suitable site page before displaying it. Keep unavailable values absent. Verify the corresponding flow after the screen changes.
 
 ## Waiting for the developer or SDK
 
 - [ ] Decide what may stay visible during a sign-in re-check. Private content currently disappears at once. Keep that rule until the owner requirements explicitly allow a change. A remembered account alone cannot establish access.
-- [ ] Decide the test changes above, whether to request gallery, location or camera access for custom selection, distances or scanning, and whether alerts should ever cover inactive accounts. The current picker, external camera and foreground banners avoid those permissions or background work.
+- [ ] Decide whether full album browsing or scanning justifies gallery or camera access, and whether alerts should ever cover inactive accounts. The post gallery uses only files chosen through Android. Nearby distances need no device location.
 - [ ] The SDK browser layer does not support the Android file chooser. Pages get no microphone or camera. Keep file sharing and calls separate from website forms. A named footer with Done or Cancel, live post controls over a page and browser data controls need SDK support.
 - [ ] An updater, background notification delivery and polling need product and platform support. Keep account-specific tools such as insights, scheduling and moderation on Instagram until eligibility and the signed-in result can be verified.
 
@@ -350,17 +351,17 @@ The [phone record](docs/verification.md) covers only a short walk before the sea
 
 ### Screen group 9. Create
 
-[Picking.kt](src/main/java/applet/Picking.kt), [Create.kt](src/main/java/applet/Create.kt), [Details.kt](src/main/java/applet/Details.kt), [StoryEditor.kt](src/main/java/applet/StoryEditor.kt), [Drafts.kt](src/main/java/applet/Drafts.kt), [Planned.kt](src/main/java/applet/Planned.kt)
+[Picking.kt](src/main/java/applet/Picking.kt), [PostPicker.kt](src/main/java/applet/PostPicker.kt), [Create.kt](src/main/java/applet/Create.kt), [Details.kt](src/main/java/applet/Details.kt), [StoryEditor.kt](src/main/java/applet/StoryEditor.kt), [Drafts.kt](src/main/java/applet/Drafts.kt), [Planned.kt](src/main/java/applet/Planned.kt)
 
 | ID | Screen | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 09.01 | New | ✅ Done | Live opens Instagram's app. Highlight opens the original page. |
-| 09.02 | Choose a picture | Blocked | Android owns the picker and its access prompts. |
-| 09.03 | Choose several | ⚠️ Partial | Android selects up to 20 items without the proposed numbered gallery. |
-| 09.04 | Nothing chosen | Blocked | Android owns the picker and its access prompts. |
+| 09.02 | Choose a picture | ⚠️ Partial | Preview and select from files granted through Android. No in-grid camera or full album browser. |
+| 09.03 | Choose several | ✅ Done | The numbered grid holds up to 20 granted pictures and videos. Tap to remove or select again in a new order. |
+| 09.04 | Nothing chosen | ✅ Done | Next waits for a selection. Choose files reopens Android. |
 | 09.05 | Albums | Blocked | Android owns the picker and its access prompts. |
 | 09.06 | Photo access is off | Blocked | Android owns the picker and its access prompts. |
-| 09.07 | A file that won't work | ⚠️ Partial | Reason and retry work. The preview and gallery behind the warning are missing. |
+| 09.07 | A file that won't work | ✅ Done | Keep the valid choices behind the warning. Choose another reopens Android with the remaining capacity. |
 | 09.08 | Crop | ✅ Done |  |
 | 09.09 | Filters | ✅ Done |  |
 | 09.10 | Adjust | ✅ Done |  |
