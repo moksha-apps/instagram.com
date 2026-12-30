@@ -22,9 +22,6 @@ interface List {
   problem: string;
   /** Replies seen, good or bad. The evidence that asking for more had an answer. */
   replies: number;
-  first: string;
-  /** When Instagram last sent every row here, in milliseconds. */
-  whole: number;
   known: Set<string>;
 }
 
@@ -61,8 +58,8 @@ export const knows = (key: string) => told.has(key);
 export const replies = (key: string) => lists.get(key)?.replies ?? 0;
 export const hasMore = (key: string) => lists.get(key)?.more ?? true;
 
-function open(key: string, first = ""): List {
-  const fresh: List = { run: `${Date.now().toString(36)}-${++runs}`, batches: 0, more: true, problem: "", replies: replies(key), first, whole: 0, known: new Set() };
+function open(key: string): List {
+  const fresh: List = { run: `${Date.now().toString(36)}-${++runs}`, batches: 0, more: true, problem: "", replies: replies(key), known: new Set() };
   lists.delete(key);
   lists.set(key, fresh);
   // Stories and searches come in numbers and are read once, so they go before the lists of a whole page.
@@ -71,8 +68,8 @@ function open(key: string, first = ""): List {
   return fresh;
 }
 
-function announce(key: string, { run, batches, more, problem, replies, whole }: List) {
-  page?.feed(names.list, key).set({ run, batches, more, problem, replies, whole });
+function announce(key: string, { run, batches, more, problem, replies }: List) {
+  page?.feed(names.list, key).set({ run, batches, more, problem, replies });
 }
 
 /** The host takes a limited amount at once, so a long reply is given in parts. */
@@ -100,25 +97,21 @@ function send(key: string, current: List, rows: Row[]) {
   flush();
 }
 
-/** Adds a reply to its list, or starts the list again when the reply is a first one with other rows. */
+/**
+ * Adds a reply to its list. A first one starts the list again and is sent whole, also when it has the same rows as the last, since a row
+ * can say something else by now, such as who may answer or share it. So the run always says when Instagram sent what is in it.
+ */
 export function accept(key: string, batch: Batch) {
-  // A list with no more to come is compared whole, so a story with one more slide is a new list.
-  const head = (batch.more ? batch.rows.slice(0, 3) : batch.rows).map(row => row.key).join(" ");
   let current = lists.get(key);
-  // A list that began with a failure has no rows either, so an empty answer has to start it anew to take the old rows away.
-  const emptied = !!current && !batch.append && !batch.rows.length && !batch.more && current.more;
-  if (!current || emptied || !batch.append && current.first !== head) current = open(key, head);
-  else if (!batch.append) {
-    current.replies++;
-    current.problem = "";
-    if (!batch.more && batch.rows.length === current.known.size) current.whole = Date.now();
-    return announce(key, current);
-  }
+  // The messages of a chat are live rows, so its first reply has none and says nothing about the older ones here. Any other list is empty
+  // when nothing more is to come either.
+  const kept = !!current && !batch.append && !batch.rows.length && (batch.more || current.known.size > 0 && key.startsWith("chat:"));
+  if (!current || !batch.append && !kept) current = open(key);
   const fresh = batch.rows.filter(row => !current.known.has(row.key) && current.known.add(row.key));
   current.replies++;
   current.problem = "";
   // An answer with nothing new would only be asked for again.
-  current.more = batch.more && (!batch.append || fresh.length > 0);
+  if (!kept || !current.known.size) current.more = batch.more && (!batch.append || fresh.length > 0);
   send(key, current, fresh);
   announce(key, current);
 }

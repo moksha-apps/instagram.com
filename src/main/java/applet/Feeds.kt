@@ -46,15 +46,16 @@ class Listing(val key: String) {
     /** The website's name for its present reading of this list. It begins with when that reading began. */
     internal var run by mutableStateOf("")
     /** These rows, or their absence, are what Instagram answered after [moment], in milliseconds. */
-    fun since(moment: Long) = maxOf(run.substringBefore('-').toLongOrNull(36) ?: 0L, whole) >= moment
-    /** When Instagram sent all of these rows once more, or 0. */
-    internal var whole by mutableLongStateOf(0L)
+    fun since(moment: Long) = run.began() >= moment
     internal var held by mutableStateOf(0)
-    /** What the website's present reading brought so far, as it came. The other rows are from before. */
-    internal var brought by mutableStateOf<Map<String, Entry>>(emptyMap())
+    /** When Instagram began the last answer with each of these rows, in milliseconds. */
+    internal var dates by mutableStateOf<Map<String, Long>>(emptyMap())
     /** What may be shown: every row once it is [sure] that the reader may see them, and until then only what Instagram sent after [moment]. */
-    fun shown(sure: Boolean, moment: Long) = if (sure) rows else if (since(moment)) rows.mapNotNull { brought[it.key] } else emptyList()
+    fun shown(sure: Boolean, moment: Long) = if (sure) rows else rows.filter { (dates[it.key] ?: 0L) >= moment }
 }
+
+/** When a reading of a list began, which its name says. */
+private fun String.began() = substringBefore('-').toLongOrNull(36) ?: 0L
 
 /** One record the website keeps, such as a profile header. Null until it has been read. */
 @Stable
@@ -266,7 +267,7 @@ class Feeds(private val session: Session, private val account: Account, private 
     }
 
     fun show(listing: Listing) {
-        listing.rows = join(listing.waiting, listing.rows).newest(listing)
+        listing.rows = join(listing.waiting, listing.rows)
         listing.waiting = emptyList()
     }
 
@@ -355,7 +356,7 @@ class Feeds(private val session: Session, private val account: Account, private 
             listing.stale = listing.problem.isNotEmpty()
             return true
         }
-        listing.brought = below.associateByTo(if (fresh) HashMap() else HashMap(listing.brought)) { it.key }
+        val brought = below.associateBy { it.key }
         when {
             fresh && empty -> { listing.rows = emptyList(); listing.waiting = emptyList() }
             // The website started this list again by itself. The reader keeps their place and the new posts wait.
@@ -365,15 +366,20 @@ class Feeds(private val session: Session, private val account: Account, private 
             }
             // The website asked again from the start, often only because it moved there and back. Rows already read stay.
             fresh && !listing.asked && endless(listing.key) -> listing.rows = join(listing.rows, below)
-            fresh && !listing.asked && !whole && paged(listing.key) -> listing.rows = join(below, listing.rows)
+            fresh && !listing.asked && !whole -> listing.rows = join(below, listing.rows)
             fresh -> { listing.rows = below; listing.waiting = emptyList() }
             below.isNotEmpty() -> listing.rows = join(listing.rows, below)
         }
-        if (below.isNotEmpty()) { listing.rows = listing.rows.newest(listing); listing.waiting = listing.waiting.newest(listing) }
+        if (below.isNotEmpty()) {
+            listing.rows = listing.rows.newest(brought)
+            listing.waiting = listing.waiting.newest(brought)
+            val now = run.began()
+            val old = listing.dates
+            listing.dates = (listing.rows + listing.waiting).associate { it.key to if (it.key in brought) now else old[it.key] ?: 0L }
+        }
         if (fresh && (below.isNotEmpty() || empty)) listing.asked = false
         listing.stale = false
         listing.run = run
-        listing.whole = meta.optLong("whole")
         listing.held = batches
         listing.more = meta.optBoolean("more")
         listing.problem = meta.optString("problem")
@@ -384,7 +390,6 @@ class Feeds(private val session: Session, private val account: Account, private 
 
     /** Lists that are different on every visit, so new rows go to the end. */
     private fun endless(key: String) = key == "clips" || key == "explore"
-    private fun paged(key: String) = key.substringBefore(':') in setOf("posts", "reels", "tagged", "reposts", "saved", "comments", "thread", "followers", "following", "results", "shelf", "hearts", "audio", "place")
     /** Lists that only the second page brings. */
     private fun second(key: String) = key.substringBefore('/').let { it == "shelves" || it == "planned" || it.startsWith("shelf:") || it.startsWith("tiles:") }
 
@@ -415,8 +420,8 @@ class Feeds(private val session: Session, private val account: Account, private 
         return first + second.filter { keys.add(it.key) }
     }
 
-    /** The same places in the list, each with what the website's present reading brought for it. */
-    private fun List<Entry>.newest(listing: Listing) = if (none { row -> listing.brought[row.key].let { it != null && it !== row } }) this else map { listing.brought[it.key] ?: it }
+    /** The same places in the list, each with what the website just [brought] for it. */
+    private fun List<Entry>.newest(brought: Map<String, Entry>) = if (none { row -> brought[row.key].let { it != null && it !== row } }) this else map { brought[it.key] ?: it }
 
     private companion object { const val CHANGES = "changes"; val PROFILE = setOf("posts", "reels", "tagged", "reposts"); val WAITS = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L) }
 }
