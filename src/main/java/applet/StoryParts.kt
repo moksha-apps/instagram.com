@@ -20,17 +20,17 @@ import androidx.compose.ui.unit.*
 /** What Instagram's page does itself, said under the choice that opens it. */
 const val OPENS = "Opens the original page"
 
-/** The bar under someone else's story: a place to answer, the heart and Send. */
+/** The bar under someone else's story: a place to answer, the heart and Send. Only a slide that Instagram can be opened at is [reached] by an answer. */
 @Composable
-internal fun AnswerBar(app: App, live: Live, reel: Reel, slide: Slide, place: Place, leave: Grant, write: () -> Unit) {
+internal fun AnswerBar(app: App, live: Live, reel: Reel, slide: Slide, place: Place, leave: Grant, reached: Boolean, write: () -> Unit) {
     // What the slide leads to without saying where on the picture.
     val lead = slide.stickers.firstOrNull { !it.placed && it.kind != "person" && it.kind != "place" }
     Column(Modifier.fillMaxWidth().background(colors.page).navigationBarsPadding()) {
         if (lead != null) Button(lead.label, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), kind = Kind.GOLD, glyph = lead.glyph, wide = true) { app.go(lead) }
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 12.dp, end = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-            if (slide.reply) Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(Control).border(1.dp, colors.rim, Control).clickable(role = Role.Button, onClick = write).padding(horizontal = 14.dp, vertical = 10.dp), Alignment.CenterStart) {
+            if (slide.reply && reached) Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(Control).border(1.dp, colors.rim, Control).clickable(role = Role.Button, onClick = write).padding(horizontal = 14.dp, vertical = 10.dp), Alignment.CenterStart) {
                 Label("Reply to ${reel.handle}", size = 15, color = colors.text, lines = 1)
-            } else Label("${reel.handle} doesn’t take replies", Modifier.weight(1f), 13.5f, colors.quiet)
+            } else Label(if (slide.reply) "Only the first story here can be replied to" else "${reel.handle} doesn’t take replies", Modifier.weight(1f), 13.5f, colors.quiet)
             // A later slide of a highlight has no address, so its heart cannot be named.
             if (!reel.highlight) {
                 Tap(if (slide.liked) Icons.HeartFill else Icons.Heart, if (slide.liked) "Unlike story" else "Like story", tint = if (slide.liked) colors.action else colors.text, size = 24.dp) { app.finish(Effect.STORY, place, hint = "Tap the heart under this story.") }

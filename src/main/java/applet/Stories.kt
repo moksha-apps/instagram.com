@@ -333,11 +333,13 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         val self = live.account.self?.id
         val own = remember(rows, self) { reel.mine(rows, self) }
         val place = if (slide == null || reel.highlight) reel.place else Site.slide(reel.handle, reel.place.list.substringAfter(':'), slide.id, slide.end)
+        // The address of a highlight opens its first slide. A later one has none, so an answer to it would end up at the first.
+        val reached = !reel.highlight || slide === slides.firstOrNull()
         // The bar below keeps its place when the keyboard comes. The reply then rises over it.
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (resting) Rest(app, live, reel)
-                else if (slide != null) Stage(app, live, reel, slides, slide, front && active && !stopped, stopped, place, own)
+                else if (slide != null) Stage(app, live, reel, slides, slide, front && active && !stopped, stopped, place, own, reached)
                 else if (ended) Ended(app, live, reel)
                 else {
                     if (asking && listing.problem.isNotEmpty() || stopped) Blank("This story didn’t load", problem(listing), Modifier.align(Alignment.Center), action = AGAIN, broken = true, site = { app.reveal(reel.place, reel.name) }) { again(app, live, reel) }
@@ -352,10 +354,10 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
             }
             if (slide != null && !resting) {
                 if (own) OwnBar(app, reel, slide, place, leave) { app.show(by = leave) { Options(app, live, reel, slide, place, own) } }
-                else AnswerBar(app, live, reel, slide, place, leave) { visit++; typing = true }
+                else AnswerBar(app, live, reel, slide, place, leave, reached) { visit++; typing = true }
             } else Spacer(Modifier.navigationBarsPadding().height(64.dp))
         }
-        if (slide != null && active && !own && !resting) {
+        if (slide != null && active && !own && !resting && reached) {
             val key = "${reel.place.list}/${slide.id}"
             val words = remember(key) { drafts.getOrPut(reel to slide.id) { Writing(key) } }
             Reply(paper, typing, visit, reel.name, words.field, { typing = false }, { KeptWords(live, key, words.bare()) { words.field.setTextAndPlaceCursorAtEnd(it.text) } }) { reaction ->
@@ -417,7 +419,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
     }
 
     @Composable
-    private fun Stage(app: App, live: Live, reel: Reel, slides: List<Slide>, slide: Slide, active: Boolean, stopped: Boolean, place: Place, own: Boolean) {
+    private fun Stage(app: App, live: Live, reel: Reel, slides: List<Slide>, slide: Slide, active: Boolean, stopped: Boolean, place: Place, own: Boolean, reached: Boolean) {
         val viewer = LocalViewer.current
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
@@ -456,7 +458,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                 if (!active || !ready) return@LaunchedEffect
                 if (!reel.highlight) live.feeds.looked.see(reel.place.list.substringAfter(':'), slide.at)
                 // Only the first slide of a highlight has an address.
-                if (!own && (!reel.highlight || slide === slides.first())) tell(app, live, slide, place)
+                if (!own && reached) tell(app, live, slide, place)
                 // Only what the same person shows next. The next person's story would count as seen.
                 slides.getOrNull(slides.indexOf(slide) + 1)?.let { next -> if (next.film) viewer.prepare(next.shot.id, next.shot.video) }
             }
@@ -524,7 +526,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                         when {
                             pull.value > 110.dp.toPx() || quick > 1_000.dp.toPx() && pull.value > 0f -> { app.back(); scope.launch { pull.animateTo(0f, Motion.back()) } }
                             else -> {
-                                if (pull.value <= 0f && quick < -200.dp.toPx() && slide.reply && !own) { visit++; typing = true }
+                                if (pull.value <= 0f && quick < -200.dp.toPx() && slide.reply && reached && !own) { visit++; typing = true }
                                 scope.launch { pull.animateTo(0f, Motion.settle(), quick) }
                             }
                         }
