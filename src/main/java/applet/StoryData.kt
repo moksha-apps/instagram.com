@@ -54,8 +54,6 @@ class Reel(val name: String, val face: String, val handle: String, val place: Pl
     var spot by mutableIntStateOf(-1)
     /** The slide on the screen, by its number. */
     internal var now: String? = null
-    /** The website was asked for this story, or it was shown. It is asked again only when the reader says so. */
-    internal var asked = false
     /** When it was asked for last, in milliseconds. */
     internal var since by mutableLongStateOf(0L)
     /** The reader may have changed it on Instagram, so it is asked for again when they go on. */

@@ -56,6 +56,8 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
     override val clear get() = moving
     /** The reader's leave for the story in front. Without a good one the story stands still and the website is taken nowhere. */
     private var pass by mutableStateOf<Opening?>(null)
+    /** The leave under which the website is being asked what the slides are, or has answered. One leave is worth one question, and a question that was given up may be asked again. */
+    private var asked by mutableStateOf<Opening?>(null)
     /** The website's visit to a story. It does not hang on what is drawn, so nothing can keep it from ending. */
     private var visiting: Job? = null
     private var closed = false
@@ -95,9 +97,11 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
             val id = reel.place.list.substringAfter(':')
             return@getOrPut Grant(access) { (from ?: access).of(shelf).any { it.data.optString("id") == id } }
         }
-        val who = Author(reel.place.list.substringAfter(':'), reel.handle, reel.name, reel.face, false, null, 0, "", null)
+        val who = whose(reel)
         Grant(Access(live.feeds, reel.handle, opened) { who })
     }
+
+    private fun whose(reel: Reel) = Author(reel.place.list.substringAfter(':'), reel.handle, reel.name, reel.face, false, null, 0, "", null)
 
     /** What may be drawn of [reel]. While it isn't known whether the reader follows them, that is only what Instagram sent since the stories were opened. */
     private fun rows(live: Live, reel: Reel) = leave(live, reel).access.of(live.feeds.follow(reel.place.list))
@@ -117,9 +121,18 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
     private fun begin(live: Live, reel: Reel) { if (!closed) pass = live.web.open(reel.place.list) }
 
     private fun visit(live: Live, work: suspend () -> Unit) {
-        visiting?.cancel()
+        leave()
         visiting = live.actions.scope.launch { work() }
     }
+
+    /** Gives up the visit on its way. A question without its answer is then open again. */
+    private fun leave() {
+        if (visiting?.isActive == true) { visiting?.cancel(); asked = null }
+        visiting = null
+    }
+
+    private fun slides(rows: List<Entry>, reel: Reel) = rows.filter { it.kind == "slide" }.map { Slide(it.data, reel.highlight) }.filter { !it.over }
+    private fun slides(live: Live, reel: Reel) = slides(rows(live, reel), reel)
 
     /** Brings the website to [place] so that it says there that [slide] was seen, and away again once it has, or after a moment. It would go on by itself and report slides nobody has seen. */
     private fun tell(app: App, live: Live, slide: Slide, place: Place) {
@@ -134,29 +147,29 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
 
     /**
      * Brings the website to a story whose slides are not known, once for each time the reader opened it or asked again. Its pictures stay
-     * away meanwhile. It does not stay for an answer that never comes, since left alone it goes on into the next person's story.
+     * away meanwhile. An answer that came with another person's story is as good. It does not stay for an answer that never comes, since left alone it goes on into the next person's story.
      */
     private fun ask(live: Live, reel: Reel, listing: Listing, anew: Boolean = false) {
         val pass = pass?.takeIf { it.grants(reel.place) } ?: return
-        reel.asked = true
         reel.stale = false
+        listing.problem = ""
         val since = System.currentTimeMillis()
         reel.since = since
         visit(live) {
-            suspend fun come(most: Long, anew: Boolean) = live.web.story(reel.place, pass, false, most, anew) { snapshotFlow { listing.since(since) }.first { it }; delay(300) }
-            // The website may still have a story it read before, and then asks nobody. Starting anew makes it ask.
-            val had = listing.known && !anew
-            if (had) come(3_000, false)
-            if (!listing.since(since)) come(8_000, anew || had)
-            if (pass.good && !listing.since(since) && listing.problem.isEmpty()) listing.problem = "failed"
+            fun enough() = listing.since(since) || !anew && slides(live, reel).isNotEmpty()
+            // An answer that is here already may still have to be read.
+            if (!anew && !listing.known) withTimeoutOrNull(200) { snapshotFlow { listing.known }.first { it } }
+            // The website asks nobody for a story it read itself. Only from its first page does it ask again.
+            if (!enough()) live.web.story(reel.place, pass, false, 8_000, anew || listing.known && listing.at > live.web.loaded, ::enough) { snapshotFlow { enough() }.first { it }; delay(300) }
+            if (pass.good && !enough() && listing.problem.isEmpty()) listing.problem = "failed"
         }
+        asked = pass
     }
 
     /** The reader asked again, which is a new leave. */
     private fun again(app: App, live: Live, reel: Reel) {
         if (app.visits.top !== this) return
         val listing = live.feeds.follow(reel.place.list)
-        listing.problem = ""
         begin(live, reel)
         reel.tries++
         ask(live, reel, listing, true)
@@ -251,7 +264,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         LaunchedEffect(busy, viewer) { if (busy) viewer.hush() }
         // Under another page nobody looks at the story, so a visit on its way is given up.
         val top = LocalFront.current
-        LaunchedEffect(top) { if (!top) visiting?.cancel() }
+        LaunchedEffect(top) { if (!top) leave() }
         Box(Modifier.fillMaxSize().drawBehind { drawRect(back, alpha = 1f - (abs(pull.value) / size.height * 1.6f).coerceIn(0f, 1f)) }) {
             CompositionLocalProvider(LocalOverscrollFactory provides null, LocalViewer provides viewer) {
                 HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer {
@@ -278,7 +291,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         val listing = live.feeds.follow(reel.place.list)
         val rows by remember(listing, leave) { derivedStateOf { leave.access.of(listing) } }
         val slides = remember(rows) {
-            rows.filter { it.kind == "slide" }.map { Slide(it.data, reel.highlight) }.filter { !it.over }.also { slides ->
+            slides(rows, reel).also { slides ->
+                // A newer answer may have other slides before this one.
+                slides.indexOfFirst { it.id == reel.now }.let { if (it >= 0) reel.spot = it }
                 if (slides.isNotEmpty() && reel.spot < 0) reel.spot = if (reel.highlight) 0 else {
                     val seen = maxOf(reel.seen, live.feeds.looked.seen[reel.place.list.substringAfter(':')] ?: 0)
                     slides.indexOfFirst { it.at > seen }.coerceAtLeast(0)
@@ -288,14 +303,17 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         }
         val slide = slides.getOrNull(reel.spot.coerceIn(0, slides.lastIndex.coerceAtLeast(0)))
         SideEffect { reel.now = slide?.id }
-        val ended = slide == null && (reel.place.over || listing.problem.isEmpty() && reel.gone(listing))
+        val asking = asked != null && asked === pass
+        val ended = slide == null && (reel.place.over || listing.problem.isEmpty() && !(asking && !listing.since(reel.since)) && reel.gone(listing))
         // The reader's leave ended while this story was in front, as when they left the applet. Only their tap goes on.
         val stopped = pass?.let { !it.good && it.list == reel.place.list } == true
-        LaunchedEffect(active, front, slide == null, pass) {
+        LaunchedEffect(active, front, slide == null, pass, asked == null) {
             if (!active || !front || closed) return@LaunchedEffect
             // A story comes to the front because the reader opened it or went to it.
             if (pass?.list != reel.place.list) begin(live, reel)
-            if (slide != null) reel.asked = true else if (!reel.asked && !ended) ask(live, reel, listing)
+            // What came with this person's answer about the next one is read by the time the reader goes there.
+            if (!reel.highlight) after(reel)?.let { live.feeds.follow(it.place.list) }
+            if (slide == null && !ended && asked !== pass) ask(live, reel, listing)
         }
         // How long the answer takes only decides what is said here. It never moves the website.
         var late by remember(reel.tries) { mutableStateOf(false) }
@@ -312,7 +330,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                 else if (slide != null) Stage(app, live, reel, slides, slide, front && active && !stopped, stopped, place, own)
                 else if (ended) Ended(app, live, reel)
                 else {
-                    if (listing.problem.isNotEmpty() || late || stopped) Blank("This story didn’t load", problem(listing), Modifier.align(Alignment.Center), action = AGAIN, broken = true, site = { app.reveal(reel.place, reel.name) }) { again(app, live, reel) }
+                    if (asking && listing.problem.isNotEmpty() || late || stopped) Blank("This story didn’t load", problem(listing), Modifier.align(Alignment.Center), action = AGAIN, broken = true, site = { app.reveal(reel.place, reel.name) }) { again(app, live, reel) }
                     else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                         Ring(size = 34.dp, color = OnPlate)
                         if (!app.net.on) Label("You’re offline", Modifier.padding(top = 12.dp), 14, colors.quiet)
@@ -346,7 +364,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
             if (!active) return@LaunchedEffect
             viewer.hush()
             viewer.stop()
-            visiting?.cancel()
+            leave()
             copying?.cancel()
             // The ended leave of this story stays, so that it goes on only when the reader says so.
             pass?.end()

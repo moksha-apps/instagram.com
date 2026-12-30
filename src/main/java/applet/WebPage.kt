@@ -52,7 +52,8 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** The places of which the website holds something out of date, and since when. */
     private val stale = HashMap<String, Long>()
     /** When the document that the website shows was asked for, and since when one has to be to hold every message. */
-    private var loaded = 0L
+    var loaded = 0L
+        private set
     private var missed = 0L
     /** When messages were last read again by themselves, and the one that waits for its turn. */
     private var caught = 0L
@@ -167,27 +168,28 @@ class WebPage(private val session: Session, private val account: Account, privat
      * it was never there. All of it ends with [pass], also while the website is still on its way.
      *
      * Only with [seen] may the slide's picture load, which is what tells its owner. Without, the website answers what the slides are.
-     * With [anew] it starts from its first page, because it would give the same answer again.
+     * With [anew] it starts from its first page, because it would give the same answer again. Once [enough] is known it goes nowhere any more.
      */
-    suspend fun story(place: Place, pass: Opening, seen: Boolean, most: Long, anew: Boolean = false, work: suspend () -> Unit): Boolean {
+    suspend fun story(place: Place, pass: Opening, seen: Boolean, most: Long, anew: Boolean = false, enough: () -> Boolean = { false }, work: suspend () -> Unit): Boolean {
         val claim = claim(pass)
         stories++
         try {
             return lane.withLock {
-                if (!pass.grants(place) || account.visiting) return@withLock false
-                try {
+                if (!pass.grants(place) || account.visiting || enough()) return@withLock false
+                // A story goes on by itself, also while it is being left.
+                pressing { try {
                     coroutineScope {
                         val job = async {
-                            if (!arrive(place, claim, if (seen) most + 15_000 else 0, anew)) return@async false
+                            if (!arrive(place, claim, if (seen) most + 15_000 else 0, anew, enough)) return@async false
                             // The address may end sooner than that.
                             val left = if (place.until > 0) place.until * 1000 - System.currentTimeMillis() else most
-                            withTimeoutOrNull(minOf(most, left)) { pressing(work) }
+                            withTimeoutOrNull(minOf(most, left)) { work() }
                             true
                         }
                         val leave = launch { pass.ended(); job.cancel() }
                         try { job.await() } catch (left: CancellationException) { currentCoroutineContext().ensureActive(); false } finally { leave.cancel() }
                     }
-                } finally { withContext(NonCancellable) { confine("", 0) } }
+                } finally { withContext(NonCancellable) { confine("", 0) } } }
             }
         } finally { stories--; resume() }
     }
@@ -196,11 +198,11 @@ class WebPage(private val session: Session, private val account: Account, privat
      * The only way to a story. The website is asked for that one address and is never loaded from it, since a load that comes late would
      * open the story after the reader has gone. When it ignores the move, it gets one more try from its first page.
      */
-    private suspend fun arrive(place: Place, claim: Claim, pictures: Long, anew: Boolean = false): Boolean {
+    private suspend fun arrive(place: Place, claim: Claim, pictures: Long, anew: Boolean = false, enough: () -> Boolean = { false }): Boolean {
         if (!cleared(place, claim)) return false
         return moving {
             if (anew && !(recover(Site.home.path, claim) && proven(claim))) return@moving false
-            reach(place, claim, pictures) || recover(Site.home.path, claim) && proven(claim) && reach(place, claim, pictures)
+            reach(place, claim, pictures) || !enough() && recover(Site.home.path, claim) && proven(claim) && reach(place, claim, pictures)
         }
     }
 
