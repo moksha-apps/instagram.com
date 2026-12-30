@@ -116,6 +116,16 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         current.value = 0
     }
 
+    // A reload can keep answering at the old URL. Never publish a transient
+    // proof to the UI or reopen all its private feeds for that document.
+    private var outgoing = ""
+    suspend fun document() = try { session.actionRevision(PRIMARY, "look", "document") } catch (_: ClientFailure) { "" }
+
+    fun replacing(before: String) {
+        outgoing = before
+        doubt()
+    }
+
     /** The next proof has to be a fresh one. */
     fun doubt() {
         epoch++
@@ -144,7 +154,8 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                 val began = epoch
                 // This is the whole check, and it also names the account. Without proof it answers nothing.
                 val token = try { session.accountScope(PRIMARY) } catch (_: ClientFailure) { null }
-                val person = if (token != null) read() else null
+                val ready = token != null && (outgoing.isEmpty() || document().let { it.isNotEmpty() && it != outgoing })
+                val person = if (ready && began == epoch) read() else null
                 if (person != null && token != null && began == epoch) {
                     return@withTimeoutOrNull person to token
                 }
@@ -163,6 +174,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         val (found, token) = verified
         val before = self
         if (before != null && before.id != found.id) forget()
+        outgoing = ""
         verifiedScope = token
         if (before?.id != found.id) {
             belongs(verifiedScope)
@@ -192,9 +204,9 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
             while (true) {
                 var since = 0L
                 try {
-                    session.observe(Query(PRIMARY, "self", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)) { self(JSONObject(it)) }.use { watch ->
+                    session.observeObjects(Query(PRIMARY, "self", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)).use { watch ->
                         watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { state ->
-                            val found = (state as? FeedState.Rows)?.items?.singleOrNull()?.value ?: return@collect
+                            val found = (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.let(::self) ?: return@collect
                             if (since == 0L) since = SystemClock.elapsedRealtime()
                             if (!first.complete(found) && began == epoch && found.id == self?.id) self = found
                         }
@@ -246,6 +258,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         profile?.cancel()
         if (self != null) changed()
         self = null
+        outgoing = ""
         verifiedScope = null
         covered = false
     }

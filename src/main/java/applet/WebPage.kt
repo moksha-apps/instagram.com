@@ -43,8 +43,19 @@ class Opening(val list: String) {
 class WebPage(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val net: Net, private val desk: Desk, private val known: (String) -> Boolean, private val holds: (String) -> Boolean,
               private val canRetry: (Place) -> Boolean) {
     private val lane = Mutex()
-    private val wanted = MutableStateFlow(Site.home)
-    val wants: StateFlow<Place> get() = wanted
+    private var wanted = Site.home
+    // Keep the return address for borrowed pages, but stop ordinary requests
+    // as soon as a local panel or an incoming tab takes the foreground.
+    private val foreground = MutableStateFlow<Place?>(Site.home)
+    val visible: StateFlow<Place?> get() = foreground
+    // Only automatic navigation can be superseded. User actions and
+    // ownership recovery keep exclusive use of the page until they finish.
+    private var pendingVisit: Deferred<Boolean>? = null
+    fun pause() {
+        foreground.value = null
+        pendingVisit?.cancel()
+    }
+    fun showing(place: Place) = foreground.value?.path == place.path
     /** The website's own back entries, oldest first. */
     private val trail = ArrayDeque(listOf(Site.home.path))
     private var checking: Job? = null
@@ -97,12 +108,17 @@ class WebPage(private val session: Session, private val account: Account, privat
     fun start() {
         scope.launch {
             // A chat waits until both pages are the reader's. The screen that shows it asks for that.
-            combine(wanted, account.proof, desk.proof) { place, phone, second -> place to (phone != 0L && (second != 0L || !place.direct)) }.distinctUntilChanged().collect { (place, proven) ->
-                if (!proven) return@collect
+            combine(foreground, account.proof, desk.proof) { place, phone, second ->
+                place?.takeIf { phone != 0L && (second != 0L || !it.direct) }
+            }.distinctUntilChanged().collect { place ->
+                if (place == null) return@collect
                 if (rests(place)) { prepared = place; return@collect }
                 val claim = claim()
-                lane.withLock { if (wanted.value == place && !account.visiting) go(place, claim) }
-                if (wanted.value == place) {
+                lane.withLock {
+                    if (foreground.value == place && !account.visiting && !account.stopped && !rests(place))
+                        go(place, claim, passive = true)
+                }
+                if (foreground.value == place && holds(claim)) {
                     prepared = place
                     check(place)
                 }
@@ -119,7 +135,16 @@ class WebPage(private val session: Session, private val account: Account, privat
         trail.last().let { at -> at == Site.inbox.path || at.startsWith("/") && QUICK.none(at::startsWith) }
 
     /** A story is never wanted. It is only borrowed with [story], so nothing that loads the wanted place again can open one. */
-    fun want(place: Place) { if (place.story) return; if (place != wanted.value) { retried = null; prepared = null }; wanted.value = place }
+    fun want(place: Place) {
+        if (place.story) return
+        if (place != wanted) {
+            retried = null
+            prepared = null
+            checking?.cancel()
+        }
+        wanted = place
+        foreground.value = place
+    }
 
     /** Instagram draws some pages from what it already holds and asks nothing. What is then still missing is loaded once. */
     private fun check(place: Place) {
@@ -137,10 +162,10 @@ class WebPage(private val session: Session, private val account: Account, privat
         if (place.story || retried == place || !missing()) return
         val claim = claim()
         lane.withLock {
-            if (wanted.value != place || retried == place || !canRetry(place) || !missing() ||
+            if (foreground.value != place || retried == place || !canRetry(place) || !missing() ||
                 account.visiting || account.stopped || !net.on || !holds(claim)) return@withLock
             retried = place
-            reload(place, claim)
+            reload(place, claim) { foreground.value == place && canRetry(place) && missing() }
         }
     }
 
@@ -151,21 +176,25 @@ class WebPage(private val session: Session, private val account: Account, privat
         return lane.withLock { reload(place, claim) }
     }
 
-    private suspend fun reload(place: Place, claim: Claim) = withContext(NonCancellable) {
-        cleared(place, claim) && moving { recover(place.path, claim) && proven(claim) }
+    private suspend fun reload(place: Place, claim: Claim, current: () -> Boolean = { true }) = withContext(NonCancellable) {
+        cleared(place, claim) && current() && moving { recover(place.path, claim, current) && proven(claim) }
     }
 
     /** The connection is back. A page that broke off, or never got its rows, is loaded again. */
     suspend fun back() {
-        val place = wanted.value
+        val place = wanted
         if (place.story) return
         val claim = claim()
         lane.withLock {
-            if (wanted.value != place || account.visiting || account.stopped || !net.on || !holds(claim)) return@withLock
+            if (wanted != place || account.visiting || account.stopped || !net.on || !holds(claim)) return@withLock
             // A missing account still needs recovery. Once proven, reconnect
             // only for a visible, incomplete page that can tolerate a reload.
-            if (account.proof.value == 0L || canRetry(place) &&
-                (owes(place.path) || place.list.isNotEmpty() && !known(place.list))) reload(place, claim)
+            if (account.proof.value == 0L) reload(place, claim)
+            else {
+                fun needed() = foreground.value == place && canRetry(place) &&
+                    (owes(place.path) || place.list.isNotEmpty() && !known(place.list))
+                if (needed()) reload(place, claim, ::needed)
+            }
         }
     }
 
@@ -261,7 +290,7 @@ class WebPage(private val session: Session, private val account: Account, privat
         val claim = claim()
         return lane.withLock {
             try { if (go(place, claim)) pressing(work) else null }
-            finally { if (wanted.value.path != place.path) resume() }
+            finally { if (wanted.path != place.path) resume() }
         }
     }
 
@@ -269,17 +298,31 @@ class WebPage(private val session: Session, private val account: Account, privat
     private fun resume() {
         val claim = claim()
         // The next story goes there straight from this one.
-        scope.launch { lane.withLock { if (!account.visiting && stories == 0 && !rests(wanted.value)) go(wanted.value, claim) } }
+        scope.launch {
+            lane.withLock {
+                if (account.visiting || stories != 0) return@withLock
+                // Recheck the owner on a neutral page. Decide where to go only
+                // afterwards: that load may already have restored the visible list.
+                if (unsettled && !cleared(Site.home, claim)) return@withLock
+                val target = foreground.value
+                if (target != null) {
+                    if (!rests(target)) go(target, claim, passive = true)
+                } else if (path.isEmpty() || QUICK.any(path::startsWith) && path != Site.inbox.path) {
+                    // Never leave a story or a chat running behind a local panel.
+                    go(Site.home, claim)
+                }
+            }
+        }
     }
 
     /** Like [at], but only while the screen wants the website at [place]. Reading on is not worth a move, or a wait. */
     suspend fun <T> here(place: Place, work: suspend () -> T): T? {
         val claim = claim()
         return lane.withLock {
-            if (wanted.value.path != place.path || !go(place, claim)) return null
+            if (!showing(place) || !go(place, claim, passive = true) || !showing(place)) return null
             coroutineScope {
                 val job = async { pressing(work) }
-                val leave = launch { wanted.first { it.path != place.path }; job.cancel() }
+                val leave = launch { foreground.first { it?.path != place.path }; job.cancel() }
                 try { job.await() } catch (left: CancellationException) { currentCoroutineContext().ensureActive(); null } finally { leave.cancel() }
             }
         }
@@ -299,7 +342,7 @@ class WebPage(private val session: Session, private val account: Account, privat
         catching?.cancel()
         catching = scope.launch {
             delay((caught + 60_000 - SystemClock.elapsedRealtime()).coerceIn(0, 60_000))
-            if (wanted.value != place || !owes(place.path)) return@launch
+            if (foreground.value != place || !owes(place.path)) return@launch
             caught = SystemClock.elapsedRealtime()
             // The load itself is not given up when the line breaks once more.
             scope.launch { renew(place) }
@@ -309,7 +352,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** Loads [place] again if it is out of date and still what the screen wants, but never while the reader is on the website itself. */
     suspend fun renew(place: Place) {
         val claim = claim()
-        lane.withLock { if (wanted.value == place && !account.visiting) go(place, claim) }
+        lane.withLock { if (foreground.value == place && !account.visiting) go(place, claim, passive = true) }
     }
 
     /** Nothing came from where the website should be, so its address is looked at again before the next step. */
@@ -348,16 +391,24 @@ class WebPage(private val session: Session, private val account: Account, privat
     fun drop() {
         generation++
         opening?.end()
-        wanted.value = Site.home
+        checking?.cancel()
+        retried = null
+        prepared = null
+        pendingVisit?.cancel()
+        foreground.value = Site.home
+        wanted = Site.home
         left = null
         visit?.second?.cancel()
         visit = null
     }
 
-    private suspend fun go(place: Place, claim: Claim): Boolean = withContext(NonCancellable) {
-        if (place.story || !cleared(place, claim)) return@withContext false
-        val there = if (trail.last() == place.path && !owes(place.path)) proven(claim) && (stands(place.path, claim) || moving { recover(place.path, claim) && proven(claim) })
-            else moving { move(place.path, claim) && proven(claim) }
+    private suspend fun go(place: Place, claim: Claim, passive: Boolean = false): Boolean = withContext(NonCancellable) {
+        fun current() = !passive || showing(place) && !account.stopped && !account.visiting
+        if (place.story || !current() || !cleared(place, claim) || !current()) return@withContext false
+        val there = if (path == place.path && !owes(path)) {
+            proven(claim) && current() && (stands(place.path, claim, passive) ||
+                moving { current() && recover(place.path, claim, ::current) && proven(claim) })
+        } else moving { move(place.path, claim, passive, ::current) && proven(claim) }
         if (there) stood = account.proof.value
         there
     }
@@ -366,34 +417,55 @@ class WebPage(private val session: Session, private val account: Account, privat
      * Whether the website is still at [path]. Every change of address ends the account proof, so an unbroken proof is answer enough.
      * Reels change their own address while they play, which is only looked into when they are in doubt.
      */
-    private suspend fun stands(path: String, claim: Claim): Boolean {
+    private suspend fun stands(path: String, claim: Claim, passive: Boolean): Boolean {
         if (stood == account.proof.value) return true
         val own = path.startsWith("/reels/")
         if (own && stood != 0L) return true
-        return moving { try { session.openPath(PRIMARY, path, back = own) && proven(claim) } catch (_: ClientFailure) { false } }
+        return moving { visitPath(path, own, passive) && proven(claim) }
     }
 
-    private suspend fun move(path: String, claim: Claim): Boolean = moving {
-        try {
-            if (owes(path)) return@moving recover(path, claim)
-            // Each step back is a move of its own, so a place far behind is gone to again instead.
-            while (trail.size > 1 && trail.last() != path && trail.lastIndexOf(path) >= maxOf(0, trail.size - 3)) {
-                if (!holds(claim)) return@moving false
-                trail.removeLast()
-                if (!session.openPath(PRIMARY, trail.last(), back = true)) return@moving recover(path, claim)
-            }
-            if (trail.last() == path) return@moving true
-            if (!holds(claim)) return@moving false
-            if (!session.openPath(PRIMARY, path)) return@moving recover(path, claim)
-            trail.addLast(path)
-            return@moving true
-        } catch (_: ClientFailure) {
-            return@moving recover(path, claim)
+    // Cancelling openPath also tells the runtime to abandon a queued visit.
+    // A dispatched move may still land, so its old address is no longer proof.
+    private suspend fun visitPath(path: String, back: Boolean, passive: Boolean): Boolean {
+        suspend fun visit() = try { session.openPath(PRIMARY, path, back) } catch (_: ClientFailure) { false }
+        if (!passive) return visit()
+        return coroutineScope {
+            val request = async(start = CoroutineStart.UNDISPATCHED) { visit() }
+            pendingVisit = request
+            try {
+                request.await()
+            } catch (cancelled: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                stood = 0L
+                false
+            } finally { pendingVisit = null }
         }
     }
 
+    private suspend fun move(path: String, claim: Claim, passive: Boolean = false, current: () -> Boolean = { true }): Boolean = moving {
+        if (!holds(claim) || !current()) return@moving false
+        if (owes(path)) return@moving recover(path, claim, current)
+        if (trail.last() == path) return@moving true
+        // Only go back one entry. Visiting an intermediate page would retire
+        // every private watch and could reopen a chat the reader already left.
+        val back = trail.size > 1 && trail[trail.lastIndex - 1] == path
+        val arrived = visitPath(path, back, passive)
+        if (!arrived) {
+            // A failed visit may still have moved the site. Never trust the old route.
+            trail.clear()
+            trail.addLast("")
+            stood = 0
+            return@moving current() && recover(path, claim, current)
+        }
+        if (back) trail.removeLast() else {
+            if (trail.size == 2) trail.removeFirst()
+            trail.addLast(path)
+        }
+        true
+    }
+
     /** The website ignored the move, so the address is loaded from the start. Its back entries are then unknown. */
-    private suspend fun recover(path: String, claim: Claim): Boolean {
+    private suspend fun recover(path: String, claim: Claim, current: () -> Boolean = { true }): Boolean {
         // The first page says nothing about anyone. Any other address is only for whoever asked for it.
         if (path != Site.home.path && !holds(claim)) return false
         if (!net.on) {
@@ -402,34 +474,26 @@ class WebPage(private val session: Session, private val account: Account, privat
             stale[path] = System.currentTimeMillis()
             return false
         }
-        val before = document()
+        val before = account.document()
+        if (!current()) return false
         val began = System.currentTimeMillis()
         trail.clear()
         // Somebody else may be signed in since. Where the website is then is not known, and it is not taken anywhere for them.
         if (path != Site.home.path && !holds(claim)) { trail.addLast(""); return false }
         trail.addLast(path)
+        account.replacing(before)
         val asked = try { session.loadPath(PRIMARY, path) } catch (_: ClientFailure) { false }
-        if (!asked || before.isNotEmpty() && !replaced(before)) return false
+        if (!asked) {
+            account.replacing("")
+            trail.clear()
+            trail.addLast("")
+            return false
+        }
+        if (before.isNotEmpty() && !account.prove()) return false
         // What became out of date after this was asked for still is.
         loaded = began
         if ((stale[path] ?: Long.MAX_VALUE) <= began) stale -= path
         return true
-    }
-
-    /** Which document the website shows, or nothing while there is none. */
-    private suspend fun document() = try { session.actionRevision(PRIMARY, "look", "document") } catch (_: ClientFailure) { "" }
-
-    /** Waits until the document [before] is gone. It can still prove the account after the next one was asked for, and what is pressed on it then is lost. */
-    private suspend fun replaced(before: String): Boolean {
-        val end = SystemClock.elapsedRealtime() + 15_000
-        while (SystemClock.elapsedRealtime() < end) {
-            account.doubt()
-            if (!account.prove()) return false
-            val now = document()
-            if (now.isNotEmpty() && now != before) return true
-            delay(100)
-        }
-        return false
     }
 
     /** Shows the real website at [place] until the reader closes it. [sheet] is asked for once the website is there. */

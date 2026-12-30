@@ -91,8 +91,8 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
 fun Ahead(live: Live, listing: Listing, place: Place, scroll: ScrollableState? = null, near: () -> Boolean) {
     val latest by rememberUpdatedState(near)
     val close by remember(listing) { derivedStateOf { latest() } }
-    val wanted by live.web.wants.collectAsState()
-    val front = LocalFront.current && live.app.fronted && (place.desk || wanted.path == place.path)
+    val wanted by live.web.visible.collectAsState()
+    val front = LocalFront.current && live.app.fronted && (place.desk || wanted?.path == place.path)
     LaunchedEffect(listing, front, close, listing.rows.size, listing.loading, listing.problem, listing.needsRefresh) {
         if (!front || !close || listing.rows.isEmpty() || !listing.more || listing.loading || listing.problem.isNotEmpty()) return@LaunchedEffect
         if (listing.needsRefresh) return@LaunchedEffect
@@ -100,8 +100,9 @@ fun Ahead(live: Live, listing: Listing, place: Place, scroll: ScrollableState? =
         // because its initial batch is short. Let a short viewport fill.
         if (scroll != null && !place.desk) {
             withFrameNanos { }
-            snapshotFlow { scroll.isScrollInProgress || !scroll.canScrollForward ||
-                scroll.canScrollBackward && live.web.path == place.path }.first { it }
+            // A saved scroll offset is not a new gesture. A short first page
+            // may still fill the viewport without waiting for a swipe.
+            snapshotFlow { scroll.isScrollInProgress || !scroll.canScrollForward && !scroll.canScrollBackward }.first { it }
         }
         if (close && live.app.fronted && !listing.asked) live.actions.more(listing, place)
     }

@@ -16,7 +16,6 @@ import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
 /**
@@ -172,7 +171,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         live.account.start()
         live.web.start()
         val navigation = visits
-        scope.launch { snapshotFlow { navigation.top.place }.filterNotNull().filter { !it.desk }.collectLatest { place ->
+        scope.launch { snapshotFlow { navigation.top.place }.collectLatest { place ->
+            live.web.pause()
+            if (place == null || place.desk || place.story) return@collectLatest
             // Start discussion and inbox checks during entry, before the controls settle.
             if (!navigation.top.direct && !place.direct && navigation.top !is CommentsScreen)
                 withTimeoutOrNull(800) { snapshotFlow { navigation.still }.first { it } }

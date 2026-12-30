@@ -496,13 +496,14 @@ class Actions(val session: Session, private val account: Account, private val ne
             try {
                 // A page that has only just arrived may miss the first scroll, so a silent miss is tried once more.
                 for (last in listOf(false, true)) {
+                    if (!place.desk && !web.showing(place)) break
                     val asked = args().put("list", listing.key)
                     val moved = (if (place.desk) desk.use(place, keep = true) { view("deskMore", "more ${listing.key}", asked, DESK) }
                         else web.here(place) { view(command, "more ${listing.key}", asked) }) == true
                     // The rows follow their count by a moment.
-                    withTimeoutOrNull(1_500) { while (listing.held == held && listing.more && listing.problem.isEmpty()) delay(30) }
+                    withTimeoutOrNull(1_500) { while (listing.held == held && listing.more && listing.problem.isEmpty() && (place.desk || web.showing(place))) delay(30) }
                     if (listing.held != held || !listing.more || listing.problem.isNotEmpty()) break
-                    if (!place.desk && web.wants.value.path != place.path) break
+                    if (!place.desk && !web.showing(place)) break
                     if (!place.desk) web.doubt()
                     if (last) listing.problem = if (moved) "stopped" else "failed"
                 }

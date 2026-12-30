@@ -235,8 +235,10 @@ class Feeds(private val session: Session, private val account: Account, private 
     /** The list [key] has rows, and Instagram answered with them after [moment]. */
     fun since(key: String, moment: Long) = listings[key]?.run { rows.isNotEmpty() && since(moment) } == true
 
-    /** The list [key] has rows to show, and nothing says that they are out of date or that the reader may no longer see them. */
-    fun holds(key: String): Boolean = listings[key]?.run { known && !stale && !asked && problem.isEmpty() && rows.isNotEmpty() } == true && vouched(key)
+    /** A confirmed empty final page is reusable too. A pending or failed read is not. */
+    fun holds(key: String): Boolean = listings[key]?.run {
+        known && !stale && !asked && !needsRefresh && problem.isEmpty() && (rows.isNotEmpty() || !more)
+    } == true && vouched(key)
 
     /** What somebody shows on their profile is only good together with the record of that profile, and only if it says that the reader may see it. */
     private fun vouched(key: String): Boolean {

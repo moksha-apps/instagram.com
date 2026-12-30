@@ -385,8 +385,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     @Composable
     private fun Older(live: Live, listing: Listing) {
         val close by remember { derivedStateOf { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 6 } } }
-        val wanted by live.web.wants.collectAsState()
-        val front = LocalFront.current && wanted.path == place.path
+        val wanted by live.web.visible.collectAsState()
+        val front = LocalFront.current && wanted?.path == place.path && live.app.fronted
         LaunchedEffect(listing, front, close, listing.held, listing.known, listing.loading, listing.problem, live.account.covered) {
             if (front && close && listing.known && listing.more && !listing.loading && listing.problem.isEmpty()) older(live)
         }

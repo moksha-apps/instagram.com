@@ -294,5 +294,5 @@ internal fun App.collect(post: Post) = finish(Effect.COLLECTION, Site.wide(post.
     live.feeds.collectionsChanged()
     val page = Site.post(post.code)
     live.web.outdate(page)
-    live.web.wants.value.takeIf { it.path == page.path }?.let { live.web.renew(it) }
+    live.web.visible.value?.takeIf { it.path == page.path }?.let { live.web.renew(it) }
 }

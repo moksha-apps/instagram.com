@@ -2,6 +2,31 @@
 
 ## Current evidence
 
+### Navigation and reload checks
+
+The Samsung SM-M307F on Android 11 kept its session through three in-place Dev upgrades. WebView was 159.0.8154.107. The package, version code 1, certificate and installed APK digest matched before and after each upgrade. The default debuggable build used the rebuilt local SDK. The browser, runtime, Kotlin SDK and embedded provider archives matched the staged dependencies byte for byte. Applet validation, strict TypeScript, 12 site checks and 64 JVM tests passed. Lint reported 45 warnings, two hints and no errors.
+
+The phone started on Profile after visiting Search and Profile. Each tab run selected Search, Profile, Search, Profile with a one-second wait after each command plus automation time. Each scroll used a 0.24-distance gesture for 450 ms. Each fraction is late frames over total frames in the interval, from Android's cumulative gfxinfo counters. Diagnostics were off.
+
+| Dev APK prefix | Tab run 1 | Tab run 2 | Profile down | Profile up |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline `cc7ff6427586` | 73/89 | 101/106 | 28/31 | 29/29 |
+| First integration `2d6a122ba1d5` | 60/60 | 31/70 | 28/31 | 27/27 |
+| Layer experiment `0c2e2b61d323` | 59/59 | 56/68 | 28/29 | 27/27 |
+| Installed `e2bd2cc9f958` | 58/58 | 59/67 | 22/31 | 24/27 |
+
+The experiment changed how resting tabs and the folding profile header draw. It did not consistently improve timing, so the installed build omits those edits. The final build missed a higher share of deadlines on tab changes and a lower share on scrolls than the baseline. The intervals include background work. These small samples do not establish a general speedup.
+
+- During four more switches, 20 accessibility snapshots showed no account cover or refresh error. A shorter flash could fall between samples. No browser request count was measured.
+- The baseline did not show Reply within 18 seconds on one discussion. On the installed build another discussion showed replies twice. The wait step after pressing Comments took 1,598 ms and 377 ms. Back returned to the same post each time. Different discussions and live responses prevent a direct speed comparison.
+- Share kept all four query characters, showed five choices and returned to Home. Two presses on a different toolbar during the layer experiment did not open the field.
+- Holding Save opened the collection website. Back showed an account check, then the same post. The website shares the login, so this check is intentional. No collection was selected.
+- Messages opened. New message retained four typed characters with no interruption warning. Back returned to Messages. No recipient was selected, and no account action was sent.
+
+The earlier unconfirmed comment reminder was present before this upgrade. This run left it alone. Real changes of owner, interrupted writes, first useful content, accessibility focus and slow-network recovery still need controlled checks.
+
+## Before the runtime changes
+
 The Samsung SM-M307F on Android 11 retained the signed-in session after the in-place Dev upgrades. The device, package, signer and version code 1 matched before each upgrade. Build identifiers are APK SHA-256 prefixes. The installed APK matched `cc7ff6427586`. The original APK matched `3f0f6c972f5f` built at `b8fc830`. These checks used the default debuggable Kotlin applet with live data. The applet's diagnostic mode was off. The navigation and input checks on these upgrades sent no messages, comments or posts.
 
 | Interaction | What the phone showed | Remaining check |
