@@ -62,14 +62,17 @@ private class FoldScroll(private val fold: Fold) : NestedScrollConnection {
 /** Whether this reader may see somebody's posts. [SHUT]: the reader blocked the account, or it is private and Instagram said that they don't follow it. [UNSURE]: Instagram has not said. */
 internal enum class Sight { OPEN, SHUT, UNSURE }
 
-/** Decides for [who], once their own profile was read. Unless it is [Sight.OPEN], posts read before stay away until Instagram shows them again. */
+/**
+ * Decides for [who], as their own profile says it, or null while that wasn't read. A no counts from wherever Instagram said it. That the reader follows
+ * them opens nothing before the profile was read. Unless it is [Sight.OPEN], posts read before stay away until Instagram shows them again.
+ */
 internal fun sight(who: Author?, own: Boolean, bond: Bond?): Sight {
-    val locked = who?.let { if (bond == null) it.locked else bond.locks(it) }
+    val locked = if (bond == null) who?.locked else bond.locks(who)
     return when {
         !own && bond?.blocking == true -> Sight.SHUT
-        own || who != null && bond?.following == true || locked == false -> Sight.OPEN
+        own || who != null && (bond?.following == true || locked == false) -> Sight.OPEN
         // Saying nothing about following is no refusal.
-        locked == true && (bond?.known == true || bond?.requested == true) -> Sight.SHUT
+        locked == true && bond?.denied == true -> Sight.SHUT
         else -> Sight.UNSURE
     }
 }

@@ -49,6 +49,8 @@ class Bond {
     fun learn(vararg facts: String) { if (!told.containsAll(facts.asList())) told = told + facts }
     /** Whether it is known if the reader follows them. */
     val known get() = knows("following")
+    /** Instagram said that the reader doesn't follow them. */
+    val denied get() = !following && (known || requested)
     var following by mutableStateOf(false)
     var requested by mutableStateOf(false)
     var follower by mutableStateOf(false)
@@ -63,7 +65,10 @@ class Bond {
     var locked by mutableStateOf<Boolean?>(null)
     /** When the website asked for the answer that each fact here is from, or 0 for an answer without a time. */
     private val dates = HashMap<String, Long>()
-    /** When Instagram last said something that takes a story away: they are blocked, their account is private and nobody said that the reader follows them, or the reader no longer does. */
+    /**
+     * When Instagram last said something that takes a story away: the reader blocked them, or their account isn't known to be public and the reader
+     * doesn't follow them. The first time that is said counts as much as a change. Nothing of a story from before that is shown again.
+     */
     internal var refused by mutableLongStateOf(0L)
         private set
     /** When a button first waited for the answer, or 0. */
@@ -75,7 +80,8 @@ class Bond {
      */
     fun take(json: JSONObject) {
         val asked = json.optLong("at")
-        val followed = following
+        val refusing = denied
+        val closed = locked == true
         fun told(name: String, strict: Boolean? = null, set: (Boolean) -> Unit) {
             if (!json.has(name)) return
             val on = json.optInt(name) == 1 || json.optBoolean(name)
@@ -97,8 +103,10 @@ class Bond {
             if (request >= follow) { following = false; dates["following"] = request } else { requested = false; dates["requested"] = follow }
         }
         fun new(fact: String) = json.has(fact) && dates[fact] == asked
-        if (new("blocking") && blocking || new("private") && locked == true && !following || followed && !following)
-            refused = maxOf(refused, if (asked > 0) asked else System.currentTimeMillis())
+        val told = new("private") || new("following") || new("requested")
+        // That an account is private is said with every row, so on its own only the first time counts.
+        if (new("blocking") && blocking || locked == true && !following && (denied && told || !closed) || locked != false && denied && !refusing)
+            refused = maxOf(refused, if (asked > 0) asked else System.currentTimeMillis(), if (denied) dates["following"] ?: 0L else 0L)
     }
 
     /** Whether [who] has a private account. A row or a profile read before may say otherwise than what Instagram said since. */
