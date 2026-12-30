@@ -352,7 +352,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     private var typing: String? = null
 
     /** Nothing opens over a page that may not be shown just now, and nothing [paired] while one of the reader's pages is unknown. What asked for it was started before that. */
-    private fun opens(layer: Any, paired: Boolean = false, about: Post? = null, still: (() -> Boolean)? = null, again: () -> Unit = {}): Boolean {
+    private fun opens(layer: Any, paired: Boolean = false, about: Post? = null, still: (() -> Boolean)? = null, by: Grant? = visits.top.facing, again: () -> Unit = {}): Boolean {
         if (hidden) return false
         val page = visits.top
         if ((paired || page.direct && !page.checks) && live?.desk?.proof?.value == 0L) {
@@ -360,7 +360,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
             return false
         }
         if (over == 0) { pairs.retainAll(::holds); terms.keys.retainAll(::holds) }
-        val needs = (terms.values.flatten() + listOfNotNull(page.facing, about?.let(page::grants)).map { it.stands } + listOfNotNull(still)).distinct()
+        val needs = (terms.values.flatten() + listOfNotNull(by, about?.let(page::grants)).map { it.stands } + listOfNotNull(still)).distinct()
         if (needs.any { !it() }) return false
         if (needs.isEmpty()) terms.remove(layer) else terms[layer] = needs
         if (paired || page.direct) pairs.add(layer) else pairs.remove(layer)
@@ -402,8 +402,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     init { visits.moved = { if (under != null && under !== visits.top) dismiss() } }
 
-    /** [paired] is for what belongs to the reader's drafts, wherever it opens. It goes when the leave to see the post it is [about] does, or as soon as it is not so [still]. */
-    fun show(paired: Boolean = false, about: Post? = null, still: (() -> Boolean)? = null, content: @Composable ColumnScope.() -> Unit) { rest(); if (opens(content, paired, about, still) { show(paired, about, still, content) }) sheet = content }
+    /** [paired] is for what belongs to the reader's drafts, wherever it opens. It goes when the leave to see the post it is [about] does, or as soon as it is not so [still]. [by] is the leave it was opened with, when the page has several. */
+    fun show(paired: Boolean = false, about: Post? = null, still: (() -> Boolean)? = null, by: Grant? = visits.top.facing, content: @Composable ColumnScope.() -> Unit) { rest(); if (opens(content, paired, about, still, by) { show(paired, about, still, by, content) }) sheet = content }
     fun hide() { done(); sheet = null }
     fun menu(from: Spot, content: @Composable ColumnScope.() -> Unit) { rest(); Popover(from.bounds, content = content).let { if (opens(it)) menu = it } }
     /** A closer look at the picture named [id] while it is held. It goes as soon as it is not so [still]. See [Modifier.origin]. */

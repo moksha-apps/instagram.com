@@ -22,7 +22,7 @@ const val OPENS = "Opens the original page"
 
 /** The bar under someone else's story: a place to answer, the heart and Send. */
 @Composable
-internal fun AnswerBar(app: App, live: Live, reel: Reel, slide: Slide, place: Place, write: () -> Unit) {
+internal fun AnswerBar(app: App, live: Live, reel: Reel, slide: Slide, place: Place, leave: Grant, write: () -> Unit) {
     // What the slide leads to without saying where on the picture.
     val lead = slide.stickers.firstOrNull { !it.placed && it.kind != "person" && it.kind != "place" }
     Column(Modifier.fillMaxWidth().background(colors.page).navigationBarsPadding()) {
@@ -35,7 +35,7 @@ internal fun AnswerBar(app: App, live: Live, reel: Reel, slide: Slide, place: Pl
             if (!reel.highlight) {
                 Tap(if (slide.liked) Icons.HeartFill else Icons.Heart, if (slide.liked) "Unlike story" else "Like story", tint = if (slide.liked) colors.action else colors.text, size = 24.dp) { app.finish(Effect.STORY, place, hint = "Tap the heart under this story.") }
             }
-            if (!slide.noShare) Tap(Icons.Plane, "Send story", tint = colors.text, size = 24.dp) { app.share(slide.id, reel, place) }
+            if (!slide.noShare) Tap(Icons.Plane, "Send story", tint = colors.text, size = 24.dp) { app.share(slide.id, reel, place, leave) }
         }
     }
 }
@@ -50,7 +50,7 @@ internal fun Pointer(mark: Sticker, modifier: Modifier, action: () -> Unit) =
 
 /** The bar under the reader's own story. */
 @Composable
-internal fun OwnBar(app: App, reel: Reel, slide: Slide, place: Place, more: () -> Unit) =
+internal fun OwnBar(app: App, reel: Reel, slide: Slide, place: Place, leave: Grant, more: () -> Unit) =
     Row(Modifier.fillMaxWidth().background(colors.page).navigationBarsPadding().heightIn(min = 64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         val one: @Composable RowScope.(String, Glyph, () -> Unit) -> Unit = { name, glyph, run ->
             Column(Modifier.weight(1f).clip(Control).clickable(role = Role.Button, onClick = run).padding(vertical = 8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
@@ -60,7 +60,7 @@ internal fun OwnBar(app: App, reel: Reel, slide: Slide, place: Place, more: () -
         }
         if (!reel.highlight) one("Viewers", Icons.Eye) { app.reveal(place, "Viewers", "Tap Seen by under this story to see who looked.") }
         one("Highlight", Icons.Star) { app.reveal(place, "Highlight", "Tap Highlight under this story, then choose where it goes.") }
-        if (!slide.noShare) one("Send", Icons.Plane) { app.share(slide.id, reel, place) }
+        if (!slide.noShare) one("Send", Icons.Plane) { app.share(slide.id, reel, place, leave) }
         one("More", Icons.More, more)
     }
 

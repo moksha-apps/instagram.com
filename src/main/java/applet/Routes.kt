@@ -33,10 +33,10 @@ fun App.sound(sound: Sound) { if (Site.hasSound(sound.id)) open(SoundScreen(soun
 fun App.location(id: String, name: String, part: Around = Around.TOP) { if (Site.hasLocation(id)) open(LocationScreen(id, name, part)) }
 
 // Stories
-/** Instagram sends other people's stories only. One's own, and those of a highlight, which have no address each, go out as a link. */
-fun App.share(slide: String, reel: Reel, place: Place) {
+/** Shares one slide, for as long as the [leave] of the story it is from lasts. Instagram sends other people's stories only. One's own, and those of a highlight, which have no address each, go out as a link. */
+fun App.share(slide: String, reel: Reel, place: Place, leave: Grant) {
     hide()
-    if (reel.highlight || reel.place.list.substringAfter(':') == live?.account?.self?.id) send(place) else open(ShareScreen(Shared(slide, slide, place, true), visits.top.facing))
+    if (reel.highlight || reel.place.list.substringAfter(':') == live?.account?.self?.id) send(place) else open(ShareScreen(Shared(slide, slide, place, true), leave))
 }
 /** Opens one story of the tray. The others follow in the tray's order, but the reader's own stands alone. When the one that was tapped has gone from the tray, nobody else's opens in its place. */
 fun App.story(tray: Listing, row: Entry) {

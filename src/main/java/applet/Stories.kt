@@ -311,8 +311,8 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 }
             }
             if (slide != null && !resting) {
-                if (own) OwnBar(app, reel, slide, place) { app.show { Options(app, live, reel, slide, place, own) } }
-                else AnswerBar(app, live, reel, slide, place) { visit++; typing = true }
+                if (own) OwnBar(app, reel, slide, place, leave) { app.show(by = leave) { Options(app, live, reel, slide, place, own) } }
+                else AnswerBar(app, live, reel, slide, place, leave) { visit++; typing = true }
             } else Spacer(Modifier.navigationBarsPadding().height(64.dp))
         }
         if (slide != null && active && !own && !resting) {
@@ -543,7 +543,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 }
                 if (slide != null) {
                     if (room >= 300.dp) Tap(if (paused) Icons.Play else Icons.Pause, if (paused) "Play" else "Pause") { paused = !paused }
-                    Tap(Icons.More, "Story options") { app.show { Options(app, live, reel, slide, place, own) } }
+                    Tap(Icons.More, "Story options") { app.show(by = leave(live, reel)) { Options(app, live, reel, slide, place, own) } }
                 }
                 Tap(Icons.Close, "Close") { app.back() }
             }
