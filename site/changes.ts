@@ -1,5 +1,6 @@
 import { followed } from "./bonds.ts";
 import { became, denies, made, names } from "./evidence.ts";
+import { askedAt } from "./media.ts";
 import { info } from "./store.ts";
 import { type Json } from "./values.ts";
 
@@ -19,7 +20,13 @@ const KINDS: Kind[] = [
 const CHANGES_MAX = 40;
 let changes: Json = {};
 
-/** Publishes a change once Instagram has confirmed it for the very post or person its question named. */
+/** Whether the change that is [held] outlasts one asked for [at] a time. The later one counts, and of two at once the one that claims less. */
+const stands = (held: Json, at: number) => held.at <= Date.now() && (held.at > at || held.at === at && (!held.on || held.asked === true));
+
+/**
+ * Publishes a change once Instagram has confirmed it for the very post or person its question named. Confirmations come in any order, so
+ * each is dated by when it was asked for, and one that comes late takes nothing back.
+ */
 export function changed(name: string, variables: Json, reply: Json | null) {
   if (!reply?.data || reply.errors || denies(reply)) return;
   for (const { kind, question, on, proof } of KINDS) {
@@ -28,9 +35,11 @@ export function changed(name: string, variables: Json, reply: Json | null) {
     const id = String(given ?? "").split("_")[0]!;
     if (!/^\d{1,30}$/.test(id) || !proof(id)(reply)) continue;
     const key = `${kind}:${id}`;
+    const at = askedAt();
+    if (changes[key] && stands(changes[key], at)) continue;
     const { [key]: _, ...others } = changes;
     const status = Object.values(reply.data).map((part: any) => part?.friendship_status).find(Boolean);
-    changes = Object.fromEntries([...Object.entries(others), [key, { kind, id, on, ...(status && { asked: status.outgoing_request === true && status.following !== true }), at: Date.now() }]].slice(-CHANGES_MAX));
+    changes = Object.fromEntries([...Object.entries(others), [key, { kind, id, on, ...(status && { asked: status.outgoing_request === true && status.following !== true }), at }]].slice(-CHANGES_MAX));
     info("changes", { all: changes });
   }
 }
