@@ -223,7 +223,10 @@ class Actions(val session: Session, private val account: Account, private val ne
     }
 
     /** Bind the command before waiting for navigation. Never replay it if the page goes away. */
-    internal suspend fun change(place: Place, effect: Effect, target: String, args: JSONObject, current: () -> Boolean): Outcome {
+    internal suspend fun change(
+        place: Place, effect: Effect, target: String, args: JSONObject, current: () -> Boolean,
+        prepare: suspend () -> Boolean = { true }
+    ): Outcome {
         val owner = owner() ?: return Outcome.FAILED
         val command = effect.commands.single()
         val leave = Permit(command, target, owner, args, current)
@@ -235,8 +238,9 @@ class Actions(val session: Session, private val account: Account, private val ne
                 Effect.COMMENT -> "discussion ${args.getString("code")} ${args.getString("post")}"
                 else -> null
             }
-            if (!current() || ready != null && state(ready) == null) Outcome.FAILED
-            else submit(command, target, args, leave)
+            if (!current() || ready != null && state(ready) == null || !current()) return@at Outcome.FAILED
+            if (!prepare() || !current()) return@at Outcome.FAILED
+            submit(command, target, args, leave)
         } ?: Outcome.FAILED
     }
 
@@ -453,6 +457,16 @@ class Actions(val session: Session, private val account: Account, private val ne
     /** Moves the website without changing anything there, so a lost answer needs no care. */
     suspend fun view(command: String, target: String, args: JSONObject, context: String = PRIMARY): Boolean {
         if (!readable(command)) return false
+        return move(command, target, args, context) { true }
+    }
+
+    /** Only the two reversible steps of an enabled share may use its menu. */
+    internal suspend fun prepareShare(command: String, target: String, args: JSONObject, current: () -> Boolean): Boolean {
+        if (!allowed("share") || command != "findShareRecipient" && command != "selectShareRecipient") return false
+        return move(command, target, args, PRIMARY, current)
+    }
+
+    private suspend fun move(command: String, target: String, args: JSONObject, context: String, current: () -> Boolean): Boolean {
         val owner = owner() ?: return false
         val before = revision(command, target, context).ifEmpty { return false }
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
@@ -461,7 +475,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         args.put("owner", owner)
         var status = "cancelled"
         try {
-            if (owner() != owner || !proven(owner, context)) return false
+            if (owner() != owner || !proven(owner, context) || !current()) return false
             status = cleanly(owner, identity) { read(identity, args) }
         }
         finally {

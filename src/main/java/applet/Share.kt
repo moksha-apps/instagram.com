@@ -43,9 +43,10 @@ internal fun Live.shareDestination(person: String): Place {
 
 /** What is sent: a post, or one slide of a story. The website shares it where [page] is, and knows it by [code]. */
 @Immutable
-class Shared(val id: String, val code: String, val page: Place, val story: Boolean) {
-    constructor(post: Post) : this(post.id, post.code, Site.post(post.code), false)
-    val word get() = if (story) "story" else "post"
+class Shared(val id: String, val code: String, val page: Place, val story: Boolean, val reel: Boolean = false) {
+    constructor(post: Post) : this(post.id, post.code, Site.post(post.code), false, post.kind == "reel")
+    val word get() = if (story) "story" else if (reel) "reel" else "post"
+    val sent get() = if (reel) "Reel sent" else "Post sent"
 }
 
 /** Choose a recipient here. Multi-person and story shares still need Instagram. */
@@ -197,7 +198,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                 else -> "Send to @${person.handle}"
             }
             if (person != null && !sending && (previous != null || person.id in uncertain))
-                Note("Delivery unconfirmed. Check the chat for the post and any note before sharing again.")
+                Note("Delivery unconfirmed. Check the chat for the ${item.word} and any note before sharing again.")
             Button(label, Modifier.fillMaxWidth().padding(top = 10.dp), wide = true, enabled = !sending) {
                 if (!now.holds() || chosen.isEmpty() || !app.fronted || app.visits.top !== this@ShareScreen || !writing.free(now)) return@Button
                 keys.clearFocus()
@@ -232,23 +233,40 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
             grant?.allowed != false && chosen.singleOrNull()?.person === person && message.text.trim().toString() == text
         sending = true
         live.actions.scope.launch {
-            val result = try { live.actions.change(item.page, Effect.SHARE, "share ${item.code} ${person.id}", args, ::current) }
-                finally { sending = false }
+            var failure = "Couldn’t open this ${item.word}. Nothing was sent."
+            val result = try {
+                live.actions.change(item.page, Effect.SHARE, "share ${item.code} ${person.id}", args, ::current) {
+                    val proof = OwnerProof(live.account.proof.value, live.desk.proof.value)
+                    fun valid() = current() && proof.current(live.account.proof.value, live.desk.proof.value) && !live.account.covered
+                    fun lookup() = JSONObject().put("code", item.code).put("person", person.id).put("handle", person.handle)
+                    failure = "Couldn’t verify the recipient. Nothing was sent."
+                    if (!valid() || !live.actions.prepareShare("findShareRecipient", "find ${item.code} ${person.id}", lookup(), ::valid)) return@change false
+                    failure = "Couldn’t select the recipient. Nothing was sent."
+                    if (!valid() || !live.actions.prepareShare("selectShareRecipient", "select ${item.code} ${person.id}", lookup(), ::valid)) return@change false
+                    failure = "Couldn’t share here. Your selection is still here."
+                    valid()
+                }
+            } finally { sending = false }
             if (app.live !== live || live.account.self?.id != owner) return@launch
             when (result) {
                 Outcome.DONE -> {
                     if (message.text.trim().toString() != text) {
-                        if (app.visits.top === this@ShareScreen) app.tell("Post sent. Your new message is still here.")
+                        if (app.visits.top === this@ShareScreen) app.tell("${item.sent}. Your new message is still here.")
                         return@launch
                     }
                     message.clearText()
                     chosen.clear()
                     words.clearText()
                     more = false
-                    if (app.visits.top === this@ShareScreen) { app.back(); app.tell("Post sent") }
+                    if (app.visits.top === this@ShareScreen) { app.back(); app.tell(item.sent) }
                 }
-                Outcome.FAILED -> if (current()) app.warn("Couldn’t share here", "Open Instagram") {
-                    if (current()) app.finish(Effect.SHARE, item.page, hint = HINT)
+                Outcome.FAILED -> if (current()) {
+                    // A failed lookup can leave an old dialog or a cached search.
+                    // Start fresh only when the reader chooses to visit again.
+                    live.web.outdate(item.page)
+                    app.warn(failure, "Open Instagram", paired = true) {
+                        if (current()) app.finish(Effect.SHARE, item.page, hint = HINT)
+                    }
                 }
                 else -> {
                     if (live.actions.earlier(Effect.SHARE, "share ${item.code} ${person.id}") == null) uncertain += person.id

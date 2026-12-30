@@ -1,7 +1,7 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { change } from "./changes.ts";
 import { chat } from "./chat.ts";
-import { share } from "./share.ts";
+import { findShareRecipient, selectShareRecipient, share } from "./share.ts";
 import { bookmark, locate, postControl, scroller } from "./dom.ts";
 import { comments, deskComments } from "./comments.ts";
 import { already, begin, pick, settled, type Call } from "./evidence.ts";
@@ -81,6 +81,8 @@ const loadMore: Command<Call & { list: string }> = ({ document }: CommandContext
 
 export const commands: Record<string, Command<any>> = {
   ...chat,
+  findShareRecipient,
+  selectShareRecipient,
   share,
   ...nicknames,
   ...comments,

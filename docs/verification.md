@@ -8,7 +8,15 @@ On the Samsung SM-M307F, both accounts kept independent sessions through an in-p
 
 The two accounts already had a thread. A synthetic replay covered an empty thread where the first socket packet arrived before the conversation details. It produced no live row until a detail read. The adapter linked a matching send receipt to its exact row ID and ignored a different destination even when the draft contained the target number. A second press failed the input guard. Separate replays checked long numeric IDs, inbox preview edits and removal. A real first contact, lost connectivity during send and delivery to groups remain unverified.
 
-The default build passed validation, strict TypeScript, 12 site checks and 64 Android unit checks. Lint reported no errors. Sharing a photo with a note needed separate investigation.
+The default build passed validation, strict TypeScript, 12 site checks and 64 Android unit checks. Lint reported no errors.
+
+### Sharing in Direct
+
+On `f8c35fd657e9`, a photo with a note reported an unconfirmed delivery. Neither part appeared in the other account during the check. The attempt was left alone. The old command could report uncertainty after opening the dialog, even before reaching Send. The exact failed step in this attempt is unknown.
+
+On `918acbd784e8`, the applet separated opening and searching, selecting one recipient and sending. A different photo and note arrived. The recipient opened the card and saw the photo. A reel with a note returned to the picker without confirmation. The recipient did not see it. A reel sent in the opposite direction arrived and opened in the Reel viewer. A different reel with a note then arrived in the original direction. Its card opened the viewer and Back returned to the chat.
+
+The inbox showed "Say hello" for the reel without a note. The follow-up uses the website's preview, a media label or a neutral message label for a populated conversation. A failed search or selection leaves the draft available and marks the post for a fresh visit on the next explicit attempt. No automatic resend runs. A lost receipt after Send, partial delivery and group sharing remain unverified.
 
 ### Navigation and reload checks
 

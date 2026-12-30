@@ -94,7 +94,7 @@ private fun TalkRow(app: App, talk: Talk, modifier: Modifier = Modifier, ask: Bo
     }
     ItemRow(talk.title, modifier.combinedClickable(onLongClickLabel = if (options == null) null else "Chat options", onLongClick = options, role = Role.Button) { app.chat(talk, ask) }
         .semantics(mergeDescendants = true) { stateDescription = if (talk.unread) "Unread" else "Read" },
-        preview.ifEmpty { "Say hello" }.replace('\n', ' '), if (talk.at > 0) ago(talk.at) else "", talk.unread, subLines = 1, lead = { Faces(talk.faces, 48.dp) }) {
+        preview.ifEmpty { if (talk.at > 0) "Message" else "Say hello" }.replace('\n', ' '), if (talk.at > 0) ago(talk.at) else "", talk.unread, subLines = 1, lead = { Faces(talk.faces, 48.dp) }) {
         if (talk.pinned) Icon(Icons.Pin, colors.quiet, size = 17.dp, label = "Pinned")
         if (talk.muted) Icon(Icons.BellOff, colors.quiet, size = 17.dp, label = "Muted")
         if (talk.unread) Spacer(Modifier.size(8.dp).background(colors.mark, CircleShape))

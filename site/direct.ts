@@ -373,7 +373,14 @@ function latest(chat: Chat, source: Json | undefined) {
   const mine = !!chat.me && text(source.sender_fbid, 40) === chat.me;
   // Only some answers say "You:" themselves, so a text of one's own is always named here.
   const said = text(source.text_body, 200) || text(source.content?.text_body, 200);
-  chat.last = { at, id: key, mine, text: mine && said ? `You: ${said}` : text(source.igd_snippet, 200) || said || (key && key === chat.last.id ? chat.last.text : "") };
+  const snippet = text(source.igd_snippet, 200);
+  const kind = text(source.content?.__typename, 80) + " " + text(source.content_type, 60);
+  const shared = /\/reel[s]?\//.test(outside(source.content?.xma?.target_url)) || /clip|reel/i.test(kind) ? "Shared a reel"
+    : source.content?.xma || /media_share|postshare/i.test(kind) ? "Shared a post"
+    : /image|video|audio|attachment/i.test(kind) ? "Shared media" : "";
+  const preview = said || shared;
+  const previous = key && key === chat.last.id ? chat.last.text : "";
+  chat.last = { at, id: key, mine, text: mine && preview ? `You: ${preview}` : snippet || preview || previous };
 }
 
 function thread(source: Json, asked: { variables: Json }) {

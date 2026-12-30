@@ -1,10 +1,18 @@
 import type { Command } from "@moksha/page";
-import { bookmark, locate, mentions, sole } from "./dom.ts";
-import { begin, made, pick, settled, type Call } from "./evidence.ts";
+import { bookmark, keptNumber, locate, mentions, sole } from "./dom.ts";
+import { begin, made, mark, pick, settled, type Call } from "./evidence.ts";
 
 // Match the account number too. A username from an older inbox can
 // belong to a different person when the share dialog searches for it.
-let lookup: { handle: string; person: string; matched: boolean } | undefined;
+interface Choice {
+  handle: string;
+  person: string;
+  post: Element;
+  dialog: Element;
+  matched: boolean;
+  selected: string;
+}
+let lookup: Choice | undefined;
 export function shareResults(query: string, people: { id: string; handle: string }[]) {
   if (!lookup || query !== lookup.handle) return;
   const rows = people.filter(who => who.handle === query);
@@ -18,66 +26,114 @@ const TICK = 'svg[aria-label="Checkmark filled icon"]';
 
 interface Share extends Call { code: string; media: string; handle: string; person: string; text: string }
 
-/** One selected recipient, one post, one Send. Never match a display name
- * in place of the username on the second line of a search result. */
-export const share: Command<Share> = ({ document: doc }, args) => {
-  const { code, handle, person, media, text } = args;
-  const article = () => bookmark(doc, code)?.element.closest("article");
-  const post = article();
+const sheet = (doc: Document) => sole(doc.querySelectorAll(SHEET));
+const input = (doc: Document, css: string) => sole(doc.querySelectorAll<HTMLInputElement>(css));
+const article = (doc: Document, code: string) => bookmark(doc, code)?.element.closest("article");
+
+function current(doc: Document, args: Share, choice?: Choice): choice is Choice {
+  return !!choice && lookup === choice && choice.person === args.person && choice.handle === args.handle &&
+    choice.post === article(doc, args.code) && sheet(doc) === choice.dialog && !choice.dialog.closest('[aria-hidden="true"]');
+}
+
+/** A suggested person can appear before the search response verifies the ID.
+ * Finish the search separately so selection waits for both sources. */
+export const findShareRecipient: Command<Share> = ({ document: doc }, args) => {
+  const { code, handle, person } = args;
+  const post = article(doc, code);
   const toolbar = bookmark(doc, code)?.element.closest("section");
   const opener = toolbar && sole(toolbar.querySelectorAll('svg[aria-label="Share"]'))?.closest('button,[role="button"]');
-  const sheet = () => sole(doc.querySelectorAll(SHEET));
-  if (!post || !opener || doc.querySelector(SHEET) || args.target !== `share ${code} ${person}` ||
-      !/^[\w.]{1,30}$/.test(handle) || !/^\d+$/.test(person) || !/^\d+$/.test(media))
-    throw new Error("No matching post to share");
-  const input = (css: string) => sole(doc.querySelectorAll<HTMLInputElement>(css));
+  if (!post || !opener || doc.querySelector(SHEET) || args.target !== `find ${code} ${person}` ||
+      !/^[\w.]{1,30}$/.test(handle) || !/^\d+$/.test(person)) throw new Error("No matching post to share");
   const search = { css: SEARCH, strict: true };
-  const wanted = { handle, person, matched: false };
-  let dialog: Element | undefined;
-  let selected = "";
-  let sent = false;
-  const confirmed: { post?: boolean; text?: boolean } = {};
-  let part: keyof typeof confirmed = "post";
+  let choice: Choice | undefined;
   return {
     steps: [
       { op: "click", target: locate(opener) },
       { op: "click", target: search, timeoutMs: 4000 },
       { op: "fill", target: search, value: handle },
-      { op: "click", target: { css: SHEET + ' [role="option"] span:not(:has(*))', text: handle, exact: true, strict: true }, timeoutMs: 5000 },
+    ],
+    guard: (el: Element | null, done: number) => {
+      if (!el || article(doc, code) !== post) return false;
+      if (!done) return el === opener && !sheet(doc) && post.contains(el);
+      const dialog = sheet(doc);
+      const field = input(doc, SEARCH);
+      if (!dialog || !dialog.contains(el) || dialog.querySelector(TICK) || el !== field || field.value) return false;
+      if (done === 1) lookup = choice = { handle, person, post, dialog, matched: false, selected: "" };
+      return current(doc, args, choice);
+    },
+    until: () => {
+      if (!current(doc, args, choice) || !choice.matched || input(doc, SEARCH)?.value !== handle) return false;
+      mark(args);
+      return true;
+    },
+    deadlineMs: 10_000,
+  };
+};
+
+function selected(doc: Document, args: Share, choice?: Choice): boolean {
+  if (!current(doc, args, choice) || !choice.matched || !choice.selected) return false;
+  const ticks = choice.dialog.querySelectorAll(TICK);
+  const chip = ticks[0]?.closest<HTMLElement>('[role="button"]');
+  return ticks.length === 1 && chip?.innerText.trim() === choice.selected && !!input(doc, MESSAGE);
+}
+
+/** Selecting a row does not submit the share. Bind the selected chip to this
+ * exact dialog and person before giving the site any message text. */
+export const selectShareRecipient: Command<Share> = ({ document: doc }, args) => {
+  const choice = lookup;
+  const { code, person, handle } = args;
+  if (args.target !== `select ${code} ${person}` || !current(doc, args, choice) || !choice.matched)
+    throw new Error("Recipient search changed");
+  return {
+    steps: [{ op: "click", target: { css: SHEET + ' [role="option"] span:not(:has(*))', text: handle, exact: true, strict: true }, timeoutMs: 5000 }],
+    guard: (el: Element | null) => {
+      if (!el || !current(doc, args, choice) || !choice.matched || choice.dialog.querySelector(TICK) ||
+          input(doc, SEARCH)?.value !== handle) return false;
+      const rows = [...choice.dialog.querySelectorAll<HTMLElement>('[role="option"]')];
+      const row = sole(rows.filter(option => {
+        const lines = option.innerText.trim().split("\n");
+        return lines[1]?.trim() === handle || lines.length === 1 && lines[0] === handle &&
+          keptNumber(option, /^\d+$/, 4) === person;
+      }));
+      if (!row?.contains(el) || row.getAttribute("aria-selected") !== "false" ||
+          rows.some(r => r.getAttribute("aria-selected") === "true")) return false;
+      choice.selected = row.innerText.trim().split("\n")[0]!.trim();
+      return !!choice.selected;
+    },
+    until: () => {
+      if (!selected(doc, args, choice)) return false;
+      mark(args);
+      return true;
+    },
+    deadlineMs: 8_000,
+  };
+};
+
+export const share: Command<Share> = ({ document: doc }, args) => {
+  const { code, person, media, text } = args;
+  const choice = lookup;
+  if (!choice || !selected(doc, args, choice) || args.target !== `share ${code} ${person}` || !/^\d+$/.test(media))
+    throw new Error("No verified share recipient");
+  let sent = false;
+  const confirmed: { post?: boolean; text?: boolean } = {};
+  let part: keyof typeof confirmed = "post";
+  return {
+    steps: [
       ...(text ? [{ op: "fill" as const, target: { css: MESSAGE, strict: true }, value: text, timeoutMs: 3000 }] : []),
       { op: "click", target: { css: SHEET + ' [role="button"]', text: "Send", exact: true, strict: true }, timeoutMs: 3000 },
     ],
     guard: (el: Element | null, done: number) => {
-      if (sent || !el || article() !== post) return false;
-      if (!done) return el === opener && !sheet() && post.contains(el);
-      const current = sheet();
-      if (!current || !current.contains(el) || current.closest('[aria-hidden="true"]')) return false;
-      if (done === 1) { dialog = current; lookup = wanted; }
-      if (dialog !== current) return false;
-      const ticks = current.querySelectorAll(TICK);
-      if (done <= 2) return !ticks.length && el === input(SEARCH) && !input(SEARCH)?.value;
-      if (!wanted.matched || lookup !== wanted) return false;
-      if (done === 3) {
-        const rows = [...current.querySelectorAll<HTMLElement>('[role="option"]')];
-        const matches = rows.filter(row => row.innerText.split("\n")[1]?.trim() === handle);
-        const row = matches[0];
-        if (ticks.length || !row || matches.length !== 1 || !row.contains(el) || row.getAttribute("aria-selected") !== "false" ||
-            input(SEARCH)?.value !== handle || rows.some(r => r.getAttribute("aria-selected") === "true")) return false;
-        selected = row.innerText.split("\n")[0]!.trim();
-        return !!selected;
-      }
-      const chosen = ticks[0]?.closest<HTMLElement>('[role="button"]');
-      if (ticks.length !== 1 || !selected || chosen?.innerText.trim() !== selected) return false;
-      const message = input(MESSAGE);
+      if (sent || !el || !selected(doc, args, choice) || !choice.dialog.contains(el)) return false;
+      const message = input(doc, MESSAGE);
       if (!message) return false;
-      if (text && done === 4) return el === message && !message.value;
+      if (text && done === 0) return el === message && !message.value;
       if (el.textContent?.trim() !== "Send" || message.value !== text) return false;
       sent = true;
       lookup = undefined;
       begin({ ...pick(args), question: /^IGDirect(\w*Share|TextSend)Mutation$/,
-        names: v => {
-          part = v.text?.sensitive_string_value === text && text ? "text" : "post";
-          return mentions(v, person) && (part === "text" || mentions(v, media));
+        names: ({ text: note, ...destination }) => {
+          part = note?.sensitive_string_value === text && text ? "text" : "post";
+          return mentions(destination, person) && (part === "text" || mentions(destination, media));
         },
         proof: made(/share|text_send/, value => !!value?.message_id),
         part: accepted => {

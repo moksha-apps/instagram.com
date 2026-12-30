@@ -83,6 +83,18 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "findShareRecipient": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "selectShareRecipient": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "share": {
       "context": "main",
       "actionClass": "once",
