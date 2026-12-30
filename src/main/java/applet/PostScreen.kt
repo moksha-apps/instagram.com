@@ -27,10 +27,7 @@ class PostScreen(private val code: String, private val seed: Post?, override val
 
     override suspend fun top(app: App) = glide(scroll)
 
-    override fun close(live: Live) {
-        live.feeds.drop("whole:$code")
-        next?.let { leave(live, it) }
-    }
+    override fun close(live: Live) = live.feeds.drop("whole:$code")
 
     private fun leave(live: Live, more: Place) {
         live.feeds.release(more.list, this)
@@ -48,7 +45,7 @@ class PostScreen(private val code: String, private val seed: Post?, override val
             LaunchedEffect(post.id, app.visits.top) {
                 if (app.visits.top === this@PostScreen) {
                     app.visits.swap(ReelsScreen(title = "Reels", start = post.id, first = post, grant = grant))
-                    close(live)
+                    app.closed(this@PostScreen)
                 }
             }
             return

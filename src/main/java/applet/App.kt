@@ -310,7 +310,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         return true
     }
 
-    private fun closed(page: Screen) { if (!visits.holds(page.key)) live?.let(page::close) }
+    internal fun closed(page: Screen) { live?.run { if (!visits.holds(page.key)) page.close(this); feeds.left(page) } }
 
     /** How many sheets, questions and menus are drawn, also those on their way out. Until they are gone the pages stay out of reach. */
     internal var over by mutableIntStateOf(0)

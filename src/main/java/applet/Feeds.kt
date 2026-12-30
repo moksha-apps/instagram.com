@@ -65,6 +65,9 @@ class Feeds(private val session: Session, private val account: Account, private 
     private val listings = HashMap<String, Listing>()
     private val watches = HashMap<String, Job>()
     private val holders = HashMap<String, HashSet<Screen>>()
+    /** The pages that are built now, and those of them that were closed and are on their way out. */
+    private val built = HashSet<Screen>()
+    private val closing = HashSet<Screen>()
     private val lives = HashMap<String, Listing>()
     private val infos = HashMap<String, Info>()
     private val marks = HashMap<String, Mark>()
@@ -205,7 +208,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         listings.remove(key)
     }
 
-    /** Several pages can show the list [key], or the record behind "info [key]". It is followed until the last of them has let it go. */
+    /** Several pages can show the list [key], or the record behind "info [key]". It is followed until the last of them has let it go, or has [left]. */
     fun hold(key: String, page: Screen) { holders.getOrPut(key) { HashSet() }.add(page) }
 
     fun release(key: String, page: Screen) {
@@ -215,6 +218,12 @@ class Feeds(private val session: Session, private val account: Account, private 
         holders.remove(key)
         if (key.startsWith("info ")) drop(key.drop(5)) else forget(key)
     }
+
+    /** [page] is closed and lets go of all it held. While it is still built that waits, since reading any of it would follow it again. */
+    fun left(page: Screen) { if (page in built) closing.add(page) else for (key in holders.keys.filter { page in holders.getValue(it) }) release(key, page) }
+
+    /** Whether [page] is built, also on its way out. */
+    fun build(page: Screen, now: Boolean) { if (now) built.add(page) else { built.remove(page); if (closing.remove(page)) left(page) } }
 
     /** A record published with `info(key, …)` on the page. Followed until [drop]. */
     fun info(key: String): Info = infos.getOrPut(key) { Info(key).also { info -> watches["info $key"] = scope.launch { watch(info) } } }

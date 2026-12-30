@@ -166,11 +166,8 @@ class ProfileScreen(private val given: String = "") : Screen {
         androidx.compose.animation.core.animate(fold.shift, 0f, animationSpec = Motion.page()) { now, _ -> fold.shift = now }
     }
 
-    override fun close(live: Live) {
-        for (part in parts) place(part).list.let { if (part == Part.POSTS) live.feeds.release(it, this) else live.feeds.forget(it) }
-        for (list in listOf("highlights", "similar")) live.feeds.forget("$list:$name")
-        live.feeds.release("info profile:$name", this)
-    }
+    /** All that is read here. The page holds it until it is gone. */
+    private fun reads() = parts.map { place(it).list } + listOf("highlights:$name", "similar:$name", "info profile:$name")
 
     @Composable
     override fun Draw(app: App, live: Live) {
@@ -178,7 +175,7 @@ class ProfileScreen(private val given: String = "") : Screen {
         // The reader may have taken another name since.
         if (given.isEmpty()) LaunchedEffect(self?.handle) {
             val now = self?.handle.orEmpty()
-            if (now.isNotEmpty() && now != handle) { if (handle.isNotEmpty()) close(live); handle = now }
+            if (now.isNotEmpty() && now != handle) { if (handle.isNotEmpty()) for (key in reads()) live.feeds.release(key, this@ProfileScreen); handle = now }
         }
         if (handle.isEmpty()) return
         val scope = rememberCoroutineScope()
@@ -187,8 +184,8 @@ class ProfileScreen(private val given: String = "") : Screen {
         val own = self != null && (profile?.who?.let { it.id == self.id } ?: self.handle.equals(handle, true))
         val who = profile?.who ?: remember(live) { live.feeds.person(handle) } ?: self?.takeIf { own }?.let { Author(it.id, it.handle, it.name, it.avatar, false, null, 0, "", null) }
         val bond = who?.let { remember(it.id, live) { live.feeds.bond(it) } }
-        val first = live.feeds.follow(place(Part.POSTS).list)
-        SideEffect { live.feeds.hold(first.key, this); live.feeds.hold("info profile:$name", this) }
+        live.feeds.follow(place(Part.POSTS).list)
+        SideEffect { for (key in reads()) live.feeds.hold(key, this) }
         var late by remember { mutableStateOf(false) }
         val front = LocalFront.current
         // The header and each of the lists come by themselves. One list this visit brought is enough to keep the page, whichever is chosen.

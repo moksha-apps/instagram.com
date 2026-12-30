@@ -78,13 +78,14 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     private val drafts = mutableStateMapOf<Pair<Reel, String>, Unsent>()
     override val waits get() = drafts.values.any { it.waits }
 
-    /** The leave for each person's story. The page, whatever is opened over it and the page on its way out ask the same one. */
+    /** The leave for each person's story, whose profile is followed until the last of the stories is off the screen. The page, whatever is opened over it and the page on its way out ask the same one. */
     private val leaves = HashMap<Reel, Grant>()
     private val opened = System.currentTimeMillis()
     override val facing get() = leaves[reels[pager.currentPage]]
 
     /** Only a story says by number whose it is. A highlight goes by the name it was opened from. */
     private fun leave(live: Live, reel: Reel) = leaves.getOrPut(reel) {
+        if (reel.handle.isNotEmpty()) live.feeds.hold("info profile:${reel.handle.lowercase()}", this)
         val who = if (reel.highlight) null else Author(reel.place.list.substringAfter(':'), reel.handle, reel.name, reel.face, false, null, 0, "", null)
         Grant(Access(live.feeds, reel.handle, opened) { who })
     }

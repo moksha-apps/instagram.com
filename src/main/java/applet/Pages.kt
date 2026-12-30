@@ -69,6 +69,7 @@ fun Pages(app: App, live: Live) {
     val behind = visits.stack.getOrNull(visits.stack.lastIndex - 1)
     (resting + drawn).forEach { page ->
         key(page) {
+            DisposableEffect(live) { live.feeds.build(page, true); onDispose { live.feeds.build(page, false) } }
             val rests = page in resting
             val away = rememberUpdatedState(rests)
             val upper = page === drawn.last() && drawn.size > 1 && past == null
