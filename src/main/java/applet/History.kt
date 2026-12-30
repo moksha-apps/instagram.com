@@ -19,6 +19,8 @@ internal class HistoryScreen : Screen {
             Section("Interactions")
             row("Likes", Icons.Heart, "/your_activity/interactions/likes/", "Choose Select to unlike several at once. You can like them again later, one by one.")
             row("Comments", Icons.Comment, "/your_activity/interactions/comments/", "Choose Select to delete several at once. Deleted comments don’t come back.")
+            // Instagram lists these on the reader's own profile.
+            live.account.self?.let { row("Reposts", Icons.Repost, Site.profile(it.handle, "reposts").path, "Here are the posts and reels you reposted.") }
             row("Story replies", Icons.Reply, "/your_activity/interactions/story_replies/", "Here are your replies to stories, with your votes and answers.")
             row("Reviews", Icons.Star, "/your_activity/interactions/reviews/", "Reviews you write for shops and places show up here.")
             Section("What you shared")
