@@ -10,7 +10,7 @@ internal const val LASTING = 86_400L
 
 /** Something on a slide that leads somewhere. Its place is a part of the picture, from its middle, or nothing. */
 @Immutable
-internal class Sticker(val kind: String, val to: String, val x: Float, val y: Float, val width: Float, val height: Float) {
+internal data class Sticker(val kind: String, val to: String, val x: Float, val y: Float, val width: Float, val height: Float) {
     val placed get() = width > 0f
     val label get() = when (kind) {
         "person" -> to
@@ -32,6 +32,8 @@ internal class Slide(json: JSONObject, lasting: Boolean = false) {
     val over get() = end > 0 && end <= System.currentTimeMillis() / 1000
     val shot = Read.shot(json.getJSONObject("shot"))
     val film get() = shot.video.isNotEmpty()
+    /** The film itself, by its number and its file. An address that was only signed again is the same film, and another file under the same number is another one. */
+    val clip = shot.id + " " + Images.name(shot.video)
     val stickers = json.optJSONArray("marks").items { Sticker(it.getString("kind"), it.getString("to"), it.optDouble("x", .0).toFloat(), it.optDouble("y", .0).toFloat(), it.optDouble("w", .0).toFloat(), it.optDouble("h", .0).toFloat()) }
     val liked = json.optBoolean("liked")
     val reply = json.optBoolean("reply")
