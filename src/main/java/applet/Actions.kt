@@ -88,7 +88,7 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     fun like(post: Post, on: Boolean = !feeds.mark(post).liked) = toggle(post, on, Effect.LIKE) {}
 
-    fun repost(post: Post) = finish(Effect.REPOST, Site.post(post.code))
+    fun repost(post: Post, on: Boolean) = toggle(post, on, Effect.REPOST) {}
 
     fun save(post: Post, on: Boolean, done: (Outcome) -> Unit) = toggle(post, on, Effect.SAVE, done)
 
@@ -106,18 +106,22 @@ class Actions(val session: Session, private val account: Account, private val ne
         val save = effect == Effect.SAVE
         val command = effect.commands.single()
         val key = if (save) SAVED else command
-        val target = (if (save) "save " else "like ") + post.code
+        val repost = effect == Effect.REPOST
+        val target = (if (save) "save " else if (repost) "repost " else "like ") + post.code
         val waiting = unresolved.firstOrNull { it.command == command && it.target == target }
         if (waiting != null) return check(waiting)
-        val before = if (save) mark.saved else mark.liked
+        val before = if (save) mark.saved else if (repost) mark.reposted else mark.liked
         if (key in mark.busy || on == before) return
         val place = Site.post(post.code)
         val args = JSONObject().put("id", post.id).put("code", post.code).put("on", on)
         val leave = Permit(command, target, owner, args) { !account.covered }
-        val count = mark.likes
+        val count = if (repost) mark.reposts else mark.likes
         val decided = mark.decided
         fun show(now: Boolean) {
-            if (save) { mark.saved = now; mark.decided = true }
+            if (repost) {
+                mark.reposted = now
+                mark.reposts = if (before == now) count else (count + if (now) 1 else -1).coerceAtLeast(0)
+            } else if (save) { mark.saved = now; mark.decided = true }
             else {
                 mark.liked = now
                 mark.likes = if (before == now) count else (count + if (now) 1 else -1).coerceAtLeast(0)
@@ -126,7 +130,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         mark.busy += key
         mark.recent.set(listOf(key), true)
         show(on)
-        if (!save && on) mark.burst++
+        if (effect == Effect.LIKE && on) mark.burst++
         scope.launch {
             var result = Outcome.UNSURE
             try {
@@ -167,7 +171,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         web.outdate(place)
         val on = web.at(place) { state(one.target) } ?: return null
         if (!proven(owner, PRIMARY) || one !in unresolved) return null
-        feeds.checkedPost(one.target.substringAfter(' '), one.command == "setPostSaved", on)
+        feeds.checkedPost(one.target.substringAfter(' '), one.command, on)
         return on
     }
 

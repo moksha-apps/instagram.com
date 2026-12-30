@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 fun App.follow(live: Live, who: Author, on: Boolean) {
     val place = Site.profile(who.handle)
     val bond = live.feeds.bond(who)
-    if (!on && bond.requested) return finish(Effect.FOLLOW, place, hint = "Tap ${if (bond.requested) "Requested" else "Following"} at the top of ${who.handle}’s profile.")
+    if (!on && bond.requested) return finish(Effect.FOLLOW, place, hint = "Tap Requested at the top of ${who.handle}’s profile.")
     if (bond.sendingFollow || bond.blocking || bond.following == on || bond.requested || who.id == live.account.self?.id) return
     val args = JSONObject().put("id", who.id).put("handle", who.handle).put("on", on)
     val origin = visits.top

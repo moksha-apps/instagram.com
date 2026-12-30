@@ -4,8 +4,8 @@ The applet reads Instagram and can act on an identified post, comment or profile
 
 | Inventory | Done | Handoff | Partial | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Screens](#screen-inventory) | 133 | 101 | 52 | 54 | 340 |
-| [Flows](#flow-inventory) | 23 | 64 | 19 | 15 | 121 |
+| [Screens](#screen-inventory) | 133 | 100 | 53 | 54 | 340 |
+| [Flows](#flow-inventory) | 23 | 63 | 20 | 15 | 121 |
 
 Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
 
@@ -131,7 +131,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.23 | Pick a collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
 | 02.24 | New collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
-| 02.26 | Reposted | Handoff |  |
+| 02.26 | Reposted | ⚠️ Partial | Plain repost and undo need a unique toolbar. Check both on device. |
 | 02.27 | Share | Handoff | People, message and review work here. The choice does not carry over, and the review says so. Copy link and More apps finish here. |
 | 02.28 | Send to people | Handoff | People, message and review work here. The choice does not carry over, and the review says so. Copy link and More apps finish here. |
 | 02.29 | Sent | Handoff | Instagram alone shows delivery. |
@@ -523,7 +523,7 @@ See screen group 2.
 | 3.1 | Like or unlike a post | ⚠️ Partial | Like changed the Samsung toolbar. Unlike needed a manual correction. Receipt review worked. Verify the revised tap. |
 | 3.2 | See who liked a post | ⚠️ Partial | Follow needs a verified profile. |
 | 3.3 | Save a post to a collection | ⚠️ Partial | Individual bookmarks work here. Pick the collection on Instagram. |
-| 3.4 | Repost | Handoff |  |
+| 3.4 | Repost | ⚠️ Partial | Plain repost and undo need a unique toolbar. Check both on device. |
 | 3.5 | Send a post to people | Handoff | People, message and review work here. The choice is made again on Instagram. |
 | 3.6 | Copy a link | ✅ Done |  |
 | 3.7 | Embed a post | ✅ Done |  |

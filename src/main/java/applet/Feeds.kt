@@ -117,10 +117,14 @@ class Feeds(private val session: Session, private val account: Account, private 
     }
 
     /** A fresh toolbar read updates the existing card without replaying an earlier website response. */
-    internal fun checkedPost(code: String, save: Boolean, on: Boolean) {
+    internal fun checkedPost(code: String, command: String, on: Boolean) {
         val post = posts.values.singleOrNull { it.code == code } ?: return
         val mark = mark(post)
-        if (save) mark.saved(on)
+        if (command == "setReposted") {
+            if (mark.reposted != on) mark.reposts = (mark.reposts + if (on) 1 else -1).coerceAtLeast(0)
+            mark.reposted = on
+            mark.recent.set(listOf(command), false)
+        } else if (command == "setPostSaved") mark.saved(on)
         else {
             if (mark.liked != on) mark.likes = (mark.likes + if (on) 1 else -1).coerceAtLeast(0)
             mark.liked = on

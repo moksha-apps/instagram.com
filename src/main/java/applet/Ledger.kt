@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
  */
 class Attempt(val id: String, val command: String, val target: String, val identity: Submission?) {
     val postToggle get() = identity?.context == PRIMARY && when (command) {
+        "setReposted" -> target.matches(Regex("repost [A-Za-z0-9_-]{1,40}"))
         "setLiked" -> target.matches(Regex("like [A-Za-z0-9_-]{1,40}"))
         "setPostSaved" -> target.matches(Regex("save [A-Za-z0-9_-]{1,40}"))
         else -> false
@@ -78,7 +79,9 @@ internal fun App.review(one: Attempt) {
                 warn("Couldn’t read the post", "Open Instagram") { if (current()) reveal(place, "Post") }
                 return@launch
             }
-            val state = if (one.command == "setLiked") {
+            val state = if (one.command == "setReposted") {
+                if (on) "Reposted" else "Not reposted"
+            } else if (one.command == "setLiked") {
                 if (on) "Liked" else "Not liked"
             } else if (on) "Saved" else "Not saved"
             ask(state, "Post ${one.target.substringAfter(' ')} shows this now. The earlier change wasn’t confirmed. Reviewing it won’t send anything.",

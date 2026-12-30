@@ -43,13 +43,20 @@ export function postControl(doc: Document, code: string, kind: string) {
   const saved = bookmark(doc, code);
   if (kind === "save") return saved;
   const section = saved?.element.closest("section");
-  const hearts = section?.querySelectorAll('svg[aria-label="Like"],svg[aria-label="Unlike"]');
+  const repost = kind === "repost";
+  const hearts = section?.querySelectorAll(repost
+    ? 'svg[aria-label="Repost"],svg[aria-label="Undo repost"],svg[aria-label="Remove repost"]'
+    : 'svg[aria-label="Like"],svg[aria-label="Unlike"]');
   const heart = hearts?.length === 1 ? hearts[0] : null;
   const element = heart?.closest('button,[role="button"]');
   if (!heart || !element || !section?.contains(element) || element.closest(':disabled,[aria-disabled="true"],[data-polaris-long-press="true"]')) return null;
   const box = element.getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0 || element.closest('[hidden],[aria-hidden="true"]')) return null;
-  return { element, on: heart.getAttribute("aria-label") === "Unlike" };
+  const label = heart.getAttribute("aria-label");
+  const on = repost ? label !== "Repost" : label === "Unlike";
+  const pressed = element.getAttribute("aria-pressed");
+  if (repost && pressed !== null && pressed !== String(on)) return null;
+  return { element, on };
 }
 
 /** Whether what was asked of Instagram names exactly this number, and not a longer one that contains it. */

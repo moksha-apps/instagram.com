@@ -128,7 +128,7 @@ export function pageEvidence(doc: Document, args: unknown) {
   if (profile) return said(follow(doc, profile[1]!, profile[2]!, target.startsWith("profile ")) ? 1 : 0);
   const post = /^discussion ([\w-]{1,40}) (\d{1,30})$/.exec(target);
   if (post) return said(discussing(doc, post[1]!, post[2]!) && doc.querySelector("form textarea") ? 1 : 0);
-  const [, kind, code] = /^(like|save) ([\w-]{1,40})$/.exec(target) ?? [];
+  const [, kind, code] = /^(like|save|repost) ([\w-]{1,40})$/.exec(target) ?? [];
   if (!code || !kind) return null;
   const found = postControl(doc, code, kind);
   return said(found ? found.on ? 2 : 1 : 0);

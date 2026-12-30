@@ -11,7 +11,7 @@ import { replies } from "./store.ts";
 interface Toggle extends Call { id: string; code: string; on: boolean }
 
 /** Only a matching answer confirms a press. A drawing can change before the server refuses. */
-const toggle = (kind: "like" | "save"): Command<Toggle> => ({ document }, args) => {
+const toggle = (kind: "like" | "save" | "repost"): Command<Toggle> => ({ document }, args) => {
   const found = postControl(document, args.code, kind);
   if (!found || args.target !== `${kind} ${args.code}` || !/^\d{1,30}$/.test(args.id)) throw new Error("The post is not on its own page");
   if (found.on === args.on) return already(args);
@@ -63,6 +63,7 @@ export const commands: Record<string, Command<any>> = {
   ...people,
   setPostSaved: toggle("save"),
   setLiked: toggle("like"),
+  setReposted: toggle("repost"),
 
   /** Reads nothing by itself. Its evidence says what the page shows, see `pageEvidence`. */
   look: () => ({ satisfied: true }),

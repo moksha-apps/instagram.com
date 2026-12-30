@@ -96,14 +96,14 @@ private fun EmbedSheet(app: App, post: Post) {
 
 /** A repost is seen by others, so it is confirmed once. Taking it back is not. */
 fun App.repost(live: Live, post: Post) {
-    if (live.feeds.mark(post).reposted) return live.actions.repost(post)
+    if (live.feeds.mark(post).reposted) return live.actions.repost(post, false)
     show(about = post) {
         SheetTitle("Repost")
         ItemRow(post.author.handle, sub = post.caption.ifEmpty { if (post.film) "Video" else "Photo" }, lead = { Picture(post.cover?.url(160).orEmpty(), 160, Modifier.size(52.dp), Control) })
         Note("Your followers may see this in their feed. It’s also kept in your Reposts tab.")
-        Button(OPEN, Modifier.fillMaxWidth().padding(horizontal = 16.dp), glyph = Icons.Repost, wide = true) {
+        Button("Repost", Modifier.fillMaxWidth().padding(horizontal = 16.dp), glyph = Icons.Repost, wide = true) {
             hide()
-            live.actions.repost(post)
+            live.actions.repost(post, true)
         }
     }
 }
