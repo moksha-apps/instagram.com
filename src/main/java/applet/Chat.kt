@@ -1,6 +1,7 @@
 package applet
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,10 +14,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import applet.android.R
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Job
@@ -29,6 +33,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.json.JSONObject
+
+/** The bundled drawing stays still when the list scrolls or the keyboard opens. */
+@Composable
+private fun BoxScope.ChatWallpaper(app: App) {
+    val drawing = app.chatWallpaper
+    Box(Modifier.matchParentSize().background(colors.cream)) {
+        if (drawing == null) {
+            LaunchedEffect(app) {
+                app.chatWallpaper = withContext(Dispatchers.Default) {
+                    BitmapFactory.decodeResource(app.context.resources, R.drawable.lotus_pond)
+                        ?.apply { prepareToDraw() }?.asImageBitmap()
+                }
+            }
+        } else {
+            Image(drawing, null, Modifier.matchParentSize(), alignment = Alignment.TopCenter,
+                contentScale = ContentScale.Crop, alpha = .55f)
+        }
+    }
+}
 
 /** One chat. [address] is any number Instagram opens it by. */
 @Stable
@@ -325,6 +348,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                 if (talk?.muted == true) Icon(Icons.BellOff, colors.quiet, Modifier.padding(horizontal = 8.dp), 16.dp, "Muted")
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (colors === MokshaLight) ChatWallpaper(app)
                 Older(live, older)
                 // The reader stays with the newest message while they are near it, and always goes to their own.
                 val newest = spots.firstOrNull()?.line

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.boundsInWindow
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.WebsiteSheet
@@ -115,6 +116,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** How wide a picture in a list may be to fill [width] pixels. Less on mobile data, when the reader wants that. */
     internal fun wide(width: Int) = if (mediaSettings.fullOnWifi && !net.wifi) minOf(width, 640) else width
     val images by lazy(LazyThreadSafetyMode.NONE) { Images(context.applicationContext, scope, net) }
+    internal var chatWallpaper by mutableStateOf<ImageBitmap?>(null)
     val visits by lazy(LazyThreadSafetyMode.NONE) { Visits(scope) }
     val bars by lazy(LazyThreadSafetyMode.NONE) { Bars() }
     val playback by lazy(LazyThreadSafetyMode.NONE) { Playback(context.applicationContext, scope).also { it.voice.refused = { stuck -> warn(if (stuck) "The last sound couldn’t be stopped, so no other can start. Close the applet and open it again." else "The sound couldn’t be turned on. The connection may be slow, or another app is using it. Press the button again to try.") } } }

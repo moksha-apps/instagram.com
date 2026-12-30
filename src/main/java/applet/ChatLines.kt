@@ -85,7 +85,8 @@ internal fun ChatScreen.Message(app: App, live: Live, talk: Talk?, spot: Held, r
 private fun ChatScreen.Bubble(app: App, line: Line, touching: @Composable ((() -> Unit)?) -> Modifier) {
     val touch = touching(null)
     val shape = if (line.mine) Mine else Theirs
-    val fill = if (line.mine) colors.action else colors.field
+    val paper = if (colors === MokshaLight) colors.page else colors.field
+    val fill = if (line.mine) colors.action else paper
     val text = line.text
     val card = line.card
     val pic = line.files?.optString("u").orEmpty()
@@ -95,7 +96,7 @@ private fun ChatScreen.Bubble(app: App, line: Line, touching: @Composable ((() -
         line.moving != null -> MovingPicture(line.moving.url, 480, Modifier.width(if (line.moving.sticker) 140.dp else 194.dp).aspectRatio(line.moving.ratio).then(touch), if (line.moving.sticker) RectangleShape else shape, line.moving.alt.ifEmpty { line.brief })
         line.song != null -> SongRow(app.speaker, line.id, line.song, Modifier.width(250.dp).clip(shape).background(colors.field).then(touch).padding(start = 10.dp, top = 8.dp, bottom = 8.dp))
         card != null -> Column(horizontalAlignment = if (line.mine) Alignment.End else Alignment.Start) {
-            Column(Modifier.width(194.dp).clip(shape).background(colors.field).then(touch)) {
+            Column(Modifier.width(194.dp).clip(shape).background(paper).then(touch)) {
                 // Instagram empties the card once its post is deleted or hidden.
                 if (card.blank) Label("This can’t be shown. It may be deleted, or only some people can see it.", Modifier.padding(horizontal = 12.dp, vertical = 10.dp), 13.5f, colors.quiet, lines = 3)
                 if (card.pic.isNotEmpty()) Picture(card.pic, 640, Modifier.fillMaxWidth().aspectRatio(if (card.width > 0 && card.height > 0) (card.width.toFloat() / card.height).coerceIn(.6f, 1.91f) else 1f), label = card.title)

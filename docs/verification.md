@@ -18,6 +18,12 @@ On `918acbd784e8`, the applet separated opening and searching, selecting one rec
 
 The inbox showed "Say hello" for the reel without a note. The follow-up uses the website's preview, a media label or a neutral message label for a populated conversation. A failed search or selection leaves the draft available and marks the post for a fresh visit on the next explicit attempt. No automatic resend runs. A lost receipt after Send, partial delivery and group sharing remain unverified.
 
+On Dev `821175fa57ce` the receiving inbox said "Shared a post" and a previous conversation showed "Shared a reel". The new photo opened from chat. A second share to the same recipient returned to the picker with Send available. No new reel appeared in the receiving chat. Neither attempt was repeated.
+
+### Conversation background
+
+The Moksha theme bundles a koi and lotus drawing. On `821175fa57ce`, New message opened an existing conversation with separate header, media cards and composer controls. The decorative image adds no accessibility target. This check used the accessibility tree and the packaged image. It did not measure frame times or test large text.
+
 ### Navigation and reload checks
 
 The Samsung SM-M307F on Android 11 kept its session through three in-place Dev upgrades. WebView was 159.0.8154.107. The package, version code 1, certificate and installed APK digest matched before and after each upgrade. The default debuggable build used the rebuilt local SDK. The browser, runtime, Kotlin SDK and embedded provider archives matched the staged dependencies byte for byte. Applet validation, strict TypeScript, 12 site checks and 64 JVM tests passed. Lint reported 45 warnings, two hints and no errors.

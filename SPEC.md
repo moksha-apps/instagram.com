@@ -90,6 +90,8 @@ Banners appear inside the open applet without message text. Open leads to Messag
 
 ## 11. Messages
 
+The Moksha theme shows a still drawing of koi and lotus leaves behind the conversation. The header and composer stay plain. Classic Light and Classic Dark keep their solid backgrounds.
+
 Messages opens notes, chats and requests after both page checks agree. Browse unread indicators, search available chats and open hidden requests separately. Request previews can be filtered. A request offers actions on Instagram instead of a normal composer. An empty inbox and empty requests have their own prompts. New message and Share show people from loaded chats and search Instagram as you type. New message uses the messaging search result to open an existing or empty conversation. Creating a group still opens Instagram.
 
 Prepare a 24-hour note of up to 80 characters for mutual followers or Close friends. A new note replaces the previous one. Add music in Instagram's app. Notes and replies lead to the inbox with guidance because a note has no separate address. Hold a chat for options such as pin, mute, move to General or delete. Confirm the intended chat on Instagram. Open a chat, scroll up for older lines and inspect available times, quotes, reactions, receipts, photos, reels and voice clips. Active status, typing, exact unread totals and view-once labels are unreliable or absent.
