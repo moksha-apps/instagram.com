@@ -116,7 +116,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         return live.feeds.follow(reel.place.list).shown(false, maxOf(sure, refused, opened - RECENT))
     }
 
-    override fun end(live: Live) { closed = true; pass?.end(); copying?.cancel(); for ((of, words) in drafts) words.close(live, leaves[of.first]?.allowed == false) }
+    override fun end(live: Live) { closed = true; pass?.end(); copying?.cancel(); for ((of, words) in drafts) words.close(live, !answers(live, of.first, of.second)) }
 
     override fun back(): Boolean = when {
         typing -> { typing = false; true }
@@ -144,6 +144,14 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
     private fun slides(rows: List<Entry>, reel: Reel) = rows.filter { it.kind == "slide" }.map { Slide(it.data, reel.highlight) }.filter { !it.over }
     private fun slides(live: Live, reel: Reel) = slides(rows(live, reel), reel)
     private fun place(reel: Reel, slide: Slide?) = if (slide == null || reel.highlight) reel.place else Site.slide(reel.handle, reel.place.list.substringAfter(':'), slide.id, slide.end)
+
+    /** Whether slide [id] has a place to answer it. When Instagram took that away, the reader didn't leave the words written there. */
+    private fun answers(live: Live, reel: Reel, id: String): Boolean {
+        if (leaves[reel]?.allowed == false) return false
+        val slides = slides(live, reel)
+        val at = slides.indexOfFirst { it.id == id }
+        return at >= 0 && slides[at].reply && (at == 0 || !reel.highlight)
+    }
 
     /** What can be done with slide [id], as Instagram describes it at that moment. The sheet goes with the slide. */
     private fun options(app: App, live: Live, reel: Reel, id: String) {
