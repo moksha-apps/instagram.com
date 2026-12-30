@@ -84,21 +84,26 @@ internal fun Proven(writing: Writing, modifier: Modifier = Modifier, content: @C
 
 /**
  * Says that words were kept by [key], over the field of [writing] they came from. Only while both pages are the reader's, and each time
- * asked anew. They can be used while nothing is written there, apart from the name of the one [to] answers. [note] and [action] say it
- * in other words when what they answer isn't here.
+ * asked anew. They can be used while nothing is written there, apart from the name of the one [to] answers.
+ * [aim] is the comment they would answer now: "" for none, null when that one isn't here. [note] and [action] say it, and the button
+ * does what it said or, if that changed since it was drawn, nothing.
  */
 @Composable
-internal fun KeptWords(live: Live, key: String, writing: Writing, modifier: Modifier = Modifier, to: () -> Said? = { null }, note: (Unsent) -> String = { "You have unsent words" }, action: (Unsent) -> String = { "Use them" },
-                       use: (Unsent) -> Unit = { writing.field.setTextAndPlaceCursorAtEnd(it.text) }) {
+internal fun KeptWords(live: Live, key: String, writing: Writing, modifier: Modifier = Modifier, to: () -> Said? = { null }, aim: (Unsent) -> String? = { "" }, note: (String?) -> String = { "You have unsent words" }, action: (String?) -> String = { "Use them" },
+                       use: (Unsent, String?) -> Unit = { it, _ -> writing.field.setTextAndPlaceCursorAtEnd(it.text) }) {
     val owners = LocalOwners.current
     if (!owners.matched) return
     val words = live.feeds.kept[key]?.firstOrNull() ?: return
+    val target = aim(words)
     val empty by remember(writing) { derivedStateOf { writing.bare(to()) } }
     val drop = { live.feeds.kept[key].orEmpty().minus(words).let { if (it.isEmpty()) live.feeds.kept.remove(key) else live.feeds.kept[key] = it } }
     FlowRow(modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically) {
-        Label(note(words), Modifier.padding(end = 6.dp), 13.5f, colors.soft)
-        if (empty) Word(action(words)) { if (owners.holds() && writing.bare(to())) { writing.claim { use(words) }; drop() } }
-        Word("Throw away", color = colors.quiet) { if (owners.holds()) drop() }
+        Label(note(target), Modifier.padding(end = 6.dp), 13.5f, colors.soft)
+        // A button is never kept for other words or another comment, not even under a finger.
+        key(words, target) {
+            if (empty) Word(action(target)) { if (owners.holds() && writing.bare(to()) && aim(words) == target) { writing.claim { use(words, target) }; drop() } }
+            Word("Throw away", color = colors.quiet) { if (owners.holds()) drop() }
+        }
     }
 }
 

@@ -111,8 +111,9 @@ internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
             Tap(Icons.Close, "Stop replying", size = 19.dp, tint = colors.quiet) { answer(null) }
         } }
         KeptWords(live, key, writing, Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp), { to },
-            { if (it.to.isEmpty() || find(live, it.to) != null) "You have unsent words" else "You have an unsent reply. The comment it answers isn’t here." },
-            { if (it.to.isEmpty() || find(live, it.to) != null) "Use them" else "Use as a new comment" }) { use(it, find(live, it.to)) }
+            { if (it.to.isEmpty()) "" else find(live, it.to)?.id },
+            { if (it == null) "You have an unsent reply. The comment it answers isn’t here." else if (it.isEmpty()) "You have an unsent comment" else "You have an unsent reply" },
+            { if (it == null) "Use as a new comment" else "Use them" }) { words, under -> use(words, under?.let { find(live, it) }) }
         Copying(ready, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), "post")
         Row(Modifier.padding(start = 16.dp, end = if (ready) 16.dp else 8.dp, top = if (to == null) 12.dp else 0.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Avatar(live.account.self?.avatar.orEmpty(), 32.dp)
