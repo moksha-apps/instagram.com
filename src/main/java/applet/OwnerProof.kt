@@ -30,6 +30,9 @@ internal class Owners {
     var matched by mutableStateOf(false)
     var failed by mutableStateOf(false)
     var tries by mutableIntStateOf(0)
+    internal var now: () -> Boolean = { false }
+    /** The same at this moment, for a press: what is drawn hears of a change a little later. */
+    fun holds() = matched && now()
 }
 
 /** Keep both pages verified for Direct and restored drafts. Never navigate the desktop composer here. */
@@ -53,6 +56,7 @@ internal fun rememberOwners(app: App, live: Live): Owners {
             owners.failed = checked?.current(phone, live.desk.proof.value) != true
         }
     }
+    owners.now = { app.present && checked?.current(live.account.proof.value, live.desk.proof.value) == true }
     owners.matched = shown && checked?.current(phone, desktop) == true
     return owners
 }

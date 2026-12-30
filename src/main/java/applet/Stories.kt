@@ -81,7 +81,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
     private var bubble by mutableStateOf<Pair<Sticker, Offset>?>(null)
     /** What was begun for each slide. It belongs to that slide's owner and must never reach another. */
     private val drafts = HashMap<Pair<Reel, String>, Writing>()
-    override fun waits(live: Live) = reels.any { reel -> live.feeds.kept.keys.any { it.startsWith(reel.place.list + "/") } }
+    override fun waits(live: Live) = drafts.values.any { it.claimed } || reels.any { reel -> live.feeds.kept.keys.any { it.startsWith(reel.place.list + "/") } }
 
     /** The leave for each person's story, whose profile is followed until the last of the stories is off the screen. The page, whatever is opened over it and the page on its way out ask the same one. */
     private val leaves = HashMap<Reel, Grant>()
@@ -360,8 +360,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         if (slide != null && active && !own && !resting && reached) {
             val key = "${reel.place.list}/${slide.id}"
             val words = remember(key) { drafts.getOrPut(reel to slide.id) { Writing(key) } }
-            Reply(paper, typing, visit, reel.name, words.field, { typing = false }, { KeptWords(live, key, words.bare()) { words.field.setTextAndPlaceCursorAtEnd(it.text) } }) { reaction ->
-                if (!typing) return@Reply
+            val owners = LocalOwners.current
+            Reply(paper, typing, visit, reel.name, words, { typing = false }, { KeptWords(live, key, words) }) { reaction ->
+                if (!typing || reaction == null && !words.free(owners)) return@Reply
                 typing = false
                 // What was typed has nothing to do with a reaction, so nobody is asked about it then.
                 if (reaction != null) app.finish(Effect.STORY_REPLY, place, reaction) else words.hand(app, this@StoriesScreen, Effect.STORY_REPLY, place, "reply")

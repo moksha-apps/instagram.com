@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +38,17 @@ internal class Writing(private val key: String) {
     val field = TextFieldState()
     /** What went to Instagram's page. It isn't kept as unsent unless the reader says that it stays. */
     private var handed: Pair<String, String?>? = null
+    /** Words that were kept stand in the field. Until it is empty they are shown and used only while both pages are the reader's: see [Proven]. */
+    var claimed by mutableStateOf(false)
+        private set
+
+    /** Lets kept words into the field by [fill]. */
+    fun claim(fill: () -> Unit) { claimed = true; fill() }
+
+    fun emptied() { claimed = false }
+
+    /** Whether what stands in the field may be used at this moment. */
+    fun free(owners: Owners) = !claimed || owners.holds()
 
     private fun now(to: Said?) = field.text.trim().toString() to to?.id
 
@@ -58,19 +70,35 @@ internal class Writing(private val key: String) {
     }
 }
 
+/** Draws the field of [writing] and what belongs to it. With kept words in it, it isn't there at all until both pages are the reader's. */
+@Composable
+internal fun Proven(writing: Writing, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val owners = LocalOwners.current
+    LaunchedEffect(writing) { snapshotFlow { writing.field.text.isEmpty() }.collect { if (it) writing.emptied() } }
+    if (!writing.claimed || owners.matched) content()
+    else FlowRow(modifier.fillMaxWidth().heightIn(min = 48.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        Label(if (owners.failed) "Couldn’t check whose words these are" else "Checking your account", Modifier.padding(end = 6.dp), 13.5f, colors.soft)
+        if (owners.failed) Word(AGAIN) { owners.tries++ }
+    }
+}
+
 /**
- * Says that words were kept by [key], over the field they were written in. Only while both pages are the reader's, and each time asked
- * anew. They can be used while that field is [empty]. [note] and [action] say it in other words when what they answer isn't here.
+ * Says that words were kept by [key], over the field of [writing] they came from. Only while both pages are the reader's, and each time
+ * asked anew. They can be used while nothing is written there, apart from the name of the one [to] answers. [note] and [action] say it
+ * in other words when what they answer isn't here.
  */
 @Composable
-internal fun KeptWords(live: Live, key: String, empty: Boolean, modifier: Modifier = Modifier, note: (Unsent) -> String = { "You have unsent words" }, action: (Unsent) -> String = { "Use them" }, use: (Unsent) -> Unit) {
-    if (!LocalOwners.current.matched) return
+internal fun KeptWords(live: Live, key: String, writing: Writing, modifier: Modifier = Modifier, to: () -> Said? = { null }, note: (Unsent) -> String = { "You have unsent words" }, action: (Unsent) -> String = { "Use them" },
+                       use: (Unsent) -> Unit = { writing.field.setTextAndPlaceCursorAtEnd(it.text) }) {
+    val owners = LocalOwners.current
+    if (!owners.matched) return
     val words = live.feeds.kept[key]?.firstOrNull() ?: return
+    val empty by remember(writing) { derivedStateOf { writing.bare(to()) } }
     val drop = { live.feeds.kept[key].orEmpty().minus(words).let { if (it.isEmpty()) live.feeds.kept.remove(key) else live.feeds.kept[key] = it } }
     FlowRow(modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically) {
         Label(note(words), Modifier.padding(end = 6.dp), 13.5f, colors.soft)
-        if (empty) Word(action(words)) { drop(); use(words) }
-        Word("Throw away", color = colors.quiet) { drop() }
+        if (empty) Word(action(words)) { if (owners.holds() && writing.bare(to())) { writing.claim { use(words) }; drop() } }
+        Word("Throw away", color = colors.quiet) { if (owners.holds()) drop() }
     }
 }
 

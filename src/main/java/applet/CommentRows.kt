@@ -105,12 +105,12 @@ private fun CommentsScreen.CommentMenu(app: App, live: Live, comment: Said, repl
 internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
     val ready by remember { derivedStateOf { !writing.bare(to) } }
     Begin(field, visit = to ?: Unit, on = to != null)
-    Column(Modifier.fillMaxWidth().line(top = true)) {
+    Column(Modifier.fillMaxWidth().line(top = true)) { Proven(writing, Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
         to?.let { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Label("Replying to ${it.by.handle}", Modifier.weight(1f), 13.5f, colors.quiet, lines = 1)
             Tap(Icons.Close, "Stop replying", size = 19.dp, tint = colors.quiet) { answer(null) }
         } }
-        KeptWords(live, key, !ready, Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp),
+        KeptWords(live, key, writing, Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp), { to },
             { if (it.to.isEmpty() || find(live, it.to) != null) "You have unsent words" else "You have an unsent reply. The comment it answers isn’t here." },
             { if (it.to.isEmpty() || find(live, it.to) != null) "Use them" else "Use as a new comment" }) { use(it, find(live, it.to)) }
         Copying(ready, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), "post")
@@ -129,5 +129,5 @@ internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
                 }
             }
         }
-    }
+    } }
 }

@@ -62,7 +62,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     override val rises = true
     override val clear get() = over
     override val inner get() = to != null
-    override fun waits(live: Live) = key in live.feeds.kept
+    override fun waits(live: Live) = writing.claimed || key in live.feeds.kept
     private val scroll = LazyListState()
     private var order by mutableStateOf(CommentOrder.PERSONAL)
     private val panel = Panel()
@@ -155,6 +155,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
         val typing = LocalKeys.current
         val keys = LocalFocusManager.current
         val reason = notice(live)
+        val owners = LocalOwners.current
         val reply = { comment: Said -> if (notice(live) == null) { answer(comment); typing.want(field) }; Unit }
         val ordered by remember(listing.rows, order) {
             val comments = listing.rows.map { said(it, "") }
@@ -171,7 +172,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
             }
         }
         val foot: @Composable () -> Unit = {
-            if (reason == null) CommentBar(app, live) { keys.clearFocus(); send(live) }
+            if (reason == null) CommentBar(app, live) { if (writing.free(owners)) { keys.clearFocus(); send(live) } }
             else Label(reason, Modifier.fillMaxWidth().line(top = true).padding(horizontal = 24.dp, vertical = 22.dp), 14, colors.quiet, align = TextAlign.Center)
         }
         val sort: @Composable () -> Unit = {

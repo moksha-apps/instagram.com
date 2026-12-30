@@ -52,7 +52,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     /** The link needs nobody's chats, so Instagram's page for a new message opens only once the reader goes to choose people. */
     private var people by mutableStateOf(false)
     override val direct get() = people
-    override fun waits(live: Live) = key in live.feeds.kept
+    override fun waits(live: Live) = writing.claimed || key in live.feeds.kept
     override val checks = true
     override val key = "share:${item.id}"
     override val place = null
@@ -200,11 +200,12 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     @Composable
     private fun Review(app: App, live: Live) {
         val keys = LocalFocusManager.current
-        Foot {
-            KeptWords(live, key, !written) { message.setTextAndPlaceCursorAtEnd(it.text) }
+        val now = LocalOwners.current
+        Foot { Proven(writing) {
+            KeptWords(live, key, writing)
             WriteField(message, "Add a message", Modifier.fillMaxWidth())
             Button("Review", Modifier.fillMaxWidth().padding(top = 10.dp), wide = true) {
-                if (chosen.isEmpty() || !app.fronted || app.visits.top !== this@ShareScreen) return@Button
+                if (chosen.isEmpty() || !app.fronted || app.visits.top !== this@ShareScreen || !writing.free(now)) return@Button
                 keys.clearFocus()
                 val names = chosen.mapNotNull { row -> row.person?.let { if (it.name.isEmpty()) it.handle else "${it.name}, ${it.handle}" } }
                 val text = message.text.trim().toString()
@@ -216,10 +217,10 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                     if (text.isNotEmpty()) ItemRow("Your message", sub = text, subLines = 20, top = true)
                     Note("Your choice doesn’t carry over. Tap the paper plane on Instagram and choose ${if (names.size == 1) "them" else "the same people"} there." + if (text.isEmpty()) "" else " Your message is copied when it opens.")
                     if (names.size > 1) Note("If Instagram asks, you can send it to each person separately or start a group.")
-                    Button(OPEN, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), wide = true) { if (text.isEmpty()) app.finish(Effect.SHARE, item.page, hint = HINT) else writing.hand(app, this@ShareScreen, Effect.SHARE, item.page, "message", HINT) }
+                    Button(OPEN, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), wide = true) { if (!writing.free(owners)) return@Button; if (text.isEmpty()) app.finish(Effect.SHARE, item.page, hint = HINT) else writing.hand(app, this@ShareScreen, Effect.SHARE, item.page, "message", HINT) }
                 }
             }
-        }
+        } }
     }
 
     private companion object { const val HINT = "Tap the paper plane, then choose who gets it." }
