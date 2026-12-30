@@ -60,7 +60,9 @@ interface Screen {
     fun back(): Boolean = false
     /** The same tab was tapped again at its first page. */
     suspend fun top(app: App) {}
-    /** The reader left this page for good. */
+    /** The reader left this page for good. What is its own ends here, also while the same page is still open further down. */
+    fun end(live: Live) {}
+    /** The last page with this [key] is gone, and with it what they shared. */
     fun close(live: Live) {}
 }
 
@@ -310,7 +312,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         return true
     }
 
-    internal fun closed(page: Screen) { live?.run { if (!visits.holds(page.key)) page.close(this); feeds.left(page) } }
+    internal fun closed(page: Screen) { live?.run { page.end(this); if (!visits.holds(page.key)) page.close(this); feeds.left(page) } }
 
     /** How many sheets, questions and menus are drawn, also those on their way out. Until they are gone the pages stay out of reach. */
     internal var over by mutableIntStateOf(0)

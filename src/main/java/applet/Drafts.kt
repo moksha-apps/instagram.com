@@ -323,7 +323,7 @@ class DraftsScreen(private val app: App) : Screen {
     private var rows by mutableStateOf<List<Glance>?>(null)
     private var busy by mutableStateOf(false)
 
-    override fun close(live: Live) { rows = null }
+    override fun end(live: Live) { rows = null }
 
     private fun open(live: Live, row: Glance) {
         if (busy) return

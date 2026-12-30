@@ -45,8 +45,9 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
 
     override fun back(): Boolean = (to != null).also { to = null }
 
+    override fun end(live: Live) = leave()
+
     override fun close(live: Live) {
-        leave()
         packet(live.app)?.takeIf { it.stage == Stage.PREPARING }?.let { finish(live.app, it) }
         live.feeds.mute("chat:$real")
         live.feeds.forget("chat:$real")

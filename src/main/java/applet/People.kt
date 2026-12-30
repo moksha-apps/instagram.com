@@ -146,8 +146,7 @@ class ChosenScreen(self: Self, private val tie: Tie, private val feed: Place? = 
     override val key = "chosen:${tie.word}"
     private var changed = false
 
-    override fun close(live: Live) {
-        super.close(live)
+    override fun end(live: Live) {
         if (!changed || feed == null) return
         changed = false
         live.actions.scope.launch { live.actions.renew(live.feeds.follow(feed.list), feed) }

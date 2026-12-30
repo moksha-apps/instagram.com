@@ -70,17 +70,16 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     internal val field get() = writing.field
     internal var to by mutableStateOf<Said?>(null)
     internal val made = HashMap<String, Said>()
-    /** The threads that are unfolded, and every one that was read. */
+    /** The threads that are unfolded. */
     private val opened = mutableStateListOf<String>()
-    private val read = HashSet<String>()
     private val asking = mutableStateMapOf<String, Boolean>()
 
     override fun back(): Boolean = (to != null).also { if (it) answer(null) }
 
+    override fun end(live: Live) = writing.close(live, grant?.allowed == false, to)
+
     override fun close(live: Live) {
-        writing.close(live, grant?.allowed == false, to)
         live.feeds.forget(place.list)
-        for (id in read) live.feeds.forget("thread:$id")
         live.feeds.drop("commentTools")
     }
 
@@ -112,7 +111,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     private fun open(live: Live, comment: Said) {
         val list = "thread:${comment.id}"
         if (comment.id !in opened) opened += comment.id
-        read += comment.id
+        live.feeds.hold(list, this)
         val listing = live.feeds.follow(list)
         if (listing.known && !listing.more || asking[comment.id] == true) return
         asking[comment.id] = true

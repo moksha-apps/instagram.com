@@ -116,7 +116,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
     /** What may be drawn of [reel]. While it isn't known whether the reader follows them, that is only what Instagram sent since the stories were opened, or just before. */
     private fun rows(live: Live, reel: Reel) = leave(live, reel).access.of(live.feeds.follow(reel.place.list))
 
-    override fun close(live: Live) { closed = true; pass?.end(); copying?.cancel(); for ((of, words) in drafts) words.close(live, leaves[of.first]?.allowed == false) }
+    override fun end(live: Live) { closed = true; pass?.end(); copying?.cancel(); for ((of, words) in drafts) words.close(live, leaves[of.first]?.allowed == false) }
 
     override fun back(): Boolean = when {
         typing -> { typing = false; true }

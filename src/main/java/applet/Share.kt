@@ -82,7 +82,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         else -> { people = false; true }
     }
 
-    override fun close(live: Live) { writing.close(live, grant?.allowed == false); copying?.cancel(); if (asked.isNotEmpty()) live.feeds.forget("$FIRST:$asked") }
+    override fun end(live: Live) { writing.close(live, grant?.allowed == false); copying?.cancel() }
 
     private fun choose(row: Entry) { if (chosen.none { it.key == row.key }) chosen += row else chosen.removeAll { it.key == row.key } }
 
@@ -139,6 +139,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                 if (text.isNotEmpty()) delay(300)
                 val before = asked
                 asked = text
+                if (text.isNotEmpty()) live.feeds.hold("$FIRST:$text", this@ShareScreen)
                 val list = if (text.isEmpty() || !SEEKS) first else live.feeds.follow("$FIRST:$text")
                 if (!list.known) {
                     // Opening the page for a new message lists the first people. Its field appears a moment later.
@@ -147,7 +148,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                     if (found) withTimeoutOrNull(if (text.isEmpty() || !SEEKS) 6_000 else 2_000) { while (!list.known) delay(30) }
                     failed = !list.known
                 }
-                if (before.isNotEmpty() && before != text) live.feeds.forget("$FIRST:$before")
+                if (before.isNotEmpty() && before != text) live.feeds.release("$FIRST:$before", this@ShareScreen)
             }
         }
         val listing = if (asked.isEmpty() || !SEEKS) first else live.feeds.follow("$FIRST:$asked")
