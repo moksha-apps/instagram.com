@@ -12,6 +12,7 @@ import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -32,6 +33,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
+/** One way through the reels. [at] is the film on the screen, by its ID. */
+@Stable
+private class Course(start: String) {
+    var pager by mutableStateOf<PagerState?>(null)
+    var at by mutableStateOf(start)
+    /** The reader went to it. Until then the tab may begin with whatever is first. */
+    var moved by mutableStateOf(false)
+
+    /** The film that the pager settled on, as it was last laid out. */
+    fun still(): String? = pager?.run { layoutInfo.visiblePagesInfo.firstOrNull { it.index == settledPage }?.key as? String }
+
+    /** Learns where the reader is before the list changes. */
+    fun look() = Snapshot.withoutReadObservation { still()?.let { if (it != at) at = it } }
+
+    fun leave() { pager = null; at = ""; moved = false }
+}
+
 /** One video at a time, filling the screen. Without arguments it is the Reels tab. */
 @Stable
 class ReelsScreen(private val list: String = Site.reels.list, private val from: Place = Site.reels, private val title: String = "", private val start: String = "", private val first: Post? = null, private val access: Access? = null, override val grant: Grant? = null) : Screen {
@@ -43,29 +61,32 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
     private val root get() = title.isEmpty()
     private var films by mutableStateOf<List<Post>>(emptyList())
     private var friends by mutableStateOf(false)
-    private var regular: PagerState? = null
-    private var social: PagerState? = null
-    private val pager get() = if (friends) social else regular
+    private val regular = Course(start)
+    private val social = Course("")
+    private val way get() = if (friends) social else regular
     private var speed by mutableFloatStateOf(1f)
     private var viewer: Playback.Viewer? = null
     private var pass: (Post) -> Grant? = { null }
     override fun grants(post: Post) = pass(post) ?: grant
 
-    override suspend fun top(app: App) { pager?.let { if (it.currentPage > 3) it.scrollToPage(3); it.animateScrollToPage(0) } }
+    override suspend fun top(app: App) {
+        val way = way
+        way.pager?.let { if (it.currentPage > 3) it.scrollToPage(3); it.animateScrollToPage(0) }
+        way.moved = false
+    }
 
     @Composable
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(list)
         SideEffect { pass = { post -> access?.let { Grant(it, post.id) { listOf(listing) } } } }
         val seen by remember(listing) { derivedStateOf { access.rows(listing) } }
-        val loaded = remember(seen, first) {
+        val all = remember(seen, first) {
             val listed = seen.mapNotNull { it.post?.takeIf { post -> post.film } }
             // The one it was opened with stays in front, as the list has it now.
             (listOfNotNull(first?.let { one -> listed.firstOrNull { it.id == one.id } ?: one }) + listed).distinctBy { it.id }
-        }.let { all ->
-            // One that the reader opened stays. The others go as soon as they are not wanted.
-            remember(all, live) { derivedStateOf { all.filter { it.id == start || !app.gone(live, it) && live.feeds.mark(it).out == null } } }.value
         }
+        // One that the reader opened stays. The others go as soon as they are not wanted.
+        val loaded by remember(all, live) { derivedStateOf { all.filter { it.id == start || !app.gone(live, it) && live.feeds.mark(it).out == null } } }
         val bonds = remember(loaded, live) { loaded.associate { it.id to live.feeds.bond(it.author) } }
         val linked by remember(loaded, bonds) {
             derivedStateOf {
@@ -75,13 +96,26 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 }.toMap()
             }
         }
-        // The list may have changed since the tap. Another film never takes the place of the one that was asked for.
-        val lost = pager == null && start.isNotEmpty() && loaded.none { it.id == start }
         // Only a like that Instagram shows counts here. Following whoever posted a reel says nothing about a friend's like.
-        films = remember(loaded, friends, linked, lost) { if (lost) emptyList() else if (friends) loaded.filter { it.id in linked && it.followedLikers.isNotEmpty() && !app.hideCounts(it) } else loaded }
+        val able = remember(loaded, friends, linked) { if (friends) loaded.filter { it.id in linked && it.followedLikers.isNotEmpty() && !app.hideCounts(it) } else loaded }
+        val way = way
+        // The film on the screen is known by its ID. A newer list may move it, and never puts another one in its place.
+        way.look()
+        if (able.none { it.id == way.at }) {
+            // The reader sent this one away, so the next one comes.
+            val away = all.indexOfFirst { it.id == way.at }.takeIf { it >= 0 && loaded.none { film -> film.id == way.at } }
+            if (away != null) way.at = (all.drop(away) + all.take(away).asReversed()).firstOrNull { it in able }?.id.orEmpty()
+            else if (root && !way.moved) way.at = able.firstOrNull()?.id.orEmpty()
+        }
+        val spot = able.indexOfFirst { it.id == way.at }
+        val lost = spot < 0 && way.at.isNotEmpty()
+        films = if (lost) emptyList() else able
         val none = remember { PagerState { 0 } }
-        val pager = pager ?: if (lost) none else PagerState(if (start.isEmpty()) 0 else films.indexOfFirst { it.id == start }) { films.size }.also {
-            if (friends) social = it else regular = it
+        val pager = way.pager?.also { if (spot >= 0 && it.settledPage != spot) it.requestScrollToPage(spot) }
+            ?: if (spot < 0) none else PagerState(spot) { films.size }.also { way.pager = it }
+        LaunchedEffect(way, pager) {
+            launch { snapshotFlow { pager.isScrollInProgress }.collect { if (it) way.moved = true } }
+            snapshotFlow { way.still() }.collect { if (it != null) way.at = it }
         }
         val front = LocalFront.current && app.fronted
         val viewer = rememberViewer(app.playback)
@@ -98,13 +132,13 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
             // The next film is loaded once the one on screen plays, so a fast flick costs nothing.
             // Halfway through a swipe the film that comes in is loaded, and it plays once the swipe has settled on it.
             if (automatic) launch { snapshotFlow { films.getOrNull(pager.currentPage)?.takeIf { pager.currentPage != pager.settledPage } }.collect { post -> post?.shots?.firstOrNull()?.let { viewer.prepare(it.id, quality.choose(it.video, it.qualities), true) } } }
-            snapshotFlow { films.getOrNull(pager.settledPage) }.collectLatest { post ->
+            snapshotFlow { films.firstOrNull { it.id == way.at } }.collectLatest { post ->
                 val shot = post?.shots?.firstOrNull()
                 viewer.take()
                 if (shot == null || !automatic) return@collectLatest viewer.stop()
                 viewer.play(shot.id, quality.choose(shot.video, shot.qualities), true)
                 viewer.speed(speed)
-                val next = films.getOrNull(pager.settledPage + 1)?.shots?.firstOrNull() ?: return@collectLatest
+                val next = films.getOrNull(films.indexOf(post) + 1)?.shots?.firstOrNull() ?: return@collectLatest
                 app.images.soon(next.url(app.wide(width)), width)
                 snapshotFlow { viewer.slot(shot.id)?.let { it.drawn && !it.waiting } == true }.collect { if (it) viewer.prepare(next.id, quality.choose(next.video, next.qualities), true) }
             }
@@ -112,27 +146,30 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         LaunchedEffect(pager, viewer) { snapshotFlow { pager.currentPage != pager.settledPage }.collect { if (it) viewer.hush() } }
         // Lists that mix photos with videos may have to be read far for the next video.
         Ahead(live, listing, from) { access?.shut != true && !lost && !friends && films.size - pager.currentPage < 4 }
-        filler.Fill(live, pager) { films.getOrNull(pager.currentPage) }
+        filler.Fill(live, pager) { films.firstOrNull { it.id == way.at } }
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         CompositionLocalProvider(LocalOverscrollFactory provides null, LocalViewer provides viewer) {
             Box(Modifier.fillMaxSize().background(colors.night.page).padding(bottom = bottom)) {
                 if (films.isEmpty()) {
                     val late = late(listing)
                     if (access?.shut == true) Night { Closed(access, Modifier.statusBarsPadding().padding(top = BarHeight)) }
-                    else if (lost && listing.known && listing.problem.isEmpty()) Night { Blank("This reel isn’t here any more", "The list changed since you opened it. Go back to see what is in it now.", Modifier.align(Alignment.Center)) }
+                    else if (lost && listing.known && listing.problem.isEmpty()) Night {
+                        if (root) Blank("This reel isn’t here any more", "The list changed while you watched it.", Modifier.align(Alignment.Center), "Show other reels") { way.leave() }
+                        else Blank("This reel isn’t here any more", "The list changed since you opened it. Go back to see what is in it now.", Modifier.align(Alignment.Center))
+                    }
                     else if (friends && listing.known && !listing.loading) Night {
                         Blank("No friends’ likes in these reels", "This shows the loaded reels that Instagram says someone you follow liked.", Modifier.align(Alignment.Center),
                             if (listing.more) "Load more" else "Show all reels") {
                             if (listing.more) live.actions.more(listing, from) else friends = false
                         }
                     }
-                    else if (listing.problem.isNotEmpty() || late.value || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(from) } } }
+                    else if (listing.problem.isNotEmpty() || late.value || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { if (root) way.leave(); late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(from) } } }
                     else Night { Ring(Modifier.align(Alignment.Center), 32.dp) }
                 } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films.getOrNull(it)?.id ?: it },
                     flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page ->
-                    films.getOrNull(page)?.let { film -> Reel(app, live, film, from, width, speed, linked[film.id], { options(app, live, film) }) { pager.settledPage == page } }
+                    films.getOrNull(page)?.let { film -> Reel(app, live, film, from, width, speed, linked[film.id], { options(app, live, film) }) { way.at == film.id } }
                 }
-                if (friends && films.isNotEmpty() && pager.settledPage == films.lastIndex && listing.more) {
+                if (friends && films.isNotEmpty() && films.last().id == way.at && listing.more) {
                     Button(if (listing.loading) "Loading…" else "Load more", Modifier.align(Alignment.TopCenter).offset { IntOffset(0, bar) }, enabled = !listing.loading, small = true) {
                         live.actions.more(listing, from)
                     }
@@ -149,7 +186,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                         Tap(Icons.Back, "Back") { app.back() }
                         Label(title, Modifier.padding(start = 4.dp).weight(1f).semantics { heading() }, 18, OnPlate, FontWeight.Bold, 1)
                     }
-                    SoundTap(viewer, films.getOrNull(pager.settledPage)?.shots?.firstOrNull()?.id ?: "none")
+                    SoundTap(viewer, films.firstOrNull { it.id == way.at }?.shots?.firstOrNull()?.id ?: "none")
                     Tap(Icons.Camera, "New reel") { app.make(Make.REEL) }
                 } }
             }

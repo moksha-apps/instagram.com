@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -20,7 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -133,7 +133,10 @@ class PostsScreen(private val title: String, private val list: String, private v
     private val filler = Filler(from)
     override val place get() = filler.place
     private var scroll: LazyListState? = null
+    /** The post the reader is at, by its ID. */
+    private var at = start
     private var moved = false
+    private var ids = emptyMap<Any, String>()
     private var pass: (Post) -> Grant? = { null }
     override fun grants(post: Post) = pass(post)
 
@@ -143,23 +146,25 @@ class PostsScreen(private val title: String, private val list: String, private v
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(list)
         SideEffect { pass = { post -> access?.let { Grant(it, post.id) { listOf(listing) } } } }
-        val rows by remember(listing) { derivedStateOf { access.rows(listing) } }
+        val rows = remember(listing) { derivedStateOf { access.rows(listing) } }.value
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
-        // The list may have changed since the tap. Another post never takes the place of the one that was asked for.
-        val scroll = scroll ?: rows.indexOfFirst { it.post?.id == start }.takeIf { it >= 0 }?.let { postList(it) }?.also { scroll = it }
+        // A newer list may move the post the reader is at, and never puts another one in its place.
+        val spot = Snapshot.withoutReadObservation {
+            val laid = scroll?.layoutInfo
+            if (moved && laid != null) laid.visibleItemsInfo.lastOrNull { it.offset <= (laid.viewportStartOffset + laid.viewportEndOffset) / 2 && it.key in ids }?.let { at = ids.getValue(it.key) }
+            val spot = rows.indexOfFirst { it.post?.id == at }
+            val old = laid?.visibleItemsInfo?.firstOrNull { ids[it.key] == at }
+            if (spot >= 0 && old != null && laid.visibleItemsInfo[0].let { old.index != spot || rows.getOrNull(it.index)?.key != it.key }) scroll?.requestScrollToItem(spot, -old.offset)
+            spot
+        }
+        if (spot >= 0) ids = remember(rows) { rows.mapNotNull { row -> row.post?.let { row.key to it.id } }.toMap() }
+        val scroll = if (spot < 0) null else scroll ?: postList(spot).also { scroll = it }
         if (scroll == null) return Headed({ TopBar(app, title) }) { above ->
             val room = Modifier.padding(above.space(bottom))
             val gone = "This post isn’t here any more" to "The list changed since you opened it. Go back to see what is in it now."
             if (access?.shut == true) Closed(access, room) else Stated(live, listing, from, room, gone, { Bones() }) { Blank(gone.first, gone.second, room) }
         }
-        // Fresh rows can replace the stored ones a few at a time. The tapped post stays in place until the reader scrolls.
-        LaunchedEffect(listing) {
-            if (moved) return@LaunchedEffect
-            val hold = launch { snapshotFlow { rows.indexOfFirst { it.post?.id == start } }.drop(1).collect { if (it >= 0) scroll.requestScrollToItem(it) } }
-            snapshotFlow { scroll.isScrollInProgress }.first { it }
-            moved = true
-            hold.cancel()
-        }
+        LaunchedEffect(scroll) { snapshotFlow { scroll.isScrollInProgress }.first { it }; moved = true }
         Headed({ TopBar(app, title) }) { above ->
             filler.Fill(live, scroll) { rows.getOrNull(scroll.firstVisibleItemIndex)?.post }
             if (access?.shut == true) Closed(access, Modifier.padding(above.space(bottom)))
