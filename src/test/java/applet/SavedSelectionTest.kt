@@ -15,6 +15,17 @@ class SavedSelectionTest {
         assertTrue(requiresOwnerPair("shelfDone", DESK))
     }
 
+    @Test fun collectionReviewOpensTheChosenWebsiteFolderWithoutAWritableCommand() {
+        val target = Site.shelf("reader", "7")
+        assertEquals("/reader/saved/x/7/", target.path)
+        assertEquals("shelf:7", target.list)
+        assertTrue(target.desk)
+        assertFalse(Effect.COLLECTION.on)
+        assertFalse(allowed("shelfDone"))
+        assertFalse(readable("shelfDone"))
+        assertFalse(allowed("setSaved"))
+    }
+
     @Test fun onlyStableSavedRowsAreSelectable() {
         assertTrue(selectable("11", "Post_1", "a.jpg", true, false))
         assertFalse(selectable("", "Post_1", "a.jpg", true, false))

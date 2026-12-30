@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ShareTest {
+    @Test fun aStoryReplyKeepsItsDestinationAndSharingRequiresTheInstagramApp() {
+        val story = Site.story("reader", "34", 123456L)
+        assertEquals("/stories/reader/", story.path)
+        assertEquals("story:34", story.list)
+        assertEquals(123456L, story.until)
+        assertFalse(Effect.STORY_REPLY.on)
+        assertFalse(Effect.STORY_SHARE.on)
+        assertFalse(readable("storyAttach"))
+        assertFalse(readable("storyShare"))
+        assertEquals("com.instagram.android", INSTAGRAM)
+    }
+
     @Test fun everyDirectWriteRequiresBothPages() {
         for (command in listOf(
             "share", "replyStory", "sendMessage", "attachMedia", "sendMedia", "editMessage", "unsendMessage",

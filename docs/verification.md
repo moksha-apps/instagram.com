@@ -2,17 +2,21 @@
 
 ## Current evidence
 
+The search changes passed the default Dev build, lint, applet check and strict TypeScript check. All 64 Kotlin tests and 12 site cases passed after replacing the tests for removed story and collection commands with [handoff checks](../TODO.md#2-keep-writes-on-instagram). These checks use synthetic website replies. They cannot establish delivery or the fields that appear in a live search.
+
+## Earlier phone walk
+
 The Dev build at `5363af6` was installed in place over `9c30c97` on 30 December 2026. The phone stayed signed in. Home, Search, Reels, Messages and Profile opened without a crash. The Reels track was muted and the walk was silent. Android reported first display at 2,170 ms. That single observation does not time live content, input readiness or a decoded video frame.
 
 The walk skipped stories, recent searches, notes and camera. It established neither delivery nor account isolation. Four two-word searches in one session on the preceding build each returned the expected results in about six to seven seconds. That run did not reproduce the conditional search failures in [the task list](../TODO.md).
 
-The default Dev build, applet check, strict TypeScript check and 62 Kotlin tests passed for the current code. The site runner reported six passes and four failures. One missing module prevents seven story cases from starting. Three selection cases call a removed command. See [the test decision](../TODO.md#2-resolve-the-test-failures-and-keep-writes-on-instagram).
+The Dev build at that revision passed the applet check, strict TypeScript check and 62 Kotlin tests. Four site checks still expected removed commands.
 
 Host samples exercised access refusals, late confirmations, stale slides and sticker controls, recovered text and changes of audio output. Synthetic taps opened post media, avatars, chat rows, shared content and notes, then returned with Back. Host rendering cannot verify actual sound, hardware interruptions, website responses or device frame times. See [remaining verification](../TODO.md#remaining-verification).
 
 ## Historical evidence
 
-The following results apply to earlier builds. Some included automated actions that the current applet disables. Earlier successes do not establish current support or override the current site test failures.
+The following results apply to earlier builds. Some included automated actions that the current applet disables. Earlier successes do not establish current support.
 
 ### Signed-in cold launches on Samsung
 

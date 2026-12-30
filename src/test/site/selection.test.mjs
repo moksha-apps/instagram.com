@@ -1,59 +1,47 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { changed } from "../../../site/changes.ts";
 import { commands } from "../../../site/commands.ts";
-import { settle, writeEvidence } from "../../../site/evidence.ts";
+import { writeEvidence } from "../../../site/evidence.ts";
+import { connect } from "../../../site/store.ts";
 
-function fixture(key) {
-  const dialog = {};
-  const button = { closest: () => dialog };
-  const tile = (name, checked = true) => ({
-    closest: () => dialog,
-    querySelector: selector => selector.startsWith("svg") ? checked : { style: { backgroundImage: 'url("https://example.test/' + name + '?x=1")' } },
-  });
-  const rows = [tile("one.jpg"), tile("two.jpg"), tile("other.jpg", false)];
-  const document = { location: { pathname: "/reader/saved/x/7/" }, querySelectorAll: () => rows };
-  const args = { collection: "7", posts: ["11", "12"], files: ["one.jpg", "two.jpg"], target: "desk", submissionId: key, attemptId: "attempt-" + key };
-  return { document, rows, tile, args, button, plan: commands.shelfDone({ document }, args) };
-}
+const manifest = JSON.parse(readFileSync(new URL("../../../moksha.json", import.meta.url)));
+const request = { target: "desk", submissionId: "copy", attemptId: "review" };
 
-test("Done requires exactly the requested pictures and destination", () => {
-  for (const change of [
-    f => f.rows.splice(1, 1),
-    f => f.rows.push(f.tile("extra.jpg")),
-    f => f.rows.push(f.tile("one.jpg", false)),
-    f => f.rows.push(f.tile("two.jpg")),
-    f => f.document.location.pathname = "/reader/saved/other/8/",
-    f => f.args.files[1] = "one.jpg",
-    f => f.args.posts[1] = "11",
-    f => f.rows[0].closest = () => ({}),
-  ]) {
-    const f = fixture("guard");
-    change(f);
-    assert.equal(f.plan.guard(f.button, 0), false);
-  }
+test("reviewing a collection cannot submit its selection through the page bridge", () => {
+  assert.equal(Object.hasOwn(commands, "shelfDone"), false);
+  assert.equal(Object.hasOwn(manifest.commands, "shelfDone"), false);
+  assert.equal(writeEvidence(null, request).accepted, undefined);
 });
 
-const answer = (post, dest = "7", sentAt = Date.now(), request = "7") =>
-  settle("PolarisAPIEditCollectionMutation", { collection_id: request, media_id: post }, { sentAt, status: 200 },
-    { data: { xig_media_collection_add_media: { collection: { id: dest } } } });
-
-test("a copy needs separate matching receipts and ignores old, duplicate and unrelated replies", () => {
-  const f = fixture("receipts");
-  assert.equal(f.plan.guard(f.button, 0), true);
-  for (const reply of [() => answer("11", "8"), () => answer("11", "7", 1), () => answer("110"),
-    () => answer("11", "7", Date.now(), "8"), () => answer("12"), () => answer("12")]) {
-    reply();
-    assert.equal(f.plan.until(), false);
+test("individual website bookmarks update the named posts without completing a collection copy", () => {
+  const updates = [];
+  connect({ feed(name, key) {
+    assert.equal(name, "info");
+    assert.equal(key, "changes");
+    return { set({ all }) { updates.push(all); } };
+  } });
+  for (const id of ["11", "12"]) {
+    changed("SavePostMutation", { media_id: id }, { data: { media_save: { media_id: id + "_123" } } });
+    assert.equal(writeEvidence(null, request).accepted, undefined);
   }
-  answer("11_123");
-  assert.equal(f.plan.until(), true);
-  assert.equal(writeEvidence(null, f.args).accepted, true);
+  assert.equal(updates.length, 2);
+  assert.deepEqual(Object.values(updates.at(-1)).map(({ id, kind, on }) => [id, kind, on]),
+    [["11", "save", true], ["12", "save", true]]);
 });
 
-test("a partial result and a refusal never complete a multi-post copy", () => {
-  const f = fixture("partial");
-  assert.equal(f.plan.guard(f.button, 0), true);
-  answer("11");
-  settle("PolarisAPIEditCollectionMutation", { collection_id: "7", media_id: "12" }, { status: 400 }, { errors: [{}] });
-  assert.equal(f.plan.until(), false);
+test("a mismatched, refused or incomplete bookmark cannot change the displayed selection", () => {
+  const updates = [];
+  connect({ feed() { return { set(value) { updates.push(value); } }; } });
+  for (const reply of [
+    { data: { media_save: { id: "31_123" } } },
+    { data: { media_save: [{ id: "13" }, { id: "14" }] } },
+    { data: { media_save: { id: "13" } }, errors: [{}] },
+    { data: { media_save: { id: "13", success: false } } },
+    { data: {} }, null,
+  ]) changed("SavePostMutation", { media_id: "13" }, reply);
+  changed("PolarisAPIEditCollectionMutation", { collection_id: "7", media_id: "13" }, { data: { success: true } });
+  assert.deepEqual(updates, []);
+  assert.equal(writeEvidence(null, request).accepted, undefined);
 });
