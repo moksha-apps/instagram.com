@@ -48,14 +48,17 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     private var epoch = 0L
 
     /**
-     * Since when, in milliseconds, nothing but the applet's own work on the website has ended the proof, or 0 while that isn't so. Such work ends
-     * it as well when the website moves, and the same person is proven again behind it. Lives as long as the process.
+     * Since when, in milliseconds, nothing but a move that the applet asked for has ended the proof, or 0 while that isn't so. Such a move ends it as
+     * well, and the same person is proven again behind it. When the website moves by itself, this starts over. Lives as long as the process.
      */
     var sure by mutableLongStateOf(0L)
         private set
 
     /** The applet itself is moving the page. A lost proof is expected and is taken again at the end of the move. */
     var moving = 0
+
+    /** A move of the applet has arrived, and the website may still correct its address once. That belongs to the same move. */
+    var settling = false
 
     /** Works that press something on the page, which may move it as well. */
     var pressing = 0
@@ -116,14 +119,14 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** The next proof has to be a fresh one. */
     fun doubt() {
         epoch++
-        if (moving + pressing == 0) sure = 0
+        if (moving == 0 && !settling) sure = 0
         current.value = 0
         if (phase == Phase.READY) hide()
     }
 
     fun lost() {
         if (phase != Phase.READY) { doubt(); return }
-        if (moving + pressing == 0) sure = 0
+        if (moving == 0 && !settling) sure = 0
         shade()
         if (!visiting && moving == 0) scope.launch { prove() }
     }
@@ -170,6 +173,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         self = found
         phase = Phase.READY
         covered = false
+        settling = false
         if (sure == 0L) sure = System.currentTimeMillis()
         current.value = ++count
         before == null || before.id == found.id

@@ -181,6 +181,8 @@ class WebPage(private val session: Session, private val account: Account, privat
                     coroutineScope {
                         val job = async {
                             if (!arrive(place, claim, if (seen) most + 15_000 else 0, anew, enough)) return@async false
+                            // Asked what the slides are, the website goes on to the address of the one it would show.
+                            account.settling = !seen
                             // The address may end sooner than that.
                             val left = if (place.until > 0) place.until * 1000 - System.currentTimeMillis() else most
                             withTimeoutOrNull(minOf(most, left)) { work() }
@@ -189,7 +191,7 @@ class WebPage(private val session: Session, private val account: Account, privat
                         val leave = launch { pass.ended(); job.cancel() }
                         try { job.await() } catch (left: CancellationException) { currentCoroutineContext().ensureActive(); false } finally { leave.cancel() }
                     }
-                } finally { withContext(NonCancellable) { confine("", 0) } } }
+                } finally { account.settling = false; withContext(NonCancellable) { confine("", 0) } } }
             }
         } finally { stories--; resume() }
     }
@@ -199,11 +201,9 @@ class WebPage(private val session: Session, private val account: Account, privat
      * open the story after the reader has gone. When it ignores the move, it gets one more try from its first page.
      */
     private suspend fun arrive(place: Place, claim: Claim, pictures: Long, anew: Boolean = false, enough: () -> Boolean = { false }): Boolean {
-        if (!cleared(place, claim)) return false
-        return moving {
-            if (anew && !(recover(Site.home.path, claim) && proven(claim))) return@moving false
-            reach(place, claim, pictures) || !enough() && recover(Site.home.path, claim) && proven(claim) && reach(place, claim, pictures)
-        }
+        suspend fun first() = moving { recover(Site.home.path, claim) && proven(claim) }
+        if (!cleared(place, claim) || anew && !first()) return false
+        return reach(place, claim, pictures) || !enough() && first() && reach(place, claim, pictures)
     }
 
     private suspend fun reach(place: Place, claim: Claim, pictures: Long): Boolean {
@@ -213,8 +213,7 @@ class WebPage(private val session: Session, private val account: Account, privat
         // Wherever the website ends up, it is not where the last screen left it.
         trail.clear()
         trail.addLast("")
-        val came = try { session.openPath(PRIMARY, place.path) } catch (_: ClientFailure) { false }
-        if (!came || !proven(claim)) return false
+        if (!moving { (try { session.openPath(PRIMARY, place.path) } catch (_: ClientFailure) { false }) && proven(claim) }) return false
         trail.clear()
         trail.addLast(place.path)
         return true
