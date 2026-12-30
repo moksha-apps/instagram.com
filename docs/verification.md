@@ -10,6 +10,17 @@ On the Samsung Dev build at `8f4c229`, opening New then Post launched the Androi
 
 A single Samsung run on that build switched between Search and Profile twice, starting and ending on Search. Android counted 79 janky frames out of 113. The 90th percentile was 44 ms. This measures a Dev build and includes work outside the transition itself.
 
+After changing the tab transition to one fade, the Samsung repeated the same four switches on Dev build `f54a55a`.
+
+| Run | Janky frames | 90th percentile |
+| --- | ---: | ---: |
+| First run before the change | 79 of 113 | 44 ms |
+| First run after the change | 68 of 99 | 89 ms |
+| First warm repeat after the change | 40 of 71 | 29 ms |
+| Second warm repeat after the change | 42 of 71 | 25 ms |
+
+The first run after the change missed the 44 ms target. Both warm repeats came in below it. There is no warm run before the change for comparison. These samples do not establish an improvement. The first run and the high share of janky frames still need investigation.
+
 ## Earlier phone walk
 
 The Dev build at `5363af6` was installed in place over `9c30c97` on 30 December 2026. The phone stayed signed in. Home, Search, Reels, Messages and Profile opened without a crash. The Reels track was muted and the walk was silent. Android reported first display at 2,170 ms. That single observation does not time live content, input readiness or a decoded video frame.

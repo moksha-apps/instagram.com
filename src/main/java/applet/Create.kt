@@ -253,7 +253,12 @@ class OrderScreen(app: App, draft: Draft) : Making(app, draft, true) {
     override fun Draw(app: App, live: Live) {
         val item = draft.item
         val kind = if (item.film) "video" else "picture"
-        Page(app, if (draft.items.size == 1) "1 $kind" else "${draft.items.size} pictures", { Onward(false, ::details) }) {
+        Page(app, if (draft.items.size == 1) "1 $kind" else "${draft.items.size} pictures", {
+            Onward(false) {
+                // Removing the other items can leave a single video. Allow Undo until Next.
+                if (draft.reel) app.visits.swap(app.editor(draft)) else details()
+            }
+        }) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Preview(app, draft, item, Modifier.aspectRatio(1f), false)
                 Label("Drag to change the order. The first one is the cover.", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), 13.5f, colors.quiet)

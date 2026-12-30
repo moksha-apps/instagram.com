@@ -95,7 +95,7 @@ internal class PostPicker : Screen {
             Button("Next", Modifier.padding(end = 6.dp), enabled = selected.isNotEmpty() && !busy, small = true) {
                 if (selected.isNotEmpty() && !busy && app.visits.top === this@PostPicker) {
                     val draft = Draft(Make.POST, selected.toList())
-                    app.visits.swap(if (selected.size > 1) OrderScreen(app, draft) else FrameScreen(app, draft))
+                    app.visits.swap(app.editor(draft))
                 }
             }
         }) {

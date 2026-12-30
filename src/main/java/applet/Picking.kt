@@ -250,12 +250,14 @@ private fun App.begin(make: Make, read: suspend () -> List<Item>) {
 }
 
 /** Opens the first page for [draft], with everything that was already chosen in it. */
-fun App.edit(draft: Draft) = open(when {
+fun App.edit(draft: Draft) = open(editor(draft))
+
+internal fun App.editor(draft: Draft): Making = when {
     draft.make == Make.STORY -> StoryEditor(this, draft)
     draft.reel -> ReelScreen(this, draft)
     draft.items.size > 1 -> OrderScreen(this, draft)
     else -> FrameScreen(this, draft)
-})
+}
 
 /** Where the picture of a story comes from. */
 @Composable
