@@ -598,7 +598,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                     val fit = whole(if (top) frame else fill(one.shot))
                     val film = if (one.film) viewer.slot(one.clip) else null
                     Picture(one.shot.url(app.wide(width)), width, Modifier.fillMaxSize().graphicsLayer { alpha = if (top && one.film && under != null) 0f else 1f }, fit = fit, back = if (under != null && top) Color.Transparent else colors.page, again = if (top) again else 0) { if (top) picture = it }
-                    if (film != null) Film(viewer, one.clip, Modifier.fillMaxSize().graphicsLayer { alpha = if (film.drawn) 1f else 0f }, !fit)
+                    if (film != null) Film(viewer, one.clip, Modifier.fillMaxSize().graphicsLayer { alpha = if (film.drawn) 1f else 0f }, !fit, app.mediaSettings.captions)
                 }
                 Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.4f).background(Brush.verticalGradient(listOf(Color.Transparent, colors.page.copy(.55f)))))
             }

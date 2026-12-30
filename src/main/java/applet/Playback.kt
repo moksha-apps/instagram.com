@@ -29,6 +29,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
@@ -84,6 +85,10 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         internal var crop = true
         internal val player: ExoPlayer = silent(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 400, 1_000).setTargetBufferBytes(8 shl 20).build()).apply {
                 repeatMode = Player.REPEAT_MODE_ONE
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setPreferredTextLanguage(java.util.Locale.getDefault().toLanguageTag())
+                    .setSelectUndeterminedTextLanguage(true)
+                    .build()
                 addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() { drawn = true; watch?.cancel() }
                     override fun onVideoSizeChanged(videoSize: VideoSize) { size = videoSize.width to videoSize.height; shape() }
@@ -559,18 +564,43 @@ fun SoundPlate(viewer: Playback.Viewer, run: Run, modifier: Modifier, moving: ()
 /** Where film [id] is drawn. It shows nothing until its first frame, so keep the still picture under it. */
 @OptIn(UnstableApi::class)
 @Composable
-fun Film(viewer: Playback.Viewer, id: String, modifier: Modifier, crop: Boolean = true) {
+fun Film(viewer: Playback.Viewer, id: String, modifier: Modifier, crop: Boolean, captions: Boolean) {
     val slot = viewer.slot(id) ?: return
     key(slot) {
-        AndroidView({ context ->
-            TextureView(context).apply {
-                isOpaque = false
-                addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> slot.shape() }
+        Box(modifier.clipToBounds()) {
+            AndroidView({ context ->
+                TextureView(context).apply {
+                    isOpaque = false
+                    addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> slot.shape() }
+                }
+            }, Modifier.fillMaxSize(), onRelease = { view -> if (slot.view === view) { slot.view = null; slot.player.clearVideoTextureView(view) } }) { view ->
+                slot.crop = crop
+                if (slot.view !== view) { slot.view = view; slot.player.setVideoTextureView(view) }
+                slot.shape()
             }
-        }, modifier.clipToBounds(), onRelease = { view -> if (slot.view === view) { slot.view = null; slot.player.clearVideoTextureView(view) } }) { view ->
-            slot.crop = crop
-            if (slot.view !== view) { slot.view = view; slot.player.setVideoTextureView(view) }
-            slot.shape()
+            if (captions && slot.drawn && viewer.film == id) key(id) { VideoCaptions(slot.player) }
         }
     }
+}
+
+/** Keep timed text with the player displaying this film. A paused film keeps its current cue. */
+@OptIn(UnstableApi::class)
+@Composable
+private fun BoxScope.VideoCaptions(player: ExoPlayer) {
+    var current by remember(player) { mutableStateOf(player.currentCues) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onCues(cueGroup: CueGroup) { current = cueGroup }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    val text = remember(current) {
+        current.cues.mapNotNull { it.text?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+            .joinToString("\n").take(500)
+    }
+    if (text.isNotEmpty()) Label(text, Modifier.align(Alignment.Center).fillMaxWidth(.72f)
+        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .8f), Control)
+        .padding(horizontal = 8.dp, vertical = 4.dp), size = 16, color = OnPlate,
+        align = androidx.compose.ui.text.style.TextAlign.Center, lines = 4)
 }

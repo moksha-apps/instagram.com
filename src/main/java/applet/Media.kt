@@ -194,7 +194,7 @@ private fun Close(app: App, viewer: Playback.Viewer, shot: Shot, hidden: Boolean
             Box(Modifier.fillMaxWidth(part.width).fillMaxHeight(part.height).graphicsLayer { scaleX = zoom.scale; scaleY = zoom.scale; translationX = zoom.at.x; translationY = zoom.at.y }) {
                 Picture(shot.url(width * 2), width * 2, Modifier.fillMaxSize(), label = mediaDescription(shot.alt, hidden).ifEmpty { if (film) "Video" else "Photo" } + if (count.isEmpty()) "" else ", $count", back = Color.Transparent, before = shot.url(width), beforeWidth = width)
                 val slot = if (film) viewer.slot(shot.id) else null
-                if (slot != null && viewer.film == shot.id) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, false)
+                if (slot != null && viewer.film == shot.id) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, false, app.mediaSettings.captions)
                 val near by remember { derivedStateOf { zoom.scale > 1.05f } }
                 if (names && !film && !near) Names(app, shot, shot.ratio)
             }

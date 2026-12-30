@@ -216,7 +216,7 @@ private fun Slide(app: App, shot: Shot, hidden: Boolean, width: Int, touch: Modi
         val slot = viewer.slot(shot.id)
         val active = viewer.film == shot.id
         val run = viewer.run
-        if (active) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot?.drawn == true) 1f else 0f }, !fit)
+        if (active) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot?.drawn == true) 1f else 0f }, !fit, app.mediaSettings.captions)
         when {
             slot?.failed == true && active -> Button(AGAIN, Modifier.align(Alignment.Center), Kind.DARK, small = true) { viewer.play(shot.id, shot.video, true) }
             active -> if (!shot.silent && run != null) SoundPlate(viewer, run, Modifier.align(Alignment.BottomEnd), moving)

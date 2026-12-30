@@ -30,6 +30,8 @@ internal class MediaSettings(private val store: Store) {
         private set
     var quality by mutableStateOf(Quality.AUTO)
         private set
+    var captions by mutableStateOf(true)
+        private set
     var textScale by mutableIntStateOf(100)
         private set
     var cacheMiB by mutableIntStateOf(64)
@@ -49,6 +51,7 @@ internal class MediaSettings(private val store: Store) {
         key = owner?.let(::ownerKey).orEmpty()
         autoplay = Autoplay.entries.firstOrNull { it.name == store.read(null) { getString("$key.autoplay", null) } } ?: Autoplay.ALWAYS
         quality = Quality.entries.firstOrNull { it.name == store.read(null) { getString("$key.quality", null) } } ?: Quality.AUTO
+        captions = store.read(true) { getBoolean("$key.captions", true) }
         textScale = store.read(100) { getInt("$key.text", 100) }.coerceIn(100, 130)
         cacheMiB = store.read(64) { getInt("$key.pictures", 64) }.coerceIn(16, MAX_MEDIA_MIB - VIDEO_CACHE_MIB)
         fullOnWifi = store.read(false) { getBoolean("$key.wifiPictures", false) }
@@ -56,13 +59,14 @@ internal class MediaSettings(private val store: Store) {
     }
 
     /** Says whether the choice was kept. Nothing changes when it can't be. */
-    fun choose(auto: Autoplay = autoplay, rate: Quality = quality, scale: Int = textScale, cache: Int = cacheMiB, wifi: Boolean = fullOnWifi, still: Boolean = calm): Boolean {
+    fun choose(auto: Autoplay = autoplay, rate: Quality = quality, scale: Int = textScale, cache: Int = cacheMiB, wifi: Boolean = fullOnWifi, still: Boolean = calm, showCaptions: Boolean = captions): Boolean {
         if (key.isEmpty() || !store.free()) return false
         autoplay = auto
         quality = rate
         textScale = scale
         cacheMiB = cache
         fullOnWifi = wifi
+        captions = showCaptions
         calm = still
         store.write {
             putString("$key.autoplay", auto.name)
@@ -70,6 +74,7 @@ internal class MediaSettings(private val store: Store) {
             putInt("$key.text", scale)
             putInt("$key.pictures", cache)
             putBoolean("$key.wifiPictures", wifi)
+            putBoolean("$key.captions", showCaptions)
             putBoolean("$key.calm", still)
         }
         return true

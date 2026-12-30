@@ -4,7 +4,7 @@ The applet reads Instagram and prepares changes. For example, a reader can revie
 
 | Inventory | Done | Handoff | Partial | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Screens](#screen-inventory) | 127 | 113 | 46 | 54 | 340 |
+| [Screens](#screen-inventory) | 128 | 113 | 45 | 54 | 340 |
 | [Flows](#flow-inventory) | 23 | 75 | 8 | 15 | 121 |
 
 Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
@@ -40,6 +40,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 - [ ] Check 05.09 and 05.19 on a signed-in page. Verify the follower count and the coordinates of both places against the search result and the selected pin. A missing field must leave its label out. For 05.10, show an audio preview or reel total only when tied to the result. In `OwnPages.kt`, 11.36 still needs a verified Help Center address. Keep the terms link distinct.
 - [ ] Recheck the limits of the catch-up boundary, mutual followers, request deletion, hidden posts and account type choices in 02.07, 06.27, 08.06, 08.11, 11.22 and 11.35. A local list must state its scope. A site menu must identify the next step without promising a change.
 - [ ] Try New post with two suitable pictures and one rejected file. Keep the two thumbnails behind the warning. Cancel Choose another and check the order. Deselect both, verify Next is unavailable, then select them in reverse order and check the cover. Change accounts while a file opens and confirm no thumbnail appears for the other account.
+- [ ] Try a video with a supported text track in Reels and another without one. Confirm timing, pause, resume, turning captions off, then leaving and returning. Check that captions from one clip never appear over another. Search Settings for captions and confirm the switch reflects Reel options for this account.
 - [ ] Repeat Search, Profile, Search, Profile, Search on the same Samsung Dev build setup. Aim below the first sample of 79 late frames in 113 and 44 ms at the 90th percentile. Check for a flash of the page color and for hidden pages that take taps. Include changes of direction during a switch.
 - [ ] On Storage, check the existing 64 MB picture choice appears as 112 MB including video. Try 500 MB and reopen. Verify that the video allocation stays at 48 MB and drafts stay outside this budget. Interrupt account verification and confirm that draft and camera sizes disappear until both pages match.
 - [ ] For the remaining partial rows, start with the linked files in each group. Confirm each missing field on a suitable site page before displaying it. Keep unavailable values absent. Verify the corresponding flow after the screen changes.
@@ -211,7 +212,7 @@ The [phone record](docs/verification.md) covers only a short walk before the sea
 | 04.20 | Liked | Handoff |  |
 | 04.21 | Friends | ✅ Done | Counts only people Instagram names as followed. |
 | 04.22 | Comments over a reel | ✅ Done |  |
-| 04.23 | Reel options | ⚠️ Partial | Missing Captions and Download. Neither captions nor download permission reaches the reader. |
+| 04.23 | Reel options | ⚠️ Partial | Captions uses embedded text. Instagram has not supplied a verified download permission. |
 | 04.24 | Speed | ✅ Done |  |
 | 04.25 | Audio page | ✅ Done | Use this audio opens Instagram's app. Save audio opens the original page. |
 | 04.26 | Couldn't play | ✅ Done |  |
@@ -469,7 +470,7 @@ The [phone record](docs/verification.md) covers only a short walk before the sea
 | 11.27 | Sleep mode | ⚠️ Partial | Quiet hours cover banners. Calls and the missing rows in 11.25 remain. |
 | 11.28 | How often to check | Blocked | Nothing is checked while the applet is closed. |
 | 11.29 | Archiving and downloading | Handoff | The present value is read here. Changing it opens Instagram's page. |
-| 11.30 | Accessibility | ⚠️ Partial | Missing captions. Reduce motion is built. |
+| 11.30 | Accessibility | ✅ Done | Captions on videos applies to supported text tracks. |
 | 11.31 | Language | Blocked | No verified site controls or outcome. |
 | 11.32 | Website permissions | ⚠️ Partial | Missing saved form details and clearing browsing data. Both belong to the Moksha window. |
 | 11.33 | Storage on this phone | ⚠️ Partial | Combined media budget and category totals are shown. There is no separate offline message archive to measure. |
@@ -575,7 +576,7 @@ See screen group 4.
 | --- | --- | --- | --- |
 | 7.1 | Watch reels | ✅ Done |  |
 | 7.2 | Respond to a reel | Handoff |  |
-| 7.3 | Change how a reel plays | ⚠️ Partial | Missing captions. |
+| 7.3 | Change how a reel plays | ⚠️ Partial | Speed, quality and captions can be changed. Verify that a signed-in video supplies timed text. |
 | 7.4 | Use or save a sound | Handoff |  |
 
 ### Flow group 8. Search and Explore

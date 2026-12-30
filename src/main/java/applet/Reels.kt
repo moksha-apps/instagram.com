@@ -211,6 +211,15 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                 app.hide()
             }
         } }
+        val settings = app.mediaSettings
+        SheetRow("Captions", Icons.Captions, value = if (settings.captions) "On" else "Off") {
+            app.show {
+                SheetTitle("Captions")
+                ChoiceRow("On", settings.captions) { settings.choose(showCaptions = true); app.hide() }
+                ChoiceRow("Off", !settings.captions) { settings.choose(showCaptions = false); app.hide() }
+                Note("Applies to videos with a text track on this account. Words in the picture itself stay visible.")
+            }
+        }
         SheetRow("Quality", Icons.Stats, value = app.mediaSettings.quality.label) { app.show { QualitySheet(app) { viewer?.stop() } } }
         PostSheet(app, live, live.feeds.now(post), from, reel = true)
     }
@@ -262,7 +271,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
         }.semantics { contentDescription = "Reel by ${post.author.handle}. " + mediaDescription(shot.alt, hidden); onClick("Play or pause") { toggle(); true } }) {
             val wide = app.wide(width)
             Picture(remember(shot, wide) { shot.url(wide) }, width, Modifier.fillMaxSize(), fit = !fill, back = Color.Black)
-            if (slot != null) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill)
+            if (slot != null) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill, app.mediaSettings.captions)
             Burst(burst)
         }
         Nudged(nudge, low, settled)

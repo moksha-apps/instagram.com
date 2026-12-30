@@ -18,7 +18,7 @@ This independent, unofficial Android applet uses [Moksha](https://github.com/nir
 - **Read messages.** Open a chat and tap its title for search and shared media. These cover loaded messages. Choosing recipients filters suggestions locally. Select them again on Instagram before sending.
 - **Prepare a post.** Open New and choose Post. Pick files through Android and tap their thumbnails to change the numbered selection. Tap Next to edit. Back out to the first editor and choose Save draft to keep it. Reopen Drafts to continue. Sharing prepares files for Instagram's Android app. Check the account, caption and audience there. A gallery copy requires a separate choice.
 - **Manage storage.** Open Settings, then Storage on this phone. Choose a combined budget for cached pictures and video, or clear them without touching your drafts.
-- **Adjust reading and playback.** Search Settings for Hidden words, Text size or Accessibility. Filter comments and requests, choose when videos play and reduce motion. Alerts are banners for the open account while the applet is in front.
+- **Adjust reading and playback.** Search Settings for Hidden words, Text size or Accessibility. Filter comments and requests, choose when videos play and reduce motion. Turn captions on or off here or in Reel options. Videos need an embedded text track. Alerts are banners for the open account while the applet is in front.
 
 Instagram handles account changes, including Like, Save, Follow, posting, sending and logout. Log out of each account separately on the website. Some actions copy words before the page opens. If the page fails, check the clipboard. Interrupted editors can offer unsent words in memory. They disappear on process exit. Save media drafts explicitly for later.
 

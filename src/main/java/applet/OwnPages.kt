@@ -25,6 +25,9 @@ import kotlinx.coroutines.withContext
 internal fun Playing(app: App) {
     val settings = app.mediaSettings
     Section("Videos")
+    Toggle("Captions on videos", "When the video includes a text track", settings.captions) {
+        settings.choose(showCaptions = it)
+    }
     Go("Play videos by themselves", settings.autoplay.short) { app.show {
         SheetTitle("Play videos by themselves")
         for (one in Autoplay.entries) ChoiceRow(one.label, one == settings.autoplay) { settings.choose(auto = one); app.hide() }
