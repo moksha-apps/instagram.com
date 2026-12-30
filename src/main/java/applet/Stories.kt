@@ -2,6 +2,8 @@ package applet
 
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,6 +42,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val PHOTO_MS = 5_000f
 /** For how long, in milliseconds, an answer counts for stories that are opened after it came. */
 private const val RECENT = 300_000L
+/** For how long, in milliseconds, the slide before may stand in for one that has nothing to show yet. */
+private const val STAND = 5_000L
+
+/** The slide that stays on screen under the next one until that is there, so nothing goes black in between, and whether that time is [over]. */
+@Stable
+private class Under(val slide: Slide?) { var over by mutableStateOf(slide == null) }
 
 /**
  * Full screen stories. The website is brought to a slide's own address only once that slide is on screen, because that is
@@ -354,15 +362,24 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         val place = place(reel, slide)
         // The address of a highlight opens its first slide. A later one has none, so an answer to it would end up at the first.
         val reached = !reel.highlight || slide === slides.firstOrNull()
+        val last = remember { arrayOfNulls<Slide>(1) }
+        val stand = remember(slide?.id) { Under(last[0]) }
+        SideEffect { last[0] = slide.takeIf { !resting } }
+        // Its time runs also while the story stands still or its film waits.
+        LaunchedEffect(stand) { delay(STAND); stand.over = true }
+        val drawn = slide != null && slide.film && LocalViewer.current.slot(slide.clip)?.run { drawn || failed } == true
+        val under = stand.slide?.takeIf { one -> !stand.over && !drawn && slides.any { it.id == one.id } }
+        // Until then the buttons would be about a slide that nobody sees.
+        val early = under != null
         // A finger that is down and a reply that is open go by this as it is when they are done.
-        val answers by rememberUpdatedState(slide != null && slide.reply && reached && !own && !resting)
+        val answers by rememberUpdatedState(slide != null && slide.reply && reached && !own && !resting && !early)
         val write = { if (answers) { visit++; typing = true } }
         LaunchedEffect(active, answers) { if (active && !answers) typing = false }
         // The bar below keeps its place when the keyboard comes. The reply then rises over it.
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (resting) Rest(app, live, reel)
-                else if (slide != null) Stage(app, live, reel, slides, slide, front && active && !stopped, stopped, place, own, reached, write)
+                else if (slide != null) Stage(app, live, reel, slides, slide, under, { stand.over = true }, front && active && !stopped, stopped, place, own, reached, write)
                 else if (ended) Ended(app, live, reel)
                 else {
                     if (stopped && listing.problem.isEmpty()) Button("Go on", Modifier.align(Alignment.Center), kind = Kind.GOLD, glyph = Icons.Play) { resume(app, live, reel) }
@@ -376,7 +393,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                     Head(app, live, reel, null, Modifier.align(Alignment.TopCenter))
                 }
             }
-            if (slide != null && !resting) {
+            if (slide != null && !resting) Box(Modifier.early(early)) {
                 if (own) OwnBar(app, reel, slide, place, leave) { options(app, live, reel, slide.id) }
                 else AnswerBar(app, live, reel, slide, place, leave, reached, write)
             } else Spacer(Modifier.navigationBarsPadding().height(64.dp))
@@ -392,6 +409,13 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                 if (reaction != null) app.finish(Effect.STORY_REPLY, place, reaction) else words.hand(app, this@StoriesScreen, Effect.STORY_REPLY, place, "reply")
             }
         }
+    }
+
+    /** What belongs to a slide that is not on screen yet can't be pressed. It only looks so when the wait is long enough to notice. */
+    @Composable
+    private fun Modifier.early(on: Boolean): Modifier {
+        val part by animateFloatAsState(if (on) OFF else 1f, if (on) tween(200, 400) else Motion.quick())
+        return off(guard = false) { on }.graphicsLayer { alpha = part }
     }
 
     /** Instagram says now that the reader may not see this person. Nothing of the story is drawn, played or asked for, and what was typed under it is out of sight. */
@@ -444,7 +468,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
     }
 
     @Composable
-    private fun Stage(app: App, live: Live, reel: Reel, slides: List<Slide>, slide: Slide, active: Boolean, stopped: Boolean, place: Place, own: Boolean, reached: Boolean, write: () -> Unit) {
+    private fun Stage(app: App, live: Live, reel: Reel, slides: List<Slide>, slide: Slide, under: Slide?, shown: () -> Unit, active: Boolean, stopped: Boolean, place: Place, own: Boolean, reached: Boolean, write: () -> Unit) {
         val viewer = LocalViewer.current
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
@@ -461,13 +485,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         val film = if (slide.film) viewer.slot(clip) else null
         val ready = if (slide.film) film?.drawn == true && !film.waiting else picture == true
         val failed = if (slide.film) film?.failed == true else picture == false
-        // The slide before this one stays under it until this one has something to show, so nothing goes black in between.
-        val last = remember { arrayOfNulls<Slide>(1) }
-        val before = remember(slide.id) { last[0] }
-        SideEffect { last[0] = slide }
-        var over by remember(slide.id) { mutableStateOf(before == null) }
-        LaunchedEffect(slide.id, ready || picture == true) { if (ready || picture == true) { delay(250); over = true } }
-        val under = before?.takeIf { one -> !over && !failed && slides.any { it.id == one.id } }
+        // The slide before this one makes way for the first frame of a film and not for its cover, or for a picture once it has faded in.
+        val there = if (slide.film) film?.drawn == true || film?.failed == true else picture != null
+        LaunchedEffect(slide.id, there) { if (there) { if (picture == true && !slide.film) delay(250); shown() } }
         val stands = stopped || held || paused || typing || bubble != null || app.sheet != null || app.question != null || copying != null || moving || pager.isScrollInProgress
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
@@ -510,6 +530,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
             }
             // The slide can be described anew while a finger is on it. What it does then goes by the slide as it is when the finger leaves.
             val now by rememberUpdatedState(slide)
+            val below by rememberUpdatedState(under)
             val many by rememberUpdatedState(slides.size)
             val forward = { scope.launch { next(app, live, reel, many, true) }; Unit }
             // Where an opened sticker leads is only offered while the slide has that sticker.
@@ -542,7 +563,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                             System.nanoTime() - pressed > 220_000_000 -> Unit
                             else -> {
                                 val reach = with(density) { 22.dp.toPx() }
-                                val hit = now.stickers.firstOrNull { it.placed && abs(spot.x - it.middle(size.width, size.height, frame).x) < maxOf(it.width * frame.width / 2, reach) &&
+                                val hit = if (below != null) null else now.stickers.firstOrNull { it.placed && abs(spot.x - it.middle(size.width, size.height, frame).x) < maxOf(it.width * frame.width / 2, reach) &&
                                     abs(spot.y - it.middle(size.width, size.height, frame).y) < maxOf(it.height * frame.height / 2, reach) }
                                 if (hit != null) bubble = hit to spot else if (spot.x < size.width / 4) back() else forward()
                             }
@@ -576,7 +597,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                     val top = one === slide
                     val fit = whole(if (top) frame else fill(one.shot))
                     val film = if (one.film) viewer.slot(one.clip) else null
-                    Picture(one.shot.url(app.wide(width)), width, Modifier.fillMaxSize(), fit = fit, back = if (under != null && top) Color.Transparent else colors.page, again = if (top) again else 0) { if (top) picture = it }
+                    Picture(one.shot.url(app.wide(width)), width, Modifier.fillMaxSize().graphicsLayer { alpha = if (top && one.film && under != null) 0f else 1f }, fit = fit, back = if (under != null && top) Color.Transparent else colors.page, again = if (top) again else 0) { if (top) picture = it }
                     if (film != null) Film(viewer, one.clip, Modifier.fillMaxSize().graphicsLayer { alpha = if (film.drawn) 1f else 0f }, !fit)
                 }
                 Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.4f).background(Brush.verticalGradient(listOf(Color.Transparent, colors.page.copy(.55f)))))
@@ -592,7 +613,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
             // Out of sight there is nothing to press either.
             val seen by remember { derivedStateOf { shown.value > 0f } }
             if (seen) Box(Modifier.fillMaxSize().off(guard = false) { shown.targetValue == 0f }.graphicsLayer { alpha = shown.value }) {
-                Head(app, live, reel, slide, Modifier.align(Alignment.TopCenter), slides, clock)
+                Head(app, live, reel, slide, Modifier.align(Alignment.TopCenter), slides, clock, under != null)
                 bubble?.takeIf { !gone }?.let { (mark, spot) -> Pointer(mark, Modifier.layout { measurable, room ->
                     val pill = measurable.measure(room.copy(minWidth = 0, minHeight = 0))
                     val edge = 8.dp.roundToPx()
@@ -606,7 +627,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
 
     /** Progress, who it is and the buttons, over the top of the picture. */
     @Composable
-    private fun Head(app: App, live: Live, reel: Reel, slide: Slide?, modifier: Modifier, slides: List<Slide> = emptyList(), clock: FloatState? = null) {
+    private fun Head(app: App, live: Live, reel: Reel, slide: Slide?, modifier: Modifier, slides: List<Slide> = emptyList(), clock: FloatState? = null, early: Boolean = false) {
         val spot = slides.indexOf(slide)
         BoxWithConstraints(modifier.fillMaxWidth()) {
         // On a small phone, or one held sideways, what does not fit is among the options.
@@ -637,11 +658,11 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                 }
                 if (slide != null) {
                     if (room >= 300.dp) Tap(if (paused) Icons.Play else Icons.Pause, if (paused) "Play" else "Pause") { paused = !paused }
-                    Tap(Icons.More, "Story options") { options(app, live, reel, slide.id) }
+                    Tap(Icons.More, "Story options", Modifier.early(early)) { options(app, live, reel, slide.id) }
                 }
                 Tap(Icons.Close, "Close") { app.back() }
             }
-            if (slide != null && slide.film && !slide.shot.silent) SoundTap(LocalViewer.current, slide.clip, Modifier.align(Alignment.End).padding(end = 2.dp), { moving || pager.isScrollInProgress }) { paused = false; typing = false; bubble = null }
+            if (slide != null && slide.film && !slide.shot.silent) SoundTap(LocalViewer.current, slide.clip, Modifier.align(Alignment.End).padding(end = 2.dp).early(early), { moving || pager.isScrollInProgress }) { paused = false; typing = false; bubble = null }
         }
         }
     }
