@@ -2,7 +2,9 @@
 
 ## Current evidence
 
-The search changes passed the default Dev build, lint, applet check and strict TypeScript check. All 64 Kotlin tests and 12 site cases passed after replacing the tests for removed story and collection commands with [handoff checks](../TODO.md#2-keep-writes-on-instagram). These checks use synthetic website replies. They cannot establish delivery or the fields that appear in a live search.
+The search changes passed the default Dev build, lint, applet check and strict TypeScript check. All 64 Kotlin tests and 12 site cases passed after replacing the tests for removed story and collection commands with [handoff checks](../TODO.md#2-keep-writes-on-instagram). These checks verify command registration, destinations and feed updates from synthetic website replies. They do not exercise a pending submission or establish delivery.
+
+On the Dev build at `464356c`, a phone search for "night train" followed by "night tarin" showed a correction. The arrow restored "night train" and left the field focused without submitting. This walk did not establish which results include follower counts or nearby coordinates.
 
 ## Earlier phone walk
 
