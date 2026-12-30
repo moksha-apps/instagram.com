@@ -137,6 +137,8 @@ class Feeds(private val session: Session, private val account: Account, private 
     // Keep only confirmed additions for that exact reading and account.
     private class Sent(val key: String, val run: String, val row: Entry)
     private val sent = androidx.compose.runtime.mutableStateListOf<Sent>()
+    /** A repeated search in one document may show cached rows without an ID response. */
+    internal var lastShareLookup: Pair<String, Long>? = null
 
     internal fun posted(listing: Listing, row: Entry) {
         sent.removeAll { it.row.key == row.key || it.key == listing.key && it.run != listing.run }
@@ -319,6 +321,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         people.clear()
         posts.clear()
         sent.clear()
+        lastShareLookup = null
         wholes.clear()
         gone.clear()
         looked.clear()

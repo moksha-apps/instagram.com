@@ -40,7 +40,8 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 - [x] Confirmed a text, a quoted reply and a post in the official app after sending to the reader’s own conversation. Sending with a note delivered both parts. Removed a heart, added it again and removed it. Opened a public account’s empty conversation without sending.
 - [x] Switched between two signed-in accounts on the Samsung and checked a text and its quoted reply in the receiving conversations. See [Direct between two accounts](docs/verification.md#direct-between-two-accounts).
 - [x] Opened shared photo and reel cards in the receiving account. Verified a note with a photo and a note with a reel. See [Sharing in Direct](docs/verification.md#sharing-in-direct).
-- [ ] Repeat several shares to one recipient in a single visit. Identify which preparation step fails if a share returns to the picker. Keep a failed draft and never repeat an uncertain send.
+- [x] Selected the same recent chat without a search for a photo and then a reel. Opened both cards from the receiving account. See [the recipient picker checks](docs/verification.md#recent-chats).
+- [ ] Check more than one page of recent chats, a group and a long recipient name at large text sizes. Exercise failed search and selection separately. Keep the note and never repeat an uncertain send.
 - [x] Reviewed outstanding entries on the same post without sending. Posted two distinct comments on two posts and checked both on Instagram. Reopened the second discussion and found the new row. See [current evidence](docs/verification.md#current-evidence).
 - [ ] Measure cold inbox latency and frame times. Check for shifting tap targets under repeated navigation, slow loads and account changes.
 - [ ] Check first delivery to a new contact, a group, requests, forwarding and partial delivery of a post with a note. A name in the review must never imply a selected recipient or a delivery. Check copy failure and failed opening after a copy.
@@ -143,7 +144,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.24 | New collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
 | 02.26 | Reposted | ✅ Done | Repost and undo worked on a public photo with a matching owner indicator. |
-| 02.27 | Share | ⚠️ Partial | Search, copy a link or share a post directly with one person. Stories and multiple recipients need Instagram. |
+| 02.27 | Share | ⚠️ Partial | Choose a recent chat, search, copy a link or send a post or reel directly to one person. Stories, groups and multiple recipients need Instagram. |
 | 02.28 | Send to people | ⚠️ Partial | Send one post with an optional note. Multi-person review still requires choosing the recipients again on Instagram. |
 | 02.29 | Sent | Handoff | Instagram alone shows delivery. |
 | 02.30 | Link copied | ✅ Done |  |

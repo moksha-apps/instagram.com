@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** The chats, with the notes of the day above them. */
@@ -114,11 +115,10 @@ class ChatSearchScreen : Screen {
     @Composable
     override fun Draw(app: App, live: Live) {
         val listing = live.feeds.follow(place.list)
-        val chats = live.feeds.live("inbox")
         Begin(query, 250, on = query.text.isEmpty())
         val term = query.text.trim().toString()
         val rules = app.library.words
-        val all = remember(chats.rows) { chats.rows.map(::Talk) }
+        val all = recentChats(live)
         fun Talk.named() = title.contains(term, true) || mates.any { it.who.handle.contains(term, true) || it.name.contains(term, true) }
         val people = remember(all, term) { if (term.isEmpty()) emptyList() else all.filter { it.named() } }
         val said = remember(all, term, rules) { if (term.isEmpty()) emptyList() else all.filter { talk -> mailbox(talk.folder).preview(rules, talk.mine, talk.text)?.contains(term, true) == true } }
@@ -132,7 +132,12 @@ class ChatSearchScreen : Screen {
                 SearchField(query, "Search loaded chats", Modifier.weight(1f).padding(vertical = 6.dp))
             }
             LazyColumn(Modifier.weight(1f).imePadding(), scroll, PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
-                if (term.isEmpty()) item("scope") { Note("This looks through the chats loaded on this phone: names, and the latest message of each. It doesn’t search older messages.") }
+                if (term.isEmpty()) {
+                    item("recent") { Section("Recent chats") }
+                    items(all, { "recent ${it.key}" }, { "chat" }) { TalkRow(app, it, moving()) }
+                    if (all.isEmpty()) item("empty") { RecentState(live, listing) }
+                    if (listing.known && listing.more) loadMatches(live, listing, place)
+                }
                 if (people.isNotEmpty()) { item("people") { Section("People") }; items(people, { "who ${it.key}" }, { "chat" }) { talk ->
                     ItemRow(talk.title, moving(Modifier.clickable(role = Role.Button) { app.chat(talk) }), if (talk.group) "${talk.mates.size + 1} people" else talk.mates.firstOrNull()?.who?.handle.orEmpty(), lead = { Faces(talk.faces, 44.dp) })
                 } }
@@ -207,15 +212,34 @@ class AsksScreen(private val closed: Boolean = false) : Screen {
     }
 }
 
-/** Suggest people already known to the inbox and the reader. A search
- * result alone never authorizes delivery. */
+/** A group is one destination. Its members are not individual recent chats. */
+@Composable
+internal fun recentChats(live: Live): List<Talk> {
+    val rows = live.feeds.live("inbox").rows
+    return remember(rows) { rows.map(::Talk).filter { it.folder == "inbox" } }
+}
+
+@Composable
+internal fun RecentState(live: Live, listing: Listing) {
+    val late = late(listing)
+    when {
+        listing.problem.isNotEmpty() || late.value -> Blank("Recent chats didn’t load", "You can still search for someone.", action = AGAIN, small = true) {
+            late.value = false
+            live.actions.scope.launch { live.actions.refresh(listing, Site.inbox) }
+        }
+        !listing.known || !live.feeds.live("inbox").known -> Lines(count = 3, face = 44.dp)
+        else -> Note("No recent chats. Search for someone to message.")
+    }
+}
+
+/** A search result alone never authorizes delivery. */
 @Composable
 internal fun recipientRows(live: Live, found: Finding, query: String, includeSelf: Boolean = false): List<Entry> {
-    val inbox = live.feeds.live("inbox").rows
+    val inbox = recentChats(live)
     val owner = live.account.self ?: return emptyList()
     return remember(inbox, owner, found.rows, found.asked, query, includeSelf) {
         val self = Author(owner.id, owner.handle, owner.name, owner.avatar, false, null, 0, "", null)
-        val local = (inbox.flatMap { Talk(it).mates }.map { it.who } + if (includeSelf) listOf(self) else emptyList())
+        val local = (inbox.filterNot { it.group }.mapNotNull { it.mates.singleOrNull()?.who } + if (includeSelf) listOf(self) else emptyList())
             .filter { it.handle.contains(query, true) || it.name.contains(query, true) }
         val remote = if (query.isNotEmpty() && found.asked == query) found.rows else emptyList()
         (local + remote).filter { it.id.isNotEmpty() && it.handle.isNotBlank() }
@@ -228,7 +252,8 @@ internal fun recipientRows(live: Live, found: Finding, query: String, includeSel
 class NewChatScreen(private val to: Author?, start: String = "") : Screen {
     override val direct = true
     override val key = "new chat ${to?.id.orEmpty()}"
-    override val place = Site.writing.copy(list = "")
+    private var searching by mutableStateOf(to != null || start.isNotEmpty())
+    override val place get() = if (searching) Site.writing.copy(list = "") else Site.inbox
     private val words = TextFieldState(to?.handle ?: start)
     private val scroll = LazyListState()
     private var chosenFor = ""
@@ -258,7 +283,9 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
             CheckingPage(app, this, LocalOwners.current)
             return
         }
-        Begin(words, 250, on = to == null)
+        val listing = live.feeds.follow(Site.inbox.list)
+        val chats = recentChats(live)
+        if (searching) Begin(words, 250, on = to == null)
         val asked = words.text.toString().trim().trimStart('@').take(100)
         val found = rememberPeople(live, direct = true) { asked }
         val rows = recipientRows(live, found, asked)
@@ -271,8 +298,10 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
                 it.person?.id == to.id && it.person.handle == to.handle
             }?.let { open(app, live, it, asked) }
         }
-        val chats = live.feeds.live("inbox")
-        val known = remember(chats.rows, asked) { if (asked.isEmpty()) emptyList() else chats.rows.map(::Talk).filter { talk -> talk.group && talk.title.contains(asked, true) } }
+        val known = remember(chats, asked) { if (asked.isEmpty()) chats else chats.filter { it.group && it.title.contains(asked, true) } }
+        if (!searching) Ahead(live, listing, Site.inbox, scroll) {
+            scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 5 }
+        }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (to != null) {
                 TopBar(app, to.handle)
@@ -280,14 +309,32 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
                 return@Column
             }
             val selected = rows.singleOrNull { it.key == chosen?.key && it.person?.handle == chosen?.person?.handle && chosenFor == asked }
-            TopBar(app, "New message", close = true) { Button("Chat", Modifier.padding(end = 10.dp), enabled = current && selected != null, small = true) { selected?.let { open(app, live, it, asked) } } }
-            SearchField(words, "Search people", Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+            TopBar(app, "New message", close = true) {
+                if (asked.isNotEmpty()) Button("Chat", Modifier.padding(end = 10.dp), enabled = current && selected != null, small = true) {
+                    selected?.let { open(app, live, it, asked) }
+                }
+            }
+            val field = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            if (searching) SearchField(words, "Search people", field)
+            else SearchLink("Search people", field) { searching = true }
             LazyColumn(Modifier.weight(1f).imePadding(), scroll, PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                 if (asked.isEmpty()) {
                     item("group") { Go("Create a group chat", note = OPENS, glyph = Icons.People) { app.reveal(Site.writing, "New group", "Choose everyone who should be in the group, then Chat.") } }
-                    if (rows.isNotEmpty()) item("suggested") { Section("Suggested") }
+                    if (known.isNotEmpty()) item("recent") { Section("Recent chats") }
                 }
-                items(known, { "chat ${it.key}" }, { "chat" }) { TalkRow(app, it, moving()) }
+                items(known, { "chat ${it.key}" }, { "chat" }) { talk ->
+                    val who = talk.mates.singleOrNull()?.who?.takeUnless { talk.group }
+                    ItemRow(talk.title, moving(Modifier.clickable(role = Role.Button) {
+                        if (app.visits.top === this@NewChatScreen && app.live === live)
+                            app.visits.swap(ChatScreen(talk.key, talk))
+                    }), if (talk.group) "Group chat" else who?.handle.orEmpty(), verified = who?.verified == true,
+                        lead = { Faces(talk.faces, 44.dp) })
+                }
+                if (asked.isEmpty()) {
+                    if (known.isEmpty()) item("recent-state") { RecentState(live, listing) }
+                    if (!searching && listing.known && listing.more) foot(live, listing, Site.inbox)
+                    return@LazyColumn
+                }
                 items(rows, { it.key }, { "person" }) { row -> row.person?.let { who ->
                     val on = selected === row
                     ItemRow(who.handle, moving(Modifier.alpha(if (current || on) 1f else .5f).selectable(on, current || on, role = Role.RadioButton) { chosenFor = asked; chosen = if (on) null else row }), who.name, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, true) }
@@ -295,7 +342,6 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
                 if (missing || rows.isEmpty() && known.isEmpty()) item("blank") { when {
                     missing -> Blank(if (asked.isEmpty()) "The people didn’t load" else "Couldn’t search for “$asked”", "Check the connection, then try again.", action = AGAIN) { found.tries++ }
                     !current -> Lines(count = 4)
-                    asked.isEmpty() -> Blank("Find someone", "Search by name or username.", small = true)
                     else -> Blank("Nobody found", "Try another name.", small = true)
                 } }
             }

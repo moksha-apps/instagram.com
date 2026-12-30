@@ -12,7 +12,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,7 +29,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-private const val SHOWN = 8
+private class Destination(val person: Author?, val chat: Talk? = null) {
+    val key = person?.id ?: "group:${requireNotNull(chat).key}"
+    val title = chat?.title ?: requireNotNull(person).run { name.ifEmpty { handle } }
+    val detail = person?.handle ?: "Group chat"
+    val faces = chat?.faces ?: listOf(requireNotNull(person).avatar)
+}
 
 /** Only a unique one-person conversation can replace the general inbox. */
 internal fun Live.shareDestination(person: String): Place {
@@ -59,9 +63,9 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     override fun waits(live: Live) = writing.claimed || key in live.feeds.kept
     override val checks = true
     override val key = "share:${item.id}"
-    // The picker uses the search field, never the recent-search list.
-    // Move before accepting keystrokes and stay there when the field clears.
-    override val place = Site.typing.copy(list = "")
+    // The inbox supplies recent chats even when Share is the first Direct visit.
+    private var searching by mutableStateOf(false)
+    override val place get() = if (searching) Site.typing.copy(list = "") else Site.inbox
     override val bare = true
     override val rises = true
     override val clear = true
@@ -70,32 +74,33 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     private val words = TextFieldState()
     private val writing = Writing(key)
     private val message get() = writing.field
-    private val chosen = mutableStateListOf<Entry>()
+    private val chosen = mutableStateListOf<Destination>()
     /** The picture being copied for a story. */
     private var copying by mutableStateOf<Job?>(null)
-    /** Whether everyone is listed instead of the first few faces. */
-    private var more by mutableStateOf(false)
-    private val picking get() = more || words.text.isNotEmpty()
+    private var failure by mutableStateOf("")
     private val written get() = message.text.isNotBlank()
-    override val inner get() = picking || written
+    override val inner get() = searching || written
 
     override fun back(): Boolean = when {
         sending -> true
-        more || words.text.isNotEmpty() -> { words.clearText(); more = false; true }
+        searching -> { words.clearText(); searching = false; true }
         else -> false
     }
 
     override fun end(live: Live) { writing.close(live, grant?.allowed == false); copying?.cancel() }
 
-    private fun choose(row: Entry) { if (sending) return else if (chosen.none { it.key == row.key }) chosen += row else chosen.removeAll { it.key == row.key } }
+    private fun choose(row: Destination) {
+        if (sending) return
+        failure = ""
+        if (chosen.none { it.key == row.key }) chosen += row else chosen.removeAll { it.key == row.key }
+    }
 
     @Composable
     override fun Draw(app: App, live: Live) {
         val owners = LocalOwners.current
         if (owners.matched && live.web.prepared == place) People(app, live)
-        else Panel(app, this, panel, "Share") {
+        else Panel(app, this, panel, "Share", foot = { if (!sending && !searching && chosen.isEmpty()) Ways(app, live) }) {
             Checking(owners)
-            Ways(app, live)
         }
     }
 
@@ -115,7 +120,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         lateinit var job: Job
         job = live.actions.scope.launch(start = CoroutineStart.LAZY) {
             try { app.repeatStory(shot, Make.STORY) {
-                withTimeoutOrNull(20_000) { live.account.proof.first { it != 0L } } != null && app.visits.top === this@ShareScreen && !picking && live.account.self?.id == owner && own(live)?.id == shot.id
+                withTimeoutOrNull(20_000) { live.account.proof.first { it != 0L } } != null && app.visits.top === this@ShareScreen && !searching && live.account.self?.id == owner && own(live)?.id == shot.id
             } } finally { if (copying === job) copying = null }
         }
         copying = job
@@ -123,63 +128,94 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     }
 
     @Composable
-    private fun Ways(app: App, live: Live) {
-        val act = { run: () -> Unit -> if (app.visits.top === this) run() }
-        SheetRow("Choose on Instagram", Icons.Plane, note = OPENS) { act { app.back(); app.finish(Effect.SHARE, item.page, hint = HINT) } }
-        if (own(live) != null) SheetRow(if (copying == null) "Add to your story" else "Getting the picture…", Icons.Create, enabled = copying == null) { act { retell(app, live) } }
-        SheetRow("Copy link", Icons.Link) { act { app.copy(Site.address(item.page), "Link copied"); app.back() } }
-        SheetRow("More apps", Icons.Forward) { act { app.send(item.page) } }
+    private fun Ways(app: App, live: Live) = Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+        @Composable
+        fun Way(label: String, icon: Glyph, enabled: Boolean = true, run: () -> Unit) {
+            Column(Modifier.weight(1f).clip(Control).clickable(enabled, role = Role.Button) {
+                if (app.visits.top === this@ShareScreen && chosen.isEmpty() && !sending) run()
+            }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(42.dp).background(colors.field, CircleShape), Alignment.Center) { Icon(icon, colors.strong) }
+                Label(label, Modifier.padding(top = 4.dp), 12, colors.strong, lines = 2, align = TextAlign.Center)
+            }
+        }
+        if (own(live) != null) Way(if (copying == null) "Add to story" else "Preparing…", Icons.Create, copying == null) { retell(app, live) }
+        Way("Copy link", Icons.Link) { app.copy(Site.address(item.page), "Link copied"); app.back() }
+        Way("More apps", Icons.Forward) { app.send(item.page) }
+        Way("Choose on Instagram", Icons.Plane) { app.back(); app.finish(Effect.SHARE, item.page, hint = HINT) }
     }
 
     @Composable
     private fun People(app: App, live: Live) {
         val asked = words.text.toString().trim().trimStart('@').take(100)
         val found = rememberPeople(live) { asked }
-        val rows = recipientRows(live, found, asked, includeSelf = true)
+        val listing = live.feeds.follow(Site.inbox.list)
+        val chats = recentChats(live)
+        val ready = listing.known && live.feeds.live("inbox").known
+        val matches = recipientRows(live, found, asked, includeSelf = true)
+        val rows = remember(chats, matches, asked) {
+            val people = matches.mapNotNull { it.person }.associateBy { it.id }
+            val recent = chats.mapNotNull { talk ->
+                if (talk.group) {
+                    if (talk.title.contains(asked, true)) Destination(null, talk) else null
+                } else talk.mates.singleOrNull()?.who?.id?.let(people::get)?.let { Destination(it, talk) }
+            }
+            (recent + people.values.map { Destination(it) }).distinctBy { it.key }
+        }
         val current = asked.isEmpty() || !found.waiting && found.asked == asked
-        val missing = current && found.failed && rows.isEmpty()
-        // Someone found by a search stays in sight once the search is gone.
         val shown = if (asked.isNotEmpty()) rows else chosen.filter { one -> rows.none { it.key == one.key } } + rows
         val below = with(LocalDensity.current) { panel.foot.toDp() + 16.dp + if (panel.low) panel.rest.toDp() else 0.dp }
-        Panel(app, this, panel, "Share", { if (chosen.isNotEmpty()) Review(app, live) }) {
-            SearchField(words, "Find people", Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        if (!searching) Ahead(live, listing, Site.inbox, scroll) {
+            scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 4 }
+        }
+        Panel(app, this, panel, "Share", foot = {
+            if (chosen.isNotEmpty()) Review(app, live) else if (!searching) Ways(app, live)
+        }) {
+            val field = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            if (searching) {
+                Begin(words)
+                SearchField(words, "Find people", field)
+            } else SearchLink("Find people", field) { searching = true }
             LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = below)) {
-                item("scope") {
-                    Note(if (item.story) "Choose recipients again on Instagram to send this story."
-                        else "Send to one person here. For several people, choose them again on Instagram.")
+                if (asked.isNotEmpty()) {
+                    items(shown, { it.key }, { "person" }) { row ->
+                        val on = chosen.any { it.key == row.key }
+                        val ready = current || on
+                        ItemRow(row.title, moving(Modifier.alpha(if (ready) 1f else .5f).toggleable(on, ready, role = Role.Checkbox) { choose(row) }),
+                            row.detail, chosen = on, subLines = 1, verified = row.person?.verified == true, lead = { Faces(row.faces, 44.dp) }) { Chosen(on) }
+                    }
+                    if (shown.isEmpty()) item("blank") { when {
+                        !current -> Lines(count = 4)
+                        found.failed -> Blank("Couldn’t search for “$asked”", "Check the connection.", action = AGAIN, small = true) { found.tries++ }
+                        else -> Blank("Nobody found", "Try another name.", small = true)
+                    } }
+                } else {
+                    if (chats.isEmpty() && !searching) item("recent-state") { RecentState(live, listing) }
+                    // Do not place a tappable self tile where the first chat will arrive.
+                    if (chats.isNotEmpty() || searching || chosen.isNotEmpty() || ready)
+                        items(shown.chunked(3), { "row ${it.first().key}" }) { group -> Recipients(group) }
+                    if (!searching && listing.known && listing.more) foot(live, listing, Site.inbox)
                 }
-                if (picking) items(shown, { it.key }, { "person" }) { row -> row.person?.let { who ->
-                    val on = chosen.any { it.key == row.key }
-                    val ready = current || on
-                    ItemRow(who.name.ifEmpty { who.handle }, moving(Modifier.alpha(if (ready) 1f else .5f).toggleable(on, ready, role = Role.Checkbox) { choose(row) }), who.handle, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, false) }
-                } } else if (shown.isNotEmpty() || !current && !missing) item("faces") { Faces(shown.take(SHOWN), current) }
-                if (missing) item("blank") { Blank(if (asked.isEmpty()) "The people didn’t load" else "Couldn’t search for “$asked”", "Check the connection. You can also go back to copy the link or use another app.", action = AGAIN, small = true) { found.tries++ } }
-                else if (shown.isEmpty() && (picking || current)) item("blank") { when {
-                    !current -> Lines(count = 4)
-                    asked.isEmpty() -> Blank("Find someone", "Search by name or username.", small = true)
-                    else -> Blank("Nobody found", "Try another name.", small = true)
-                } }
-                if (!picking && chosen.isEmpty()) item("ways") { Ways(app, live) }
-                if (!picking && shown.size > SHOWN) item("more") { SheetRow("More people", Icons.People) { more = true } }
             }
         }
     }
 
-    /** The first people, four to a row. */
     @Composable
-    private fun Faces(rows: List<Entry>, ready: Boolean) = Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 10.dp)) {
-        if (rows.isEmpty()) Placeholders(Modifier) { fill -> repeat(2) { Row(Modifier.fillMaxWidth()) { repeat(4) { Column(Modifier.weight(1f).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.size(54.dp).background(fill, CircleShape)); Spacer(Modifier.padding(top = 8.dp).size(52.dp, 10.dp).background(fill, Control))
-        } } } } }
-        for (four in rows.chunked(4)) Row(Modifier.fillMaxWidth()) {
-            for (row in four) row.person?.let { who ->
-                Column(Modifier.weight(1f).semantics { selected = chosen.any { it.key == row.key } }.clip(Control).alpha(if (ready) 1f else .5f).clickable(ready, role = Role.Button, onClickLabel = "Choose ${who.handle}") { choose(row) }.padding(horizontal = 4.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(who.avatar, 54.dp)
-                    Label(if (chosen.any { it.key == row.key }) "✓ ${who.handle}" else who.name.ifEmpty { who.handle }, Modifier.padding(top = 6.dp), 12.5f, colors.strong, lines = 1, align = TextAlign.Center)
+    private fun Recipients(rows: List<Destination>) = Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        for (row in rows) {
+            val on = chosen.any { it.key == row.key }
+            Column(Modifier.weight(1f).clip(Control).semantics { contentDescription = row.detail }
+                .toggleable(on, !sending, role = Role.Checkbox) { choose(row) }.padding(horizontal = 4.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box {
+                    Faces(row.faces, 60.dp)
+                    if (on) Box(Modifier.align(Alignment.BottomEnd).size(22.dp).background(colors.action, CircleShape), Alignment.Center) {
+                        Icon(Icons.Check, colors.onAction, size = 15.dp)
+                    }
                 }
+                Label(row.title, Modifier.padding(top = 6.dp), 12.5f, colors.strong, lines = 2, align = TextAlign.Center)
             }
-            repeat(4 - four.size) { Spacer(Modifier.weight(1f)) }
         }
+        repeat(3 - rows.size) { Spacer(Modifier.weight(1f)) }
     }
 
     @Composable
@@ -197,12 +233,14 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                 previous != null || person.id in uncertain -> "Check on Instagram"
                 else -> "Send to @${person.handle}"
             }
+            if (!sending && failure.isNotEmpty()) Note(failure)
+            if (person == null) Note("Choose the same chat or people on Instagram to finish sharing.")
             if (person != null && !sending && (previous != null || person.id in uncertain))
                 Note("Delivery unconfirmed. Check the chat for the ${item.word} and any note before sharing again.")
             Button(label, Modifier.fillMaxWidth().padding(top = 10.dp), wide = true, enabled = !sending) {
                 if (!now.holds() || chosen.isEmpty() || !app.fronted || app.visits.top !== this@ShareScreen || !writing.free(now)) return@Button
                 keys.clearFocus()
-                val names = chosen.mapNotNull { row -> row.person?.let { if (it.name.isEmpty()) it.handle else "${it.name}, ${it.handle}" } }
+                val names = chosen.map { row -> if (row.title == row.detail) row.title else "${row.title}, ${row.detail}" }
                 val text = message.text.trim().toString()
                 if (person != null) {
                     if (previous != null) app.review(previous)
@@ -233,14 +271,19 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
             grant?.allowed != false && chosen.singleOrNull()?.person === person && message.text.trim().toString() == text
         sending = true
         live.actions.scope.launch {
-            var failure = "Couldn’t open this ${item.word}. Nothing was sent."
+            failure = "Couldn’t open this ${item.word}. Nothing was sent."
+            // Only a new Send gesture can request a fresh document. An earlier
+            // recipient match never authorizes another post or another note.
+            if (live.feeds.lastShareLookup == (person.id to live.web.loaded)) live.web.outdate(item.page)
             val result = try {
                 live.actions.change(item.page, Effect.SHARE, "share ${item.code} ${person.id}", args, ::current) {
                     val proof = OwnerProof(live.account.proof.value, live.desk.proof.value)
                     fun valid() = current() && proof.current(live.account.proof.value, live.desk.proof.value) && !live.account.covered
                     fun lookup() = JSONObject().put("code", item.code).put("person", person.id).put("handle", person.handle)
                     failure = "Couldn’t verify the recipient. Nothing was sent."
-                    if (!valid() || !live.actions.prepareShare("findShareRecipient", "find ${item.code} ${person.id}", lookup(), ::valid)) return@change false
+                    if (!valid()) return@change false
+                    live.feeds.lastShareLookup = person.id to live.web.loaded
+                    if (!live.actions.prepareShare("findShareRecipient", "find ${item.code} ${person.id}", lookup(), ::valid)) return@change false
                     failure = "Couldn’t select the recipient. Nothing was sent."
                     if (!valid() || !live.actions.prepareShare("selectShareRecipient", "select ${item.code} ${person.id}", lookup(), ::valid)) return@change false
                     failure = "Couldn’t share here. Your selection is still here."
@@ -250,6 +293,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
             if (app.live !== live || live.account.self?.id != owner) return@launch
             when (result) {
                 Outcome.DONE -> {
+                    failure = ""
                     if (message.text.trim().toString() != text) {
                         if (app.visits.top === this@ShareScreen) app.tell("${item.sent}. Your new message is still here.")
                         return@launch
@@ -257,7 +301,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                     message.clearText()
                     chosen.clear()
                     words.clearText()
-                    more = false
+                    searching = false
                     if (app.visits.top === this@ShareScreen) { app.back(); app.tell(item.sent) }
                 }
                 Outcome.FAILED -> if (current()) {
@@ -269,6 +313,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                     }
                 }
                 else -> {
+                    failure = ""
                     if (live.actions.earlier(Effect.SHARE, "share ${item.code} ${person.id}") == null) uncertain += person.id
                 }
             }

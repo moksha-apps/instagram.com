@@ -20,6 +20,22 @@ The inbox showed "Say hello" for the reel without a note. The follow-up uses the
 
 On Dev `821175fa57ce` the receiving inbox said "Shared a post" and a previous conversation showed "Shared a reel". The new photo opened from chat. A second share to the same recipient returned to the picker with Send available. No new reel appeared in the receiving chat. Neither attempt was repeated.
 
+### Recent chats
+
+The official Android app showed five conversations in the inbox, nine visible suggestions under New message and a three-column grid in the Reel share sheet. The grid scrolled above a separate row of sharing actions. No message was sent from the official app. Suggestions are not a count of existing conversations.
+
+On `821175fa57ce`, opening Messages also showed five chats. Share depended on a previous inbox visit. Its grid stopped at eight people and split groups into individual members. New message focused the keyboard, and inbox search showed instructions until someone typed.
+
+On `e9224a3239c3`, opening Share before Messages loaded all five chats in three columns. The first chat was the intended recipient. Selecting it sent a photo without typing a username. In the same visit, selecting it again sent a different reel. The receiving account showed "Shared a reel". One tap in New message opened that conversation. Both new cards appeared. Each opened its corresponding viewer and Back returned to the chat.
+
+On the two earlier builds a second share returned to the picker. A repeated search can lack the fresh response needed to verify a recipient. The applet now requests a fresh document on a new Send gesture for the same recipient in the same document. This pair passed. The device check did not trace the website's cache or prove why the earlier attempts stopped.
+
+On `106d87800607` the Reels tab opened Share before Messages. The five chats occupied two rows of three and two. Copy link, More apps and Choose on Instagram sat below the grid. Selecting the first chat showed the correct account on Send. Deselecting it restored the shortcuts. Optional search narrowed the list to one match. Back returned without sending.
+
+Inbox search and New message each showed the five conversations before typing. New message kept the keyboard closed. One tap on the intended row opened the conversation with both outgoing cards and Seen. Focusing the composer moved the field and Send above the keyboard. This last pass sent nothing. The earlier pair exercised the same delivery code. Multiple pages, group handoff and the official app's ranking of additional suggestions remain outside this check.
+
+The Samsung kept both sessions. The default Dev APK, version code and signer matched on each upgrade. The final build passed validation, strict TypeScript, 12 site checks and 64 Android unit tests. Lint reported 45 warnings, two hints and no errors.
+
 ### Conversation background
 
 The Moksha theme bundles a koi and lotus drawing. On `821175fa57ce`, New message opened an existing conversation with separate header, media cards and composer controls. The decorative image adds no accessibility target. This check used the accessibility tree and the packaged image. It did not measure frame times or test large text.
