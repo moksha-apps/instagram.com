@@ -80,13 +80,17 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
 
     /** The leave for each person's story. The page, whatever is opened over it and the page on its way out ask the same one. */
     private val leaves = HashMap<Reel, Grant>()
+    private val opened = System.currentTimeMillis()
     override val facing get() = leaves[reels[pager.currentPage]]
 
     /** Only a story says by number whose it is. A highlight goes by the name it was opened from. */
     private fun leave(live: Live, reel: Reel) = leaves.getOrPut(reel) {
         val who = if (reel.highlight) null else Author(reel.place.list.substringAfter(':'), reel.handle, reel.name, reel.face, false, null, 0, "", null)
-        Grant(Access(live.feeds, reel.handle, System.currentTimeMillis()) { who })
+        Grant(Access(live.feeds, reel.handle, opened) { who })
     }
+
+    /** What may be drawn of [reel]. While it isn't known whether the reader follows them, that is only what Instagram sent since the stories were opened. */
+    private fun rows(live: Live, reel: Reel) = leave(live, reel).access.of(live.feeds.follow(reel.place.list))
 
     override fun close(live: Live) { closed = true; pass?.end(); copying?.cancel(); for ((of, words) in drafts) words.close(live, leaves[of.first]?.allowed == false) }
 
@@ -129,8 +133,12 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val since = System.currentTimeMillis()
         reel.since = since
         visit(live) {
-            live.web.story(reel.place, pass, false, 8_000, anew) { snapshotFlow { listing.at }.first { it >= since }; delay(300) }
-            if (pass.good && listing.at < since && listing.problem.isEmpty()) listing.problem = "failed"
+            suspend fun come(most: Long, anew: Boolean) = live.web.story(reel.place, pass, false, most, anew) { snapshotFlow { listing.since(since) }.first { it }; delay(300) }
+            // The website may still have a story it read before, and then asks nobody. Starting anew makes it ask.
+            val had = listing.known && !anew
+            if (had) come(3_000, false)
+            if (!listing.since(since)) come(8_000, anew || had)
+            if (pass.good && !listing.since(since) && listing.problem.isEmpty()) listing.problem = "failed"
         }
     }
 
@@ -157,12 +165,12 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
 
     private var viewer: Playback.Viewer? = null
 
-    private fun own(live: Live, reel: Reel) = reel.mine(live.feeds.follow(reel.place.list).rows, live.account.self?.id)
+    private fun own(live: Live, reel: Reel) = reel.mine(rows(live, reel), live.account.self?.id)
 
     /** Slide [id] as Instagram last described it, when it is the reader's own and may be used again. */
     private fun mine(live: Live, reel: Reel, id: String, owner: String): Slide? {
         val self = live.account.self?.id
-        val rows = live.feeds.follow(reel.place.list).rows
+        val rows = rows(live, reel)
         if (self != owner || !reel.mine(rows, self)) return null
         return rows.find { it.kind == "slide" && it.key == id }?.let { Slide(it.data, reel.highlight) }?.takeIf { it.reusable && !it.film }
     }
@@ -251,8 +259,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val leave = leave(live, reel)
         if (!leave.allowed) return Shut(app, reel, leave.access, active)
         val listing = live.feeds.follow(reel.place.list)
-        val slides = remember(listing.rows) {
-            listing.rows.filter { it.kind == "slide" }.map { Slide(it.data, reel.highlight) }.filter { !it.over }.also { slides ->
+        val rows by remember(listing, leave) { derivedStateOf { leave.access.of(listing) } }
+        val slides = remember(rows) {
+            rows.filter { it.kind == "slide" }.map { Slide(it.data, reel.highlight) }.filter { !it.over }.also { slides ->
                 if (slides.isNotEmpty() && reel.spot < 0) reel.spot = if (reel.highlight) 0 else {
                     val seen = maxOf(reel.seen, live.feeds.looked.seen[reel.place.list.substringAfter(':')] ?: 0)
                     slides.indexOfFirst { it.at > seen }.coerceAtLeast(0)
@@ -277,7 +286,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         LaunchedEffect(waiting, reel.tries) { if (waiting) { delay(15_000); late = true } }
         val resting = rested === reel
         val self = live.account.self?.id
-        val own = remember(listing.rows, self) { reel.mine(listing.rows, self) }
+        val own = remember(rows, self) { reel.mine(rows, self) }
         val place = if (slide == null || reel.highlight) reel.place else Site.slide(reel.handle, reel.place.list.substringAfter(':'), slide.id, slide.end)
         // The bar below keeps its place when the keyboard comes. The reply then rises over it.
         Column(Modifier.fillMaxSize()) {

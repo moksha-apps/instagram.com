@@ -46,7 +46,9 @@ class Listing(val key: String) {
     /** The website's name for its present reading of this list. It begins with when that reading began. */
     internal var run by mutableStateOf("")
     /** These rows, or their absence, are what Instagram answered after [moment], in milliseconds. */
-    fun since(moment: Long) = (run.substringBefore('-').toLongOrNull(36) ?: 0L) >= moment
+    fun since(moment: Long) = maxOf(run.substringBefore('-').toLongOrNull(36) ?: 0L, whole) >= moment
+    /** When Instagram sent all of these rows once more, or 0. */
+    internal var whole by mutableLongStateOf(0L)
     internal var held by mutableStateOf(0)
     /** What the website's present reading brought so far, as it came. The other rows are from before. */
     internal var brought by mutableStateOf<Map<String, Entry>>(emptyMap())
@@ -187,14 +189,14 @@ class Feeds(private val session: Session, private val account: Account, private 
     }
 
     /** Whether this reader may see what [handle] posts, from everything Instagram has said by now. */
-    internal fun sight(handle: String): Sight {
+    internal fun sight(handle: String, known: Author? = null): Sight {
         val who = named(handle)
         val self = account.self
-        return sight(who, self != null && (who?.let { it.id == self.id } ?: self.handle.equals(handle, true)), tie(handle))
+        return sight(who, self != null && (who?.let { it.id == self.id } ?: self.handle.equals(handle, true)), tie(handle, known))
     }
 
-    /** What is known between this reader and [handle], once anything said who that is. */
-    internal fun tie(handle: String) = (named(handle) ?: person(handle))?.let(::bond)
+    /** What is known between this reader and [handle], once anything said who that is, or for the one already [known]. */
+    internal fun tie(handle: String, known: Author? = null) = (named(handle) ?: known ?: person(handle))?.let(::bond)
 
     internal fun named(handle: String) = info("profile:${handle.lowercase()}").value?.optJSONObject("who")?.let(Read::author)
 
@@ -363,6 +365,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         if (fresh && (below.isNotEmpty() || empty)) listing.asked = false
         listing.stale = false
         listing.run = run
+        listing.whole = meta.optLong("whole")
         listing.held = batches
         listing.more = meta.optBoolean("more")
         listing.problem = meta.optString("problem")

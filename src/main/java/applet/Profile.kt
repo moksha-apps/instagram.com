@@ -59,14 +59,15 @@ private class FoldScroll(private val fold: Fold) : NestedScrollConnection {
     }
 }
 
-/** Whether this reader may see somebody's posts. [SHUT]: the account is private and not followed, or the reader blocked it. [UNSURE]: Instagram has not said. */
+/** Whether this reader may see somebody's posts. [SHUT]: the reader blocked the account, or it is private and Instagram said that they don't follow it. [UNSURE]: Instagram has not said. */
 internal enum class Sight { OPEN, SHUT, UNSURE }
 
 /** Decides for [who], as their own profile tells it. Unless it is [Sight.OPEN], posts read before stay away until Instagram shows them again. */
 internal fun sight(who: Author?, own: Boolean, bond: Bond?) = when {
     !own && bond?.blocking == true -> Sight.SHUT
     own || who != null && bond?.following == true || who?.locked == false -> Sight.OPEN
-    who?.locked == true -> Sight.SHUT
+    // Saying nothing about following is no refusal.
+    who?.locked == true && (bond?.known == true || bond?.requested == true) -> Sight.SHUT
     else -> Sight.UNSURE
 }
 
@@ -79,9 +80,9 @@ internal fun sight(who: Author?, own: Boolean, bond: Bond?) = when {
 class Access internal constructor(private val feeds: Feeds, internal val handle: String, private val opened: Long, private val whose: (() -> Author?)? = null) {
     /** The name turned out to be somebody else's, so nothing under it belongs here. */
     internal val wrong by derivedStateOf { whose?.invoke()?.let { one -> feeds.named(handle)?.let { !same(it, one) } } == true }
-    internal val sight by derivedStateOf { if (wrong) Sight.SHUT else feeds.sight(handle) }
+    internal val sight by derivedStateOf { if (wrong) Sight.SHUT else feeds.sight(handle, whose?.invoke()) }
     val shut get() = sight == Sight.SHUT
-    val bond get() = feeds.tie(handle)
+    val bond get() = feeds.tie(handle, whose?.invoke())
 
     /** Until it is sure that the reader may see them, only what came since they opened the page. */
     internal fun of(listing: Listing) = if (shut) emptyList() else listing.shown(sight == Sight.OPEN, opened)
@@ -90,7 +91,8 @@ class Access internal constructor(private val feeds: Feeds, internal val handle:
 /**
  * The leave to see one post, for whatever was opened from it: a page, a sheet, a menu or a closer look. It is decided anew whenever
  * [access] is, and lasts while the reader may see all of the person's posts, or this [post] is among the ones they may see in [lists].
- * A story is in no list. Its leave lasts until Instagram says that the reader may not see that person.
+ * A story is in no list. Its leave lasts until Instagram says that the reader may not see that person, and until it is sure, only the
+ * slides that Instagram sent in this visit are shown.
  */
 @Stable
 class Grant internal constructor(internal val access: Access, private val post: String = "", private val lists: (() -> List<Listing>)? = null) {
@@ -105,7 +107,6 @@ internal fun Access?.rows(listing: Listing) = if (this == null) listing.rows els
 internal fun closed(bond: Bond?, handle: String) = when {
     bond?.blocking == true -> Triple(Icons.Block, "You blocked this account", "They can’t see your posts or write to you.")
     bond?.requested == true -> Triple(Icons.Clock, "Waiting for $handle", "You’ll see their posts here once they accept.")
-    bond?.known != true -> Triple(Icons.Lock, "This account is private", "Instagram hasn’t said whether you follow them. The original page shows it.")
     else -> Triple(Icons.Lock, "This account is private", "Follow to ask to see their posts.")
 }
 

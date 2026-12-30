@@ -23,6 +23,8 @@ interface List {
   /** Replies seen, good or bad. The evidence that asking for more had an answer. */
   replies: number;
   first: string;
+  /** When Instagram last sent every row here, in milliseconds. */
+  whole: number;
   known: Set<string>;
 }
 
@@ -60,7 +62,7 @@ export const replies = (key: string) => lists.get(key)?.replies ?? 0;
 export const hasMore = (key: string) => lists.get(key)?.more ?? true;
 
 function open(key: string, first = ""): List {
-  const fresh: List = { run: `${Date.now().toString(36)}-${++runs}`, batches: 0, more: true, problem: "", replies: replies(key), first, known: new Set() };
+  const fresh: List = { run: `${Date.now().toString(36)}-${++runs}`, batches: 0, more: true, problem: "", replies: replies(key), first, whole: 0, known: new Set() };
   lists.delete(key);
   lists.set(key, fresh);
   // Stories and searches come in numbers and are read once, so they go before the lists of a whole page.
@@ -69,8 +71,8 @@ function open(key: string, first = ""): List {
   return fresh;
 }
 
-function announce(key: string, { run, batches, more, problem, replies }: List) {
-  page?.feed(names.list, key).set({ run, batches, more, problem, replies });
+function announce(key: string, { run, batches, more, problem, replies, whole }: List) {
+  page?.feed(names.list, key).set({ run, batches, more, problem, replies, whole });
 }
 
 /** The host takes a limited amount at once, so a long reply is given in parts. */
@@ -106,7 +108,12 @@ export function accept(key: string, batch: Batch) {
   // A list that began with a failure has no rows either, so an empty answer has to start it anew to take the old rows away.
   const emptied = !!current && !batch.append && !batch.rows.length && !batch.more && current.more;
   if (!current || emptied || !batch.append && current.first !== head) current = open(key, head);
-  else if (!batch.append) { current.replies++; current.problem = ""; return announce(key, current); }
+  else if (!batch.append) {
+    current.replies++;
+    current.problem = "";
+    if (!batch.more && batch.rows.length === current.known.size) current.whole = Date.now();
+    return announce(key, current);
+  }
   const fresh = batch.rows.filter(row => !current.known.has(row.key) && current.known.add(row.key));
   current.replies++;
   current.problem = "";

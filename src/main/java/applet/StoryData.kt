@@ -72,7 +72,7 @@ internal fun Reel.gone(listing: Listing): Boolean {
     if (place.over) return true
     val slides = listing.rows.filter { it.kind == "slide" }.map { Slide(it.data, highlight) }
     if (!listing.known || slides.any { !it.over }) return false
-    if (since > 0 && listing.at >= since) return true
+    if (since > 0 && listing.since(since)) return true
     return if (slides.isEmpty()) latest * 1000 <= listing.at && told <= listing.at else latest <= slides.maxOf { it.at }
 }
 
