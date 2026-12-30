@@ -116,6 +116,18 @@ class Feeds(private val session: Session, private val account: Account, private 
         }
     }
 
+    /** A fresh toolbar read updates the existing card without replaying an earlier website response. */
+    internal fun checkedPost(code: String, save: Boolean, on: Boolean) {
+        val post = posts.values.singleOrNull { it.code == code } ?: return
+        val mark = mark(post)
+        if (save) mark.saved(on)
+        else {
+            if (mark.liked != on) mark.likes = (mark.likes + if (on) 1 else -1).coerceAtLeast(0)
+            mark.liked = on
+            mark.recent.set(listOf("setLiked"), false)
+        }
+    }
+
     /** A post read since the applet started, whichever list it came from. */
     fun post(id: String): Post? = posts[id]
 

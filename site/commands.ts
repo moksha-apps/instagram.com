@@ -18,7 +18,8 @@ const toggle = (kind: "like" | "save"): Command<Toggle> => ({ document }, args) 
   const { question, proof } = change(kind, args.on);
   let spent = false;
   return {
-    steps: [{ op: "click", target: locate(found.element) }],
+    // The bare click has no pointer coordinates. Give the filled heart one tap at its centre.
+    steps: [{ op: "click", target: locate(found.element), ...(kind === "like" && !args.on ? { gesture: "tap" } : {}) }],
     guard: (element: Element | null) => {
       const now = postControl(document, args.code, kind);
       if (spent || element !== found.element || now?.element !== element || now.on === args.on) return false;

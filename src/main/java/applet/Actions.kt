@@ -52,7 +52,7 @@ private class Permit(private val command: String, private val target: String, pr
  */
 class Actions(val session: Session, private val account: Account, private val net: Net, val web: WebPage, val desk: Desk, val feeds: Feeds,
               private val journal: Journal, private val base: CoroutineScope, val warn: (String, String?, () -> Unit) -> Unit,
-              private val check: (Post) -> Unit, private val finish: (Effect, Place) -> Unit) {
+              private val check: (Attempt) -> Unit, private val finish: (Effect, Place) -> Unit) {
     /** Whose work a coroutine is. It is set at the gesture and never read again. */
     private class Bearer(val id: String) : AbstractCoroutineContextElement(Bearer) { companion object Key : CoroutineContext.Key<Bearer> }
     private var works: CoroutineScope? = null
@@ -107,6 +107,8 @@ class Actions(val session: Session, private val account: Account, private val ne
         val command = effect.commands.single()
         val key = if (save) SAVED else command
         val target = (if (save) "save " else "like ") + post.code
+        val waiting = unresolved.firstOrNull { it.command == command && it.target == target }
+        if (waiting != null) return check(waiting)
         val before = if (save) mark.saved else mark.liked
         if (key in mark.busy || on == before) return
         val place = Site.post(post.code)
@@ -128,6 +130,8 @@ class Actions(val session: Session, private val account: Account, private val ne
         scope.launch {
             var result = Outcome.UNSURE
             try {
+                // A history entry can still hold the pre-like toolbar or a handler from its animation.
+                if (!save && !on) web.outdate(place)
                 result = web.at(place) {
                     when (state(target)) {
                         null -> Outcome.FAILED
@@ -148,9 +152,47 @@ class Actions(val session: Session, private val account: Account, private val ne
                 if (proven(owner, PRIMARY)) finish(effect, place)
             } else if (result != Outcome.DONE) {
                 web.outdate(place)
-                check(post)
+                if (unresolved.none { it.command == command && it.target == target }) {
+                    warn("Instagram didn’t confirm the change", "Check") { retidy() }
+                }
             }
             done(result)
+        }
+    }
+
+    /** Read a new document. This proves only the current state, never which gesture changed it. */
+    internal suspend fun inspect(one: Attempt, place: Place): Boolean? {
+        if (!one.postToggle || one !in unresolved) return null
+        val owner = owner() ?: return null
+        web.outdate(place)
+        val on = web.at(place) { state(one.target) } ?: return null
+        if (!proven(owner, PRIMARY) || one !in unresolved) return null
+        feeds.checkedPost(one.target.substringAfter(' '), one.command == "setPostSaved", on)
+        return on
+    }
+
+    /** An explicit review after seeing this post releases only its toggle. Never issue the press again. */
+    internal fun acknowledge(one: Attempt) {
+        if (!one.postToggle) return
+        val identity = one.identity ?: return
+        scope.launch {
+            val owner = owner() ?: return@launch
+            tidying.withLock {
+                if (one !in unresolved || !proven(owner, PRIMARY)) return@withLock
+                val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) {
+                    return@withLock warn("Couldn’t check the change. Try again.", null) {}
+                }
+                if (!proven(owner, PRIMARY)) return@withLock
+                when (status) {
+                    null -> journal.close(owner, identity)
+                    "uncertain", "confirmed", "cancelled", "rejected" -> review(owner, identity, false)
+                    else -> return@withLock warn("Still waiting for Instagram", null) {}
+                }
+                if (one in unresolved) {
+                    if (status == null) unresolved.remove(one)
+                    else warn("Couldn’t finish the review", "Try again") { retidy() }
+                }
+            }
         }
     }
 
@@ -179,6 +221,7 @@ class Actions(val session: Session, private val account: Account, private val ne
     private val unresolved = mutableStateListOf<Attempt>()
     /** The first change that Instagram never confirmed. The journal keeps each of them, so a restart brings them back. */
     val pending get() = unresolved.firstOrNull()
+    internal var checking by mutableStateOf(false)
 
     /** Some notes about earlier changes can't be read. They are kept, and the others are still looked at. */
     var damaged by mutableStateOf(false)
@@ -358,6 +401,7 @@ class Actions(val session: Session, private val account: Account, private val ne
             if (!proven(owner, identity.context)) return
             try { session.markReviewed(identity) } catch (_: ClientFailure) { return }
             journal.close(owner, identity, quiet)
+            if (!quiet && proven(owner, identity.context)) unresolved.removeAll { it.id == identity.submissionId }
         }
     }
 

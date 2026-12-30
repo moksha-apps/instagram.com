@@ -47,6 +47,8 @@ export function postControl(doc: Document, code: string, kind: string) {
   const heart = hearts?.length === 1 ? hearts[0] : null;
   const element = heart?.closest('button,[role="button"]');
   if (!heart || !element || !section?.contains(element) || element.closest(':disabled,[aria-disabled="true"],[data-polaris-long-press="true"]')) return null;
+  const box = element.getBoundingClientRect();
+  if (box.width <= 0 || box.height <= 0 || element.closest('[hidden],[aria-hidden="true"]')) return null;
   return { element, on: heart.getAttribute("aria-label") === "Unlike" };
 }
 

@@ -17,6 +17,12 @@ import kotlinx.coroutines.launch
  * can hide the reminder, which settles nothing. [identity] is null for a publication, of which only its [id] was kept.
  */
 class Attempt(val id: String, val command: String, val target: String, val identity: Submission?) {
+    val postToggle get() = identity?.context == PRIMARY && when (command) {
+        "setLiked" -> target.matches(Regex("like [A-Za-z0-9_-]{1,40}"))
+        "setPostSaved" -> target.matches(Regex("save [A-Za-z0-9_-]{1,40}"))
+        else -> false
+    }
+
     /** What the reader was doing, as "your …". */
     val word get() = when (command) {
         "share", "replyStory", "sendMessage", "sendMedia", "deskFileSend", "deskTile", "attachMedia", "deskFile" -> "message"
@@ -62,6 +68,26 @@ internal fun App.review(one: Attempt) {
     val owner = live.account.verifiedScope ?: return warn("Couldn’t open Instagram")
     fun current() = this.live === live && live.account.verifiedScope == owner
     if (away || live.desk.visiting) return
+    if (one.postToggle) {
+        if (live.actions.checking) return
+        live.actions.checking = true
+        live.actions.scope.launch {
+            val on = try { live.actions.inspect(one, place) } finally { live.actions.checking = false }
+            if (!current() || !fronted) return@launch
+            if (on == null) {
+                warn("Couldn’t read the post", "Open Instagram") { if (current()) reveal(place, "Post") }
+                return@launch
+            }
+            val state = if (one.command == "setLiked") {
+                if (on) "Liked" else "Not liked"
+            } else if (on) "Saved" else "Not saved"
+            ask(state, "Post ${one.target.substringAfter(' ')} shows this now. The earlier change wasn’t confirmed. Reviewing it won’t send anything.",
+                "Reviewed", "Not now", danger = false, other = "Open post", also = { if (current()) reveal(place, "Post") }) {
+                if (current()) live.actions.acknowledge(one)
+            }
+        }
+        return
+    }
     playback.leave()
     scope.launch {
         val sheet = website("Check your ${one.word}", "See whether it’s there, then close to come back.")
@@ -76,7 +102,7 @@ internal fun App.review(one: Attempt) {
 internal fun Doubt(app: App, one: Attempt, modifier: Modifier) = Row(modifier.fillMaxWidth().background(colors.cream).line(top = true).padding(start = 16.dp, end = 6.dp)
     .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
     Label("Instagram didn’t confirm your ${one.word}. Look at it there first.", Modifier.weight(1f).padding(vertical = 11.dp), 13.5f, colors.soft)
-    Word("Check") { app.review(one) }
+    Word(if (app.live?.actions?.checking == true) "Checking…" else "Check") { app.review(one) }
 }
 
 /** Shown once when part of what was noted about earlier changes can't be read. Nothing of it is removed. */

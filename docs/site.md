@@ -45,6 +45,8 @@ The separate `look` revision identifies a document or checks the current toolbar
 | `setCommentLiked` | An exact comment link identifies one row and heart. | The matching like or unlike mutation names the comment and returns its result type. |
 | `followProfile` | The profile response, address, header and Follow control agree. | The target ID matches and the result shows a follow or outgoing request. |
 
+For a post heart or bookmark, Check reads the toolbar in a new document. Only an exact state allows the reader to acknowledge that attempt. Review releases the host receipt without confirming or replaying the original action. A missing toolbar leaves review unavailable. This path never reviews a comment or message.
+
 A handoff can copy text before opening a page. Confirm the recipient, comment parent, visible account and actual result there. A comment ID can lose precision. A reply can appear at the top level. [The journal](../src/main/java/applet/Journal.kt) and [receipt handling](../src/main/java/applet/ReceiptStep.kt) cover new and earlier submissions. Reconcile outstanding work under the right owner, including the desktop context when available. Acknowledgement is never a retry. Neither a clipboard copy nor a return from Instagram certifies a send.
 
 The SDK browser has no Android file chooser and gives pages no microphone or camera. [Parcel.kt](../src/main/java/applet/Parcel.kt) offers prepared files to Instagram's Android app. The reader must choose the destination and apply the remaining settings. Camera capture uses a separate Android activity. Saving gallery copies requires its own action. No automatic upload or publication confirmation follows.

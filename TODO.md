@@ -30,6 +30,8 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 
 - [x] ✅ [Story handoffs](src/test/site/story.test.mjs) and [collection handoffs](src/test/site/selection.test.mjs) now cover the current page commands and responses. They check the feeds for observed views and bookmarks and the absence of automatic story and collection commands. The site suite passes all 12 cases.
 - [x] Astra connected the post heart, double tap, bookmark, comment composer, comment heart and Follow to [individual page commands](docs/site.md#changes-and-recovery). A press expires after 30 seconds. It belongs to one account, action, target and set of inputs. A changed icon no longer confirms a write.
+- [x] On the Samsung, the post toolbar on Instagram showed Save, Remove and Like taking effect from the applet on one public post. See [the phone check](docs/verification.md#current-evidence).
+- [ ] Recheck Unlike. Before the recovery change the original page still offered Unlike and the reminder remained after a manual correction. Check must read the exact toolbar without pressing, Reviewed must clear only this attempt and a new tap must be required for another change. Also try an absent toolbar, an account switch and restart.
 - [ ] On a controlled account, verify the actual target, direction and server result for each action. Check public and private Follow, unfollow handoff, double taps, a busy bookmark and a missing toolbar. Verify failed, delayed and conflicting replies, a lost connection and a restart with an outstanding receipt. No check should replay a change.
 - [ ] Check a first comment, a changed draft during posting, a prefilled website form, a removed parent and an unnumbered heart. Find a reply route that preserves long comment IDs before replacing the remaining reply handoff.
 - [ ] Verify the recipient field and its container before enabling website lookup in `Choosing.kt` and `Effects.kt`. Check new groups, requests, accepted chats and forwarded posts separately. A name in the review must never imply a selected recipient or a delivery. Check copy failure and failed opening after a copy.
@@ -121,10 +123,10 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.16 | Like count hidden | ✅ Done |  |
 | 02.17 | Ad | ✅ Done |  |
 | 02.18 | Comments off | ✅ Done |  |
-| 02.19 | Liked | ⚠️ Partial | Requires a single post toolbar. |
+| 02.19 | Liked | ⚠️ Partial | Like worked on one Samsung post. Recheck Unlike. |
 | 02.20 | Double tap to like | ✅ Done | Double tap requests Like only. |
 | 02.21 | Who liked it | ✅ Done |  |
-| 02.22 | Saved | ⚠️ Partial | One bookmark. Collection changes still open Instagram. |
+| 02.22 | Saved | ⚠️ Partial | Save and Remove worked on one Samsung post. Collection changes still open Instagram. |
 | 02.23 | Pick a collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
 | 02.24 | New collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
@@ -517,7 +519,7 @@ See screen group 2.
 
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
-| 3.1 | Like or unlike a post | ⚠️ Partial | Verify the toolbar and response on a phone. |
+| 3.1 | Like or unlike a post | ⚠️ Partial | Like changed the Samsung toolbar. Unlike needed a manual correction. Verify the revised tap and receipt review. |
 | 3.2 | See who liked a post | ⚠️ Partial | Follow needs a verified profile. |
 | 3.3 | Save a post to a collection | ⚠️ Partial | Individual bookmarks work here. Pick the collection on Instagram. |
 | 3.4 | Repost | Handoff |  |

@@ -2,6 +2,10 @@
 
 ## Current evidence
 
+On Samsung Dev build `80169dba`, the applet changed Save, Remove and Like on one public profile post. The original page showed the corresponding control states. Unlike did not produce the same result. Check appeared after about six seconds and the page still offered Unlike after ten seconds. Manually removing the like restored Like in both views. The old reminder remained. The check did not isolate a cause or confirm the exact mutation response.
+
+The revised Unlike action reloads the permalink and uses a centered tap. Check now reads the toolbar separately and offers Reviewed. Neither change has been verified on the phone yet.
+
 Astra checked the post toolbar, comment composer, numbered comment hearts and profile Follow on the host. The applet check, strict TypeScript check, default Dev build, 64 Kotlin tests and 12 site cases passed. Lint reported 0 errors, 45 warnings and 2 hints. The existing suites cover parts of the readers and recovery. They do not establish that the new buttons reach Instagram, that a reply lands under the intended parent or that a lost response prevents every duplicate. See [device checks still due](../TODO.md#2-verify-account-actions).
 
 The search changes passed the default Dev build, lint, applet check and strict TypeScript check. All 64 Kotlin tests and 12 site cases passed after replacing the tests for removed story and collection commands with [handoff checks](../TODO.md#2-verify-account-actions). These checks verify command registration, destinations and feed updates from synthetic website replies. They do not exercise a pending submission or establish delivery.
