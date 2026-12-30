@@ -63,6 +63,9 @@ class Bond {
     var locked by mutableStateOf<Boolean?>(null)
     /** When the website asked for the answer that each fact here is from, or 0 for an answer without a time. */
     private val dates = HashMap<String, Long>()
+    /** When Instagram last said something that takes a story away: they are blocked, their account is private and nobody said that the reader follows them, or the reader no longer does. */
+    internal var refused by mutableLongStateOf(0L)
+        private set
     /** When a button first waited for the answer, or 0. */
     var awaited = 0L
 
@@ -72,6 +75,7 @@ class Bond {
      */
     fun take(json: JSONObject) {
         val asked = json.optLong("at")
+        val followed = following
         fun told(name: String, strict: Boolean? = null, set: (Boolean) -> Unit) {
             if (!json.has(name)) return
             val on = json.optInt(name) == 1 || json.optBoolean(name)
@@ -92,6 +96,9 @@ class Bond {
             val follow = dates["following"] ?: 0L
             if (request >= follow) { following = false; dates["following"] = request } else { requested = false; dates["requested"] = follow }
         }
+        fun new(fact: String) = json.has(fact) && dates[fact] == asked
+        if (new("blocking") && blocking || new("private") && locked == true && !following || followed && !following)
+            refused = maxOf(refused, if (asked > 0) asked else System.currentTimeMillis())
     }
 
     /** Whether [who] has a private account. A row or a profile read before may say otherwise than what Instagram said since. */

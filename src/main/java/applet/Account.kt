@@ -3,6 +3,7 @@ package applet
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
@@ -45,6 +46,13 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     private var profile: Job? = null
     /** Counts what may have changed the person. A proof that was begun before the last of these is worth nothing. */
     private var epoch = 0L
+
+    /**
+     * Since when, in milliseconds, nothing but the applet's own work on the website has ended the proof, or 0 while that isn't so. Such work ends
+     * it as well when the website moves, and the same person is proven again behind it. Lives as long as the process.
+     */
+    var sure by mutableLongStateOf(0L)
+        private set
 
     /** The applet itself is moving the page. A lost proof is expected and is taken again at the end of the move. */
     var moving = 0
@@ -95,6 +103,11 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     }
 
     fun cover() {
+        sure = 0
+        shade()
+    }
+
+    private fun shade() {
         epoch++
         hide()
         current.value = 0
@@ -103,13 +116,15 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** The next proof has to be a fresh one. */
     fun doubt() {
         epoch++
+        if (moving + pressing == 0) sure = 0
         current.value = 0
         if (phase == Phase.READY) hide()
     }
 
     fun lost() {
         if (phase != Phase.READY) { doubt(); return }
-        cover()
+        if (moving + pressing == 0) sure = 0
+        shade()
         if (!visiting && moving == 0) scope.launch { prove() }
     }
 
@@ -155,6 +170,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         self = found
         phase = Phase.READY
         covered = false
+        if (sure == 0L) sure = System.currentTimeMillis()
         current.value = ++count
         before == null || before.id == found.id
     }
@@ -221,6 +237,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** Someone else is signed in, or nobody. Nothing of the last person may stay. */
     private fun forget() {
         epoch++
+        sure = 0
         current.value = 0
         profile?.cancel()
         if (self != null) changed()

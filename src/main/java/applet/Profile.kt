@@ -76,11 +76,14 @@ internal fun sight(who: Author?, own: Boolean, bond: Bond?): Sight {
 
 /**
  * What the reader may see of the posts under the name [handle] now. The profile and every page opened from it ask the same one, and it
- * decides anew whenever Instagram says something, also while the page that made it is not drawn. [opened] is when the reader came.
+ * decides anew whenever Instagram says something, also while the page that made it is not drawn. [since] is when the reader came,
+ * and what Instagram sent from then on may be shown before that is sure.
  * [whose] is who the name was when the reader asked, for what is only about that person.
  */
 @Stable
-class Access internal constructor(private val feeds: Feeds, internal val handle: String, private val opened: Long, private val whose: (() -> Author?)? = null) {
+class Access internal constructor(private val feeds: Feeds, internal val handle: String, private val since: () -> Long, private val whose: (() -> Author?)? = null) {
+    internal constructor(feeds: Feeds, handle: String, opened: Long, whose: (() -> Author?)? = null) : this(feeds, handle, { opened }, whose)
+
     /** The name turned out to be somebody else's, so nothing under it belongs here. */
     internal val wrong by derivedStateOf { whose?.invoke()?.let { one -> feeds.named(handle)?.let { !same(it, one) } } == true }
     internal val sight by derivedStateOf { if (wrong) Sight.SHUT else feeds.sight(handle, whose?.invoke()) }
@@ -88,7 +91,7 @@ class Access internal constructor(private val feeds: Feeds, internal val handle:
     val bond get() = feeds.tie(handle, whose?.invoke())
 
     /** Until it is sure that the reader may see them, only what came since they opened the page. */
-    internal fun of(listing: Listing) = if (shut) emptyList() else listing.shown(sight == Sight.OPEN, opened)
+    internal fun of(listing: Listing) = if (shut) emptyList() else listing.shown(sight == Sight.OPEN, since())
 }
 
 /**

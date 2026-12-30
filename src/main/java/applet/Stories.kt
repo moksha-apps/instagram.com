@@ -38,6 +38,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val PHOTO_MS = 5_000f
+/** For how long, in milliseconds, an answer counts for stories that are opened after it came. */
+private const val RECENT = 300_000L
 
 /**
  * Full screen stories. The website is brought to a slide's own address only once that slide is on screen, because that is
@@ -89,7 +91,15 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
     /** Only a story says by number whose it is. A highlight goes by the profile it was opened from, and only while the reader may see it on the shelf there. */
     private fun leave(live: Live, reel: Reel) = leaves.getOrPut(reel) {
         if (reel.handle.isNotEmpty()) live.feeds.hold("info profile:${reel.handle.lowercase()}", this)
-        val access = Access(live.feeds, reel.handle, opened)
+        // Leaving out who that is, the bond is the one of this very number.
+        val bond = if (reel.highlight) null else live.feeds.bond(whose(reel))
+        // What Instagram sent just before counts as well, as long as the account was sure all the while and nothing has been refused since.
+        val since = {
+            val sure = live.account.sure
+            val refused = (bond ?: live.feeds.tie(reel.handle))?.refused ?: 0L
+            if (sure == 0L || sure > opened || refused > opened) opened else maxOf(opened - RECENT, sure, refused)
+        }
+        val access = Access(live.feeds, reel.handle, since)
         if (reel.highlight) {
             val key = "highlights:${reel.handle.lowercase()}"
             live.feeds.hold(key, this)
@@ -98,12 +108,12 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
             return@getOrPut Grant(access) { (from ?: access).of(shelf).any { it.data.optString("id") == id } }
         }
         val who = whose(reel)
-        Grant(Access(live.feeds, reel.handle, opened) { who })
+        Grant(Access(live.feeds, reel.handle, since) { who })
     }
 
     private fun whose(reel: Reel) = Author(reel.place.list.substringAfter(':'), reel.handle, reel.name, reel.face, false, null, 0, "", null)
 
-    /** What may be drawn of [reel]. While it isn't known whether the reader follows them, that is only what Instagram sent since the stories were opened. */
+    /** What may be drawn of [reel]. While it isn't known whether the reader follows them, that is only what Instagram sent since the stories were opened, or just before. */
     private fun rows(live: Live, reel: Reel) = leave(live, reel).access.of(live.feeds.follow(reel.place.list))
 
     override fun close(live: Live) { closed = true; pass?.end(); copying?.cancel(); for ((of, words) in drafts) words.close(live, leaves[of.first]?.allowed == false) }
@@ -318,7 +328,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         // How long the answer takes only decides what is said here. It never moves the website.
         var late by remember(reel.tries) { mutableStateOf(false) }
         val waiting = active && front && slide == null && !ended
-        LaunchedEffect(waiting, reel.tries) { if (waiting) { delay(15_000); late = true } }
+        LaunchedEffect(waiting, reel.tries) { if (waiting) { delay(4_000); late = true } }
         val resting = rested === reel
         val self = live.account.self?.id
         val own = remember(rows, self) { reel.mine(rows, self) }
@@ -330,10 +340,12 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                 else if (slide != null) Stage(app, live, reel, slides, slide, front && active && !stopped, stopped, place, own)
                 else if (ended) Ended(app, live, reel)
                 else {
-                    if (asking && listing.problem.isNotEmpty() || late || stopped) Blank("This story didn’t load", problem(listing), Modifier.align(Alignment.Center), action = AGAIN, broken = true, site = { app.reveal(reel.place, reel.name) }) { again(app, live, reel) }
+                    if (asking && listing.problem.isNotEmpty() || stopped) Blank("This story didn’t load", problem(listing), Modifier.align(Alignment.Center), action = AGAIN, broken = true, site = { app.reveal(reel.place, reel.name) }) { again(app, live, reel) }
                     else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                         Ring(size = 34.dp, color = OnPlate)
                         if (!app.net.on) Label("You’re offline", Modifier.padding(top = 12.dp), 14, colors.quiet)
+                        else if (late) Label("Still loading", Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.soft)
+                        if (late) Button(AGAIN, Modifier.padding(top = 10.dp), kind = Kind.LINE, glyph = Icons.Reload) { again(app, live, reel) }
                     }
                     Head(app, live, reel, null, Modifier.align(Alignment.TopCenter))
                 }
