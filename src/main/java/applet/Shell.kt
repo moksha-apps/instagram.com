@@ -84,7 +84,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
         LaunchedEffect(direct, app.incoming) { if (direct) app.incoming?.let { app.dismissLink(); app.link(it) } }
         val url = app.incoming.takeUnless { direct }
         if (url != null && !app.away && live?.account?.covered == false && app.sheet == null &&
-            app.question == null && account != null && (account.phase == Phase.SIGN_IN || account.phase == Phase.READY)) {
+            app.question == null && (account.phase == Phase.SIGN_IN || account.phase == Phase.READY)) {
             val me = account.self
             Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 12.dp).fillMaxWidth().clip(SheetShape).background(colors.card).border(1.dp, colors.edge, SheetShape).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 14.dp)) {
                 Grip()
@@ -156,11 +156,6 @@ private fun Signed(app: App, live: Live) {
         if (!hidden) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
             Themed(if (visits.top.dark && !visits.top.bare) colors.night else colors) { BottomBar(app, live.account.self.takeUnless { covered }, Modifier.graphicsLayer { translationY = visits.sunk() * size.height }) }
         }
-        if (!covered && app.fronted && visits.tab == Tab.HOME && visits.stack.size == 1 && visits.still) {
-            val low = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = DockHeight)
-            val pending = live.actions.pending
-            if (pending != null) Doubt(app, pending, low) else if (live.actions.unavailable) Unopened(live, low) else if (live.actions.damaged) Damaged(live, low)
-        }
         }
         if (known) key(app.cast) { MenuHost(app); SheetHost(app); AskHost(app) }
         } } }
@@ -198,6 +193,12 @@ private fun Cover(app: App, live: Live) = Box(Modifier.fillMaxSize().background(
             else -> BigBar("") { Still(Icons.Plus); Still(Icons.Menu) }
         }
     }, Modifier.graphicsLayer { if (first && visits.tab == Tab.HOME) translationY = -app.bars.level * app.bars.travel }) { above ->
+        if (!first && !page.dark) {
+            Column(Modifier.padding(above.space()).padding(top = 12.dp)) {
+                Lines(count = 5)
+                if (long) Label("Checking your account…", Modifier.align(Alignment.CenterHorizontally), 14, colors.quiet)
+            }
+        }
         if (first && !page.dark) Box(Modifier.padding(above.space()).clipToBounds().graphicsLayer { alpha = shapes.value }) {
             Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true)) {
                 when (visits.tab) {
@@ -209,7 +210,7 @@ private fun Cover(app: App, live: Live) = Box(Modifier.fillMaxSize().background(
             }
         }
     }
-    if (long && page.dark) Ring(Modifier.padding(bottom = if (page.bare) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight).align(Alignment.Center), 32.dp)
+    if (long && (page.dark || first && visits.tab == Tab.ME)) Ring(Modifier.padding(bottom = if (page.bare) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight).align(Alignment.Center), 32.dp)
     if (!page.bare) BottomBar(app, null, Modifier.align(Alignment.BottomCenter), still = true)
 }
 

@@ -92,11 +92,18 @@ fun Ahead(live: Live, listing: Listing, place: Place, scroll: ScrollableState? =
     val latest by rememberUpdatedState(near)
     val close by remember(listing) { derivedStateOf { latest() } }
     val wanted by live.web.wants.collectAsState()
-    val front = LocalFront.current && (place.desk || wanted.path == place.path)
-    LaunchedEffect(listing, front, close, listing.rows.size, listing.loading, listing.problem, live.account.covered) {
+    val front = LocalFront.current && live.app.fronted && (place.desk || wanted.path == place.path)
+    LaunchedEffect(listing, front, close, listing.rows.size, listing.loading, listing.problem, listing.needsRefresh) {
         if (!front || !close || listing.rows.isEmpty() || !listing.more || listing.loading || listing.problem.isNotEmpty()) return@LaunchedEffect
-        if (scroll != null && !place.desk && live.web.path != place.path) snapshotFlow { scroll.isScrollInProgress || !scroll.canScrollForward }.first { it }
-        live.actions.more(listing, place)
+        if (listing.needsRefresh) return@LaunchedEffect
+        // Re-entering a populated tab should not page the website simply
+        // because its initial batch is short. Let a short viewport fill.
+        if (scroll != null && !place.desk) {
+            withFrameNanos { }
+            snapshotFlow { scroll.isScrollInProgress || !scroll.canScrollForward ||
+                scroll.canScrollBackward && live.web.path == place.path }.first { it }
+        }
+        if (close && live.app.fronted && !listing.asked) live.actions.more(listing, place)
     }
 }
 

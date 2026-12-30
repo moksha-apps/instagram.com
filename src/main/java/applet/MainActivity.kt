@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
@@ -41,6 +42,21 @@ class MainActivity : ComponentActivity() {
     private var filled = false
         set(value) { field = value; back() }
 
+    private lateinit var root: FrameLayout
+    private lateinit var floor: FrameLayout
+
+    // WebsiteStage can raise a sheet only inside its own container. Keep the
+    // other browser laid out for reads, outside touch and accessibility.
+    private fun showDesktop(visible: Boolean) {
+        val front = if (visible) floor else root
+        val behind = if (visible) root else floor
+        behind.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        root.visibility = if (visible) View.INVISIBLE else View.VISIBLE
+        front.isClickable = true
+        front.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        front.bringToFront()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DebugControls.install(this)
@@ -50,10 +66,10 @@ class MainActivity : ComponentActivity() {
         app.picker.excess = { most -> app.warn("Only the first $most were taken. Send the rest afterwards.") }
         receiveLink(intent)
         paint(appearance.palette())
-        val root = FrameLayout(this)
-        // The desktop page lies under everything, where it is laid out and never seen.
-        val floor = FrameLayout(this)
+        root = FrameLayout(this)
+        floor = FrameLayout(this)
         setContentView(FrameLayout(this).apply { addView(floor); addView(root) })
+        showDesktop(false)
         // The foreground stays mounted through the handoff. No account data is
         // needed for the first draw or for any of its three actions.
         val screen = Touches(this)
@@ -82,6 +98,7 @@ class MainActivity : ComponentActivity() {
         })
         // A session that ends takes this view out of the window, so the screen that offers to start again needs it back.
         fun ended() {
+            showDesktop(false)
             filled = false
             app.end()
             if (screen.parent == null) root.addView(screen)
@@ -167,9 +184,10 @@ class MainActivity : ComponentActivity() {
                 app.playback.leave()
                 live.account.lost()
             }
-            is SessionSignal.Website -> if (signal.context == PRIMARY || signal.context == DESK && live.desk.visiting) {
+            is SessionSignal.Website -> if (signal.context == PRIMARY || signal.context == DESK && (live.desk.visiting || app.websiteContext == DESK)) {
                 if (!signal.visible && app.websiteContext != signal.context) return
                 app.websiteContext = signal.context.takeIf { signal.visible }
+                showDesktop(app.websiteContext == DESK)
                 live.account.visiting = signal.visible
                 if (signal.visible) { live.web.departed(); app.speaker.pause(); app.playback.leave() }
                 when (live.account.phase) {

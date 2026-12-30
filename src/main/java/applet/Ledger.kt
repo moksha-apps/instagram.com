@@ -76,7 +76,8 @@ class Attempt(val id: String, val command: String, val target: String, val ident
 internal fun App.review(one: Attempt) {
     val live = live ?: return
     val self = live.account.self ?: return
-    val place = one.place(self)
+    val place = if (one.command == "share" && one.reviewable)
+        live.shareDestination(one.target.substringAfterLast(' ')) else one.place(self)
     fun settle() = ask("Hide this reminder?", if (place == null) "This phone didn’t keep which page your ${one.word} was on, so look for it on Instagram. It stays noted as not confirmed, and nothing is sent again."
         else "Your ${one.word} stays noted as not confirmed, and nothing is sent again from here. You can still change it on Instagram’s own page.", "Hide it", "Keep it", danger = false) { live.actions.dismiss(one) }
     if (place == null) return settle()
@@ -113,7 +114,12 @@ internal fun App.review(one: Attempt) {
     if (one.reviewable) {
         // A page change drops transient dialogs while identity is checked.
         // Keep review available on the original screen, including on return.
-        ask("Check the earlier ${one.word}", "Look for it in the discussion or chat first. Reviewed clears this reminder and lets you send again. Nothing will be sent now.",
+        val where = when {
+            one.command != "share" -> "Look for it in the discussion or chat first."
+            place == Site.inbox -> "Find the conversation in the inbox and check for the post and any note."
+            else -> "Open the conversation and check for the post and any note."
+        }
+        ask("Check the earlier ${one.word}", "$where Reviewed clears this reminder and lets you send again. Nothing will be sent now.",
             "Reviewed", "Keep reminder", danger = false, other = "Open Instagram", also = {
                 if (current()) reveal(place, "Check your ${one.word}", "When you come back, tap Check to finish reviewing.")
             }) {

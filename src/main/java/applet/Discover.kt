@@ -93,6 +93,8 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                 Box(Modifier.off { !typing }) { Tap(Icons.Back, "Close search") { keys.clearFocus(); app.back() } }
             }
             if (!typing) return@Row SearchLink("Search", Modifier.weight(1f)) { visit++; typing = true }
+            if (app.live?.web?.prepared != Site.typing)
+                return@Row SearchLink("Opening search…", Modifier.weight(1f), null)
             Begin(words, visit = visit)
             SearchField(words, "People, places, sounds or words", Modifier.weight(1f)) {
                 val text = words.text.trim().toString()
@@ -110,7 +112,7 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
         var failed by remember { mutableStateOf(false) }
         var again by remember { mutableIntStateOf(0) }
         var before by remember { mutableStateOf("") }
-        val front = LocalFront.current
+        val front = LocalFront.current && live.web.prepared == Site.typing
         LaunchedEffect(live, front) {
             // The website belongs to the page in front.
             if (!front) return@LaunchedEffect

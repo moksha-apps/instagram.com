@@ -107,6 +107,8 @@ private fun CommentsScreen.CommentMenu(app: App, live: Live, comment: Said, repl
 internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
     val ready by remember { derivedStateOf { !writing.bare(to) } }
     val previous = earlier(live)
+    val check = previous != null || needsCheck()
+    val owners = LocalOwners.current
     Begin(field, visit = to ?: Unit, on = to != null)
     Column(Modifier.fillMaxWidth().line(top = true)) { Proven(writing, Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
         // The field keeps its room. What stands over it scrolls when there is too little.
@@ -119,6 +121,26 @@ internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
                 { if (it.to.isEmpty()) "" else find(live, it.to)?.id },
                 { if (it == null) "You have an unsent reply. The comment it answers isn’t here." else if (it.isEmpty()) "You have an unsent comment" else "You have an unsent reply" },
                 { if (it == null) "Use as a new comment" else "Use them" }) { words, under -> use(words, under?.let { find(live, it) }) }
+            if (sending && owners.matched) {
+                pendingText?.let { text ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+                        Ring(size = 16.dp)
+                        Label(text, Modifier.weight(1f).padding(start = 10.dp), 14, colors.quiet, lines = 2)
+                    }
+                }
+            } else if (check) {
+                Label("An earlier comment is unconfirmed. Check this discussion before posting again.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp), 13, colors.quiet)
+            } else if (refused()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Label("Not posted. Your draft is here.", Modifier.weight(1f), 13, colors.quiet)
+                    Word("Copy and open") {
+                        if (app.visits.top === this@CommentBar && app.fronted && !sending && refused() &&
+                            writing.free(owners) && earlier(live) == null) hand(live)
+                    }
+                }
+            }
             if (manualReply) Copying(ready, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), "post")
         }
         Row(Modifier.padding(start = 16.dp, end = if (ready) 16.dp else 8.dp, top = if (to == null) 12.dp else 0.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -126,7 +148,8 @@ internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
             WriteField(field, "Add a comment", Modifier.weight(1f))
             if (sending || ready || previous != null) Button(when {
                 sending -> "Posting…"
-                previous != null -> "Check"
+                check -> "Check"
+                refused() -> "Retry"
                 manualReply -> "Continue"
                 else -> "Post"
             }, Modifier.widthIn(min = 98.dp), enabled = !sending) {

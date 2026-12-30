@@ -71,6 +71,13 @@ class HomeScreen : Screen {
             AnimatedVisibility(!app.net.on, enter = Motion.open, exit = Motion.shut) { Banner(stale(listing), Icons.Offline) }
             Unread(app)
             Departing(app)
+            // The measured header reserves room for Check, even with large text.
+            val pending = live.actions.pending
+            when {
+                pending != null -> Doubt(app, pending, Modifier)
+                live.actions.unavailable -> Unopened(live, Modifier)
+                live.actions.damaged -> Damaged(live, Modifier)
+            }
         }, Modifier.graphicsLayer { translationY = -app.bars.level * app.bars.travel }) { above ->
             val padding = above.space(bottom)
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = seen.value }) {

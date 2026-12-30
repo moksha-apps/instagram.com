@@ -32,6 +32,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val SHOWN = 8
 
+/** Only a unique one-person conversation can replace the general inbox. */
+internal fun Live.shareDestination(person: String): Place {
+    if (desk.proof.value == 0L || account.proof.value == 0L) return Site.inbox
+    val chat = feeds.live("inbox").rows.map(::Talk).singleOrNull {
+        !it.group && it.mates.singleOrNull()?.who?.id == person
+    } ?: return Site.inbox
+    return runCatching { Site.chat(chat.key) }.getOrDefault(Site.inbox)
+}
+
 /** What is sent: a post, or one slide of a story. The website shares it where [page] is, and knows it by [code]. */
 @Immutable
 class Shared(val id: String, val code: String, val page: Place, val story: Boolean) {
@@ -49,7 +58,9 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     override fun waits(live: Live) = writing.claimed || key in live.feeds.kept
     override val checks = true
     override val key = "share:${item.id}"
-    override val place get() = if (words.text.isNotBlank()) Site.typing else null
+    // The picker uses the search field, never the recent-search list.
+    // Move before accepting keystrokes and stay there when the field clears.
+    override val place = Site.typing.copy(list = "")
     override val bare = true
     override val rises = true
     override val clear = true
@@ -80,10 +91,10 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     @Composable
     override fun Draw(app: App, live: Live) {
         val owners = LocalOwners.current
-        if (owners.matched) People(app, live)
+        if (owners.matched && live.web.prepared == place) People(app, live)
         else Panel(app, this, panel, "Share") {
             Checking(owners)
-            if (owners.failed) Ways(app, live)
+            Ways(app, live)
         }
     }
 
@@ -132,6 +143,10 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         Panel(app, this, panel, "Share", { if (chosen.isNotEmpty()) Review(app, live) }) {
             SearchField(words, "Find people", Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = below)) {
+                item("scope") {
+                    Note(if (item.story) "Choose recipients again on Instagram to send this story."
+                        else "Send to one person here. For several people, choose them again on Instagram.")
+                }
                 if (picking) items(shown, { it.key }, { "person" }) { row -> row.person?.let { who ->
                     val on = chosen.any { it.key == row.key }
                     val ready = current || on
@@ -181,14 +196,16 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                 previous != null || person.id in uncertain -> "Check on Instagram"
                 else -> "Send to @${person.handle}"
             }
+            if (person != null && !sending && (previous != null || person.id in uncertain))
+                Note("Delivery unconfirmed. Check the chat for the post and any note before sharing again.")
             Button(label, Modifier.fillMaxWidth().padding(top = 10.dp), wide = true, enabled = !sending) {
-                if (chosen.isEmpty() || !app.fronted || app.visits.top !== this@ShareScreen || !writing.free(now)) return@Button
+                if (!now.holds() || chosen.isEmpty() || !app.fronted || app.visits.top !== this@ShareScreen || !writing.free(now)) return@Button
                 keys.clearFocus()
                 val names = chosen.mapNotNull { row -> row.person?.let { if (it.name.isEmpty()) it.handle else "${it.name}, ${it.handle}" } }
                 val text = message.text.trim().toString()
                 if (person != null) {
                     if (previous != null) app.review(previous)
-                    else if (person.id in uncertain) app.reveal(Site.inbox, "Messages", "Check the conversation before sharing again.")
+                    else if (person.id in uncertain) app.reveal(live.shareDestination(person.id), "Messages", "Check the conversation before sharing again.")
                     else send(app, live, person, text)
                     return@Button
                 }
@@ -235,7 +252,6 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                 }
                 else -> {
                     if (live.actions.earlier(Effect.SHARE, "share ${item.code} ${person.id}") == null) uncertain += person.id
-                    if (current()) app.warn("Check the chat before sharing again")
                 }
             }
         }

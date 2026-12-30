@@ -91,7 +91,11 @@ class Live(val app: App, val session: Session, scope: CoroutineScope, floor: and
     internal val drafts = DraftStore(app.context, app.accounts.current, account)
     val desk = Desk(session, account, scope, app.net, floor)
     val feeds = Feeds(session, account, desk.proof, scope)
-    val web = WebPage(session, account, scope, app.net, desk, feeds::known, feeds::holds)
+    val web = WebPage(session, account, scope, app.net, desk, feeds::known, feeds::holds) { place ->
+        val page = app.visits.top
+        app.fronted && page.place == place && place != Site.typing &&
+            (page !is CommentsScreen || !page.sending && page.field.text.isEmpty())
+    }
     val journal = Journal(session, app.accounts.handle)
     val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.warn(text, action, run = run) }, app::review) { effect, place -> app.finish(effect, place) }
 }
@@ -170,7 +174,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         val navigation = visits
         scope.launch { snapshotFlow { navigation.top.place }.filterNotNull().filter { !it.desk }.collectLatest { place ->
             // Start discussion and inbox checks during entry, before the controls settle.
-            if (!place.direct && navigation.top !is CommentsScreen)
+            if (!navigation.top.direct && !place.direct && navigation.top !is CommentsScreen)
                 withTimeoutOrNull(800) { snapshotFlow { navigation.still }.first { it } }
             if (navigation.top.place == place) live.web.want(place)
         } }

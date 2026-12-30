@@ -103,7 +103,14 @@ fun App.repost(live: Live, post: Post) {
         Note("Your followers may see this in their feed. It’s also kept in your Reposts tab.")
         Button("Repost", Modifier.fillMaxWidth().padding(horizontal = 16.dp), glyph = Icons.Repost, wide = true) {
             hide()
-            live.actions.repost(post, true)
+            live.actions.repost(post, true) { result ->
+                if (result == Outcome.DONE && this@repost.live === live && live.feeds.mark(post).reposted) {
+                    tell("Reposted", "Undo") {
+                        if (this@repost.live === live && fronted && live.feeds.mark(post).reposted)
+                            live.actions.repost(post, false)
+                    }
+                }
+            }
         }
     }
 }

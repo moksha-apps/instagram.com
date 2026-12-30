@@ -40,7 +40,8 @@ class Opening(val list: String) {
  * A screen says where it wants the page with [want] and does not wait. An action borrows the page with [at],
  * and the page then returns to where the screen wants it. One lock keeps moves and actions from crossing.
  */
-class WebPage(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val net: Net, private val desk: Desk, private val known: (String) -> Boolean, private val holds: (String) -> Boolean) {
+class WebPage(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val net: Net, private val desk: Desk, private val known: (String) -> Boolean, private val holds: (String) -> Boolean,
+              private val canRetry: (Place) -> Boolean) {
     private val lane = Mutex()
     private val wanted = MutableStateFlow(Site.home)
     val wants: StateFlow<Place> get() = wanted
@@ -114,7 +115,7 @@ class WebPage(private val session: Session, private val account: Account, privat
      * account proof and covers the page for a moment. The website never stays behind in a chat, a story or the reels, which go on by themselves.
      * It may stay at the list of chats, which marks nothing as read, so going there and back is one move.
      */
-    private fun rests(place: Place) = (!place.direct || place == Site.inbox) && holds(place.list) && !owes(place.path) && !unsettled &&
+    private fun rests(place: Place) = place != Site.typing && (!place.direct || place == Site.inbox) && holds(place.list) && !owes(place.path) && !unsettled &&
         trail.last().let { at -> at == Site.inbox.path || at.startsWith("/") && QUICK.none(at::startsWith) }
 
     /** A story is never wanted. It is only borrowed with [story], so nothing that loads the wanted place again can open one. */
@@ -126,7 +127,15 @@ class WebPage(private val session: Session, private val account: Account, privat
         if (place.list.isEmpty() || retried == place) return
         checking = scope.launch {
             delay(10_000)
-            if (wanted.value == place && !known(place.list) && !account.visiting && net.on) { retried = place; again(place) }
+            if (known(place.list)) return@launch
+            val claim = claim()
+            // A manual refresh, action or navigation may finish while we wait.
+            lane.withLock {
+                if (wanted.value != place || !canRetry(place) || known(place.list) || account.visiting ||
+                    account.stopped || !net.on || !holds(claim)) return@withLock
+                retried = place
+                reload(place, claim)
+            }
         }
     }
 
@@ -134,9 +143,11 @@ class WebPage(private val session: Session, private val account: Account, privat
     suspend fun again(place: Place): Boolean {
         if (place.story) return false
         val claim = claim()
-        return lane.withLock { withContext(NonCancellable) {
-            cleared(place, claim) && moving { recover(place.path, claim) && proven(claim) }
-        } }
+        return lane.withLock { reload(place, claim) }
+    }
+
+    private suspend fun reload(place: Place, claim: Claim) = withContext(NonCancellable) {
+        cleared(place, claim) && moving { recover(place.path, claim) && proven(claim) }
     }
 
     /** The connection is back. A page that broke off, or never got its rows, is loaded again. */

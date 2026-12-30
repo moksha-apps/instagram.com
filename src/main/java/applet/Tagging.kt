@@ -56,14 +56,14 @@ fun rememberPeople(live: Live, direct: Boolean = false, words: () -> String): Fi
             found.waiting = true
             delay(300)
             val before = found.asked
-            found.asked = text
             val list = live.feeds.follow("$prefix:$text")
             if (!list.known) {
                 val came = live.web.at(place) { live.actions.view(command, "more $prefix:$text", JSONObject().put("query", text)) } == true
                 if (came) withTimeoutOrNull(2_000) { while (!list.known) delay(30) }
                 found.failed = !list.known
             }
-            // The last names stay in sight until the next ones are there, but nobody can choose them meanwhile.
+            // Publish the query with its own rows. Never label old matches with the next query.
+            found.asked = text
             found.rows = list.rows.mapNotNull { it.person }.distinctBy { it.id }
             found.waiting = false
             if (before.isNotEmpty() && before != text) live.feeds.forget("$prefix:$before")

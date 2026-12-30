@@ -147,7 +147,7 @@ class ShelvesScreen(private val handle: String) : Screen {
                         }
                         if (listing.problem.isNotEmpty()) whole("problem") {
                             Blank("Your collections didn’t load", problem(listing), action = AGAIN, small = true) {
-                                if (listing.known) live.actions.more(listing, shelves) else { listing.problem = ""; live.actions.scope.launch { if (!live.actions.again(shelves)) listing.problem = "failed" } }
+                                if (listing.known && !listing.needsRefresh) live.actions.more(listing, shelves) else { listing.problem = ""; live.actions.scope.launch { if (!live.actions.again(shelves)) listing.problem = "failed" } }
                             }
                         } else if (listing.more) whole("more") {
                             if (term.isEmpty() || listing.loading) Box(Modifier.fillMaxWidth(), Alignment.Center) { Ring() }
@@ -264,10 +264,17 @@ class ShelfScreen(private val handle: String, private val folder: Folder) : Kept
 
 /** Brings the second page to a list it has not read yet. */
 @Composable
-fun Fetch(live: Live, listing: Listing, place: Place) = LaunchedEffect(live, listing, listing.known) {
-    if (listing.known) return@LaunchedEffect
-    val open = live.desk.use(place, keep = true) { withTimeoutOrNull(30_000) { snapshotFlow { listing.known }.first { it } } != null }
-    if (open != true) listing.problem = "failed"
+fun Fetch(live: Live, listing: Listing, place: Place) {
+    val front = LocalFront.current
+    LaunchedEffect(live, listing, front, listing.known, listing.needsRefresh) {
+        if (!front || listing.known && !listing.needsRefresh) return@LaunchedEffect
+        val open = live.desk.use(place, keep = true, anew = listing.needsRefresh) {
+            withTimeoutOrNull(30_000) {
+                snapshotFlow { listing.known && !listing.needsRefresh }.first { it }
+            } != null
+        }
+        if (open != true) listing.problem = "failed"
+    }
 }
 
 /** Opens [place], a page of the reader's collections, and reads them again afterwards. */
@@ -282,6 +289,10 @@ internal fun App.shelve(place: Place, hint: String, text: String = "") = finish(
 /** Which collections [post] is in is chosen on Instagram, at the post itself. */
 internal fun App.collect(post: Post) = finish(Effect.COLLECTION, Site.wide(post.code), hint = "Hold the bookmark under this post to choose a collection.") {
     val live = live ?: return@finish
-    live.actions.again(Site.post(post.code, true))
-    live.account.self?.let { live.actions.refresh(live.feeds.follow(SHELVES), Site.shelves(it.handle)) }
+    // The user may have closed without changing anything. Don't navigate
+    // away from Home to load a post and all collections on every return.
+    live.feeds.collectionsChanged()
+    val page = Site.post(post.code)
+    live.web.outdate(page)
+    live.web.wants.value.takeIf { it.path == page.path }?.let { live.web.renew(it) }
 }

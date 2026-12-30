@@ -88,7 +88,7 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     fun like(post: Post, on: Boolean = !feeds.mark(post).liked) = toggle(post, on, Effect.LIKE) {}
 
-    fun repost(post: Post, on: Boolean) = toggle(post, on, Effect.REPOST) {}
+    fun repost(post: Post, on: Boolean, done: (Outcome) -> Unit = {}) = toggle(post, on, Effect.REPOST, done)
 
     fun save(post: Post, on: Boolean, done: (Outcome) -> Unit) = toggle(post, on, Effect.SAVE, done)
 
@@ -216,7 +216,7 @@ class Actions(val session: Session, private val account: Account, private val ne
                 }
                 if (one in unresolved) {
                     if (status == null) unresolved.remove(one)
-                    else warn("Couldn’t finish the review", "Try again") { retidy() }
+                    else warn("Couldn’t clear the earlier reminder", "Retry clearing") { acknowledge(one) }
                 }
             }
         }

@@ -35,6 +35,7 @@ class Listing(val key: String) {
     var at by mutableLongStateOf(0L)
     var more by mutableStateOf(true)
     var loading by mutableStateOf(false)
+    internal var needsRefresh by mutableStateOf(false)
     /** "", "limit", "changed", "failed" or "stopped". */
     var problem by mutableStateOf("")
     /** The website started over and failed, so the rows are from before. */
@@ -183,6 +184,13 @@ class Feeds(private val session: Session, private val account: Account, private 
     /** The collections this post is known to be in. */
     fun shelved(id: String): List<Listing> = listings.values.filter { listing -> listing.key.startsWith("shelf:") && listing.rows.any { it.post?.id == id } }
 
+    /** A collection visit may change several folders. Recheck each when opened. */
+    fun collectionsChanged() {
+        for ((key, listing) in listings) {
+            if (key == SHELVES || key.startsWith("shelf:")) listing.needsRefresh = true
+        }
+    }
+
     /** What every button for this person shows. */
     fun bond(author: Author): Bond {
         info("bonds")
@@ -198,8 +206,27 @@ class Feeds(private val session: Session, private val account: Account, private 
         author.bond?.let { bond(author).take(it) }
     }
 
+    // Keep one closed discussion for a quick return. It has no active watch
+    // and can never cross a proof change or replace a newer website reading.
+    private var discussion: Listing? = null
+    private var discussionProof = 0L
+    private var discussionUntil = 0L
+
+    fun closeDiscussion(key: String) {
+        val list = listings[key]
+        forget(key)
+        discussion = list?.takeIf { it.known && !it.stale && !it.loading && !it.asked && it.problem.isEmpty() }
+        discussionProof = account.proof.value
+        discussionUntil = android.os.SystemClock.elapsedRealtime() + 30_000
+    }
+
     fun follow(key: String): Listing = listings.getOrPut(key) {
-        Listing(key).also { listing -> if (key.startsWith("home:")) home.add(listing); watches[key] = scope.launch { watch(listing) } }
+        val recent = discussion?.takeIf {
+            it.key == key && discussionProof != 0L && discussionProof == account.proof.value &&
+                android.os.SystemClock.elapsedRealtime() < discussionUntil
+        }
+        if (recent != null) discussion = null
+        (recent ?: Listing(key)).also { listing -> if (key.startsWith("home:")) home.add(listing); watches[key] = scope.launch { watch(listing) } }
     }
 
     /** Whether [key] has had its first answer. A list nobody follows counts as answered. */
@@ -279,6 +306,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         watches.values.forEach { it.cancel() }
         watches.clear()
         listings.clear()
+        discussion = null
         holders.clear()
         lives.clear()
         drafts.clear()
@@ -395,7 +423,15 @@ class Feeds(private val session: Session, private val account: Account, private 
             // The website started this list again by itself. The reader keeps their place and the new posts wait.
             fresh && steady -> {
                 val known = listing.rows.mapTo(HashSet()) { it.key }
-                listing.waiting = join(below.filter { it.key !in known && it.post?.suggested != true && it.kind == "post" }, listing.waiting)
+                // A re-ranked or extended page can contain unseen older posts.
+                // Only announce newer items ahead of the first familiar post.
+                val newest = listing.rows.maxOfOrNull { it.post?.takeUnless { post -> post.suggested }?.at ?: 0L } ?: 0L
+                val arrivals = below.takeWhile { it.key !in known }.filter { row ->
+                    row.kind == "post" && row.post?.let { !it.suggested && it.at > newest } == true
+                }
+                listing.waiting = join(arrivals, listing.waiting)
+                val queued = listing.waiting.mapTo(HashSet()) { it.key }
+                listing.rows = join(listing.rows, below.filterNot { it.key in queued })
             }
             // The website asked again from the start, often only because it moved there and back. Rows already read stay.
             fresh && !listing.asked && endless(listing.key) -> listing.rows = join(listing.rows, below)
@@ -410,7 +446,10 @@ class Feeds(private val session: Session, private val account: Account, private 
             val old = listing.dates
             listing.dates = (listing.rows + listing.waiting).associate { it.key to if (it.key in brought) now else old[it.key] ?: 0L }
         }
-        if (fresh && (below.isNotEmpty() || empty)) listing.asked = false
+        if (fresh && (below.isNotEmpty() || empty)) {
+            listing.asked = false
+            listing.needsRefresh = false
+        }
         listing.stale = false
         listing.run = run
         listing.held = batches

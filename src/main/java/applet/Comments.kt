@@ -65,7 +65,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     override val rises = true
     override val clear get() = over
     override val inner get() = to != null
-    override fun waits(live: Live) = writing.claimed || key in live.feeds.kept
+    override fun waits(live: Live) = sending || writing.claimed || key in live.feeds.kept
     private val scroll = LazyListState()
     private var order by mutableStateOf(CommentOrder.PERSONAL)
     private val panel = Panel()
@@ -82,7 +82,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     override fun end(live: Live) = writing.close(live, grant?.allowed == false, to)
 
     override fun close(live: Live) {
-        live.feeds.forget(place.list)
+        live.feeds.closeDiscussion(place.list)
         live.feeds.drop("commentTools")
     }
 
@@ -134,11 +134,18 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
 
     internal fun notice(live: Live): String? {
         val tools = tools(live)
-        return commentNotice(post.noComments, post.viewerLimited, tools?.optBoolean("disabled") == true, tools?.optString("notice").orEmpty())
+        // A busy submit form can be disabled for the duration of the write.
+        return commentNotice(post.noComments, post.viewerLimited, !sending && tools?.optBoolean("disabled") == true, tools?.optString("notice").orEmpty())
     }
 
     internal fun earlier(live: Live) = live.actions.earlier(Effect.COMMENT, "comment ${post.code}")
-    private var uncertain: Pair<String, String?>? = null
+    private var uncertain by mutableStateOf<Pair<String, String?>?>(null)
+    private var failed by mutableStateOf<Pair<String, String?>?>(null)
+    internal var pendingText by mutableStateOf<String?>(null)
+        private set
+
+    internal fun needsCheck() = uncertain != null && uncertain == (field.text.trim().toString() to to?.id)
+    internal fun refused() = failed != null && failed == (field.text.trim().toString() to to?.id)
 
     internal var sending by mutableStateOf(false)
         private set
@@ -149,17 +156,12 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     private fun send(live: Live, owners: Owners) {
         if (sending || notice(live) != null || writing.bare(to)) return
         earlier(live)?.let { return live.app.review(it) }
+        if (needsCheck()) return live.app.reveal(place, "Comments", "Check whether your comment appeared. Nothing will be posted again.")
         if (manualReply) return hand(live)
         val under = to
         val draft = field.text.toString()
         val owner = live.account.self ?: return
         val key = draft.trim() to under?.id
-        if (uncertain == key) {
-            live.app.warn("Check Instagram before posting again. Your draft is here.", "Check") {
-                if (live.app.live === live && live.account.self?.id == owner.id) live.app.reveal(place, "Comments")
-            }
-            return
-        }
         val token = java.util.UUID.randomUUID().toString()
         val receipt = live.feeds.info("postedComment")
         val args = JSONObject().put("token", token).put("code", post.code).put("post", post.id).put("text", draft.trim())
@@ -167,46 +169,45 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
         fun sameDraft() = to === under && field.text.toString() == draft
         fun current() = live.app.live === live && live.app.fronted && live.app.visits.top === this &&
             grant?.allowed != false && notice(live) == null && sameDraft() && writing.free(owners)
+        failed = null
+        pendingText = draft.trim()
         sending = true
         live.actions.scope.launch {
-            val outcome = try {
-                live.actions.change(place, Effect.COMMENT, "comment ${post.code}", args, ::current)
-            } finally { sending = false }
-            when (outcome) {
-                Outcome.DONE -> {
-                    uncertain = null
-                    if (sameDraft()) { field.clearText(); to = null }
-                    live.feeds.mark(post).comments++
-                    live.app.tell(if (under == null) "Comment posted" else "Reply posted")
-                    val result = withTimeoutOrNull(1200) {
-                        snapshotFlow { receipt.value }.first { it?.optString("token") == token }
+            try {
+                when (live.actions.change(place, Effect.COMMENT, "comment ${post.code}", args, ::current)) {
+                    Outcome.DONE -> {
+                        uncertain = null
+                        if (sameDraft()) { field.clearText(); to = null }
+                        live.feeds.mark(post).comments++
+                        val result = withTimeoutOrNull(1200) {
+                            snapshotFlow { receipt.value }.first { it?.optString("token") == token }
+                        }
+                        if (result != null && result.optString("owner") == owner.id && live.account.self?.id == owner.id &&
+                            live.app.live === live && live.app.visits.top === this@CommentsScreen) {
+                            val id = result.getString("id")
+                            val parent = result.optString("parent")
+                            val by = JSONObject().put("id", owner.id).put("handle", owner.handle).put("name", owner.name).put("pic", owner.avatar)
+                            val data = JSONObject(result.toString()).put("by", by).put("text", draft.trim())
+                            live.feeds.posted(live.feeds.follow(place.list), Entry(id, "comment", null, null, data))
+                            if (parent.isEmpty()) scroll.requestScrollToItem(0)
+                            else if (parent !in opened) opened += parent
+                        } else if (live.app.visits.top === this@CommentsScreen) {
+                            live.actions.renew(live.feeds.follow(place.list), place)
+                        }
+                        if (live.app.visits.top === this@CommentsScreen)
+                            live.app.tell(if (under == null) "Comment posted" else "Reply posted")
                     }
-                    if (result != null && result.optString("owner") == owner.id && live.account.self?.id == owner.id &&
-                        live.app.live === live && live.app.visits.top === this@CommentsScreen) {
-                        val id = result.getString("id")
-                        val parent = result.optString("parent")
-                        val by = JSONObject().put("id", owner.id).put("handle", owner.handle).put("name", owner.name).put("pic", owner.avatar)
-                        val data = JSONObject(result.toString()).put("by", by).put("text", draft.trim())
-                        live.feeds.posted(live.feeds.follow(place.list), Entry(id, "comment", null, null, data))
-                        if (parent.isEmpty()) scroll.requestScrollToItem(0)
-                        else if (parent !in opened) opened += parent
-                    } else live.actions.renew(live.feeds.follow(place.list), place)
+                    Outcome.FAILED -> if (current()) failed = key
+                    else -> if (earlier(live) == null) uncertain = key
                 }
-                Outcome.FAILED -> if (current()) live.app.warn("Couldn’t post here", "Copy and open") {
-                    if (current() && !sending) hand(live)
-                }
-                else -> {
-                    val pending = earlier(live)
-                    if (pending == null) uncertain = key
-                    if (current()) live.app.warn("Check Instagram before posting again. Your draft is here.", "Check") {
-                        if (current()) pending?.let(live.app::review) ?: live.app.reveal(place, "Comments")
-                    }
-                }
+            } finally {
+                pendingText = null
+                sending = false
             }
         }
     }
 
-    private fun hand(live: Live) {
+    internal fun hand(live: Live) {
         if (notice(live) != null) return
         if (writing.bare(to)) return
         val under = to
@@ -280,7 +281,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
             }
         }
         Frame(app, foot, sort, live.feeds.mark(post).comments) {
-            Ahead(live, listing, place) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
+            Ahead(live, listing, place, scroll) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
             var late by remember { mutableStateOf(false) }
             LaunchedEffect(listing.known, late) { if (!listing.known && !late) { delay(25_000); late = true } }
             LaunchedEffect(order) { if (scroll.firstVisibleItemIndex > 0) scroll.scrollToItem(0) }

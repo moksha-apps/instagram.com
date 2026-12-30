@@ -64,6 +64,8 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 
 ## Remaining verification
 
+- [ ] Check the collection website after an interruption, verify focus with TalkBack and confirm that a changed collection refreshes when reopened. On a slow connection, type immediately into Share and New message, then clear and retype. Check that only the current query can supply new recipients. Verify the exact chat and inbox fallback with controlled conversations and a lost receipt.
+
 The [phone record](docs/verification.md) covers search correction, picker cancellation and repeated tab switches. On `10685de`, the Samsung showed the caption switch and storage choices and opened Help Center through Settings search. The video editor, timed text and changes to the storage limit still need checks.
 
 - [ ] Repeat cold starts under matching conditions. Time first display, first live post, story cover, first video frame and first usable action separately. Measure frame times on long feeds in both directions and memory with desktop closed and open. Check pagination, return position, account covers, offline recovery and a failed image or film.
@@ -205,9 +207,9 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 04.03 | No comments yet | ✅ Done |  |
 | 04.04 | Replies open | ✅ Done |  |
 | 04.05 | Reply | ⚠️ Partial | A reply needs an exact numbered row, safe parent ID and matching reply banner. |
-| 04.06 | Posting | ✅ Done | The composer shows Posting and ignores repeat presses. |
+| 04.06 | Posting | ✅ Done | The composer shows Posting and ignores repeat presses. Check the pending preview on a slow submission. |
 | 04.07 | Posted | ✅ Done | Only a matching response clears the unchanged draft. Keep confirmed rows when reopening the same cached discussion. |
-| 04.08 | Couldn't post | ✅ Done | Keep the draft on failure. Check an earlier submission for this post and review it without a retry. |
+| 04.08 | Couldn't post | ✅ Done | Keep the draft and offer Retry on a definite failure. Check an uncertain submission without repeating it. |
 | 04.09 | Translated | ⚠️ Partial | Missing the name of the original language. It says See original. |
 | 04.10 | Comment with a GIF | Blocked | A missing image address leaves a GIF label. Choose a GIF on Instagram. |
 | 04.11 | Sort comments | ✅ Done |  |
@@ -528,7 +530,7 @@ See screen group 2.
 | 3.1 | Like or unlike a post | ✅ Done | Like and Unlike held on a public photo after checking the post again. |
 | 3.2 | See who liked a post | ⚠️ Partial | Follow needs a verified profile. |
 | 3.3 | Save a post to a collection | ⚠️ Partial | Individual bookmarks work here. Pick the collection on Instagram. |
-| 3.4 | Repost | ✅ Done | Confirm a plain repost and remove it from the applet. Adding a thought is separate. |
+| 3.4 | Repost | ✅ Done | Confirm a plain repost and remove it from the applet. Check the immediate Undo action on a controlled post. Adding a thought remains unavailable. |
 | 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text here to one person. Choose multiple recipients again on Instagram. |
 | 3.6 | Copy a link | ✅ Done |  |
 | 3.7 | Embed a post | ✅ Done |  |

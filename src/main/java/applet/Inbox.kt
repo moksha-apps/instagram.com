@@ -228,7 +228,7 @@ internal fun recipientRows(live: Live, found: Finding, query: String, includeSel
 class NewChatScreen(private val to: Author?, start: String = "") : Screen {
     override val direct = true
     override val key = "new chat ${to?.id.orEmpty()}"
-    override val place get() = if (words.text.isBlank()) null else Site.writing
+    override val place = Site.writing.copy(list = "")
     private val words = TextFieldState(to?.handle ?: start)
     private val scroll = LazyListState()
     private var chosenFor = ""
@@ -255,6 +255,10 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) {
+        if (live.web.prepared != place) {
+            CheckingPage(app, this, LocalOwners.current)
+            return
+        }
         Begin(words, 250, on = to == null)
         val asked = words.text.toString().trim().trimStart('@').take(100)
         val found = rememberPeople(live, direct = true) { asked }
