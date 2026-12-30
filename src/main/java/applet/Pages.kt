@@ -78,13 +78,16 @@ fun Pages(app: App, live: Live) {
             // Covered, it cannot be reached. It is still drawn when the page above lets it through.
             val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
             val moving = drawn.last()
+            // Fade one opaque page over the other. Fading both needs two full-size
+            // buffers and lets the window color show through between the pages.
+            val switching = past != null && !moving.clear
             // Only the page on top takes a tap, from the moment another one comes or it starts to leave.
             Box(Modifier.fillMaxSize().off { visits.top !== page }.graphicsLayer {
+                if (rests || old && switching) return@graphicsLayer
                 val cover = visits.cover.value
                 val turn = visits.turn.value
                 val peek = app.peeked(Layer.PAGE)
                 when {
-                    rests -> Unit
                     old -> { alpha = 1f - turn; translationX = -visits.way * turn * Motion.PASS.toPx() }
                     under -> if (!moving.clear && !moving.rises && moving.grows == null) {
                         // The page below steps back a little, and comes forward again with the finger.
@@ -111,7 +114,11 @@ fun Pages(app: App, live: Live) {
                 }
             }.drawWithContent { if (!rests && (!covered || moving.clear || app.peeked(Layer.PAGE) > 0f)) drawContent() }
                 .then(if (rests || covered || old || page === leaving || under && visits.top is SourcePostScreen) Modifier.clearAndSetSemantics { } else Modifier)
-                .drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f || app.peeked(Layer.PAGE) > 0f)) drawRect(paper) }) {
+                .drawBehind {
+                    if (switching && page === moving ||
+                        upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f || app.peeked(Layer.PAGE) > 0f)
+                    ) drawRect(paper)
+                }) {
                 CompositionLocalProvider(LocalFront provides (page === visits.top || visits.top.clear && visits.top.rises && page === behind), LocalAway provides away) {
                     Reach({ visits.top !== page }) {
                         when {

@@ -6,6 +6,10 @@ The search changes passed the default Dev build, lint, applet check and strict T
 
 On the Dev build at `464356c`, a phone search for "night train" followed by "night tarin" showed a correction. The arrow restored "night train" and left the field focused without submitting. This walk did not establish which results include follower counts or nearby coordinates.
 
+On the Samsung Dev build at `8f4c229`, opening New then Post launched the Android picker. Back returned to an empty selection with Next disabled. Choose files reopened the picker. No files were selected.
+
+A single Samsung run on that build switched between Search and Profile twice, starting and ending on Search. Android counted 79 janky frames out of 113. The 90th percentile was 44 ms. This measures a Dev build and includes work outside the transition itself.
+
 ## Earlier phone walk
 
 The Dev build at `5363af6` was installed in place over `9c30c97` on 30 December 2026. The phone stayed signed in. Home, Search, Reels, Messages and Profile opened without a crash. The Reels track was muted and the walk was silent. Android reported first display at 2,170 ms. That single observation does not time live content, input readiness or a decoded video frame.
