@@ -45,10 +45,11 @@ internal class Profile(json: JSONObject) {
 
 /** Who it is, in numbers and words, and what can be done with them. */
 @Composable
-internal fun ProfileHead(app: App, live: Live, handle: String, who: Author?, bond: Bond?, profile: Profile?, own: Boolean, open: Boolean, modifier: Modifier) {
+internal fun ProfileHead(app: App, live: Live, access: Access, who: Author?, bond: Bond?, profile: Profile?, own: Boolean, open: Boolean, modifier: Modifier) {
+    val handle = access.handle
     val name = handle.lowercase()
     val similar = live.feeds.follow("similar:$name")
-    val shelf = live.feeds.follow("highlights:$name")
+    val shelf = access.of(live.feeds.follow("highlights:$name"))
     var alike by remember { mutableStateOf(false) }
     val blocked = bond?.blocking == true
     Column(Modifier.fillMaxWidth().background(colors.page).then(modifier)) {
@@ -90,7 +91,7 @@ internal fun ProfileHead(app: App, live: Live, handle: String, who: Author?, bon
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(similar.rows, { it.key }) { row -> row.person?.let { PersonCard(app, live, it) } } }
             }
         }
-        if (open && (own || shelf.rows.isNotEmpty())) Highlights(app, shelf, handle, own)
+        if (open && (own || shelf.isNotEmpty())) Highlights(app, access, shelf, own)
     }
 }
 
@@ -144,16 +145,16 @@ private fun ColumnScope.About(app: App, who: Author?, profile: Profile?, own: Bo
 }
 
 @Composable
-private fun Highlights(app: App, shelf: Listing, handle: String, own: Boolean) =
+private fun Highlights(app: App, access: Access, shelf: List<Entry>, own: Boolean) =
     LazyRow(Modifier.padding(bottom = 14.dp), contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (own) item("new") {
-            val highlight = { app.reveal(Site.profile(handle), "New highlight", "Tap New in the row of highlights, then choose stories from your archive.") }
+            val highlight = { app.reveal(Site.profile(access.handle), "New highlight", "Tap New in the row of highlights, then choose stories from your archive.") }
             Highlight("New", Modifier.semantics { onClick(OPENS) { highlight(); true } }, highlight) {
                 Box(Modifier.size(62.dp).border(1.dp, colors.edge, CircleShape), Alignment.Center) { Icon(Icons.Plus, colors.action, size = 24.dp) }
             }
         }
-        items(shelf.rows, { it.key }) { row ->
-            Highlight(row.data.optString("title"), Modifier, { app.highlight(shelf, row, handle) }) {
+        items(shelf, { it.key }) { row ->
+            Highlight(row.data.optString("title"), Modifier, { app.highlight(shelf, row, access) }) {
                 Avatar(row.data.optString("cover"), 62.dp, Modifier.origin(app, "highlight:${row.data.optString("id")}"))
             }
         }

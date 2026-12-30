@@ -53,11 +53,12 @@ fun App.story(tray: Listing, row: Entry) {
 fun App.stories(who: Author) = open(StoriesScreen(listOf(Reel(who.handle, who.avatar, who.handle, Site.story(who.handle, who.id, if (who.story > 0) who.story + LASTING else 0), 0, false, who.story)), 0))
 /** Whether the story behind a ring over Home has ended. */
 internal val Entry.past get() = data.optLong("until").let { it > 0 && it <= System.currentTimeMillis() / 1000 }
-fun App.highlight(shelf: Listing, row: Entry, handle: String) {
-    val rows = shelf.rows.filter { one -> one.data.optString("id").let { it.isNotEmpty() && it.all(Char::isDigit) } }
-    val reels = rows.map { Reel(it.data.optString("title"), it.data.optString("cover"), handle, Site.highlight(it.data.getString("id")), 0, true) }
+/** Opens [row] of [shelf], the highlights that the reader may see by [access]. */
+fun App.highlight(shelf: List<Entry>, row: Entry, access: Access) {
+    val rows = shelf.filter { one -> one.data.optString("id").let { it.isNotEmpty() && it.all(Char::isDigit) } }
+    val reels = rows.map { Reel(it.data.optString("title"), it.data.optString("cover"), access.handle, Site.highlight(it.data.getString("id")), 0, true) }
     val first = rows.indexOf(row)
-    if (first >= 0) open(StoriesScreen(reels, first))
+    if (first >= 0) open(StoriesScreen(reels, first, access))
 }
 
 // Messages

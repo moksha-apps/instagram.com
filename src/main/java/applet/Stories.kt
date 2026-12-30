@@ -44,7 +44,7 @@ private const val PHOTO_MS = 5_000f
  * what tells its owner it was seen.
  */
 @Stable
-class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
+class StoriesScreen(private val reels: List<Reel>, first: Int, private val from: Access? = null) : Screen {
     override val key = "stories:${reels[first].place.list}"
     override val bare = true
     override val tall = true
@@ -84,10 +84,18 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
     private val opened = System.currentTimeMillis()
     override val facing get() = leaves[reels[pager.currentPage]]
 
-    /** Only a story says by number whose it is. A highlight goes by the name it was opened from. */
+    /** Only a story says by number whose it is. A highlight goes by the profile it was opened from, and only while the reader may see it on the shelf there. */
     private fun leave(live: Live, reel: Reel) = leaves.getOrPut(reel) {
         if (reel.handle.isNotEmpty()) live.feeds.hold("info profile:${reel.handle.lowercase()}", this)
-        val who = if (reel.highlight) null else Author(reel.place.list.substringAfter(':'), reel.handle, reel.name, reel.face, false, null, 0, "", null)
+        val access = Access(live.feeds, reel.handle, opened)
+        if (reel.highlight) {
+            val key = "highlights:${reel.handle.lowercase()}"
+            live.feeds.hold(key, this)
+            val shelf = live.feeds.follow(key)
+            val id = reel.place.list.substringAfter(':')
+            return@getOrPut Grant(access) { (from ?: access).of(shelf).any { it.data.optString("id") == id } }
+        }
+        val who = Author(reel.place.list.substringAfter(':'), reel.handle, reel.name, reel.face, false, null, 0, "", null)
         Grant(Access(live.feeds, reel.handle, opened) { who })
     }
 
