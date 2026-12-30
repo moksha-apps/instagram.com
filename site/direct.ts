@@ -65,8 +65,8 @@ function publish(key: string, rows: { key: string; value: Json }[]) {
 
 /** Whether the list of chats was read here, and nothing was missed since. */
 let listed = false;
-/** What came for a chat that nothing here knew: who wrote, the time on the newest of it, which messages had no time, and when the last of it arrived here. */
-interface Stranger { by: Set<string>; at: number; bare: Set<string>; came: number }
+/** What came that can't be put into a chat yet, because nothing here knew the chat or the message had no time: who wrote, the time on the newest of it, which messages had no time, whether there were more of those than are kept, and when the last of it arrived here. */
+interface Stranger { by: Set<string>; at: number; bare: Set<string>; more: boolean; came: number }
 const strangers = new Map<string, Stranger>();
 const STRANGERS_MAX = 500;
 /** More unknown chats wrote than are kept apart. */
@@ -78,11 +78,31 @@ let whole = 0;
 /** The number that messages have for the reader. It is only known once a chat was read. */
 const self = () => [...chats.values()].find(one => one.me)?.me ?? "";
 
+/** Whether the chat holds this very message, with its time. */
+const holds = (chat: Chat, message: string) => !!message && chat.last.at > 0 && (chat.last.id === message || chat.messages.has(message));
+
 /** Whether the chat was read since, with all that came for it. A message without a time can't be compared, so it has to be there itself. */
 const met = (name: string, one: Stranger) => {
   const chat = chatOf(name);
-  return !!chat && chat.last.at >= one.at && [...one.bare].every(message => chat.last.id === message || chat.messages.has(message));
+  return !!chat && !one.more && chat.last.at >= one.at && [...one.bare].every(message => holds(chat, message));
 };
+
+/** Keeps a message that no chat can take yet. True when it is the first one for that chat. */
+function arrived(name: string, source: Json) {
+  const known = strangers.get(name);
+  const at = number(source.timestamp_ms);
+  const message = text(source.message_id, 200);
+  const one = known ?? { by: new Set<string>(), at: 0, bare: new Set<string>(), more: false, came: 0 };
+  one.came = Date.now();
+  if (one.by.size < 20) one.by.add(text(source.sender_fbid, 40));
+  if (at > 0) one.at = Math.max(one.at, at);
+  else if (message && one.bare.size < 20) one.bare.add(message);
+  // Those past the first few aren't kept by name, so only a newer list settles them.
+  else one.more = true;
+  if (known || strangers.size < STRANGERS_MAX) strangers.set(name, one);
+  else crowded = Date.now();
+  return !known;
+}
 
 /** How many unknown chats hold something from somebody else, and in how many that can't be told yet. */
 function unmet() {
@@ -91,6 +111,9 @@ function unmet() {
   let unsure = crowded ? 1 : 0;
   for (const [name, one] of strangers) {
     if (met(name, one)) { strangers.delete(name); continue; }
+    // A chat that is known to be unread counts already, and one that is muted or a request never does.
+    const chat = chatOf(name);
+    if (chat && (chat.folder !== "inbox" || chat.head.muted || chat.last.at > 0 && unread(chat))) continue;
     const { by } = one;
     const others = [...by].filter(who => who !== me);
     if (!others.length) continue;
@@ -340,6 +363,8 @@ function receiptOf(chat: Chat, receipt: Json) {
 function latest(chat: Chat, source: Json | undefined) {
   if (!source) return;
   const at = number(source.timestamp_ms);
+  // Without its time nothing tells whether it was read.
+  if (!at) { if (!holds(chat, text(source.message_id, 200))) arrived(chat.key, source); return; }
   if (at < chat.last.at) return;
   const mine = !!chat.me && text(source.sender_fbid, 40) === chat.me;
   // Only some answers say "You:" themselves, so a text of one's own is always named here.
@@ -494,20 +519,10 @@ function update(source: Json) {
   if (!chat) {
     const name = text(source.thread_fbid ?? source.message?.thread_fbid ?? source.thread_id, 60);
     if (!name || !source.message?.message_id) return;
-    const by = text(source.message.sender_fbid, 40);
-    const known = strangers.get(name);
-    const at = number(source.message.timestamp_ms);
-    const one = known ?? { by: new Set<string>(), at: 0, bare: new Set<string>(), came: 0 };
-    one.came = Date.now();
-    if (one.by.size < 20) one.by.add(by);
-    if (at > 0) one.at = Math.max(one.at, at);
-    // Those past the first few leave a name that no chat holds, so only a newer list settles them.
-    else one.bare.add(one.bare.size < 20 ? text(source.message.message_id, 200) : "");
-    if (known || strangers.size < STRANGERS_MAX) strangers.set(name, one);
-    else crowded = Date.now();
+    const first = arrived(name, source.message);
     publishChats();
     // One chat is asked about once until the list was read, however much it says.
-    if (!known || signal.old <= whole) outdate();
+    if (first || signal.old <= whole) outdate();
     return;
   }
   const type = text(source.__typename, 80).replace(/^SlideUQPP/, "");
@@ -516,7 +531,10 @@ function update(source: Json) {
     receiptOf(chat, source.thread_read_state_effect ?? {});
     // The socket also repeats messages, at times without their reactions. Taking one back is news of its own, so that says nothing.
     const known = chat.messages.get(source.message.message_id);
+    const waited = strangers.has(chat.key);
     if (!known || !list(source.message.reactions).length && !list(known.row.reactions).length) fresh(chat, source.message);
+    // It came without a time, so the list of chats has to say whether it was read.
+    if (!number(source.message.timestamp_ms) && strangers.has(chat.key) && (!waited || signal.old <= whole)) outdate();
     // Words sent from another device mean the chat was read there.
     if (chat.me && text(source.message.sender_fbid, 40) === chat.me) { chat.read = Math.max(chat.read, number(source.message.timestamp_ms)); chat.marked = false; publishChats(); }
   } else if (type === "CreateReaction") react(chat, source.message_id, by, text(source.reaction?.reaction, 20));
