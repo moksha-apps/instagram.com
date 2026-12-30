@@ -2,6 +2,7 @@ package applet
 
 import android.content.Context
 import android.graphics.Matrix
+import android.media.AudioManager
 import android.net.Uri
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -225,12 +226,23 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
     fun veil(on: Boolean) = hold(Hold.PANEL, on)
 
     /** Something small lies over the page. What plays goes on, without sound. */
-    fun hush() = voice.end()
+    fun hush() = silence()
+
+    /** The film that the reader stopped while it could be heard, and what the phone played it on. Going on with that film brings its sound back. Whatever else ends sound ends this too. */
+    private var paused: Pair<Run, Set<Int>>? = null
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private fun outputs() = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty().mapTo(HashSet()) { it.id }
+
+    /** Ends the sound, from [run] only when it is given, and with it the way back to it. */
+    private fun silence(run: Run? = null) {
+        if (run == null || paused?.first === run) paused = null
+        voice.end(run)
+    }
 
     private fun hold(by: Hold, on: Boolean) {
         if (on) holds += by else holds -= by
         // What covers a film ends its sound. A finger only holds it still.
-        if (on && by != Hold.FINGER) voice.end()
+        if (on && by != Hold.FINGER) silence()
         drive()
     }
 
@@ -263,7 +275,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         internal var free: () -> Boolean = { true }
         /** The reader can press the button of [run] now, and it stands still. */
         internal fun held(run: Run) = has && run === this.run && awake && Hold.PANEL !in holds && grip?.let { it.run === run && it.ready && voice.over?.overlaps(it.at) != true } == true && free()
-        internal fun mute(run: Run) = voice.end(run)
+        internal fun mute(run: Run) = silence(run)
 
         fun slot(id: String): Slot? = if (has) this@Playback.slot(id) else null
 
@@ -280,7 +292,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         /** The page is in front. Whatever could be heard on another one ends. */
         fun take() {
             if (term != era || viewer === this) return
-            voice.end()
+            silence()
             holds -= Hold.FINGER
             viewer = this
         }
@@ -290,7 +302,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
 
         fun play(id: String, url: String, keep: Boolean = false) {
             if (!has || id == current && slot(id)?.failed == false) return
-            voice.end()
+            silence()
             slot(current)?.go(false)
             slot(id)?.takeIf { it.failed }?.clear()
             // The film before keeps its player, and with it its last picture, until this one draws.
@@ -308,11 +320,16 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         /** Holds the film still for a touch. */
         fun hold(on: Boolean) { if (has) hold(Hold.FINGER, on) }
 
-        /** The reader stops the film, or goes on with it. */
+        /** The reader stops the film, or goes on with it, and then hears it again when they did before. Not when the headphones it played on are gone. */
         fun pause(on: Boolean) {
             if (!has) return
+            val run = run
+            if (on) {
+                val heard = loud || pending
+                silence()
+                if (run != null && heard) paused = run to outputs()
+            } else paused?.let { (last, on) -> if (last === run && awake && Hold.PANEL !in holds && outputs().containsAll(on)) return sound(last) else silence() }
             this@Playback.stopped = on
-            if (on) voice.end()
             drive()
         }
 
@@ -324,9 +341,15 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
          * nothing. One that [ends] a request does only that, and nothing once that request is over.
          */
         internal fun press(run: Run, ends: Int, pressed: () -> Unit) {
-            if (ends != 0) return if (ends == voice.request(run)) { pressed(); voice.end() } else Unit
+            if (ends != 0) return if (ends == voice.request(run)) { pressed(); silence() } else Unit
             pressed()
             if (!has || run !== this.run || !awake || Hold.PANEL in holds || loud || pending) return
+            sound(run)
+        }
+
+        /** Lets [run] play and be heard, because the reader asked for it just now. */
+        private fun sound(run: Run) {
+            paused = null
             voice.give(run, { held(run) }) { taken ->
                 if (!taken) return@give
                 if (run === own) lost() else if (run === this.run) { this@Playback.stopped = true; drive() }
@@ -335,7 +358,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
             drive()
         }
 
-        fun hush() { if (has) voice.end() }
+        fun hush() { if (has) silence() }
 
         fun speed(rate: Float) { if (has) slot(current)?.player?.setPlaybackSpeed(rate) }
 
@@ -345,7 +368,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         /** The page went from sight. It is silent at once, and stops a moment later unless it comes back, since another page may only pass over it. */
         suspend fun left() {
             if (!has) return
-            voice.end()
+            silence()
             hold(false)
             delay(200)
             stop()
@@ -404,7 +427,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
     fun leave() = stop()
 
     private fun stop() {
-        voice.end()
+        silence()
         if (stopped) rested = current
         slots.forEach { it.clear() }
         current = ""
@@ -413,7 +436,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
 
     fun release() {
         warming = false
-        voice.end()
+        silence()
         slots.forEach { it.clear(); voice.release(it.player) }
         slots = emptyList()
         synchronized(this) { cache?.release(); cache = null }
