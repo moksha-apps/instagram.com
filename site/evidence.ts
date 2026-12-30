@@ -124,6 +124,9 @@ export function pageEvidence(doc: Document, args: unknown) {
   if (typeof target !== "string") return null;
   const said = (revision: number) => ({ target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 });
   if (target === "document") return said(Math.round(performance.timeOrigin));
+  const chat = /^message (\d{1,40})$/.exec(target);
+  if (chat) return said(doc.location.pathname.startsWith("/direct/t/") &&
+    doc.querySelectorAll('[role="textbox"][data-lexical-editor="true"]').length === 1 ? 1 : 0);
   const profile = /^(?:profile|following) ([\w.]{1,30}) (\d{1,30})$/.exec(target);
   if (profile) return said(follow(doc, profile[1]!, profile[2]!, target.startsWith("profile ")) ? 1 : 0);
   const post = /^discussion ([\w-]{1,40}) (\d{1,30})$/.exec(target);

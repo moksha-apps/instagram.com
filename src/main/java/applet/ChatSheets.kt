@@ -11,7 +11,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.*
@@ -27,7 +26,7 @@ internal fun ChatScreen.Options(app: App, live: Live, talk: Talk?, line: Line, a
             val on = line.reactions.any { it.second == me && sameFace(it.first, face) }
             Box(Modifier.defaultMinSize(48.dp, 48.dp).clip(Control).background(if (on) colors.cream else colors.card).border(1.dp, if (on) colors.action else colors.edge, Control)
                 .semantics(true) { contentDescription = if (on) "Take back $name" else "React with $name" }
-                .selectable(on, role = Role.Button) { app.changeMessage(this@Options, line, "react to") }, Alignment.Center) { Label(face, Modifier.clearAndSetSemantics { }, 22) }
+                .selectable(on, role = Role.Button) { app.hide(); react(live, line, face, !on) }, Alignment.Center) { Label(face, Modifier.clearAndSetSemantics { }, 22) }
         }
     }
     SheetRow("Reply", Icons.Reply) { app.hide(); answer(line) }
@@ -125,14 +124,14 @@ internal fun ChatScreen.Composer(app: App, live: Live, talk: Talk?, begun: Boole
         AnimatedVisibility(staged.isNotEmpty(), enter = Motion.open, exit = Motion.shut) { Tray(app, live, talk) }
         // The website takes files, stickers and songs only in a chat that has begun, and while Instagram takes messages at all.
         val rich = begun && talk?.refused.let { it == null || it == 0 }
-        Copying(size > 0, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+        if (size > 0 && !canWrite(live)) SheetRow("Open chat on Instagram", Icons.Plane, note = "Check this conversation before sending. Your draft stays here.") { app.reveal(place, "Chat") }
         Row(Modifier.padding(start = if (rich) 4.dp else 14.dp, end = 4.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
             if (rich) Tap(Icons.Plus, "Send something else", tint = colors.action) { app.show { Extras(app, live) } }
             WriteField(draft, "Message", Modifier.weight(1f), 5)
-            val ready = size in 1..MESSAGE_MOST
+            val ready = !sending && canWrite(live) && size in 1..MESSAGE_MOST
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (size > MESSAGE_MOST - 100) Label((MESSAGE_MOST - size).toString(), size = 12, color = if (size > MESSAGE_MOST) colors.danger else colors.quiet, mono = true)
-                Tap(Icons.Plane, "Send message", Modifier.graphicsLayer { alpha = if (ready) 1f else .35f }, colors.action) { if (ready) send(live) }
+                Tap(Icons.Plane, if (sending) "Sending…" else "Send message", tint = colors.action, enabled = ready, busy = sending) { send(live) }
             }
         }
     }

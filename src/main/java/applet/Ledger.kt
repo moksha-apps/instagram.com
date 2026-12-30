@@ -24,6 +24,17 @@ class Attempt(val id: String, val command: String, val target: String, val ident
         else -> false
     }
 
+    // Only known mobile writes can be released after inspecting the
+    // destination. Old publication records have no comparable receipt.
+    val reviewable get() = identity?.context == PRIMARY && when (command) {
+        "addComment" -> target.matches(Regex("comment [A-Za-z0-9_-]{1,40}"))
+        "setCommentLiked" -> target.matches(Regex("heart [A-Za-z0-9_-]{1,40} [0-9]{1,40}"))
+        "sendMessage" -> target.matches(Regex("message [0-9]{1,40}"))
+        "setReaction" -> target.matches(Regex("reaction [0-9]{1,40} [^ ]{1,150}"))
+        "share" -> target.matches(Regex("share [A-Za-z0-9_-]{1,40} [0-9]{1,30}"))
+        else -> false
+    }
+
     /** What the reader was doing, as "your …". */
     val word get() = when (command) {
         "share", "replyStory", "sendMessage", "sendMedia", "deskFileSend", "deskTile", "attachMedia", "deskFile" -> "message"
@@ -44,8 +55,11 @@ class Attempt(val id: String, val command: String, val target: String, val ident
     fun place(self: Self): Place? = target.substringAfter(' ', "").substringBefore(' ').let { named ->
         runCatching {
             when (command) {
-                "addComment", "setCommentLiked", "setLiked", "setPostSaved", "setSaved", "setReposted" -> Site.post(named)
-                "sendMessage", "sendMedia", "attachMedia", "deskChat" -> Site.chat(named)
+                "share" -> Site.inbox
+                "addComment" -> Place(Site.post(named).path + "comments/")
+                "setCommentLiked" -> Site.comment(named, target.substringAfterLast(' '))
+                "setLiked", "setPostSaved", "setSaved", "setReposted" -> Site.post(named)
+                "setReaction", "sendMessage", "sendMedia", "attachMedia", "deskChat" -> Site.chat(named)
                 "deskFile", "deskFileSend", "deskTile" -> Place(Site.chat(named).path, desk = true)
                 "storyShare", "storyAttach", "deskShare" -> Site.profile(self.handle)
                 "saveNote", "deleteNote" -> Site.inbox
@@ -96,6 +110,17 @@ internal fun App.review(one: Attempt) {
         }
         return
     }
+    if (one.reviewable) {
+        // A page change drops transient dialogs while identity is checked.
+        // Keep review available on the original screen, including on return.
+        ask("Check the earlier ${one.word}", "Look for it in the discussion or chat first. Reviewed clears this reminder and lets you send again. Nothing will be sent now.",
+            "Reviewed", "Keep reminder", danger = false, other = "Open Instagram", also = {
+                if (current()) reveal(place, "Check your ${one.word}", "When you come back, tap Check to finish reviewing.")
+            }) {
+            if (current()) live.actions.acknowledge(one)
+        }
+        return
+    }
     playback.leave()
     scope.launch {
         val sheet = website("Check your ${one.word}", "See whether it’s there, then close to come back.")
@@ -105,7 +130,7 @@ internal fun App.review(one: Attempt) {
     }
 }
 
-/** Stays over the tabs for as long as something is uncertain. */
+/** Keep earlier receipts on Home, away from the active editor. */
 @Composable
 internal fun Doubt(app: App, one: Attempt, modifier: Modifier) = Row(modifier.fillMaxWidth().background(colors.cream).line(top = true).padding(start = 16.dp, end = 6.dp)
     .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {

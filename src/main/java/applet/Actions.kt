@@ -197,9 +197,9 @@ class Actions(val session: Session, private val account: Account, private val ne
         return on
     }
 
-    /** An explicit review after seeing this post releases only its toggle. Never issue the press again. */
+    /** Release only the exact submission the reader inspected. Never repeat it. */
     internal fun acknowledge(one: Attempt) {
-        if (!one.postToggle) return
+        if (!one.postToggle && !one.reviewable) return
         val identity = one.identity ?: return
         scope.launch {
             val owner = owner() ?: return@launch
@@ -229,6 +229,8 @@ class Actions(val session: Session, private val account: Account, private val ne
         val leave = Permit(command, target, owner, args, current)
         return web.at(place) {
             val ready = when (effect) {
+                Effect.MESSAGE -> target
+                Effect.SHARE -> "save ${args.getString("code")}"
                 Effect.FOLLOW -> "${if (args.getBoolean("on")) "profile" else "following"} ${args.getString("handle")} ${args.getString("id")}"
                 Effect.COMMENT -> "discussion ${args.getString("code")} ${args.getString("post")}"
                 else -> null
@@ -246,7 +248,10 @@ class Actions(val session: Session, private val account: Account, private val ne
     private val reviews = Mutex()
     private val unresolved = mutableStateListOf<Attempt>()
     /** The first change that Instagram never confirmed. The journal keeps each of them, so a restart brings them back. */
-    val pending get() = unresolved.lastOrNull()
+    private val hidden = mutableStateListOf<String>()
+    val pending get() = unresolved.lastOrNull { it.id !in hidden }
+    internal fun earlier(effect: Effect, target: String) =
+        unresolved.firstOrNull { it.target == target && it.command in effect.commands && it.reviewable }
     internal var checking by mutableStateOf(false)
 
     /** Some notes about earlier changes can't be read. They are kept, and the others are still looked at. */
@@ -411,7 +416,13 @@ class Actions(val session: Session, private val account: Account, private val ne
         when (step) {
             ReceiptStep.REMOVE -> journal.close(owner, identity, one.quiet)
             ReceiptStep.WAIT -> Unit
-            ReceiptStep.ASK -> if (!one.hidden) doubt(Attempt(identity.submissionId, identity.command, identity.target, identity))
+            ReceiptStep.ASK -> {
+                val attempt = Attempt(identity.submissionId, identity.command, identity.target, identity)
+                // Hiding a banner never consumed its host receipt. Keep the
+                // exact destination available to the composer for review.
+                if (one.hidden && attempt.reviewable && attempt.id !in hidden) hidden += attempt.id
+                if (!one.hidden || attempt.reviewable) doubt(attempt)
+            }
             ReceiptStep.REVIEW -> review(owner, identity, one.quiet)
         }
     }
@@ -550,6 +561,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         works?.cancel()
         works = null
         unresolved.clear()
+        hidden.clear()
         damaged = false
         unavailable = false
     }

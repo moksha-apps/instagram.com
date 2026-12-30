@@ -207,17 +207,18 @@ class AsksScreen(private val closed: Boolean = false) : Screen {
     }
 }
 
-/** Only loaded inbox participants are suggested. Typed names use the same
- * account search as tagging. A search result alone never authorizes delivery. */
+/** Suggest people already known to the inbox and the reader. A search
+ * result alone never authorizes delivery. */
 @Composable
-internal fun recipientRows(live: Live, found: Finding, query: String): List<Entry> {
+internal fun recipientRows(live: Live, found: Finding, query: String, includeSelf: Boolean = false): List<Entry> {
     val inbox = live.feeds.live("inbox").rows
-    val owner = live.account.self?.id ?: return emptyList()
-    return remember(inbox, owner, found.rows, found.asked, query) {
-        val local = inbox.flatMap { Talk(it).mates }.map { it.who }
+    val owner = live.account.self ?: return emptyList()
+    return remember(inbox, owner, found.rows, found.asked, query, includeSelf) {
+        val self = Author(owner.id, owner.handle, owner.name, owner.avatar, false, null, 0, "", null)
+        val local = (inbox.flatMap { Talk(it).mates }.map { it.who } + if (includeSelf) listOf(self) else emptyList())
             .filter { it.handle.contains(query, true) || it.name.contains(query, true) }
         val remote = if (query.isNotEmpty() && found.asked == query) found.rows else emptyList()
-        (local + remote).filter { it.id.isNotEmpty() && it.id != owner && it.handle.isNotBlank() }
+        (local + remote).filter { it.id.isNotEmpty() && it.handle.isNotBlank() }
             .distinctBy { it.id }.map { Entry(it.id, "person", null, it, JSONObject()) }
     }
 }
@@ -227,33 +228,43 @@ internal fun recipientRows(live: Live, found: Finding, query: String): List<Entr
 class NewChatScreen(private val to: Author?, start: String = "") : Screen {
     override val direct = true
     override val key = "new chat ${to?.id.orEmpty()}"
-    override val place = Site.typing
+    override val place get() = if (words.text.isBlank()) null else Site.writing
     private val words = TextFieldState(to?.handle ?: start)
     private val scroll = LazyListState()
+    private var chosenFor = ""
     private var chosen by mutableStateOf<Entry?>(null)
     override val rises get() = to == null
     override val bare = true
 
-    private fun open(app: App, live: Live, row: Entry, swap: Boolean) {
+    private fun open(app: App, live: Live, row: Entry, query: String) {
+        if (app.live !== live || app.visits.top !== this) return
         val who = row.person ?: return
         val known = live.feeds.live("inbox").rows.map(::Talk).find { talk -> !talk.group && talk.mates.any { it.who.id == who.id } }
-        if (known == null) return app.reveal(Site.profile(who.handle), who.handle, "Tap Message at the top of this profile, if they take messages.")
-        val screen = ChatScreen(known.key, known)
-        if (swap) { app.visits.swap(screen) } else app.open(screen)
+        if (known != null) return app.visits.swap(ChatScreen(known.key, known))
+        val result = live.feeds.follow("recipients:$query").rows.singleOrNull {
+            it.person?.id == who.id && it.person.handle == who.handle
+        }
+        val id = result?.data?.optString("fbid").orEmpty()
+        if (id.matches(Regex("[0-9]{1,30}")) && result != null) {
+            val seed = JSONObject().put("users", org.json.JSONArray().put(result.data))
+            app.visits.swap(ChatScreen(id, Talk(id, seed), recipient = who))
+        } else if (to == null) app.warn("Couldn’t verify this chat", "Open profile") {
+            if (app.visits.top === this) app.reveal(Site.profile(who.handle), who.handle, "Tap Message at the top of this profile.")
+        }
     }
 
     @Composable
     override fun Draw(app: App, live: Live) {
         Begin(words, 250, on = to == null)
         val asked = words.text.toString().trim().trimStart('@').take(100)
-        val found = rememberPeople(live) { asked }
+        val found = rememberPeople(live, direct = true) { asked }
         val rows = recipientRows(live, found, asked)
         val current = asked.isEmpty() || found.asked == asked && !found.waiting
         val missing = current && found.failed && rows.isEmpty()
-        val failed = current && to != null && rows.none { it.person?.id == to.id }
-        LaunchedEffect(asked) { chosen = null }
+        val failed = current && to != null && found.rows.none { it.id == to.id && it.handle == to.handle }
+        LaunchedEffect(asked) { if (chosenFor != asked) chosen = null }
         LaunchedEffect(current, rows, asked) {
-            if (to != null && current && asked == to.handle) rows.find { it.person?.id == to.id }?.let { open(app, live, it, true) }
+            if (to != null && current && asked == to.handle) rows.find { it.person?.id == to.id }?.let { open(app, live, it, asked) }
         }
         val chats = live.feeds.live("inbox")
         val known = remember(chats.rows, asked) { if (asked.isEmpty()) emptyList() else chats.rows.map(::Talk).filter { talk -> talk.group && talk.title.contains(asked, true) } }
@@ -263,7 +274,7 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
                 if (failed) Blank("Couldn’t open this chat", "Instagram didn’t offer ${to.handle} as someone to write to.", site = { app.reveal(Site.profile(to.handle), to.handle, "Tap Message at the top of this profile, if they take messages.") }) else Lines(count = 5)
                 return@Column
             }
-            TopBar(app, "New message", close = true) { Button("Chat", Modifier.padding(end = 10.dp), enabled = current && rows.any { it.key == chosen?.key }, small = true) { chosen?.let { open(app, live, it, true) } } }
+            TopBar(app, "New message", close = true) { Button("Chat", Modifier.padding(end = 10.dp), enabled = current && rows.any { it.key == chosen?.key }, small = true) { chosen?.let { open(app, live, it, asked) } } }
             SearchField(words, "Search people", Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             LazyColumn(Modifier.weight(1f).imePadding(), scroll, PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                 if (asked.isEmpty()) {
@@ -273,7 +284,7 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
                 items(known, { "chat ${it.key}" }, { "chat" }) { TalkRow(app, it, moving()) }
                 items(rows, { it.key }, { "person" }) { row -> row.person?.let { who ->
                     val on = chosen?.key == row.key
-                    ItemRow(who.handle, moving(Modifier.alpha(if (current || on) 1f else .5f).selectable(on, current || on, role = Role.RadioButton) { chosen = if (on) null else row }), who.name, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, true) }
+                    ItemRow(who.handle, moving(Modifier.alpha(if (current || on) 1f else .5f).selectable(on, current || on, role = Role.RadioButton) { chosenFor = asked; chosen = if (on) null else row }), who.name, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, true) }
                 } }
                 if (missing || rows.isEmpty() && known.isEmpty()) item("blank") { when {
                     missing -> Blank(if (asked.isEmpty()) "The people didn’t load" else "Couldn’t search for “$asked”", "Check the connection, then try again.", action = AGAIN) { found.tries++ }

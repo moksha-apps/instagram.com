@@ -77,6 +77,24 @@
     }
   },
   "commands": {
+    "sendMessage": {
+      "context": "main",
+      "actionClass": "once",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "share": {
+      "context": "main",
+      "actionClass": "once",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "setReaction": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "setPostSaved": {
       "context": "main",
       "actionClass": "toggle",

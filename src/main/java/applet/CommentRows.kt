@@ -106,6 +106,7 @@ private fun CommentsScreen.CommentMenu(app: App, live: Live, comment: Said, repl
 @Composable
 internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
     val ready by remember { derivedStateOf { !writing.bare(to) } }
+    val previous = earlier(live)
     Begin(field, visit = to ?: Unit, on = to != null)
     Column(Modifier.fillMaxWidth().line(top = true)) { Proven(writing, Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
         // The field keeps its room. What stands over it scrolls when there is too little.
@@ -123,8 +124,14 @@ internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
         Row(Modifier.padding(start = 16.dp, end = if (ready) 16.dp else 8.dp, top = if (to == null) 12.dp else 0.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Avatar(live.account.self?.avatar.orEmpty(), 32.dp)
             WriteField(field, "Add a comment", Modifier.weight(1f))
-            if (sending) Label("Posting…", size = 14, color = colors.action)
-            else if (ready) Button(if (manualReply) "Continue" else "Post", action = send)
+            if (sending || ready || previous != null) Button(when {
+                sending -> "Posting…"
+                previous != null -> "Check"
+                manualReply -> "Continue"
+                else -> "Post"
+            }, Modifier.widthIn(min = 98.dp), enabled = !sending) {
+                if (previous != null) app.review(previous) else send()
+            }
             else if (tools(live)?.optBoolean("gif") == true) Tap(Icons.Gif, "Comment with a GIF", tint = colors.action) {
                 app.show {
                     SheetTitle("Choose a GIF")

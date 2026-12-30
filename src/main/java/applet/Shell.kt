@@ -156,8 +156,8 @@ private fun Signed(app: App, live: Live) {
         if (!hidden) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
             Themed(if (visits.top.dark && !visits.top.bare) colors.night else colors) { BottomBar(app, live.account.self.takeUnless { covered }, Modifier.graphicsLayer { translationY = visits.sunk() * size.height }) }
         }
-        if (!covered && app.fronted) {
-            val low = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = if (visits.top.bare) 56.dp else DockHeight)
+        if (!covered && app.fronted && visits.tab == Tab.HOME && visits.stack.size == 1 && visits.still) {
+            val low = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = DockHeight)
             val pending = live.actions.pending
             if (pending != null) Doubt(app, pending, low) else if (live.actions.unavailable) Unopened(live, low) else if (live.actions.damaged) Damaged(live, low)
         }

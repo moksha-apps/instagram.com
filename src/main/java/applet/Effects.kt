@@ -14,7 +14,7 @@ enum class Effect(val title: String, val hint: String, vararg val commands: Stri
     LIKE("Like on Instagram", "Tap the heart under this post.", "setLiked"),
     SAVE("Save on Instagram", "Tap the bookmark under this post.", "setPostSaved"),
     REPOST("Repost on Instagram", "Tap the repost arrows under this post.", "setReposted"),
-    SHARE("Send on Instagram", "Tap the paper plane under this post, then choose who gets it."),
+    SHARE("Send on Instagram", "Tap the paper plane under this post, then choose who gets it.", "share"),
     FOLLOW("Follow on Instagram", "Use the button at the top of this profile.", "followProfile"),
     TIE("Change on Instagram", "Open the menu at the top of this profile."),
     HIDE("Tell Instagram", "Open the three dots on this post and choose Not interested."),
@@ -22,7 +22,8 @@ enum class Effect(val title: String, val hint: String, vararg val commands: Stri
     COMMENT("Comment on Instagram", "Your comment is copied. Paste it in the comment field.", "addComment"),
     COMMENT_LIKE("Like on Instagram", "Tap the heart beside this comment.", "setCommentLiked"),
     COMMENT_EDIT("Your comment on Instagram", "Hold the comment to see what you can do with it."),
-    MESSAGE("Send on Instagram", "Your message is copied. Paste it in the message field."),
+    MESSAGE("Send on Instagram", "Your message is copied. Paste it in the message field.", "sendMessage"),
+    REACTION("React on Instagram", "Hold the message to react.", "setReaction"),
     MESSAGE_FILE("Send on Instagram", "Choose it beside the message field."),
     MESSAGE_CHANGE("Message on Instagram", "Hold the message to see what you can do with it."),
     CHAT("Chat on Instagram", "Open the details at the top of this chat."),
@@ -46,7 +47,7 @@ enum class Effect(val title: String, val hint: String, vararg val commands: Stri
  * The changes whose exact buttons and questions were seen on Instagram, with the number of the post, person or message on them.
  * Nothing else is ever pressed: [Actions.submit] refuses the command of any other.
  */
-private val PROVEN: Set<Effect> = setOf(Effect.FOLLOW, Effect.REPOST, Effect.LIKE, Effect.SAVE, Effect.COMMENT, Effect.COMMENT_LIKE)
+private val PROVEN: Set<Effect> = setOf(Effect.REACTION, Effect.MESSAGE, Effect.SHARE, Effect.FOLLOW, Effect.REPOST, Effect.LIKE, Effect.SAVE, Effect.COMMENT, Effect.COMMENT_LIKE)
 
 /** On a button that ends on Instagram's own page. */
 const val OPEN = "Continue on Instagram"
@@ -62,9 +63,8 @@ internal fun allowed(command: String) = effects[command]?.on == true
 
 /**
  * The steps that change nothing on Instagram: moving through a list or a chat, searching, translating and unfolding.
- * `findPeople` is not among them. Nobody has yet seen what holds the field on the page for a new message, so words could end up in another one.
  */
-private val READS = setOf("loadMore", "loadOlder", "deskMore", "openReplies", "deskReplies", "search", "showMessage", "translate", "translateMessage", "openNicknames")
+private val READS = setOf("findPeople", "loadMore", "loadOlder", "deskMore", "openReplies", "deskReplies", "search", "showMessage", "translate", "translateMessage", "openNicknames")
 
 /** Whether [command] may run as a look. A step that opens the menu of a change is no look: it needs that change to be on. */
 internal fun readable(command: String) = command in READS

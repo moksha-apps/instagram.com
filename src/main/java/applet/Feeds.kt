@@ -132,6 +132,22 @@ class Feeds(private val session: Session, private val account: Account, private 
         }
     }
 
+    // A sheet can close before Instagram replaces its cached first page.
+    // Keep only confirmed additions for that exact reading and account.
+    private class Sent(val key: String, val run: String, val row: Entry)
+    private val sent = androidx.compose.runtime.mutableStateListOf<Sent>()
+
+    internal fun posted(listing: Listing, row: Entry) {
+        sent.removeAll { it.row.key == row.key || it.key == listing.key && it.run != listing.run }
+        sent.add(0, Sent(listing.key, listing.run, row))
+        if (sent.size > 40) sent.removeAt(sent.lastIndex)
+    }
+
+    internal fun posted(listing: Listing): List<Entry> {
+        if (!listing.known || listing.stale || listing.problem.isNotEmpty()) return emptyList()
+        return sent.mapNotNull { if (it.key == listing.key && it.run == listing.run) it.row else null }
+    }
+
     /** A post read since the applet started, whichever list it came from. */
     fun post(id: String): Post? = posts[id]
 
@@ -275,6 +291,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         bonds.clear()
         people.clear()
         posts.clear()
+        sent.clear()
         wholes.clear()
         gone.clear()
         looked.clear()

@@ -43,8 +43,11 @@ class Finding {
 }
 
 @Composable
-fun rememberPeople(live: Live, words: () -> String): Finding {
-    val found = remember(live) { Finding() }
+fun rememberPeople(live: Live, direct: Boolean = false, words: () -> String): Finding {
+    val found = remember(live, direct) { Finding() }
+    val prefix = if (direct) "recipients" else "search"
+    val place = if (direct) Site.writing else Site.typing
+    val command = if (direct) "findPeople" else "search"
     val now by rememberUpdatedState(words)
     LaunchedEffect(live, found.tries) {
         snapshotFlow { now().trim().trimStart('@').take(100) }.collectLatest { text ->
@@ -54,16 +57,16 @@ fun rememberPeople(live: Live, words: () -> String): Finding {
             delay(300)
             val before = found.asked
             found.asked = text
-            val list = live.feeds.follow("search:$text")
+            val list = live.feeds.follow("$prefix:$text")
             if (!list.known) {
-                val came = live.web.at(Site.typing) { live.actions.view("search", "more search:$text", JSONObject().put("query", text)) } == true
+                val came = live.web.at(place) { live.actions.view(command, "more $prefix:$text", JSONObject().put("query", text)) } == true
                 if (came) withTimeoutOrNull(2_000) { while (!list.known) delay(30) }
                 found.failed = !list.known
             }
             // The last names stay in sight until the next ones are there, but nobody can choose them meanwhile.
             found.rows = list.rows.mapNotNull { it.person }.distinctBy { it.id }
             found.waiting = false
-            if (before.isNotEmpty() && before != text) live.feeds.forget("search:$before")
+            if (before.isNotEmpty() && before != text) live.feeds.forget("$prefix:$before")
         }
     }
     return found

@@ -1,7 +1,7 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
-import { chatOf, ordered, others, outdated, translated, type Chat, type Message } from "./direct.ts";
-import { keptNumber, locate, SEARCH, searchField, sole } from "./dom.ts";
-import { already, mark, type Call } from "./evidence.ts";
+import { chatOf, emptyAt, ordered, others, outdated, translated, type Chat, type Message } from "./direct.ts";
+import { keptNumber, locate, mentions, sole } from "./dom.ts";
+import { already, begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { replies } from "./store.ts";
 import { list, text } from "./values.ts";
@@ -190,6 +190,99 @@ export const SOON = { timeoutMs: 4_000 };
  * The title of its icon doubles its text, so it is found by name. */
 const item = (name: string) => ({ op: "click" as const, target: { within: { css: DIALOG }, role: "button", name, strict: true }, force: true, ...SOON });
 export const chat: Record<string, Command<any>> = {
+  setReaction: ({ document: doc }: CommandContext, args: Said & { emoji: string; on: boolean }) => {
+    const thread = open(doc, args.chat);
+    const row = exactRow(doc, args.id);
+    const face = plain(args.emoji);
+    const matches = (node: Element) => plain(node.textContent ?? "") === face;
+    if (!row || !thread.messages.has(args.id) || args.target !== `reaction ${args.chat} ${args.id}` ||
+        !["❤", "😂", "😮", "😢", "😡", "👍"].includes(face) || doc.querySelector(DIALOG))
+      throw new Error("No unique message");
+    const opener = args.on ? rowButton(doc, args.id, /^React to message/) :
+      sole([...row.querySelectorAll('[role="button"]')].filter(matches));
+    if (!opener) throw new Error("No reaction on this message");
+    const trigger = args.on ? args.emoji : "Select to remove";
+    let sent = false;
+    return {
+      steps: [pressBeside(opener), { op: "click", target: { css: DIALOG + ' [role="button"]',
+        text: trigger, exact: args.on, strict: true }, ...SOON }],
+      guard: (el: Element | null, done: number) => {
+        if (sent || !el || !owns(doc, args.chat) || exactRow(doc, args.id) !== row) return false;
+        if (!done) return el === opener && row.contains(el) && !doc.querySelector(DIALOG);
+        const dialog = sole(doc.querySelectorAll(DIALOG));
+        if (!dialog?.contains(el) || (args.on ? !matches(el) : !plain(el.textContent ?? "").endsWith("Selecttoremove" + face))) return false;
+        const id = messageOf(el);
+        if (id && id !== args.id) return false;
+        sent = true;
+        begin({ ...pick(args), question: /^IGDirectReactionSendMutation$/,
+          names: v => v.input?.message_id === args.id && (v.input.reaction_status === "created") === args.on,
+          proof: r => Object.values(r.data ?? {}).some((v: any) => v?.success === true) });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 10_000,
+    };
+  },
+
+  /** Type into one empty editor. Recheck the conversation at every step,
+   * including after Instagram replaces controls to show Send. */
+  sendMessage: ({ document: doc }: CommandContext, args: Call & { chat: string; text: string; reply?: string; handle?: string; person?: string }) => {
+    const thread = chatOf(args.chat);
+    const text = args.text.trim();
+    const editor = () => sole(doc.querySelectorAll<HTMLElement>(EDITOR));
+    const destination = () => {
+      if (thread) {
+        if (chatOf(args.chat) !== thread || !owns(doc, args.chat) || thread.folder !== "inbox") return false;
+        if (!args.person) return true;
+        const users = list(thread.head.users);
+        const peer = users.length === 1 ? users[0] : null;
+        return !thread.head.group && peer?.id === args.person && peer.handle === args.handle;
+      }
+      if (!args.person || !args.handle || args.reply || !emptyAt(args.chat) ||
+          doc.location.pathname !== `/direct/t/${args.chat}/` || doc.querySelector(ROW)) return false;
+      // Before a first message there is no info button. The empty chat
+      // links to the peer both in its header and above the message box.
+      let pane: Element | null = editor()?.parentElement ?? null;
+      while (pane && !pane.querySelector('a[href] svg[aria-label="Back"]')) pane = pane.parentElement;
+      if (!pane || pane === doc.body || pane === doc.documentElement) return false;
+      const links = [...pane.querySelectorAll("a[href]")].map(link => link.getAttribute("href")!).filter(href => /^\/[\w.]+\/$/.test(href));
+      return links.length === 2 && links.every(href => href === `/${args.handle}/`);
+    };
+    const ready = () => destination() &&
+      !doc.querySelector('[role="dialog"],[aria-label="Remove attachment"],[aria-label="Cancel edit"]') &&
+      editor()?.isContentEditable && !editor()?.closest('[aria-disabled="true"],[aria-hidden="true"]');
+    const replying = () => !!button(doc, "Cancel reply");
+    const written = () => editor()?.innerText.trim().replace(/\r\n/g, "\n");
+    if (!text || args.target !== `message ${args.chat}` || !ready() || replying() || written() !== "" || button(doc, "Send"))
+      throw new Error("No empty message field in this chat");
+    const reply = args.reply && thread?.messages.has(args.reply) ? exactRow(doc, args.reply) : null;
+    const pressReply = reply && button(reply, /^Reply to message/);
+    if (args.reply && !pressReply) throw new Error("No exact message to answer");
+    const first = pressReply ? [pressBeside(pressReply)] : [];
+    let sent = false;
+    return {
+      steps: [...first, { op: "type", target: { css: EDITOR, strict: true }, text, ...SOON },
+        { op: "click", target: { css: '[role="button"],button', text: "Send", exact: true, strict: true }, ...SOON }],
+      guard: (element: Element | null, completed: number) => {
+        if (sent || !ready() || !element) return false;
+        if (completed < first.length) return element === pressReply && !replying() && written() === "" &&
+          exactRow(doc, args.reply!) === reply;
+        if (replying() !== !!args.reply) return false;
+        if (completed === first.length) return element === editor() && written() === "";
+        if (written() !== text || element !== button(doc, "Send")) return false;
+        sent = true;
+        begin({ ...pick(args), question: /^IGDirectTextSendMutation$/,
+          names: v => (thread ? chatOf(v.ig_thread_igid ?? v.metadata?.ig_thread_igid) === thread :
+            mentions(v, args.chat) || mentions(v, args.person!)) &&
+            v.text?.sensitive_string_value === text && (v.reply_to_message_id ?? "") === (args.reply ?? ""),
+          proof: r => !!r.data?.xig_direct_text_send_with_slide_messaging_response?.message_id });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 14_000,
+    };
+  },
+
   /** Asks for the words in the reader's language. The website writes them under the message and leaves the message as it was. */
   translateMessage: ({ document }: CommandContext, args: Said) => {
     const found = chatOf(args.chat)?.messages.get(args.id);
@@ -210,11 +303,16 @@ export const chat: Record<string, Command<any>> = {
     };
   },
 
-  /** Looks for someone to write to, on the page for a new chat. The app does not ask for it: what holds this field has to be seen on that page
-   *  first, and then the field is looked for inside it. */
-  findPeople: ({ document }: CommandContext, args: Call & { query: string }) => {
+  /** Only the Direct composer has queryBox and the New message heading. */
+  findPeople: ({ document: doc }: CommandContext, args: Call & { query: string }) => {
     const list = `recipients:${args.query}`;
-    return { steps: [{ op: "fill", target: { css: SEARCH }, value: args.query }], guard: searchField(document, /^\/direct\/new\/?$/), until: () => replies(list) > 0, deadlineMs: 10_000 };
+    const before = replies(list);
+    if (before > 0) return { satisfied: true };
+    const css = 'input[name="queryBox"][placeholder="Search..."]';
+    return { steps: [{ op: "fill", target: { css, strict: true }, value: args.query, ...SOON }],
+      guard: (el: Element | null) => !!el && args.target === `more ${list}` && doc.location.pathname === "/direct/new/" &&
+        sole(doc.querySelectorAll(css)) === el && !el.closest('[aria-hidden="true"],[disabled],[readonly]'),
+      until: () => replies(list) > before, deadlineMs: 8_000 };
   },
 
   /** Brings a message into the page, which keeps only a screen or two of them. */

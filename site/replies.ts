@@ -1,6 +1,7 @@
 import { discussed, identified } from "./dom.ts";
 import { directAnswers } from "./direct.ts";
 import { ad, person, post, relation } from "./media.ts";
+import { shareResults } from "./share.ts";
 import { setBadge } from "./self.ts";
 import { accept, info, type Row } from "./store.ts";
 import { failedStory, readStories } from "./stories.ts";
@@ -169,6 +170,23 @@ export const handlers: Record<string, Handler> = {
   },
   xig_recent_searches: (value: Json) => recent(people(list(value.recent_searches))),
   ...directAnswers,
+  xfb_combinedIGSearchQuery: (value: Json, asked: Asked) => {
+    const query = text(asked.variables.search_text, 100);
+    if (!query || asked.denied) return;
+    if (asked.path !== "/direct/new/") {
+      shareResults(query, list(value.search_messenger_contact_v2).flatMap(user => {
+        const who = person(user);
+        return who ? [{ id: who.id, handle: who.handle }] : [];
+      }));
+      return;
+    }
+    const rows = list(value.search_messenger_contact_v2).flatMap(user => {
+      const who = user.is_meta_ai_bot ? null : person(user);
+      const fbid = id(user.interop_messaging_user_fbid);
+      return who && fbid ? [row(who.id, "person", { ...who, fbid })] : [];
+    });
+    accept(`recipients:${query}`, { rows, append: false, more: false });
+  },
   fetch__XDTMediaDict: (value: Json, asked) => {
     // The share sheet asks for a post without its words and numbers.
     if (value.share_urls) return;

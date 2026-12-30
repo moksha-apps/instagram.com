@@ -88,14 +88,23 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** The address the website is at. */
     val path: String get() = trail.last()
 
+    // Keep the initial loading state through the first navigation. Otherwise
+    // the toolbar becomes tappable between the desktop and mobile checks.
+    var prepared by mutableStateOf<Place?>(null)
+        private set
+
     fun start() {
         scope.launch {
             // A chat waits until both pages are the reader's. The screen that shows it asks for that.
             combine(wanted, account.proof, desk.proof) { place, phone, second -> place to (phone != 0L && (second != 0L || !place.direct)) }.distinctUntilChanged().collect { (place, proven) ->
-                if (!proven || rests(place)) return@collect
+                if (!proven) return@collect
+                if (rests(place)) { prepared = place; return@collect }
                 val claim = claim()
                 lane.withLock { if (wanted.value == place && !account.visiting) go(place, claim) }
-                check(place)
+                if (wanted.value == place) {
+                    prepared = place
+                    check(place)
+                }
             }
         }
     }
@@ -105,11 +114,11 @@ class WebPage(private val session: Session, private val account: Account, privat
      * account proof and covers the page for a moment. The website never stays behind in a chat, a story or the reels, which go on by themselves.
      * It may stay at the list of chats, which marks nothing as read, so going there and back is one move.
      */
-    private fun rests(place: Place) = !place.direct && holds(place.list) && place.path !in stale && !unsettled &&
+    private fun rests(place: Place) = (!place.direct || place == Site.inbox) && holds(place.list) && !owes(place.path) && !unsettled &&
         trail.last().let { at -> at == Site.inbox.path || at.startsWith("/") && QUICK.none(at::startsWith) }
 
     /** A story is never wanted. It is only borrowed with [story], so nothing that loads the wanted place again can open one. */
-    fun want(place: Place) { if (place.story) return; if (place != wanted.value) retried = null; wanted.value = place }
+    fun want(place: Place) { if (place.story) return; if (place != wanted.value) { retried = null; prepared = null }; wanted.value = place }
 
     /** Instagram draws some pages from what it already holds and asks nothing. What is then still missing is loaded once. */
     private fun check(place: Place) {

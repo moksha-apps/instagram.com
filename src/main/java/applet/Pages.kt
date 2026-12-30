@@ -142,8 +142,8 @@ fun Pages(app: App, live: Live) {
 @Composable
 private fun Resting(app: App, live: Live, page: Screen, away: Boolean) {
     val owners = LocalOwners.current
-    val sure = owners.matched
     var built by remember { mutableStateOf(false) }
+    val sure = owners.matched && (built || page !is InboxScreen || live.web.prepared == page.place)
     if (sure && !built) SideEffect { built = true }
     if (sure || built) Box(Modifier.fillMaxSize().off { !sure }.drawWithContent { if (sure) drawContent() }) {
         CompositionLocalProvider(LocalFront provides (LocalFront.current && sure)) { Reach({ !sure }) { page.Draw(app, live) } }

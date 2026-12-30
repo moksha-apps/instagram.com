@@ -169,8 +169,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         live.web.start()
         val navigation = visits
         scope.launch { snapshotFlow { navigation.top.place }.filterNotNull().filter { !it.desk }.collectLatest { place ->
-            // The website moves only once the pages stand still, so its answers don't build rows during the movement.
-            withTimeoutOrNull(800) { snapshotFlow { navigation.still }.first { it } }
+            // Start discussion and inbox checks during entry, before the controls settle.
+            if (!place.direct && navigation.top !is CommentsScreen)
+                withTimeoutOrNull(800) { snapshotFlow { navigation.still }.first { it } }
             if (navigation.top.place == place) live.web.want(place)
         } }
         scope.launch { snapshotFlow { sheet != null || question != null || visits.top.run { clear && rises } }.collect(playback::veil) }

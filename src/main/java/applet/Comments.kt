@@ -98,11 +98,11 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
         val written = if (writing.bare(to)) "" else field.text.toString().let { if (old != null) it.removePrefix(old) else it }
         to = who
         if (who != null) field.setTextAndPlaceCursorAtEnd("@${who.by.handle} $written")
-        else if (old != null && written.isEmpty()) field.clearText()
+        else if (old != null) field.setTextAndPlaceCursorAtEnd(written)
     }
 
     /** The comment [id], if it is among those on the page. */
-    internal fun find(live: Live, id: String): Said? = posted.find { it.key == id }?.let { said(it, it.data.optString("parent")) }
+    internal fun find(live: Live, id: String): Said? = live.feeds.posted(live.feeds.follow(place.list)).find { it.key == id }?.let { said(it, it.data.optString("parent")) }
         ?: live.feeds.follow(place.list).rows.firstOrNull { it.data.optString("id") == id }?.let { said(it, "") }
         ?: opened.firstNotNullOfOrNull { top -> live.feeds.follow("thread:$top").rows.firstOrNull { it.data.optString("id") == id }?.let { said(it, top) } }
 
@@ -137,7 +137,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
         return commentNotice(post.noComments, post.viewerLimited, tools?.optBoolean("disabled") == true, tools?.optString("notice").orEmpty())
     }
 
-    private val posted = mutableStateListOf<Entry>()
+    internal fun earlier(live: Live) = live.actions.earlier(Effect.COMMENT, "comment ${post.code}")
     private var uncertain: Pair<String, String?>? = null
 
     internal var sending by mutableStateOf(false)
@@ -148,6 +148,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
 
     private fun send(live: Live, owners: Owners) {
         if (sending || notice(live) != null || writing.bare(to)) return
+        earlier(live)?.let { return live.app.review(it) }
         if (manualReply) return hand(live)
         val under = to
         val draft = field.text.toString()
@@ -186,7 +187,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
                         val parent = result.optString("parent")
                         val by = JSONObject().put("id", owner.id).put("handle", owner.handle).put("name", owner.name).put("pic", owner.avatar)
                         val data = JSONObject(result.toString()).put("by", by).put("text", draft.trim())
-                        posted.add(0, Entry(id, "comment", null, null, data))
+                        live.feeds.posted(live.feeds.follow(place.list), Entry(id, "comment", null, null, data))
                         if (parent.isEmpty()) scroll.requestScrollToItem(0)
                         else if (parent !in opened) opened += parent
                     } else live.actions.renew(live.feeds.follow(place.list), place)
@@ -195,8 +196,11 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
                     if (current() && !sending) hand(live)
                 }
                 else -> {
-                    uncertain = key
-                    live.app.warn("Check Instagram before posting again. Your draft is here.")
+                    val pending = earlier(live)
+                    if (pending == null) uncertain = key
+                    if (current()) live.app.warn("Check Instagram before posting again. Your draft is here.", "Check") {
+                        if (current()) pending?.let(live.app::review) ?: live.app.reveal(place, "Comments")
+                    }
                 }
             }
         }
@@ -217,6 +221,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
 
     internal fun like(live: Live, comment: Said) {
         if (comment.liking) return
+        live.actions.earlier(Effect.COMMENT_LIKE, "heart ${post.code} ${comment.id}")?.let { return live.app.review(it) }
         val on = !comment.liked
         val count = comment.likes
         val args = JSONObject().put("code", post.code).put("id", comment.id).put("thread", comment.thread).put("on", on)
@@ -246,7 +251,8 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
         val reason = notice(live)
         val owners = LocalOwners.current
         val reply = { comment: Said -> if (notice(live) == null) { answer(comment); typing.want(field) }; Unit }
-        val ordered by remember(listing.rows, posted.size, order) {
+        val posted = live.feeds.posted(listing)
+        val ordered by remember(listing.rows, posted, order) {
             val comments = (posted.filter { it.data.optString("parent").isEmpty() } + listing.rows)
                 .distinctBy { it.key }.map { said(it, "") }
             val bonds = if (order == CommentOrder.FOLLOWING)

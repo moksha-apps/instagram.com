@@ -31,7 +31,7 @@ import org.json.JSONObject
 
 /** One chat. [address] is any number Instagram opens it by. */
 @Stable
-class ChatScreen(private val address: String, private val seed: Talk?, private val ask: Boolean = false) : Screen {
+class ChatScreen(private val address: String, private val seed: Talk?, private val ask: Boolean = false, private val recipient: Author? = null) : Screen {
     override val direct = true
     override val key = "chat:$address"
     internal var real by mutableStateOf(address)
@@ -74,13 +74,76 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             moving?.alt, song?.title, song?.by)
     }
 
+    private val reacting = mutableSetOf<String>()
+    internal fun react(live: Live, line: Line, emoji: String, on: Boolean) {
+        val app = live.app
+        val thread = real
+        fun current() = app.live === live && app.visits.top === this && app.fronted && real == thread &&
+            mailbox(live) == Mailbox.INBOX && held(live)[line.id]?.let { row ->
+                !row.gone && row.reactions.any { it.second == me && sameFace(it.first, emoji) } != on
+            } == true
+        if (!current()) return
+        live.actions.earlier(Effect.REACTION, "reaction $thread ${line.id}")?.let { return app.review(it) }
+        if (!reacting.add(line.id)) return
+        val args = JSONObject().put("chat", thread).put("id", line.id).put("emoji", emoji).put("on", on)
+        live.actions.scope.launch {
+            val outcome = try { live.actions.change(place, Effect.REACTION, "reaction $thread ${line.id}", args, ::current) }
+                finally { reacting.remove(line.id) }
+            if (current() && outcome == Outcome.FAILED) app.warn("Couldn’t react here", "Open chat") {
+                if (current()) app.changeMessage(this@ChatScreen, line, "react to")
+            } else if (current() && outcome != Outcome.DONE) app.warn("Check the reaction in this chat")
+        }
+    }
+
+    internal var sending by mutableStateOf(false)
+        private set
+    private var uncertain: Pair<String, String?>? = null
+
+    internal fun canWrite(live: Live) = when (mailbox(live)) {
+        Mailbox.REQUEST -> false
+        Mailbox.INBOX -> true
+        Mailbox.UNKNOWN -> recipient != null
+    }
+
     internal fun send(live: Live) {
         val text = draft.text.trim().toString()
         if (text.isEmpty() || text.length > MESSAGE_MOST) return
-        hand(live, text)
+        if (sending || !canWrite(live)) return
+        val app = live.app
+        val thread = real
+        val reply = to?.id
+        val key = text to reply
+        val owner = live.account.self?.id ?: return
+        fun current() = app.live === live && app.visits.top === this && app.fronted && live.account.self?.id == owner &&
+            real == thread && canWrite(live) && draft.text.trim().toString() == text && to?.id == reply
+        if (!current()) return
+        live.actions.earlier(Effect.MESSAGE, "message $thread")?.let { return app.review(it) }
+        if (uncertain == key) {
+            app.warn("Check this chat before sending again", "Open chat") { if (current()) app.reveal(place, "Chat") }
+            return
+        }
+        val args = JSONObject().put("chat", thread).put("text", text).put("reply", reply)
+        recipient?.let { args.put("handle", it.handle).put("person", it.id) }
+        sending = true
+        live.actions.scope.launch {
+            val result = try { live.actions.change(place, Effect.MESSAGE, "message $thread", args, ::current) }
+                finally { sending = false }
+            if (app.live !== live || live.account.self?.id != owner) return@launch
+            when (result) {
+                Outcome.DONE -> {
+                    if (draft.text.trim().toString() == text && to?.id == reply) { draft.clearText(); to = null }
+                    if (app.visits.top === this@ChatScreen) app.tell("Message sent")
+                }
+                Outcome.FAILED -> if (current()) app.warn("Couldn’t send here", "Copy and open") { if (current()) hand(live, text) }
+                else -> {
+                    if (live.actions.earlier(Effect.MESSAGE, "message $thread") == null) uncertain = key
+                    if (current()) app.warn("Check this chat before sending again", "Open chat") { if (current()) app.reveal(place, "Chat") }
+                }
+            }
+        }
     }
 
-    /** Instagram sends it. A message like it in the chat may be an older one, so the words and what they answer stay until the reader lets go of them. */
+    /** Manual fallback. Matching words in the chat could be an older message. */
     private fun hand(live: Live, text: String) {
         val answered = to
         live.app.finish(Effect.MESSAGE, place, text, if (answered == null) Effect.MESSAGE.hint

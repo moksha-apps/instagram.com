@@ -16,13 +16,13 @@
 | --- | --- |
 | Continue a list or chat | `loadMore`, `deskMore`, `loadOlder` |
 | Expand discussion | `openReplies`, `deskReplies` |
-| Find results | `search` |
+| Find results | `search`, `findPeople` |
 | Read another language | `translate`, `translateMessage` |
 | Reveal chat information | `showMessage`, `openNicknames` |
 
 Search suggestions use the response query. A new query drops the previous suggestions. A tag can supply `media_count`. The account and map readers accept `user.follower_count` and a complete latitude and longitude pair on a nearby pin or its place. Confirm those optional fields on a live result before relying on their availability.
 
-The separate `look` revision identifies a document or checks the current toolbar, profile or discussion. The registered `findPeople` lacks a verified recipient field container. New message and Share combine loaded chat participants with the regular account search. Only the current query can supply selectable search results. A profile ID alone cannot open a new thread. Explore search can send text as the reader types. A website visit can itself mark content seen.
+The separate `look` revision identifies a document or checks the current toolbar, profile or discussion. New message uses `findPeople` on the single Search field named `queryBox` at `/direct/new/`. Only a matching messaging result supplies the thread address for a new contact. Share combines inbox participants, the reader and ordinary account search. Only the current query can supply selectable search results. A profile ID alone cannot open a new thread. Explore search can send text as the reader types. A website visit can itself mark content seen.
 
 [Network responses](../site/network.ts), route changes and [embedded answers](../site/embedded.ts) can each supply rows. The first batch can replace the content of existing IDs. Later batches extend a list. A collection summary can lack details available on a permalink. A search that rewrites spaces or reuses an already scanned script node can miss a fallback. Keep a failed refresh distinct from an empty result.
 
@@ -44,11 +44,14 @@ The separate `look` revision identifies a document or checks the current toolbar
 | `setReposted` | The post toolbar identifies the post. Undo checks the owner bubble and a new sheet saying You reposted this before pressing Delete. | Check the matching media mutation. An absent bubble alone never proves removal. |
 | `addComment` | The discussion response names the post, the field is empty and enabled, and the live form still matches after a redraw and the Post button is unique. A reply needs the numbered row, a parent ID that survives numeric conversion and the matching banner. | The request names the post and text. The created comment supplies its ID, author and text. If it omits the parent, the request must explicitly name the expected parent for a reply. |
 | `setCommentLiked` | A direct comment link or its liked_by link identifies one row and heart. | The matching like or unlike mutation names the comment and returns its result type. |
+| [`sendMessage`](../site/chat.ts) | Check the address, the chat header and an empty editable field. Recheck the text and any reply banner before Send. A first message needs a successful empty-thread response and matching peer links. | Match the conversation, message text, quoted ID when present and returned message ID. |
+| `setReaction` | Match one message by ID, then a single quick reaction or the reader’s removal row. | The reaction response must match the message and direction and report success. |
+| [`share`](../site/share.ts) | Require the post toolbar and a newly opened share dialog. Match the recipient’s numeric ID and username, a single selection and the note before Send. | The share must name the person and media. A note needs a second receipt for that person and text. A split result stays uncertain. |
 | `followProfile` | The profile response, address, header and visible Follow control agree. Unfollow also needs a new sheet naming that handle. | The target ID matches and the result shows a follow or outgoing request. |
 
 [The JSON reader](../site/values.ts) quotes long decimal ID fields before parsing network, embedded and routed answers or request variables. Kotlin keeps the original strings. The mobile form converts a reply parent to a number. For a native reply both the exact integer and its JSON spelling must equal the original digits for the selected comment and its parent. [The row check](../site/dom.ts) also matches the origin, post, thread and comment link. Two distinct IDs that would become the same number prevent a press. A rounded outgoing ID cannot confirm a reply.
 
-For a post heart or bookmark, Check reads the toolbar in a new document. Only an exact state allows the reader to acknowledge that attempt. Review releases the host receipt without confirming or replaying the original action. A missing toolbar leaves review unavailable. This path never reviews a comment or message.
+For a post heart or bookmark, Check reads the toolbar in a new document. Only an exact state allows the reader to acknowledge that attempt. Review releases the host receipt without confirming or replaying the original action. A missing toolbar leaves review unavailable. Comments and messages use a separate review. An unreviewed receipt can prevent a new action on the same target even after a restart. Check lets the reader inspect the destination. Reviewed releases only that receipt and requires another gesture for any new send. Hiding a reminder cannot release a receipt.
 
 A handoff can copy text before opening a page. Confirm the recipient, comment parent, visible account and actual result there. A comment ID can lose precision. A reply can appear at the top level. [The journal](../src/main/java/applet/Journal.kt) and [receipt handling](../src/main/java/applet/ReceiptStep.kt) cover new and earlier submissions. Reconcile outstanding work under the right owner, including the desktop context when available. Acknowledgement is never a retry. Neither a clipboard copy nor a return from Instagram certifies a send.
 

@@ -54,7 +54,7 @@ function read(response: NetResponse) {
     if (key) reject(key, response.status === 429 ? "limit" : response.status === 200 ? "changed" : "failed");
     return;
   }
-  if (name === "IGDThreadDetailQuery" && !reply.data?.get_slide_thread_nullable?.as_ig_direct_thread) emptyChat(variables);
+  if (name === "IGDThreadDetailQuery" && !asked.denied && reply.data && Object.hasOwn(reply.data, "get_slide_thread_nullable") && !reply.data.get_slide_thread_nullable?.as_ig_direct_thread) emptyChat(variables);
   if (reply.data) return dispatch(reply.data, asked);
   for (const { path, read } of rest) {
     const match = path.exec(asked.url!.pathname);

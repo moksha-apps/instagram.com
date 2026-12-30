@@ -2,6 +2,23 @@
 
 ## Current evidence
 
+The current Samsung SM-M307F checks used Instagram Dev, code 1. The package, version and signer matched before each in-place upgrade. Build names are APK SHA-256 prefixes. The comparison app was the official Android Instagram app. The final installed build is `3f0f6c97`.
+
+| Journey | What was checked | Limit |
+| --- | --- | --- |
+| Post a comment | On `6965f686`, reviewed outstanding entries on one discussion. A new comment appeared in the applet and the website, and the editor cleared. On `3f0f6c97`, another post gained one comment. Its text stayed visible after closing and reopening the sheet. | An earlier attempt on the first post remained unconfirmed and was never repeated. Older reminders on other posts remain. |
+| Cancel a reply | The official app removed the inserted mention. On `603c6863`, Stop replying restored the empty focused field in the applet. | A reply whose parent ID rounds still requires Instagram. |
+| Text and quotes | On `1817852e`, sent text and a quoted reply. On the final build, sent a quoted reply to a shared post’s note. The official chat showed the intended quotes and messages. | All sends went to the signed-in account’s own chat. |
+| Quick reactions | Removed a heart added in the official app, added and removed it from the hold menu on `0a88a59f`. Double tap added a heart and the menu removed it on `825399f3`. | Other emoji and groups need checks. |
+| Share a post | The official app opened a recipient picker directly. The applet sent a post and later a post with a note. On the final build the official chat showed both the correct card and its note. | Multiple recipients, story shares and a lost second receipt remain unchecked. |
+| Start a conversation | Opened an existing chat. A messaging search on `603c6863` opened the selected public account’s empty conversation with its name and editor. | No message went to that account. First delivery is unverified. |
+
+The original Home to Messages check showed Requests and New message at sample three, then Checking your account at sample four. A later run showed the controls only after the check. On the final run, all five samples over roughly three seconds showed the check, followed by the inbox at the next inspection. This removes the observed premature targets but still leaves a wait. The original share sheet showed Choose people in five samples. With the inbox loaded the new sheet showed Find people and Copy link in five samples. With a cold account check, search waited. Comments kept the editor in all five samples without the earlier reminder covering it. These are accessibility snapshots, not frame measurements. Rapid taps, slow networks and account changes need more checks.
+
+The applet check, strict TypeScript, 12 site tests, 64 Kotlin tests and default Dev build passed. No live test changed credentials, made a purchase or deleted content.
+
+## Previous action checks
+
 The Samsung SM-M307F ran five in-place Dev upgrades with matching package, signer and version code 1. These results revisit the [earlier action failures](instagram-action-verification.md). Build identifiers below are APK SHA-256 prefixes. Checks used public posts and a public profile. No private messages were sent.
 
 | Build | Result |

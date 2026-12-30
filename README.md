@@ -15,14 +15,14 @@ This independent, unofficial Android applet uses [Moksha](https://github.com/nir
 
 - **Read a post.** Swipe across an album. Tap a picture to open the post and tap again for full screen. Double tapping a feed picture points to the heart. Use the heart or bookmark to open Instagram and check the current state before changing it. Hold the bookmark for collection instructions.
 - **Search.** Typing can send words to Instagram for suggestions. Recent people come from Instagram. Recent search words, last-known tag counts and followed or hidden tags stay on this phone. If a suggested correction looks right, tap its arrow to edit or its words to search. Opening a story can register a view.
-- **Read messages.** Open a chat and tap its title for search and shared media. These cover loaded messages. Choosing recipients filters suggestions locally. Select them again on Instagram before sending.
+- **Message people.** Send text in an inbox chat, swipe to reply or hold for quick reactions. Tap the chat title to search loaded messages or find shared media. Share a post with one person from the share sheet. Check the chat before repeating an uncertain send.
 - **Prepare a post.** Open New and choose Post. Pick files through Android and tap their thumbnails to change the numbered selection. Tap Next to edit. Back out to the first editor and choose Save draft to keep it. Reopen Drafts to continue. Sharing prepares files for Instagram's Android app. Check the account, caption and audience there. A gallery copy requires a separate choice.
 - **Manage storage.** Open Settings, then Storage on this phone. Choose a combined budget for cached pictures and video, or clear them without touching your drafts.
 - **Adjust reading and playback.** Search Settings for Hidden words, Text size or Accessibility. Filter comments and requests, choose when videos play and reduce motion. Turn captions on or off here or in Reel options. Videos need an embedded text track. Alerts are banners for the open account while the applet is in front.
 
 Tap the heart or double tap a post to like it. Tap the bookmark to save it. You can also post a comment, like a numbered comment or follow a verified profile here. If Instagram cannot identify the target, the applet offers a separate step on the website. Check an uncertain result before trying again.
 
-Instagram handles collection choices, sharing, sending and logout. Log out of each account separately on the website. Some actions copy words before the page opens. If the page fails, check the clipboard. Interrupted editors can offer unsent words in memory. They disappear on process exit. Save media drafts explicitly for later.
+Instagram handles collection choices, multi-person sharing, attachments and logout. Log out of each account separately on the website. Some actions copy words before the page opens. If the page fails, check the clipboard. Interrupted editors can offer unsent words in memory. They disappear on process exit. Save media drafts explicitly for later.
 
 The applet hides private content during an account check. Messages and drafts require matching mobile and desktop accounts. Appearance applies across accounts. Choose the default Moksha theme, Classic Light or Classic Dark on Welcome or in Settings.
 

@@ -442,9 +442,14 @@ export const directAnswers = {
   response: (value: Json) => { if (Array.isArray(value.inbox_tray_items)) { notes = list(value.inbox_tray_items).flatMap(note); publishNotes(); } },
 };
 
+// A missing local thread alone is not evidence of an empty conversation.
+let empty = "";
+export const emptyAt = (name: string) => !!name && name === empty && !chatOf(name);
+
 /** Someone with whom there is no chat yet. */
 export function emptyChat(variables: Json) {
   const name = id(variables.thread_fbid);
+  empty = name;
   if (name && !chatOf(name)) accept(`chat:${name}`, { rows: [], append: false, more: false });
 }
 
