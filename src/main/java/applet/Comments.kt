@@ -62,12 +62,12 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     override val rises = true
     override val clear get() = over
     override val inner get() = to != null
-    override val waits get() = unsent.waits
+    override fun waits(live: Live) = key in live.feeds.kept
     private val scroll = LazyListState()
     private var order by mutableStateOf(CommentOrder.PERSONAL)
     private val panel = Panel()
-    private val unsent = Unsent(key)
-    internal val field get() = unsent.field
+    internal val writing = Writing(key)
+    internal val field get() = writing.field
     internal var to by mutableStateOf<Said?>(null)
     internal val made = HashMap<String, Said>()
     /** The threads that are unfolded, and every one that was read. */
@@ -78,7 +78,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     override fun back(): Boolean = (to != null).also { if (it) answer(null) }
 
     override fun close(live: Live) {
-        unsent.close(live, grant?.allowed == false)
+        writing.close(live, grant?.allowed == false, to)
         live.feeds.forget(place.list)
         for (id in read) live.feeds.forget("thread:$id")
         live.feeds.drop("commentTools")
@@ -92,11 +92,21 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
 
     internal fun answer(who: Said?) {
         val old = to?.let { "@${it.by.handle} " }
-        to = who
         // Only the name in front changes. What was already written stays.
-        val written = field.text.toString().let { if (old != null) it.removePrefix(old) else it }
+        val written = if (writing.bare(to)) "" else field.text.toString().let { if (old != null) it.removePrefix(old) else it }
+        to = who
         if (who != null) field.setTextAndPlaceCursorAtEnd("@${who.by.handle} $written")
         else if (old != null && written.isEmpty()) field.clearText()
+    }
+
+    /** The comment [id], if it is among those on the page. */
+    internal fun find(live: Live, id: String): Said? = live.feeds.follow(place.list).rows.firstOrNull { it.data.optString("id") == id }?.let { said(it, "") }
+        ?: opened.firstNotNullOfOrNull { top -> live.feeds.follow("thread:$top").rows.firstOrNull { it.data.optString("id") == id }?.let { said(it, top) } }
+
+    /** Puts [kept] back as it was: under [under], the very comment it answered. Without that one it is a comment of its own, and the name in front goes. */
+    internal fun use(kept: Unsent, under: Said?) {
+        to = under
+        field.setTextAndPlaceCursorAtEnd(if (under == null && kept.to.isNotEmpty()) kept.text.removePrefix("@${kept.name} ") else kept.text)
     }
 
     private fun open(live: Live, comment: Said) {
@@ -126,15 +136,12 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
 
     private fun send(live: Live) {
         if (notice(live) != null) return
-        val text = field.text.trim().toString()
-        if (text.isEmpty()) return
+        if (writing.bare(to)) return
         val under = to
         val where = if (under == null) place else Site.comment(post.code, under.id)
-        live.app.finish(Effect.COMMENT, where, text, if (under == null) Effect.COMMENT.hint else "Your reply is copied. Tap Reply under the comment by ${under.by.handle} and paste it.") {
-            live.actions.renew(live.feeds.follow(place.list), place)
+        writing.hand(live.app, this, Effect.COMMENT, where, if (under == null) "comment" else "reply", if (under == null) Effect.COMMENT.hint else "Your reply is copied. Tap Reply under the comment by ${under.by.handle} and paste it.",
             // The same words may stand there from an earlier time, so only the reader lets go of these.
-            live.app.release(this, if (under == null) "comment" else "reply", { field.text.trim().toString() == text && to?.id == under?.id }) { field.clearText(); to = null }
-        }
+            { to }, { live.actions.renew(live.feeds.follow(place.list), place) }) { field.clearText(); to = null }
     }
 
     /** The website's phone layout leaves out a comment that was pinned on the reader's own post. Its desktop layout has them all. */
@@ -145,7 +152,6 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        unsent.Follow(live)
         val listing = live.feeds.follow(place.list)
         val typing = LocalKeys.current
         val keys = LocalFocusManager.current
@@ -184,7 +190,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
             LaunchedEffect(order) { if (scroll.firstVisibleItemIndex > 0) scroll.scrollToItem(0) }
             // The part of the panel below the screen's edge has to be reachable too.
             val rest = with(LocalDensity.current) { panel.rest.toDp() }
-            val below = if (over) 96.dp + (if (panel.low) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding() else 16.dp
+            val below = if (over) 96.dp + (if (panel.low) rest else 0.dp) + (if (waits(live)) 60.dp else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding() else 16.dp
             LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = below)) {
                 for (comment in ordered) {
                     item(comment.id, "comment") { CommentRow(app, live, comment, reply, moving()) }

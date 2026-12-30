@@ -3,7 +3,9 @@ package applet
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -14,38 +16,62 @@ import androidx.compose.ui.unit.dp
  */
 
 /**
- * After a visit to Instagram, only the reader knows whether what they wrote went out. [clear] runs when they say that it may go,
- * and only while the words are the [same] as before.
+ * After a visit to Instagram, only the reader knows whether what they wrote went out. [clear] runs when they say that it may go, [keep]
+ * when they say that it stays, and only while the words are the [same] as before.
  */
-internal fun App.release(from: Screen, word: String, same: () -> Boolean, clear: () -> Unit) {
+internal fun App.release(from: Screen, word: String, same: () -> Boolean, keep: () -> Unit = {}, clear: () -> Unit) {
     if (visits.top !== from || !fronted || !same()) return
-    ask("Clear your $word here?", "The applet can’t tell whether Instagram sent it. Keep it if you’re not sure.", "Clear it", "Keep it", danger = false) { if (same()) clear() }
+    ask("Clear your $word here?", "The applet can’t tell whether Instagram sent it. Keep it if you’re not sure.", "Clear it", "Keep it", danger = false, refuse = keep) { if (same()) clear() }
 }
 
+/** Words that were not sent when their page had to close. [to] is the comment they answer, by [name], or nothing. */
+@Immutable
+internal class Unsent(val text: String, val to: String, val name: String)
+
 /**
- * Words being written about one post or story. When their page has to close because the reader may not see that any more, they wait by
- * [key] with whatever else this owner has not sent. They come back on the same post or story, and only while both pages are the reader's.
+ * Words being written about one post or story, in one [field] that always begins empty. When their page has to close because the
+ * reader may not see that any more, they are kept by [key] for this owner until the reader uses or throws them away: see [KeptWords].
  */
 @Stable
-internal class Unsent(private val key: String) {
-    private val fresh = TextFieldState()
-    private var kept by mutableStateOf<TextFieldState?>(null)
-    private var owners by mutableStateOf<Owners?>(null)
-    /** Words were kept here, so the page has to find out whose they are. */
-    var waits by mutableStateOf(false)
-        private set
-    /** What was typed since goes before what was kept. */
-    val field get() = kept?.takeIf { owners?.matched == true && fresh.text.isBlank() } ?: fresh
+internal class Writing(private val key: String) {
+    val field = TextFieldState()
+    /** What went to Instagram's page. It isn't kept as unsent unless the reader says that it stays. */
+    private var handed: Pair<String, String?>? = null
 
-    @Composable
-    fun Follow(live: Live) {
-        val now = LocalOwners.current
-        val matched = now.matched
-        SideEffect { owners = now; if (key in live.feeds.drafts) waits = true; if (matched && kept == null) kept = live.feeds.drafts.remove(key) }
+    private fun now(to: Said?) = field.text.trim().toString() to to?.id
+
+    /** Nothing is written. The name in front of an answer to [to] came by itself. */
+    fun bare(to: Said? = null) = field.text.trim().let { it.isEmpty() || to != null && it.toString() == "@${to.by.handle}" }
+
+    /** Copies the words and opens Instagram at [place]. Once the reader is back, they say whether the words may go. */
+    fun hand(app: App, from: Screen, effect: Effect, place: Place, word: String, hint: String = effect.hint, to: () -> Said? = { null }, then: suspend () -> Unit = {}, clear: () -> Unit = { field.clearText() }) {
+        val what = now(to())
+        app.finish(effect, place, what.first, hint, went = { handed = if (it) what else null }) {
+            then()
+            app.release(from, word, { now(to()) == what }, { handed = null }, clear)
+        }
     }
 
     /** The page is gone. Only when it was [forced] to go are the words kept, since the reader didn't leave them. */
-    fun close(live: Live, forced: Boolean) { if (forced) listOfNotNull(fresh, kept).firstOrNull { it.text.isNotBlank() }?.let { live.feeds.drafts[key] = it } }
+    fun close(live: Live, forced: Boolean, to: Said? = null) {
+        if (forced && !bare(to) && now(to) != handed) live.feeds.kept[key] = listOf(Unsent(field.text.toString(), to?.id.orEmpty(), to?.by?.handle.orEmpty())) + live.feeds.kept[key].orEmpty()
+    }
+}
+
+/**
+ * Says that words were kept by [key], over the field they were written in. Only while both pages are the reader's, and each time asked
+ * anew. They can be used while that field is [empty]. [note] and [action] say it in other words when what they answer isn't here.
+ */
+@Composable
+internal fun KeptWords(live: Live, key: String, empty: Boolean, modifier: Modifier = Modifier, note: (Unsent) -> String = { "You have unsent words" }, action: (Unsent) -> String = { "Use them" }, use: (Unsent) -> Unit) {
+    if (!LocalOwners.current.matched) return
+    val words = live.feeds.kept[key]?.firstOrNull() ?: return
+    val drop = { live.feeds.kept[key].orEmpty().minus(words).let { if (it.isEmpty()) live.feeds.kept.remove(key) else live.feeds.kept[key] = it } }
+    FlowRow(modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically) {
+        Label(note(words), Modifier.padding(end = 6.dp), 13.5f, colors.soft)
+        if (empty) Word(action(words)) { drop(); use(words) }
+        Word("Throw away", color = colors.quiet) { drop() }
+    }
 }
 
 /** Something that was prepared here and is set on Instagram by the reader. [text] is what can be pasted there. */

@@ -67,9 +67,9 @@ internal fun OwnBar(app: App, reel: Reel, slide: Slide, place: Place, leave: Gra
 private class Quick(val name: String, val glyph: Glyph, val sends: String)
 private val QUICK = listOf(Quick("Love", Icons.Heart, "😍"), Quick("Funny", Icons.Smile, "😂"), Quick("Wow", Icons.Spark, "😮"), Quick("Nice", Icons.Like, "👏"))
 
-/** The card to answer with. It comes up over the keyboard, and what was typed stays with the slide it was meant for. */
+/** The card to answer with. [send] gets one of the quick reactions, or null for what was typed. It comes up over the keyboard, and what was typed stays with the slide it was meant for. */
 @Composable
-internal fun Reply(paper: Palette, open: Boolean, visit: Int, name: String, field: TextFieldState, close: () -> Unit, send: (String) -> Unit) {
+internal fun Reply(paper: Palette, open: Boolean, visit: Int, name: String, field: TextFieldState, close: () -> Unit, kept: @Composable () -> Unit, send: (reaction: String?) -> Unit) {
     val part = remember { Animatable(0f) }
     var there by remember { mutableStateOf(false) }
     LaunchedEffect(open) {
@@ -91,8 +91,9 @@ internal fun Reply(paper: Palette, open: Boolean, visit: Int, name: String, fiel
                         Label(one.name, Modifier.padding(start = 6.dp), 13.5f, colors.strong, FontWeight.Bold)
                     }
                 }
+                Box(Modifier.padding(top = 4.dp)) { kept() }
                 val written by remember(field) { derivedStateOf { field.text.isNotBlank() } }
-                val go = { if (written) send(field.text.trim().toString()) }
+                val go = { if (written) send(null) }
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(Control).background(colors.page).border(1.dp, colors.note, Control).padding(horizontal = 12.dp, vertical = 11.dp), Alignment.CenterStart) {
                         Reach({ !still }) { Typing(field, "Reply to $name", Modifier.fillMaxWidth(), action = ImeAction.Send, send = go) }

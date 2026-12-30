@@ -12,6 +12,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +52,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     /** The link needs nobody's chats, so Instagram's page for a new message opens only once the reader goes to choose people. */
     private var people by mutableStateOf(false)
     override val direct get() = people
+    override fun waits(live: Live) = key in live.feeds.kept
     override val checks = true
     override val key = "share:${item.id}"
     override val place = null
@@ -60,8 +62,8 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     private val scroll = LazyListState()
     private val panel = Panel()
     private val words = TextFieldState()
-    private val unsent = Unsent(key)
-    private val message get() = unsent.field
+    private val writing = Writing(key)
+    private val message get() = writing.field
     private val chosen = mutableStateListOf<Entry>()
     private var asked by mutableStateOf("")
     /** The picture being copied for a story. */
@@ -80,7 +82,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         else -> { people = false; true }
     }
 
-    override fun close(live: Live) { unsent.close(live, grant?.allowed == false); copying?.cancel(); if (asked.isNotEmpty()) live.feeds.forget("$FIRST:$asked") }
+    override fun close(live: Live) { writing.close(live, grant?.allowed == false); copying?.cancel(); if (asked.isNotEmpty()) live.feeds.forget("$FIRST:$asked") }
 
     private fun choose(row: Entry) { if (chosen.none { it.key == row.key }) chosen += row else chosen.removeAll { it.key == row.key } }
 
@@ -130,7 +132,6 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
 
     @Composable
     private fun People(app: App, live: Live) {
-        unsent.Follow(live)
         val first = live.feeds.follow(FIRST)
         LaunchedEffect(live, tries) {
             snapshotFlow { words.text.trim().toString().take(100) }.collectLatest { text ->
@@ -159,9 +160,9 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         // Someone found by a search stays in sight once the search is gone.
         val shown = if (asked.isNotEmpty()) rows else chosen.filter { one -> rows.none { it.key == one.key } } + rows
         val rest = with(LocalDensity.current) { panel.rest.toDp() }
-        Panel(app, this, panel, "Choose people", { if (chosen.isNotEmpty()) Review(app) }) {
+        Panel(app, this, panel, "Choose people", { if (chosen.isNotEmpty()) Review(app, live) }) {
             SearchField(words, "Find people or groups", Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-            LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = (if (chosen.isEmpty()) 24.dp else 150.dp) + (if (panel.low) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
+            LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = (if (chosen.isEmpty()) 24.dp else if (waits(live)) 210.dp else 150.dp) + (if (panel.low) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
                 if (picking) items(shown, { it.key }, { "person" }) { row -> row.person?.let { who ->
                     val on = chosen.any { it.key == row.key }
                     val ready = current || on
@@ -196,9 +197,10 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     }
 
     @Composable
-    private fun Review(app: App) {
+    private fun Review(app: App, live: Live) {
         val keys = LocalFocusManager.current
         Foot {
+            KeptWords(live, key, !written) { message.setTextAndPlaceCursorAtEnd(it.text) }
             WriteField(message, "Add a message", Modifier.fillMaxWidth())
             Button("Review", Modifier.fillMaxWidth().padding(top = 10.dp), wide = true) {
                 if (chosen.isEmpty() || !app.fronted || app.visits.top !== this@ShareScreen) return@Button
@@ -213,7 +215,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                     if (text.isNotEmpty()) ItemRow("Your message", sub = text, subLines = 20, top = true)
                     Note("Your choice doesn’t carry over. Tap the paper plane on Instagram and choose ${if (names.size == 1) "them" else "the same people"} there." + if (text.isEmpty()) "" else " Your message is copied when it opens.")
                     if (names.size > 1) Note("If Instagram asks, you can send it to each person separately or start a group.")
-                    Button(OPEN, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), wide = true) { app.finish(Effect.SHARE, item.page, text, HINT) }
+                    Button(OPEN, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), wide = true) { if (text.isEmpty()) app.finish(Effect.SHARE, item.page, hint = HINT) else writing.hand(app, this@ShareScreen, Effect.SHARE, item.page, "message", HINT) }
                 }
             }
         }

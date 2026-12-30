@@ -80,8 +80,9 @@ fun App.carry(text: String) {
 }
 
 /** Opens Instagram at [place], where the reader makes this change themselves. [text] is copied first. [back] runs after they return.
+ * [went] hears that the reader goes there, and again if the page didn't open.
  * The line over that page can't change once it is open, so [look] may read the page first and choose better words than [hint]. */
-fun App.finish(effect: Effect, place: Place, text: String = "", hint: String = effect.hint, look: (suspend () -> String)? = null, back: suspend () -> Unit = {}) {
+fun App.finish(effect: Effect, place: Place, text: String = "", hint: String = effect.hint, look: (suspend () -> String)? = null, went: (Boolean) -> Unit = {}, back: suspend () -> Unit = {}) {
     val live = live ?: return
     if (away || live.desk.visiting) return
     if (place.over) { hide(); return warn("This story has ended") }
@@ -92,10 +93,11 @@ fun App.finish(effect: Effect, place: Place, text: String = "", hint: String = e
     shut()
     playback.leave()
     carry(text)
+    went(true)
     scope.launch {
         val shown = if (place.desk) live.desk.visit(place, website(effect.title, hint), ::current)
             else live.web.visit(place) { website(effect.title, look?.invoke() ?: hint) }
-        if (!shown) { if (current()) warn("Couldn’t open Instagram"); return@launch }
+        if (!shown) { went(false); if (current()) warn("Couldn’t open Instagram"); return@launch }
         // The page may have changed what the applet read before.
         if (live.actions.same() && current()) back()
     }
