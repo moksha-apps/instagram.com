@@ -64,7 +64,7 @@ fun PostRow(app: App, live: Live, read: Post, from: Place, whole: Boolean = fals
             Label(offer.action.ifEmpty { "Learn more" }, Modifier.weight(1f), 15, colors.action, FontWeight.Bold, 1)
             Icon(Icons.Right, colors.action, size = 18.dp)
         } }
-        Offering(live, post, nudge) { ActionBar(app, live, post, mark, from) }
+        ActionBar(app, live, post, mark, from)
         LikedBy(app, post, mark)
         Caption(app, live, post, from, whole)
         if (post.noComments) Label("Comments are turned off.", Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp), 13.5f, colors.quiet)
@@ -187,6 +187,7 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, nudge: Nudge, 
                 Dots(pager, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
             }
             Burst(burst)
+            Nudged(nudge)
         }
     }
 }
@@ -251,45 +252,25 @@ private fun Dots(pager: PagerState, modifier: Modifier) {
     })
 }
 
-/** A double tap is easily made by accident, so it only offers the way to Instagram's own heart. The offer belongs to the post that was pressed and goes where that goes. */
+/** A double tap is easily made by accident, so it only says where the way to Instagram's own heart is. */
 @Stable
 class Nudge {
     internal var made by mutableIntStateOf(0)
     fun make() { made++ }
-
-    /** Ends the offer after a moment, or once the post isn't [there] any more. */
-    @Composable
-    internal fun End(there: () -> Boolean) {
-        val now = made
-        val front = LocalFront.current
-        LaunchedEffect(this, now, front) { if (front) withTimeoutOrNull(8_000) { snapshotFlow(there).first { !it } }; made = 0 }
-    }
 }
 
-/** Shows [nudge] for [post] in place of its [actions], at the same height, so nothing on the picture is covered and nothing moves. The way to like is where the heart was. */
+/**
+ * Says [nudge] on a picture or film while it is [there], for a moment. Nothing on it can be pressed, so a third tap, a swipe and a long
+ * press reach what lies under it. On a [low] screen it stands beside the play button, since there is no room above it.
+ */
 @Composable
-private fun Offering(live: Live, post: Post, nudge: Nudge, actions: @Composable () -> Unit) = Box {
-    val on = nudge.made > 0
-    Box(if (on) Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics { } else Modifier) { actions() }
-    if (!on) return@Box
-    nudge.End { true }
-    // Large words leave no room for two things.
-    val large = LocalDensity.current.fontScale > 1.3f
-    Row(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } }.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Button(if (large) "Like on Instagram" else "Open post", kind = Kind.GOLD, small = true) { nudge.made = 0; live.actions.like(post) }
-        if (!large) Label("Likes are made on Instagram", Modifier.weight(1f), 13, colors.soft, lines = 2)
-    }
-}
-
-/** Shows [nudge] over the film of [post], while [there]. On a [low] screen it stands beside the play button, since there is no room above it. */
-@Composable
-fun BoxScope.Offered(live: Live, post: Post, nudge: Nudge, low: Boolean, there: () -> Boolean) {
-    if (nudge.made == 0) return
-    nudge.End(there)
-    // Above the middle, where a third tap doesn't land on it.
-    Column(Modifier.align(BiasAlignment(if (low) -1f else 0f, -.6f)).padding(16.dp).clip(Control).background(Plate).padding(horizontal = 16.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Label("Likes are made on Instagram", size = 14, color = OnPlate, align = TextAlign.Center)
-        Button("Open post", Modifier.padding(top = 8.dp), Kind.GOLD, small = true) { nudge.made = 0; if (there()) live.actions.like(post) }
+fun BoxScope.Nudged(nudge: Nudge, low: Boolean = false, there: () -> Boolean = { true }) {
+    val now = nudge.made
+    val front = LocalFront.current
+    LaunchedEffect(nudge, now, front) { if (front) withTimeoutOrNull(5_000) { snapshotFlow(there).first { !it } }; nudge.made = 0 }
+    if (now == 0) return
+    Row(Modifier.align(BiasAlignment(if (low) -1f else 0f, -.6f)).padding(16.dp).widthIn(max = 300.dp).clip(Control).background(Plate).padding(horizontal = 16.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+        Label("Tap the heart to like this on Instagram", size = 14, color = OnPlate, align = TextAlign.Center)
     }
 }
 
