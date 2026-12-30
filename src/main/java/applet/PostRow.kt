@@ -54,12 +54,11 @@ val ContextHeight = 30.dp
 fun PostRow(app: App, live: Live, read: Post, from: Place, whole: Boolean = false) {
     val post = live.feeds.now(read)
     val mark = remember(post.id, live) { live.feeds.mark(post) }
-    val nudge = remember(post.id) { Nudge() }
     val own = post.author.id == live.account.self?.id
     Column(Modifier.fillMaxWidth().line().padding(bottom = 12.dp)) {
         if (post.suggested) Context(Icons.Spark, "Suggested for you")
         Head(app, live, post, from)
-        Gallery(app, live, post, mark, nudge, from, if (whole) (post.cover?.ratio ?: 1f).coerceIn(.5f, 1.91f) else post.frame, whole)
+        Gallery(app, live, post, mark, from, if (whole) (post.cover?.ratio ?: 1f).coerceIn(.5f, 1.91f) else post.frame, whole)
         post.offer?.let { offer -> if (offer.link.isNotEmpty()) Row(Modifier.fillMaxWidth().background(colors.cream).line().clickable(role = Role.Button) { app.postLink(offer.link, post, from) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(offer.action.ifEmpty { "Learn more" }, Modifier.weight(1f), 15, colors.action, FontWeight.Bold, 1)
             Icon(Icons.Right, colors.action, size = 18.dp)
@@ -147,12 +146,15 @@ private fun LikedBy(app: App, post: Post, mark: Mark) {
 
 /** The pictures and films of a post. A double tap likes, a drag sideways turns the page. */
 @Composable
-private fun Gallery(app: App, live: Live, post: Post, mark: Mark, nudge: Nudge, from: Place, frame: Float, whole: Boolean) {
+private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, frame: Float, whole: Boolean) {
     val first = remember(post.id) { if (mark.slide in 1..post.shots.lastIndex) mark.slide else post.start.also { mark.slide = it } }
     val burst = remember(post.id) { Burst() }
     val scope = rememberCoroutineScope()
     val hidden = app.hideCounts(post)
-    val like = { at: Offset -> if (mark.liked) { scope.launch { burst.play(at) }; mark.burst++ } else nudge.make() }
+    fun like(at: Offset) {
+        if (mark.liked) mark.burst++ else live.actions.like(post, true)
+        scope.launch { burst.play(at) }
+    }
     val taps = remember(post.id) { Taps(app.gestures) }
     val touch = Modifier.noted(taps).pointerInput(post.id, whole) { detectTapGestures(onDoubleTap = { if (taps.twice()) like(it) }, onLongPress = { app.options(post, from) }, onTap = { if (taps.once()) { if (whole) app.media(post, mark.slide) else app.post(post) } }) }
         .semantics { onClick("Open") { if (whole) app.media(post, mark.slide) else app.post(post); true } }
@@ -187,7 +189,6 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, nudge: Nudge, 
                 Dots(pager, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
             }
             Burst(burst)
-            Nudged(nudge)
         }
     }
 }
@@ -250,28 +251,6 @@ private fun Dots(pager: PagerState, modifier: Modifier) {
             x += wide + 5.dp.toPx()
         }
     })
-}
-
-/** A double tap is easily made by accident, so it only says where the way to Instagram's own heart is. */
-@Stable
-class Nudge {
-    internal var made by mutableIntStateOf(0)
-    fun make() { made++ }
-}
-
-/**
- * Says [nudge] on a picture or film while it is [there], for a moment. Nothing on it can be pressed, so a third tap, a swipe and a long
- * press reach what lies under it. On a [low] screen it stands beside the play button, since there is no room above it.
- */
-@Composable
-fun BoxScope.Nudged(nudge: Nudge, low: Boolean = false, there: () -> Boolean = { true }) {
-    val now = nudge.made
-    val front = LocalFront.current
-    LaunchedEffect(nudge, now, front) { if (front) withTimeoutOrNull(5_000) { snapshotFlow(there).first { !it } }; nudge.made = 0 }
-    if (now == 0) return
-    Row(Modifier.align(BiasAlignment(if (low) -1f else 0f, -.6f)).padding(16.dp).widthIn(max = 300.dp).clip(Control).background(Plate).padding(horizontal = 16.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-        Label("Tap the heart to like this on Instagram", size = 14, color = OnPlate, align = TextAlign.Center)
-    }
 }
 
 /** The heart that jumps up where a double tap landed. */

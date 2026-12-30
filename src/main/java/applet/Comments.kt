@@ -19,7 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** One comment or reply. [thread] is the comment it answers, or "" at the top level. */
-@Immutable
+@Stable
 class Said(json: JSONObject, val thread: String) {
     val id: String = json.optString("id")
     val by = Read.author(json.getJSONObject("by"))
@@ -38,6 +38,7 @@ class Said(json: JSONObject, val thread: String) {
     /** It was pinned when the website's page was drawn. */
     val lead = json.optBoolean("pinned")
     var pinned by mutableStateOf(lead)
+    var liking by mutableStateOf(false)
     var liked by mutableStateOf(json.optBoolean("liked"))
     var likes by mutableLongStateOf(json.optLong("likes"))
 
@@ -133,7 +134,43 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
         return commentNotice(post.noComments, post.viewerLimited, tools?.optBoolean("disabled") == true, tools?.optString("notice").orEmpty())
     }
 
-    private fun send(live: Live) {
+    internal var sending by mutableStateOf(false)
+        private set
+
+    /** Instagram rounds long parent IDs in the mobile form. Do not risk posting a reply at the top level. */
+    internal val manualReply get() = to?.let { (it.thread.ifEmpty { it.id }.toLongOrNull() ?: Long.MAX_VALUE) > 9_007_199_254_740_991L } == true
+
+    private fun send(live: Live, owners: Owners) {
+        if (sending || notice(live) != null || writing.bare(to)) return
+        if (manualReply) return hand(live)
+        val under = to
+        val draft = field.text.toString()
+        val args = JSONObject().put("code", post.code).put("post", post.id).put("text", draft.trim())
+        if (under != null) args.put("to", under.args().put("thread", under.thread))
+        fun sameDraft() = to === under && field.text.toString() == draft
+        fun current() = live.app.live === live && live.app.fronted && live.app.visits.top === this &&
+            grant?.allowed != false && notice(live) == null && sameDraft() && writing.free(owners)
+        sending = true
+        live.actions.scope.launch {
+            val outcome = try {
+                live.actions.change(place, Effect.COMMENT, "comment ${post.code}", args, ::current)
+            } finally { sending = false }
+            when (outcome) {
+                Outcome.DONE -> {
+                    if (sameDraft()) { field.clearText(); to = null }
+                    live.feeds.mark(post).comments++
+                    live.app.tell(if (under == null) "Comment posted" else "Reply posted")
+                    live.actions.renew(live.feeds.follow(place.list), place)
+                }
+                Outcome.FAILED -> if (current()) live.app.warn("Couldn’t post here", "Copy and open") {
+                    if (current() && !sending) hand(live)
+                }
+                else -> live.app.warn("Check Instagram before posting again. Your draft is here.")
+            }
+        }
+    }
+
+    private fun hand(live: Live) {
         if (notice(live) != null) return
         if (writing.bare(to)) return
         val under = to
@@ -146,8 +183,28 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     /** The website's phone layout leaves out a comment that was pinned on the reader's own post. Its desktop layout has them all. */
     private fun apart(live: Live, comment: Said?) = comment?.lead == true && post.author.id == live.account.self?.id
 
-    internal fun like(live: Live, comment: Said) =
-        live.app.finish(Effect.COMMENT_LIKE, Site.comment(post.code, comment.id)) { live.actions.renew(live.feeds.follow(place.list), place) }
+    internal fun like(live: Live, comment: Said) {
+        if (comment.liking) return
+        val on = !comment.liked
+        val count = comment.likes
+        val args = JSONObject().put("code", post.code).put("id", comment.id).put("on", on)
+        fun current() = live.app.live === live && live.app.fronted && live.app.visits.top === this && grant?.allowed != false && find(live, comment.id) === comment
+        comment.liking = true
+        comment.liked = on
+        comment.likes = (count + if (on) 1 else -1).coerceAtLeast(0)
+        live.actions.scope.launch {
+            var outcome = Outcome.UNSURE
+            try {
+                outcome = live.actions.change(place, Effect.COMMENT_LIKE, "heart ${post.code} ${comment.id}", args, ::current)
+            } finally {
+                comment.liking = false
+                if (outcome != Outcome.DONE) { comment.liked = !on; comment.likes = count }
+            }
+            if (outcome == Outcome.FAILED && current()) live.app.warn("Couldn’t change this like", "Open Instagram") {
+                if (current()) live.app.finish(Effect.COMMENT_LIKE, Site.comment(post.code, comment.id)) { live.actions.renew(live.feeds.follow(place.list), place) }
+            }
+        }
+    }
 
     @Composable
     override fun Draw(app: App, live: Live) {
@@ -172,7 +229,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
             }
         }
         val foot: @Composable () -> Unit = {
-            if (reason == null) CommentBar(app, live) { if (writing.free(owners)) { keys.clearFocus(); send(live) } }
+            if (reason == null) CommentBar(app, live) { if (writing.free(owners)) { keys.clearFocus(); send(live, owners) } }
             else Label(reason, Modifier.fillMaxWidth().line(top = true).padding(horizontal = 24.dp, vertical = 22.dp), 14, colors.quiet, align = TextAlign.Center)
         }
         val sort: @Composable () -> Unit = {

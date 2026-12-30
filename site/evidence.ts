@@ -1,5 +1,5 @@
 import type { NetResponse } from "@moksha/page";
-import { bookmark } from "./dom.ts";
+import { discussing, follow, postControl } from "./dom.ts";
 import { replies } from "./store.ts";
 import type { Json } from "./values.ts";
 
@@ -83,7 +83,7 @@ export const refusal = (response: NetResponse, reply: Json | null) =>
 export function settle(name: string, variables: Json, response: NetResponse, reply: Json | null): boolean {
   const attempt = active;
   if (!attempt || !attempt.question.test(name || response.url) || !attempt.names(variables, response, reply)) return false;
-  if (response.sentAt !== undefined && response.sentAt < attempt.startedAt - 50) return false;
+  if (response.sentAt === undefined || response.sentAt < attempt.startedAt) return false;
   const refused = refusal(response, reply);
   const proven = !refused && !failed(reply) && response.status === 200 && !!reply && !denies(reply) && attempt.proof(reply);
   if (!proven && !refused) return false;
@@ -117,15 +117,19 @@ export function viewEvidence(_: Document, args: unknown) {
 
 /**
  * What the page shows now. `document` tells which document this is, since the one before a reload can still answer for a moment.
- * `save <code>` tells about the bookmark of a post: 0 when this page can't prove it, 1 when the post is not saved and 2 when it is.
+ * A heart or bookmark reads 0 when unknown, 1 when off and 2 when on. Discussion and profile checks return 1 when ready.
  */
 export function pageEvidence(doc: Document, args: unknown) {
   const { target, submissionId, attemptId } = (args ?? {}) as Json;
   if (typeof target !== "string") return null;
   const said = (revision: number) => ({ target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 });
   if (target === "document") return said(Math.round(performance.timeOrigin));
-  const code = /^save ([\w-]{1,40})$/.exec(target)?.[1];
-  if (!code) return null;
-  const found = bookmark(doc, code);
+  const profile = /^profile ([\w.]{1,30}) (\d{1,30})$/.exec(target);
+  if (profile) return said(follow(doc, profile[1]!, profile[2]!) ? 1 : 0);
+  const post = /^discussion ([\w-]{1,40}) (\d{1,30})$/.exec(target);
+  if (post) return said(discussing(doc, post[1]!, post[2]!) && doc.querySelector("form textarea") ? 1 : 0);
+  const [, kind, code] = /^(like|save) ([\w-]{1,40})$/.exec(target) ?? [];
+  if (!code || !kind) return null;
+  const found = postControl(doc, code, kind);
   return said(found ? found.on ? 2 : 1 : 0);
 }

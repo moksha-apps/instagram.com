@@ -17,12 +17,28 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Following and unfollowing end on Instagram, at the top of that person's own profile. */
-fun App.follow(live: Live, who: Author, on: Boolean) =
-    finish(Effect.FOLLOW, Site.profile(who.handle), hint = "Tap ${if (on) "Follow" else if (live.feeds.bond(who).requested) "Requested" else "Following"} at the top of ${who.handle}’s profile.")
+/** A follow can become a request. Only the site's answer distinguishes them. */
+fun App.follow(live: Live, who: Author, on: Boolean) {
+    val place = Site.profile(who.handle)
+    val bond = live.feeds.bond(who)
+    if (!on) return finish(Effect.FOLLOW, place, hint = "Tap ${if (bond.requested) "Requested" else "Following"} at the top of ${who.handle}’s profile.")
+    if (bond.sendingFollow || bond.blocking || bond.following || bond.requested || who.id == live.account.self?.id) return
+    val args = JSONObject().put("id", who.id).put("handle", who.handle)
+    fun current() = this.live === live && fronted && !bond.following && !bond.requested && !bond.blocking
+    bond.sendingFollow = true
+    live.actions.scope.launch {
+        val outcome = try {
+            live.actions.change(place, Effect.FOLLOW, "follow ${who.id}", args, ::current)
+        } finally { bond.sendingFollow = false }
+        if (outcome == Outcome.FAILED && current()) warn("Couldn’t follow ${who.handle}", "Open profile") {
+            if (current()) finish(Effect.FOLLOW, place)
+        }
+    }
+}
 
 /** Follow, Following or Requested. Nothing for the reader's own name. */
 @Composable
@@ -41,7 +57,7 @@ fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifie
     // Without an answer nothing says whether to offer Follow. A private account may also have been asked already.
     if (!held && !bond.blocking && (!bond.known || bond.locks(who) != false && !bond.knows("requested")))
         return Button("View", modifier, Kind.LINE, small = true, wide = wide, tall = tall) { app.finish(Effect.FOLLOW, Site.profile(who.handle), hint = "The button at the top says whether you follow ${who.handle}.") }
-    Button(if (bond.blocking) "Unblock" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, if (held || bond.blocking || plain) Kind.LINE else Kind.WINE, small = true, wide = wide, tall = tall) {
+    Button(if (bond.sendingFollow) "Sending…" else if (bond.blocking) "Unblock" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, if (held || bond.blocking || plain) Kind.LINE else Kind.WINE, small = true, wide = wide, tall = tall) {
         if (bond.blocking) app.unblock(live, who) else if (held) app.show { FollowSheet(app, live, who, bond) } else app.follow(live, who, true)
     }
 }

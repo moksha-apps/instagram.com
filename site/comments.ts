@@ -1,7 +1,7 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { isDesk } from "./desk.ts";
-import { commentRow, holder, locate, sole } from "./dom.ts";
-import { mark, type Call } from "./evidence.ts";
+import { commentRow, discussing, holder, locate, mentions, sole } from "./dom.ts";
+import { already, begin, made, mark, pick, settled, type Call } from "./evidence.ts";
 import { knows, replies } from "./store.ts";
 
 /**
@@ -65,7 +65,78 @@ function foreign(doc: Document, code: string, comment?: Named): ((text: string) 
   return root && (text => sole([...root.querySelectorAll<HTMLElement>(BUTTON)].filter(button => said(button) === text && (!!comment || !button.closest(ROW)))));
 }
 
+const page = (doc: Document, code: string) => /^[\w-]{1,40}$/.test(code) && doc.location.pathname === `/p/${code}/comments/`;
+const field = (doc: Document) => sole(doc.querySelectorAll<HTMLTextAreaElement>("form textarea"));
+const answering = (box: HTMLTextAreaElement) => /Replying to @?([\w.]+)/i.exec(box.form?.parentElement?.innerText ?? "")?.[1] ?? "";
+const button = (root: Element | null, text: string) => root && sole([...root.querySelectorAll(BUTTON)].filter(one => said(one) === text && !one.closest(':disabled,[aria-disabled="true"]')));
+
+function heart(doc: Document, code: string, id: string) {
+  if (!page(doc, code)) return null;
+  const row = commentRow(doc, id);
+  const drawing = row?.querySelector('svg[aria-label="Like"],svg[aria-label="Unlike"]');
+  const element = drawing?.closest(BUTTON);
+  return element && row?.contains(element) && element !== row && !element.closest(':disabled,[aria-disabled="true"]')
+    ? { element, on: drawing!.getAttribute("aria-label") === "Unlike" } : null;
+}
+
+interface Comment extends Call { owner: string; post: string; code: string; text: string; to?: Named & { thread: string } }
+
 export const comments: Record<string, Command<any>> = {
+  /** Re-read the entire draft and reply banner just before Post. Never overwrite someone else's draft. */
+  addComment: ({ document }: CommandContext, args: Comment) => {
+    const { code, text, to } = args;
+    const box = field(document);
+    const available = () => discussing(document, code, args.post) && box && field(document) === box && box.form && !box.disabled && !box.readOnly &&
+      !box.closest('[aria-disabled="true"]') && [box.placeholder, box.getAttribute("aria-label")].some(label => /^Add a comment(?:…|\.\.\.)?$/i.test(label?.trim() ?? ""));
+    if (args.target !== `comment ${code}` || !box || !available() || !text.trim() || box.value || answering(box)) throw new Error("No empty comment field");
+    const answer = () => to && button(commentRow(document, to.id), "Reply");
+    const reply = answer();
+    if (to && (!reply || !Number.isSafeInteger(Number(to.thread || to.id)))) throw new Error("No exact reply target");
+    const first = reply ? [{ op: "click", target: locate(reply) }] : [];
+    let sent = false;
+    return {
+      steps: [...first, { op: "fill", target: locate(box), value: text }, { op: "click", target: { css: 'form [role="button"],form button', text: "Post", exact: true, strict: true } }],
+      guard: (element: Element | null, completed: number) => {
+        if (sent || !available() || !element) return false;
+        if (completed < first.length) return !box.value && !answering(box) && element === reply && answer() === element;
+        if (answering(box) !== (to?.handle ?? "")) return false;
+        if (completed === first.length) return element === box && (!box.value || !!to && box.value.trim() === `@${to.handle}`);
+        if (box.value !== text || element !== button(box.form, "Post")) return false;
+        sent = true;
+        begin({ ...pick(args), question: /PostCommentInput\w*Mutation$/, names: variables => mentions(variables, args.post)
+          && JSON.stringify(variables).includes(JSON.stringify(text.trim())), proof: reply => {
+          const created = reply.data?.xig_comment_create?.comment;
+          if (!created?.pk || created.text !== text.trim() || String(created.user?.pk ?? created.user?.id) !== args.owner) return false;
+          const parent = String(created.parent_comment_id ?? created.replied_to_comment_id ?? "");
+          return parent === (to?.thread || to?.id || "");
+        } });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 14_000,
+    };
+  },
+
+  setCommentLiked: ({ document }: CommandContext, args: Call & { id: string; code: string; on: boolean }) => {
+    const found = heart(document, args.code, args.id);
+    if (!found || args.target !== `heart ${args.code} ${args.id}`) throw new Error("No exact comment heart");
+    if (found.on === args.on) return already(args);
+    let spent = false;
+    return {
+      steps: [{ op: "click", target: locate(found.element) }],
+      guard: (element: Element | null) => {
+        const now = heart(document, args.code, args.id);
+        if (spent || element !== found.element || now?.element !== element || now.on === args.on) return false;
+        spent = true;
+        begin({ ...pick(args), question: args.on ? /CommentLikeMutation$/ : /CommentUnlikeMutation$/, names: variables => mentions(variables, args.id),
+          proof: made(args.on ? /comment_like$/ : /comment_unlike$/, part => part?.__typename === `XIGComment${args.on ? "Like" : "Unlike"}MutationResponse`) });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 14_000,
+    };
+  },
+
   openReplies: ({ document }: CommandContext, args: Call & Named & { list: string }) => {
     const found = opener(document, args);
     if (!found) throw new Error("There are no more replies on the page");

@@ -118,12 +118,13 @@ internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
                 { if (it.to.isEmpty()) "" else find(live, it.to)?.id },
                 { if (it == null) "You have an unsent reply. The comment it answers isn’t here." else if (it.isEmpty()) "You have an unsent comment" else "You have an unsent reply" },
                 { if (it == null) "Use as a new comment" else "Use them" }) { words, under -> use(words, under?.let { find(live, it) }) }
-            Copying(ready, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), "post")
+            if (manualReply) Copying(ready, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), "post")
         }
         Row(Modifier.padding(start = 16.dp, end = if (ready) 16.dp else 8.dp, top = if (to == null) 12.dp else 0.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Avatar(live.account.self?.avatar.orEmpty(), 32.dp)
             WriteField(field, "Add a comment", Modifier.weight(1f))
-            if (ready) Button("Post", action = send)
+            if (sending) Label("Posting…", size = 14, color = colors.action)
+            else if (ready) Button(if (manualReply) "Continue" else "Post", action = send)
             else if (tools(live)?.optBoolean("gif") == true) Tap(Icons.Gif, "Comment with a GIF", tint = colors.action) {
                 app.show {
                     SheetTitle("Choose a GIF")

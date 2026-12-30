@@ -20,7 +20,9 @@ This independent, unofficial Android applet uses [Moksha](https://github.com/nir
 - **Manage storage.** Open Settings, then Storage on this phone. Choose a combined budget for cached pictures and video, or clear them without touching your drafts.
 - **Adjust reading and playback.** Search Settings for Hidden words, Text size or Accessibility. Filter comments and requests, choose when videos play and reduce motion. Turn captions on or off here or in Reel options. Videos need an embedded text track. Alerts are banners for the open account while the applet is in front.
 
-Instagram handles account changes, including Like, Save, Follow, posting, sending and logout. Log out of each account separately on the website. Some actions copy words before the page opens. If the page fails, check the clipboard. Interrupted editors can offer unsent words in memory. They disappear on process exit. Save media drafts explicitly for later.
+Tap the heart or double tap a post to like it. Tap the bookmark to save it. You can also post a comment, like a numbered comment or follow a verified profile here. If Instagram cannot identify the target, the applet offers a separate step on the website. Check an uncertain result before trying again.
+
+Instagram handles collection choices, sharing, sending and logout. Log out of each account separately on the website. Some actions copy words before the page opens. If the page fails, check the clipboard. Interrupted editors can offer unsent words in memory. They disappear on process exit. Save media drafts explicitly for later.
 
 The applet hides private content during an account check. Messages and drafts require matching mobile and desktop accounts. Appearance applies across accounts. Choose the default Moksha theme, Classic Light or Classic Dark on Welcome or in Settings.
 
@@ -35,7 +37,7 @@ Kotlin draws the first Home screen with Android views while the session opens. J
 - [moksha.json](moksha.json) declares the origin, browser contexts, feeds, commands and capabilities.
 - [Site observations](docs/site.md) describe account checks, controls and browser limits. [Verification](docs/verification.md) separates phone, emulator and host observations.
 
-The mobile page opens first. The desktop context starts on demand for paired account checks and desktop pages. [WebPage.kt](src/main/java/applet/WebPage.kt) coordinates site visits. [Effects.kt](src/main/java/applet/Effects.kt) keeps automated writes off.
+The mobile page opens first. The desktop context starts on demand for paired account checks and desktop pages. [WebPage.kt](src/main/java/applet/WebPage.kt) coordinates site visits. [Effects.kt](src/main/java/applet/Effects.kt) lists the account actions the applet can perform.
 
 ## Check and build
 

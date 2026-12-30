@@ -47,16 +47,7 @@ fun App.save(post: Post) {
     val live = live ?: return
     val mark = live.feeds.mark(post)
     val on = !mark.saved
-    if (!Effect.SAVE.on) return finish(Effect.SAVE, Site.post(post.code), look = {
-        // What the page shows is newer than what was read before, and the words over it have to stay true after the press as well.
-        val now = live.actions.bookmark(post, 2_500)?.also(mark::saved)
-        when {
-            now == on -> if (on) "This post is saved already: its bookmark is filled." else "This post isn’t saved any more: its bookmark is empty."
-            now == null -> "The bookmark under this post is filled when it’s saved. Tap it to change that."
-            on -> "Tap the bookmark under this post. It’s saved once the bookmark is filled."
-            else -> "Tap the bookmark under this post. It’s out of your saved posts once the bookmark is empty."
-        }
-    })
+    if (SAVED in mark.busy) return
     val go: () -> Unit = { live.actions.save(post, on) {
         if (it != Outcome.DONE) return@save
         if (!on) live.feeds.shelved(post.id).forEach { list -> live.feeds.unshelve(list, post) }

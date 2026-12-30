@@ -11,16 +11,16 @@ import kotlinx.coroutines.launch
  * Instagram, at the exact post, person or chat: [title] names the page and [hint] says what to press there.
  */
 enum class Effect(val title: String, val hint: String, vararg val commands: String) {
-    LIKE("Like on Instagram", "Tap the heart under this post."),
-    SAVE("Save on Instagram", "Tap the bookmark under this post.", "setSaved"),
+    LIKE("Like on Instagram", "Tap the heart under this post.", "setLiked"),
+    SAVE("Save on Instagram", "Tap the bookmark under this post.", "setPostSaved"),
     REPOST("Repost on Instagram", "Tap the repost arrows under this post."),
     SHARE("Send on Instagram", "Tap the paper plane under this post, then choose who gets it."),
-    FOLLOW("Follow on Instagram", "Use the button at the top of this profile."),
-    TIE("Change on Instagram", "Open the menu at the top of this profile."),
+    FOLLOW("Follow on Instagram", "Use the button at the top of this profile.", "followProfile"),
+    TIE("Change on Instagram", "Open the menu at the top of this profile.", "followProfile"),
     HIDE("Tell Instagram", "Open the three dots on this post and choose Not interested."),
     OWN_POST("Your post on Instagram", "Open the three dots on this post."),
-    COMMENT("Comment on Instagram", "Your comment is copied. Paste it in the comment field."),
-    COMMENT_LIKE("Like on Instagram", "Tap the heart beside this comment."),
+    COMMENT("Comment on Instagram", "Your comment is copied. Paste it in the comment field.", "addComment"),
+    COMMENT_LIKE("Like on Instagram", "Tap the heart beside this comment.", "setCommentLiked"),
     COMMENT_EDIT("Your comment on Instagram", "Hold the comment to see what you can do with it."),
     MESSAGE("Send on Instagram", "Your message is copied. Paste it in the message field."),
     MESSAGE_FILE("Send on Instagram", "Choose it beside the message field."),
@@ -46,7 +46,7 @@ enum class Effect(val title: String, val hint: String, vararg val commands: Stri
  * The changes whose exact buttons and questions were seen on Instagram, with the number of the post, person or message on them.
  * Nothing else is ever pressed: [Actions.submit] refuses the command of any other.
  */
-private val PROVEN: Set<Effect> = emptySet()
+private val PROVEN: Set<Effect> = setOf(Effect.FOLLOW, Effect.LIKE, Effect.SAVE, Effect.COMMENT, Effect.COMMENT_LIKE)
 
 /** On a button that ends on Instagram's own page. */
 const val OPEN = "Continue on Instagram"
@@ -63,7 +63,7 @@ internal fun allowed(command: String) = effects[command]?.on == true
 private val READS = setOf("loadMore", "loadOlder", "deskMore", "openReplies", "deskReplies", "search", "showMessage", "translate", "translateMessage", "openNicknames")
 
 /** Whether [command] may run as a look. A step that opens the menu of a change is no look: it needs that change to be on. */
-internal fun readable(command: String) = command in READS || allowed(command)
+internal fun readable(command: String) = command in READS
 
 /** Whether people to write to can be looked for by name. Until then the names filter the people that Instagram offered by itself. */
 internal val SEEKS get() = readable("findPeople")

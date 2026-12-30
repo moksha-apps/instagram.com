@@ -2,7 +2,9 @@
 
 ## Current evidence
 
-The search changes passed the default Dev build, lint, applet check and strict TypeScript check. All 64 Kotlin tests and 12 site cases passed after replacing the tests for removed story and collection commands with [handoff checks](../TODO.md#2-keep-writes-on-instagram). These checks verify command registration, destinations and feed updates from synthetic website replies. They do not exercise a pending submission or establish delivery.
+Astra checked the post toolbar, comment composer, numbered comment hearts and profile Follow on the host. The applet check, strict TypeScript check, default Dev build, 64 Kotlin tests and 12 site cases passed. Lint reported 0 errors, 45 warnings and 2 hints. The existing suites cover parts of the readers and recovery. They do not establish that the new buttons reach Instagram, that a reply lands under the intended parent or that a lost response prevents every duplicate. See [device checks still due](../TODO.md#2-verify-account-actions).
+
+The search changes passed the default Dev build, lint, applet check and strict TypeScript check. All 64 Kotlin tests and 12 site cases passed after replacing the tests for removed story and collection commands with [handoff checks](../TODO.md#2-verify-account-actions). These checks verify command registration, destinations and feed updates from synthetic website replies. They do not exercise a pending submission or establish delivery.
 
 On the Dev build at `464356c`, a phone search for "night train" followed by "night tarin" showed a correction. The arrow restored "night train" and left the field focused without submitting. This walk did not establish which results include follower counts or nearby coordinates.
 

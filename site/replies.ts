@@ -1,3 +1,4 @@
+import { discussed, identified } from "./dom.ts";
 import { directAnswers } from "./direct.ts";
 import { ad, person, post, relation } from "./media.ts";
 import { setBadge } from "./self.ts";
@@ -86,6 +87,7 @@ function event(story: Json): Row | null {
 function profile(user: Json) {
   const who = person(user);
   if (!who) return;
+  identified(who.handle, who.id);
   info(`profile:${who.handle.toLowerCase()}`, slim({
     who, bio: text(user.biography, 600), category: user.should_show_category === false ? "" : text(user.category, 80), pronouns: list(user.pronouns).length ? "" : (Array.isArray(user.pronouns) ? user.pronouns.join("/").slice(0, 60) : ""),
     posts: number(user.media_count), followers: number(user.follower_count), following: number(user.following_count),
@@ -151,6 +153,7 @@ export const handlers: Record<string, Handler> = {
   }),
   comments_media: (value, asked) => {
     const key = id(asked.variables.media_id) || id(value.id) || text(value.id, 60).split("_")[0];
+    if (value.comments_connection && key) discussed(asked.path, key);
     if (value.comments_connection && key) connection(`comments:${key}`, value.comments_connection, asked, nodes(value.comments_connection).map(comment).filter(item => item !== null));
   },
   fetch__XIGComment: (value: Json, asked) => {

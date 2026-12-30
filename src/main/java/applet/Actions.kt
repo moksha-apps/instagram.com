@@ -25,29 +25,27 @@ object Json : Codec<JSONObject> {
     override fun decode(json: String) = JSONObject(json)
 }
 
-/** The command that saves a post or takes it out, and the name of that change wherever it is waited for. */
+/** Freshness key shared with bookmarks changed on the website. */
 const val SAVED = "setSaved"
 
 /** [CHANGED] is a wish the reader took back before Instagram answered. */
 enum class Outcome { DONE, FAILED, UNSURE, CHANGED }
 
 /** One tap's leave for one press: good for this post, this person and this direction, and spent by the first command that takes it. */
-class Permit(private val id: String, private val code: String, private val owner: String, private val on: Boolean) {
+private class Permit(private val command: String, private val target: String, private val owner: String, args: JSONObject, private val current: () -> Boolean) {
+    private val request = args.toString()
+    private val until = android.os.SystemClock.elapsedRealtime() + 30_000
     private var spent = false
-    fun take(args: JSONObject, now: String): Boolean {
-        if (spent || now != owner || args.optString("id") != id || args.optString("code") != code || args.opt("on") != on) return false
+    fun take(name: String, item: String, args: JSONObject, now: String): Boolean {
+        if (spent || now != owner || name != command || target != item || args.toString() != request) return false
+        if (android.os.SystemClock.elapsedRealtime() > until || !current()) return false
         spent = true
         return true
     }
 }
 
 /**
- * Everything that makes the website do something.
- *
- * Nearly every change is finished by the reader on Instagram, see [finish]. The one the applet can make itself shows at once
- * and then runs in the background. The website is asked first what the button says, so a post that is already as wanted, or
- * is not on its page, never becomes a write. A write needs the [Permit] of one tap, and one whose answer was lost is never
- * sent again: the reader is told and can check on Instagram.
+ * Each change needs a fresh gesture. The journal keeps unresolved attempts across restarts.
  *
  * Each part of the applet adds its own actions as extensions in its own file, over [view] and [revision]. These and [submit]
  * act on the page the website shows now, so call them inside [WebPage.at].
@@ -88,57 +86,88 @@ class Actions(val session: Session, private val account: Account, private val ne
         return ready != null && owner() != null
     }
 
-    fun like(post: Post) = finish(Effect.LIKE, Site.post(post.code))
+    fun like(post: Post, on: Boolean = !feeds.mark(post).liked) = toggle(post, on, Effect.LIKE) {}
 
     fun repost(post: Post) = finish(Effect.REPOST, Site.post(post.code))
 
-    /** Whether Instagram has [post] saved, as the bookmark on its own page says. Null when that page doesn't show it within [most] milliseconds. */
-    suspend fun bookmark(post: Post, most: Long = 7_000): Boolean? = withTimeoutOrNull(most) {
+    fun save(post: Post, on: Boolean, done: (Outcome) -> Unit) = toggle(post, on, Effect.SAVE, done)
+
+    private suspend fun state(target: String): Boolean? = withTimeoutOrNull(7_000) {
         while (true) {
-            when (revision("look", "save ${post.code}")) { "1" -> return@withTimeoutOrNull false; "2" -> return@withTimeoutOrNull true }
+            when (revision("look", target)) { "1" -> return@withTimeoutOrNull false; "2" -> return@withTimeoutOrNull true }
             delay(120)
         }
         null
     }
 
-    /**
-     * Saves [post] or takes it out, on the post's own page and nowhere else: only there does the bookmark belong to one post alone.
-     * Every tap brings a [Permit] of its own, so another try needs another tap. [done] runs once it is known how it ended.
-     */
-    fun save(post: Post, on: Boolean, done: (Outcome) -> Unit) {
+    private fun toggle(post: Post, on: Boolean, effect: Effect, done: (Outcome) -> Unit) {
         val mark = feeds.mark(post)
         val owner = account.self?.id ?: return
-        if (SAVED in mark.busy) return
+        val save = effect == Effect.SAVE
+        val command = effect.commands.single()
+        val key = if (save) SAVED else command
+        val target = (if (save) "save " else "like ") + post.code
+        val before = if (save) mark.saved else mark.liked
+        if (key in mark.busy || on == before) return
         val place = Site.post(post.code)
-        val leave = Permit(post.id, post.code, owner, on)
-        val before = mark.saved
-        fun show(now: Boolean) { mark.saved = now; mark.decided = true }
-        mark.busy += SAVED
-        mark.recent.set(listOf(SAVED), true)
+        val args = JSONObject().put("id", post.id).put("code", post.code).put("on", on)
+        val leave = Permit(command, target, owner, args) { !account.covered }
+        val count = mark.likes
+        val decided = mark.decided
+        fun show(now: Boolean) {
+            if (save) { mark.saved = now; mark.decided = true }
+            else {
+                mark.liked = now
+                mark.likes = if (before == now) count else (count + if (now) 1 else -1).coerceAtLeast(0)
+            }
+        }
+        mark.busy += key
+        mark.recent.set(listOf(key), true)
         show(on)
+        if (!save && on) mark.burst++
         scope.launch {
             var result = Outcome.UNSURE
             try {
                 result = web.at(place) {
-                    when (bookmark(post)) {
+                    when (state(target)) {
                         null -> Outcome.FAILED
                         on -> Outcome.DONE
-                        else -> submit(SAVED, "save ${post.code}", JSONObject().put("id", post.id).put("code", post.code).put("on", on), leave)
+                        else -> submit(command, target, args, leave)
                     }
                 } ?: Outcome.FAILED
             } finally {
-                mark.busy -= SAVED
-                if (result == Outcome.DONE) mark.saved(on) else { mark.recent.drop(listOf(SAVED)); show(before) }
+                mark.busy -= key
+                if (result == Outcome.DONE) mark.recent.set(listOf(key), false)
+                else {
+                    mark.recent.drop(listOf(key))
+                    show(before)
+                    if (save) mark.decided = decided
+                }
             }
-            if (result == Outcome.FAILED) warn(if (on) "Couldn’t save that post" else "Couldn’t remove that post", null) {}
-            else if (result != Outcome.DONE) {
-                // The page may still show the press and not what Instagram holds, so it is loaded again before it is believed.
+            if (result == Outcome.FAILED) warn("Couldn’t change this post", "Open Instagram") {
+                if (proven(owner, PRIMARY)) finish(effect, place)
+            } else if (result != Outcome.DONE) {
                 web.outdate(place)
-                web.at(place) { bookmark(post) }?.let(mark::saved)
                 check(post)
             }
             done(result)
         }
+    }
+
+    /** Bind the command before waiting for navigation. Never replay it if the page goes away. */
+    internal suspend fun change(place: Place, effect: Effect, target: String, args: JSONObject, current: () -> Boolean): Outcome {
+        val owner = owner() ?: return Outcome.FAILED
+        val command = effect.commands.single()
+        val leave = Permit(command, target, owner, args, current)
+        return web.at(place) {
+            val ready = when (effect) {
+                Effect.FOLLOW -> "profile ${args.getString("handle")} ${args.getString("id")}"
+                Effect.COMMENT -> "discussion ${args.getString("code")} ${args.getString("post")}"
+                else -> null
+            }
+            if (!current() || ready != null && state(ready) == null) Outcome.FAILED
+            else submit(command, target, args, leave)
+        } ?: Outcome.FAILED
     }
 
     /** What the website is doing for the applet right now. Anything else in the journal is left over. */
@@ -197,7 +226,7 @@ class Actions(val session: Session, private val account: Account, private val ne
      * comes back, with nothing sent, when an older write for the same target ended unknown and the reader has not heard of it.
      * After [Outcome.FAILED] nothing was sent either, and [refused] also stops retries for cancelled or rejected commands.
      */
-    suspend fun submit(
+    private suspend fun submit(
         command: String, target: String, args: JSONObject, leave: Permit, context: String = PRIMARY, refused: () -> Unit = {}
     ): Outcome {
         if (!allowed(command)) { refused(); return Outcome.FAILED }
@@ -238,7 +267,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         running += identity.submissionId
         try {
             if (!journal.open(owner, identity)) return Outcome.FAILED
-            if (owner() != owner || !proven(owner, context) || proof?.current(account.proof.value, desk.proof.value) == false || !leave.take(args, owner)) {
+            if (account.stopped || account.visiting || account.covered || owner() != owner || !proven(owner, context) || proof?.current(account.proof.value, desk.proof.value) == false || !leave.take(command, target, args, owner)) {
                 withContext(NonCancellable) { journal.close(owner, identity) }
                 return Outcome.FAILED
             }

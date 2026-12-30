@@ -19,7 +19,7 @@ internal fun matchingViewer(expected: String?, scope: String?, viewer: String?, 
 internal fun requiresOwnerPair(command: String, context: String, queued: Boolean = false) = queued || context == DESK || command in pairedMobileWrites
 
 private val pairedMobileWrites = setOf(
-    "share", "replyStory", "attachMedia", "sendMedia", "sendMessage", "editMessage", "unsendMessage",
+    "addComment", "share", "replyStory", "attachMedia", "sendMedia", "sendMessage", "editMessage", "unsendMessage",
     "pinMessage", "unpinMessage", "setReaction", "muteChat", "setNickname", "setNicknameEditors",
     "saveNote", "deleteNote", "storyAttach", "storyShare"
 )

@@ -38,6 +38,18 @@ export function bookmark(doc: Document, code: string): { element: Element; on: b
   return section && articles[0]!.contains(section) ? { element, on: drawings[0]!.getAttribute("aria-label") === "Remove" } : null;
 }
 
+/** The post heart shares the bookmark's toolbar. A heart in a comment cannot stand in for it. */
+export function postControl(doc: Document, code: string, kind: string) {
+  const saved = bookmark(doc, code);
+  if (kind === "save") return saved;
+  const section = saved?.element.closest("section");
+  const hearts = section?.querySelectorAll('svg[aria-label="Like"],svg[aria-label="Unlike"]');
+  const heart = hearts?.length === 1 ? hearts[0] : null;
+  const element = heart?.closest('button,[role="button"]');
+  if (!heart || !element || !section?.contains(element) || element.closest(':disabled,[aria-disabled="true"],[data-polaris-long-press="true"]')) return null;
+  return { element, on: heart.getAttribute("aria-label") === "Unlike" };
+}
+
 /** Whether what was asked of Instagram names exactly this number, and not a longer one that contains it. */
 export const mentions = (value: unknown, id: string): boolean => value !== null && typeof value === "object"
   ? Object.values(value).some(part => mentions(part, id))
@@ -126,3 +138,27 @@ export const searchField = (doc: Document, path: RegExp) => (element: Element | 
 
 /** Every field that takes one line of words. */
 export const SEARCH = 'input[type="text"],input[type="search"],input:not([type])';
+
+/** A handle can change hands. Keep only the profile identified by the current page's latest profile answer. */
+let profile: { handle: string; id: string } | null = null;
+
+export function identified(handle: string, id: string) {
+  profile = { handle: handle.toLowerCase(), id };
+}
+
+export function follow(doc: Document, handle: string, id: string) {
+  const name = handle.toLowerCase();
+  if (doc.location.pathname.toLowerCase() !== `/${name}/` || profile?.id !== id || profile.handle !== name) return null;
+  const header = sole([...doc.querySelectorAll("main header")].filter(one =>
+    [...one.querySelectorAll("h1,h2")].some(title => title.textContent?.trim().toLowerCase() === name)));
+  if (!header) return null;
+  const button = sole([...header.querySelectorAll('button,[role="button"]')].filter(one => /^(Follow|Follow back)$/i.test(one.textContent?.trim() ?? "")));
+  return button && !button.closest(':disabled,[aria-disabled="true"]') ? button : null;
+}
+
+/** Reject a composer left behind during a route change. The list response names the numeric media ID. */
+let discussion = { path: "", id: "" };
+export function discussed(path: string, id: string) { discussion = { path, id }; }
+export function discussing(doc: Document, code: string, id: string) {
+  return discussion.id === id && discussion.path === `/p/${code}/comments/` && doc.location.pathname === discussion.path;
+}

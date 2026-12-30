@@ -43,6 +43,7 @@ class Recent {
 /** What the reader and another person are to each other. Every button for that person shows this one. */
 @Stable
 class Bond {
+    var sendingFollow by mutableStateOf(false)
     /** What Instagram has said something about, by name. Anything else is unknown, and shows as off here without being a no. */
     private var told by mutableStateOf(emptySet<String>())
     fun knows(fact: String) = fact in told

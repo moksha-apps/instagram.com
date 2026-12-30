@@ -18,7 +18,7 @@ Use a short lowercase name such as `feat/search`, `fix/restore-scroll` or `docs/
 
 Set `MOKSHA_HOME` and `ANDROID_HOME` as described in the [README](README.md). Run `npm run check` from this directory. For app changes run `npm run build` and use the default Dev APK on an assigned emulator. Open a post from Home and go Back. Confirm the same feed position. For sharing and Direct, use controlled data and synthetic attachments. Check cancellation and return without sending. Opening Instagram does not prove delivery.
 
-Run the existing site checks with `node --test src/test/site/*.test.mjs` on Node with TypeScript support. The [handoff checks](TODO.md#2-keep-writes-on-instagram) cover observed website changes and the limits of what those changes prove. Keep automated writes disabled.
+Run the existing site checks with `node --test src/test/site/*.test.mjs` on Node with TypeScript support. The [handoff checks](TODO.md#2-verify-account-actions) cover observed website changes and the limits of what those changes prove. Bind each change to one gesture, account and exact target. Check the final input and match a fresh site response before reporting success. Never retry an uncertain submission.
 
 For a docs change, check the links and commands you touched. Review `git diff --check` and stage only your own paths. Keep private data, local paths, credentials and generated build outputs out of commits.
 

@@ -17,6 +17,10 @@ const KINDS: Kind[] = [
   { kind: "follow", question: /[^n]FollowMutation$/, on: true, proof: () => followed(true) },
   { kind: "follow", question: /UnfollowMutation$/, on: false, proof: () => followed(false) },
 ];
+export function change(kind: string, on: boolean) {
+  return KINDS.find(entry => entry.kind === kind && entry.on === on)!;
+}
+
 const CHANGES_MAX = 40;
 let changes: Json = {};
 

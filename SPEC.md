@@ -1,6 +1,6 @@
 # Instagram on Android
 
-Read posts, watch stories and reels, browse conversations and prepare something to share. The applet draws these screens with information from Instagram. The reader finishes changes to Instagram on the website or in Instagram's Android app. For example, opening a bookmark shows the post on Instagram. The reader checks the bookmark there and taps it if needed.
+Read posts, watch stories and reels, browse conversations and prepare something to share. The applet draws these screens with information from Instagram. For a supported action the applet operates Instagram’s own controls behind the screen. It can offer a separate website step if it cannot identify the target. An unconfirmed change stays in the account’s journal and never retries automatically.
 
 The [screen and flow inventory](TODO.md) lists every proposed state, including those the applet cannot show. [Site behavior](docs/site.md) explains what the reader can establish from a page.
 
@@ -32,7 +32,7 @@ Swipe across an album to change pictures. Hold media for options. Tap a feed pic
 
 ## 3. Post actions
 
-On a post or reel, double tapping points to the heart. An already liked item can show a heart animation. Neither gesture changes Instagram. Tap the heart for Instagram's control. Open a visible total for the list of likes. Hidden totals stay out of the count display. Hold the bookmark to open the post on Instagram with instructions to hold its bookmark there. Saving, removing, reposting and following finish on Instagram.
+Tap the heart to like or unlike a post. Double tap to like and show a heart at the point of contact. A second double tap keeps the like. A bookmark tap saves to All posts or removes the post. Removing a post from known collections asks first. The heart and bookmark update immediately and revert if the action fails. Both need a single matching toolbar on the post page. A reel that redirects elsewhere can require Instagram. Hold the bookmark to choose a collection on Instagram. Open a visible total for the list of likes. Reposts still use Instagram.
 
 Share offers link copy, other Android apps and a recipient review. The review can include words and suggested recipients. Choose the recipients again on Instagram. Opening the destination does not prove delivery. The embed option supplies code for a link where offered.
 
@@ -56,7 +56,7 @@ Tap a link, place or mention to inspect it. Polls, questions and quizzes belong 
 
 Open comments under a post or over a reel. The list distinguishes loading, an empty discussion, a failure and restricted writing. Pinned rows and reply groups appear when supplied. Expand replies, load more and choose For you, Most recent, Meta Verified or People you follow. These choices act on available rows. Translate can switch back to the original without naming its language. A GIF without a picture address appears as text.
 
-Hold a visible comment for options or hold its heart to see who liked it when a count is available. Start a comment or select a reply target. Review the target again on Instagram before pasting. The page can place a reply at the top level. Copy comment text or share an eligible comment link. Your own text offers Edit for 15 minutes. The post owner can pin top-level comments and remove comments. The heart, GIF chooser, editing, deletion, pinning, reporting, blocking and restriction use Instagram. A disabled composer explains the limit. A personal word filter can hide a row until revealed.
+Hold a visible comment for options or hold its heart to see who liked it when a count is available. Start a comment or select a reply target. Post shows progress until Instagram answers. Confirmation refreshes the list and clears only the submitted text. A failure leaves the draft in place and offers Copy and open. A reply needs a row with an exact ID and a matching reply banner. Instagram can round long IDs and post at the top level, so those replies offer Continue with a copy notice instead. Copy comment text or share an eligible comment link. Your own text offers Edit for 15 minutes. The post owner can pin top-level comments and remove comments. A comment heart works here when its row has an exact ID. The GIF chooser, editing, deletion, pinning, reporting, blocking and restriction use Instagram. A disabled composer explains the limit. A personal word filter can hide a row until revealed.
 
 ## 7. Reels, music and sound
 
@@ -78,7 +78,7 @@ A profile can show a biography, links, mutual followers, contact methods, highli
 
 Open followers, following, similar accounts or suggestions. In common comes first and covers loaded followers. A supplied total can exceed the rows shown. Sort loaded people by handle. Follow dates and interaction ranking are unavailable. Business contact actions depend on the fields supplied. There is no reliable shop field.
 
-Before following, the bell explains when alerts start and offers Follow. For a followed profile, notification choices continue in Instagram's app. Follow requests, cancellation, favorites, close friends, mute, restrict, block and follower removal use Instagram. The applet cannot promise that a change took effect.
+Before following, the bell explains when alerts start and offers Follow. For a followed profile, notification choices continue in Instagram's app. Follow checks the profile ID and header before sending. A private account can show Requested when Instagram confirms the request. Unfollowing, cancellation, favorites, close friends, mute, restrict, block and follower removal use Instagram. The applet cannot promise that a change took effect.
 
 Your profile offers a first post, creation, a menu, settings and a shareable QR code. Scanning uses the phone camera. Review name, bio and available pronouns with Copy. Username, links and gender open Instagram. Crop and preview a profile picture locally. Saving a gallery copy is separate from choosing it on Instagram.
 

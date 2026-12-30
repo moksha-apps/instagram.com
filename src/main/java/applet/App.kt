@@ -93,7 +93,7 @@ class Live(val app: App, val session: Session, scope: CoroutineScope, floor: and
     val feeds = Feeds(session, account, desk.proof, scope)
     val web = WebPage(session, account, scope, app.net, desk, feeds::known, feeds::holds)
     val journal = Journal(session, app.accounts.handle)
-    val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.warn(text, action, run = run) }, { post -> app.warn("Not confirmed by Instagram", "Check on Instagram", key = "save:${post.id}") { app.reveal(Site.post(post.code), "Post") } }) { effect, place -> app.finish(effect, place) }
+    val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.warn(text, action, run = run) }, { post -> app.warn("Not confirmed by Instagram", "Check on Instagram", key = "post:${post.id}") { app.reveal(Site.post(post.code), "Post") } }) { effect, place -> app.finish(effect, place) }
 }
 
 @Stable

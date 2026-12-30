@@ -23,9 +23,9 @@ class Attempt(val id: String, val command: String, val target: String, val ident
         "storyShare", "storyAttach" -> "story"
         "deskShare" -> "post"
         "setLiked", "setCommentLiked", "deskHeart", "setStoryLiked" -> "like"
-        "setSaved", "shelfDone" -> "change to your saved posts"
+        "setPostSaved", "setSaved", "shelfDone" -> "change to your saved posts"
         "setReposted" -> "repost"
-        "setFollowed", "setTie" -> "change to who you follow"
+        "followProfile", "setFollowed", "setTie" -> "change to who you follow"
         "addComment", "deskSay" -> "comment"
         "saveNote", "deleteNote" -> "note"
         "setReaction" -> "reaction"
@@ -37,7 +37,7 @@ class Attempt(val id: String, val command: String, val target: String, val ident
     fun place(self: Self): Place? = target.substringAfter(' ', "").substringBefore(' ').let { named ->
         runCatching {
             when (command) {
-                "setLiked", "setSaved", "setReposted" -> Site.post(named)
+                "addComment", "setCommentLiked", "setLiked", "setPostSaved", "setSaved", "setReposted" -> Site.post(named)
                 "sendMessage", "sendMedia", "attachMedia", "deskChat" -> Site.chat(named)
                 "deskFile", "deskFileSend", "deskTile" -> Place(Site.chat(named).path, desk = true)
                 "storyShare", "storyAttach", "deskShare" -> Site.profile(self.handle)
