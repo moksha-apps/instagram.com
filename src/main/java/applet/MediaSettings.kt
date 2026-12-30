@@ -19,6 +19,9 @@ internal enum class Quality(val label: String) {
     }
 }
 
+internal const val VIDEO_CACHE_MIB = 48
+internal const val MAX_MEDIA_MIB = 500
+
 internal fun mediaFile(profile: String) = "playback." + ownerKey(profile)
 
 internal class MediaSettings(private val store: Store) {
@@ -31,6 +34,8 @@ internal class MediaSettings(private val store: Store) {
         private set
     var cacheMiB by mutableIntStateOf(64)
         private set
+
+    val mediaMiB get() = cacheMiB + VIDEO_CACHE_MIB
 
     /** Whether lists show smaller pictures on mobile data. */
     var fullOnWifi by mutableStateOf(false)
@@ -45,7 +50,7 @@ internal class MediaSettings(private val store: Store) {
         autoplay = Autoplay.entries.firstOrNull { it.name == store.read(null) { getString("$key.autoplay", null) } } ?: Autoplay.ALWAYS
         quality = Quality.entries.firstOrNull { it.name == store.read(null) { getString("$key.quality", null) } } ?: Quality.AUTO
         textScale = store.read(100) { getInt("$key.text", 100) }.coerceIn(100, 130)
-        cacheMiB = store.read(64) { getInt("$key.pictures", 64) }.coerceIn(16, 128)
+        cacheMiB = store.read(64) { getInt("$key.pictures", 64) }.coerceIn(16, MAX_MEDIA_MIB - VIDEO_CACHE_MIB)
         fullOnWifi = store.read(false) { getBoolean("$key.wifiPictures", false) }
         calm = store.read(false) { getBoolean("$key.calm", false) }
     }

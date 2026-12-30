@@ -70,49 +70,68 @@ internal fun LinkPage(app: App, owner: String) {
     Toggle("Show the post under the page", "When this is off, the post starts as one line at the bottom", app.library.showSource) { if (app.fronted) app.library.showSource(owner, it) }
 }
 
-private class Sizes(val media: Long, val drafts: Long, val shots: Long, val left: Long)
+private class Sizes(val media: Long, val drafts: Long, val shots: Long, val left: Long) {
+    val total get() = media + drafts + shots + left
+}
 
-private suspend fun App.sizes(): Sizes = withContext(Dispatchers.IO) {
-    fun File.total() = walkBottomUp().filter { it.isFile }.sumOf { it.length() }
-    val owner = live?.account?.verifiedScope
-    Sizes(context.cacheDir.resolve("pictures").total() + context.cacheDir.resolve("clips").total(), owner?.let { context.draftFolder(accounts.current, it).total() } ?: 0,
-        owner?.let { context.shotFolder(accounts.current, it).total() } ?: 0, picker.loose().sumOf { it.total() })
+private fun File.total() = walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+
+private suspend fun App.mediaSize() = withContext(Dispatchers.IO) {
+    context.cacheDir.resolve("pictures").total() + context.cacheDir.resolve("clips").total()
+}
+
+private suspend fun App.sizes(owner: String?): Sizes {
+    val profile = accounts.current
+    return withContext(Dispatchers.IO) {
+        Sizes(mediaSize(), owner?.let { context.draftFolder(profile, it).total() } ?: 0,
+            owner?.let { context.shotFolder(profile, it).total() } ?: 0, picker.loose().sumOf { it.total() })
+    }
 }
 
 private fun megabytes(bytes: Long) = if (bytes in 1..<1_048_576) "Under 1 MB" else "${bytes / 1_048_576} MB"
 
-/** What pictures, video and drafts take up now, for the line that leads to their page. */
+/** Settings can show the media cache without asking who owns the drafts. */
 @Composable
-internal fun stored(app: App): String = produceState("", app.visits.top) { delay(100); value = app.sizes().let { megabytes(it.media + it.drafts) } }.value
+internal fun stored(app: App): String = produceState("", app.visits.top) {
+    delay(100)
+    value = megabytes(app.mediaSize()) + " of media"
+}.value
 
 @Composable
 internal fun StoragePage(app: App) {
-    var sizes by remember { mutableStateOf<Sizes?>(null) }
+    val live = app.live ?: return
+    val owners = rememberOwners(app, live)
+    val owner = live.account.verifiedScope?.takeIf { owners.matched }
+    var sizes by remember(owner) { mutableStateOf<Sizes?>(null) }
     var clearing by remember { mutableStateOf(false) }
+    var changed by remember { mutableIntStateOf(0) }
     val settings = app.mediaSettings
     val media = sizes?.media ?: 0
-    val drafts = sizes?.drafts ?: 0
-    LaunchedEffect(app.visits.top, settings.cacheMiB) { delay(100); sizes = app.sizes() }
-    val total = media + drafts
+    LaunchedEffect(app.visits.top, settings.cacheMiB, owner, changed) {
+        delay(100)
+        sizes = app.sizes(owner)
+    }
+    val total = sizes?.total ?: 0L
     if (total > 0) Column(Modifier.padding(16.dp)) {
         Label(megabytes(total), size = 23, color = colors.strong, weight = FontWeight.Bold)
-        Label("used on this phone", Modifier.padding(bottom = 10.dp), 13, colors.quiet)
+        Label(if (owner == null) "in media and prepared copies" else "in the categories below", Modifier.padding(bottom = 10.dp), 13, colors.quiet)
         Progress(height = 6.dp) { media.toFloat() / total }
     }
-    Line("Pictures and video") { Label(sizes?.let { megabytes(it.media) } ?: "…", size = 13.5f, color = colors.quiet) }
-    Go("Drafts", sizes?.let { megabytes(it.drafts) } ?: "…") { app.open(DraftsScreen(app)) }
+    Go("Pictures and video", sizes?.let { megabytes(it.media) } ?: "…") { app.show { MediaLimit(app) } }
+    Line("Messages for offline reading", note = "No separate offline archive. Messages need a verified account.")
+    Go("Drafts", if (owner == null) "" else sizes?.let { megabytes(it.drafts) } ?: "…") { app.open(DraftsScreen(app)) }
+    if (owners.failed) Banner("Couldn’t check the size of drafts and camera pictures.", action = AGAIN) { owners.tries++ }
     val shots = sizes?.shots ?: 0
     if (shots > 0) Go("Camera pictures not sent", megabytes(shots)) {
-        val live = app.live ?: return@Go
-        val owner = live.account.verifiedScope ?: return@Go
-        app.ask("Delete ${megabytes(shots)} of camera pictures?", "You took them here for a chat or a story and haven’t sent them. This may be the only copy.", "Delete", no = "Keep them") {
+        if (owner == null || !owners.holds()) return@Go
+        app.ask("Delete ${megabytes(shots)} of camera pictures?", "You took them here for a chat or a story and haven’t sent them. This may be the only copy.", "Delete", no = "Keep them", paired = true) {
             live.actions.scope.launch {
                 if (live.pair(owner) == null) return@launch app.warn("Couldn’t check whose pictures these are. Try again.")
                 live.feeds.run {
                     for ((chat, files) in staged) if (files.any { it.shot != null }) { packets.remove(chat)?.end(app.picker); files.removeAll { it.shot != null } }
                 }
                 val gone = withContext(Dispatchers.IO) { app.context.shotFolder(app.accounts.current, owner).deleteRecursively() }
-                sizes = app.sizes()
+                changed++
                 if (gone) app.tell("Camera pictures deleted") else app.warn("Couldn’t delete all of them")
             }
         }
@@ -122,33 +141,50 @@ internal fun StoragePage(app: App) {
         app.ask("Delete ${megabytes(left)} of prepared copies?", "These were made for Instagram’s app earlier. Your drafts and camera pictures stay. If Instagram’s app is still sending something, let it finish first.", "Delete", no = "Keep them", danger = false) {
             app.scope.launch {
                 val gone = withContext(Dispatchers.IO) { app.picker.loose().map { it.deleteRecursively() }.all { it } }
-                sizes = app.sizes()
+                changed++
                 if (gone) app.tell("Copies deleted") else app.warn("Couldn’t delete all of them")
             }
         }
     }
     Section("Limits")
-    Go("Keep pictures up to", "${settings.cacheMiB} MB") { app.show {
-        SheetTitle("Keep pictures up to")
-        for (limit in listOf(16, 64, 128)) ChoiceRow("$limit MB", settings.cacheMiB == limit) { if (settings.choose(cache = limit)) app.images.limit(limit); app.hide() }
-        Note("The oldest pictures go first. Video has its own limit of 48 MB.")
-    } }
+    Go("Keep at most", "${settings.mediaMiB} MB", note = "Pictures and video") { app.show { MediaLimit(app) } }
     Toggle("Full-size pictures on Wi-Fi only", "On mobile data, posts and reels load smaller ones", settings.fullOnWifi) { settings.choose(wifi = it) }
     Button("Clear pictures and video", Modifier.padding(16.dp), Kind.LINE, enabled = media > 0 && !clearing, wide = true) {
         clearing = true
+        val page = app.visits.top
+        val reader = live.account.verifiedScope
         app.scope.launch {
-            val before = app.sizes().media
+            val before = app.mediaSize()
+            if (app.live !== live || !app.present || page !== app.visits.top || reader == null || reader != live.account.verifiedScope) {
+                clearing = false
+                return@launch
+            }
             app.speaker.stop()
             app.playback.forget()
             app.images.forget()
             // Files go in the background. What is said to be freed is what is really gone.
             var after = before
-            for (i in 0..<20) { delay(150); after = app.sizes().media; if (after < 1_048_576) break }
-            sizes = app.sizes()
+            for (i in 0..<20) { delay(150); after = app.mediaSize(); if (after < 1_048_576) break }
+            changed++
             clearing = false
+            if (app.live !== live || !app.present || page !== app.visits.top || reader != live.account.verifiedScope) return@launch
             if (after < before) app.tell("${megabytes(before - after)} freed. Drafts and sign-ins kept.") else app.warn("Couldn’t clear pictures and video")
         }
     }
+}
+
+@Composable
+private fun MediaLimit(app: App) {
+    val settings = app.mediaSettings
+    SheetTitle("Keep at most")
+    for (limit in listOf(64, 112, 176, 256, MAX_MEDIA_MIB)) {
+        ChoiceRow("$limit MB", settings.mediaMiB == limit) {
+            val pictures = limit - VIDEO_CACHE_MIB
+            if (settings.choose(cache = pictures)) app.images.limit(pictures)
+            app.hide()
+        }
+    }
+    Note("Video uses up to $VIDEO_CACHE_MIB MB. Pictures use the rest. Older files go first as the cache fills. Drafts and camera pictures stay outside this limit.")
 }
 
 @Composable

@@ -40,6 +40,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 - [ ] Check 05.09 and 05.19 on a signed-in page. Verify the follower count and the coordinates of both places against the search result and the selected pin. A missing field must leave its label out. For 05.10, show an audio preview or reel total only when tied to the result. In `OwnPages.kt`, 11.36 still needs a verified Help Center address. Keep the terms link distinct.
 - [ ] Recheck the limits of the catch-up boundary, mutual followers, request deletion, hidden posts and account type choices in 02.07, 06.27, 08.06, 08.11, 11.22 and 11.35. A local list must state its scope. A site menu must identify the next step without promising a change.
 - [ ] Try New post with two suitable pictures and one rejected file. Keep the two thumbnails behind the warning. Cancel Choose another and check the order. Deselect both, verify Next is unavailable, then select them in reverse order and check the cover. Change accounts while a file opens and confirm no thumbnail appears for the other account.
+- [ ] On Storage, check the existing 64 MB picture choice appears as 112 MB including video. Try 500 MB and reopen. Verify that the video allocation stays at 48 MB and drafts stay outside this budget. Interrupt account verification and confirm that draft and camera sizes disappear until both pages match.
 - [ ] For the remaining partial rows, start with the linked files in each group. Confirm each missing field on a suitable site page before displaying it. Keep unavailable values absent. Verify the corresponding flow after the screen changes.
 
 ## Waiting for the developer or SDK
@@ -470,8 +471,8 @@ The [phone record](docs/verification.md) covers only a short walk before the sea
 | 11.30 | Accessibility | ⚠️ Partial | Missing captions. Reduce motion is built. |
 | 11.31 | Language | Blocked | No verified site controls or outcome. |
 | 11.32 | Website permissions | ⚠️ Partial | Missing saved form details and clearing browsing data. Both belong to the Moksha window. |
-| 11.33 | Storage on this phone | ⚠️ Partial | Missing the size of offline messages and a total limit. |
-| 11.34 | Storage cleared | ⚠️ Partial | Clearing works. The same figures as 11.33 are missing. |
+| 11.33 | Storage on this phone | ⚠️ Partial | Combined media budget and category totals are shown. There is no separate offline message archive to measure. |
+| 11.34 | Storage cleared | ⚠️ Partial | After clearing, remeasure cached files and report actual space freed. The same offline limit as 11.33 applies. |
 | 11.35 | Account type | Handoff | The three types are explained here. |
 | 11.36 | Help and status | ⚠️ Partial | No known Help Center address or row values. Privacy, terms and more opens instead. |
 | 11.37 | A report you made | Blocked | No verified site controls or outcome. |

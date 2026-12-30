@@ -198,7 +198,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
     private var cache: SimpleCache? = null
     /** Films of posts are kept for a while. The players ask for this from a thread of their own, so opening the store holds up no frame. */
     private val stored = DataSource.Factory {
-        val kept = synchronized(this) { cache ?: SimpleCache(shelf.folder, LeastRecentlyUsedCacheEvictor(48L shl 20), books).also { cache = it } }
+        val kept = synchronized(this) { cache ?: SimpleCache(shelf.folder, LeastRecentlyUsedCacheEvictor(VIDEO_CACHE_MIB.toLong() shl 20), books).also { cache = it } }
         CacheDataSource.Factory().setCache(kept).setUpstreamDataSourceFactory(direct)
             .setCacheKeyFactory { spec -> spec.uri.path.orEmpty() }.setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource()
     }
