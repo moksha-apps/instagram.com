@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
 private class Course(start: String) {
     var pager by mutableStateOf<PagerState?>(null)
     var at by mutableStateOf(start)
-    /** The reader went to it. Until then the tab may begin with whatever is first. */
+    /** A film has stood on the screen, or the reader went on. Until then the tab may begin with whatever is first. */
     var moved by mutableStateOf(false)
 
     /** The film that the pager settled on, as it was last laid out. */
@@ -72,7 +72,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
     override suspend fun top(app: App) {
         val way = way
         way.pager?.let { if (it.currentPage > 3) it.scrollToPage(3); it.animateScrollToPage(0) }
-        way.moved = false
+        if (films.isEmpty()) way.leave()
     }
 
     @Composable
@@ -113,11 +113,12 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
         val none = remember { PagerState { 0 } }
         val pager = way.pager?.also { if (spot >= 0 && it.settledPage != spot) it.requestScrollToPage(spot) }
             ?: if (spot < 0) none else PagerState(spot) { films.size }.also { way.pager = it }
+        val front = LocalFront.current && app.fronted
+        val shown by rememberUpdatedState(front)
         LaunchedEffect(way, pager) {
             launch { snapshotFlow { pager.isScrollInProgress }.collect { if (it) way.moved = true } }
-            snapshotFlow { way.still() }.collect { if (it != null) way.at = it }
+            snapshotFlow { way.still() to shown }.collect { (film, shown) -> if (film != null) { way.at = film; if (shown) way.moved = true } }
         }
-        val front = LocalFront.current && app.fronted
         val viewer = rememberViewer(app.playback)
         SideEffect { this.viewer = viewer }
         val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
