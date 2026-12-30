@@ -9,7 +9,7 @@ import { plans } from "./plans.ts";
 import { shelves } from "./shelves.ts";
 import { handlers, type Asked } from "./replies.ts";
 import { connect } from "./store.ts";
-import { type Json } from "./values.ts";
+import { readJson, type Json } from "./values.ts";
 
 /** The second page is laid out for a desktop. It lists the collections and shows the replies that the phone layout lacks. */
 export const isDesk = () => !/Android/.test(navigator.userAgent);
@@ -56,7 +56,7 @@ function talk(data: Json, asked: Asked) {
 function read(response: NetResponse) {
   const url = apiReply(response.url);
   if (!url) return;
-  const reply: Json | null = (() => { try { return JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { return null; } })();
+  const reply: Json | null = (() => { try { return readJson(response.body.replace(/^for \(;;\);/, "")); } catch { return null; } })();
   const { name, variables } = question(response.requestBody);
   settle(name, variables, response, reply);
   if (/Mutation$/.test(name)) return;

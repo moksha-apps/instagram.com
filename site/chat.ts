@@ -1,16 +1,34 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
 import { chatOf, emptyAt, ordered, others, outdated, translated, type Chat, type Message } from "./direct.ts";
-import { keptNumber, locate, mentions, sole } from "./dom.ts";
+import { keptNumber, locate, sole } from "./dom.ts";
 import { already, begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
-import { replies } from "./store.ts";
-import { list, text } from "./values.ts";
+import { info, replies } from "./store.ts";
+import { list, text, type Json } from "./values.ts";
 
 const ROW = '[role="group"]:has([role="article"][aria-roledescription="message"])';
 const EDITOR = '[role="textbox"][data-lexical-editor="true"]';
 const DIALOG = '[role="dialog"]';
 
 interface Said extends Call { chat: string; id: string }
+
+/** Only destination fields count. A person can type an ID into the message itself. */
+function addresses(variables: Json, thread: Chat | undefined, chat: string, person?: string): boolean {
+  const keys = [variables, variables.metadata, variables.input, variables.send_data].flatMap(part => {
+    if (!part) return [];
+    return [part.thread_fbid, part.thread_id, part.ig_thread_igid, part.thread_key]
+      .filter(key => key != null && key !== "" && String(key) !== "0");
+  });
+  if (thread) return keys.length > 0 && keys.every(key => chatOf(key) === thread);
+  if (!person) return false;
+  const recipients = [variables, variables.metadata, variables.input, variables.send_data].flatMap(part => {
+    if (!part) return [];
+    return [part.recipient_id, part.recipient_ids, part.recipient_fbid, part.recipient_eimu_id, part.recipient_igid]
+      .flat().filter(key => key != null && key !== "");
+  });
+  const matches = (key: unknown) => String(key) === chat || String(key) === person;
+  return (keys.length > 0 || recipients.length > 0) && keys.every(matches) && recipients.every(matches);
+}
 
 /** The chat whose address the page is at. */
 export function here(doc: Document, name: string): Chat {
@@ -34,7 +52,7 @@ function owns(doc: Document, name: string): boolean {
   const links = [...bar.querySelectorAll("a[href]")].map(link => link.getAttribute("href")!.toLowerCase());
   if (!chat.head.group && !alone(doc, chat)) {
     const handle = text(users[0]?.handle, 60);
-    return !!handle && links.includes(`/${handle.toLowerCase()}/`);
+    return users.length === 1 && !!handle && links.includes(`/${handle.toLowerCase()}/`);
   }
   // Only a chat with one other person has a link in its bar, to that person.
   if (links.some(link => /^\/[\w.]+\/$/.test(link)) || !named(doc, bar, chat)) return false;
@@ -226,7 +244,7 @@ export const chat: Record<string, Command<any>> = {
 
   /** Type into one empty editor. Recheck the conversation at every step,
    * including after Instagram replaces controls to show Send. */
-  sendMessage: ({ document: doc }: CommandContext, args: Call & { chat: string; text: string; reply?: string; handle?: string; person?: string }) => {
+  sendMessage: ({ document: doc }: CommandContext, args: Call & { chat: string; text: string; reply?: string; handle?: string; person?: string; tag?: string }) => {
     const thread = chatOf(args.chat);
     const text = args.text.trim();
     const editor = () => sole(doc.querySelectorAll<HTMLElement>(EDITOR));
@@ -272,10 +290,15 @@ export const chat: Record<string, Command<any>> = {
         if (written() !== text || element !== button(doc, "Send")) return false;
         sent = true;
         begin({ ...pick(args), question: /^IGDirectTextSendMutation$/,
-          names: v => (thread ? chatOf(v.ig_thread_igid ?? v.metadata?.ig_thread_igid) === thread :
-            mentions(v, args.chat) || mentions(v, args.person!)) &&
+          names: v => addresses(v, thread, args.chat, args.person) &&
             v.text?.sensitive_string_value === text && (v.reply_to_message_id ?? "") === (args.reply ?? ""),
-          proof: r => !!r.data?.xig_direct_text_send_with_slide_messaging_response?.message_id });
+          proof: r => {
+            const message = r.data?.xig_direct_text_send_with_slide_messaging_response?.message_id;
+            if (typeof message !== "string" || !message || message.length > 200) return false;
+            // A receipt can precede the live row, especially for a new conversation.
+            if (args.tag) info(`sent:${args.chat}`, { tag: args.tag, message });
+            return true;
+          } });
         return true;
       },
       until: () => settled(args.submissionId),

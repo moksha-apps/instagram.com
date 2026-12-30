@@ -2,6 +2,14 @@
 
 ## Current evidence
 
+### Direct between two accounts
+
+On the Samsung SM-M307F, both accounts kept independent sessions through an in-place upgrade from Dev `e2bd2cc9f958` to `f8c35fd657e9`. The sender found the other username in New message. The match opened an existing chat. The first text was visible in the other account's inbox and conversation. A long press and Reply sent a quoted answer. Switching back showed the answer with the original quote. The composer also sent a new plain text on the upgraded build.
+
+The two accounts already had a thread. A synthetic replay covered an empty thread where the first socket packet arrived before the conversation details. It produced no live row until a detail read. The adapter linked a matching send receipt to its exact row ID and ignored a different destination even when the draft contained the target number. A second press failed the input guard. Separate replays checked long numeric IDs, inbox preview edits and removal. A real first contact, lost connectivity during send and delivery to groups remain unverified.
+
+The default build passed validation, strict TypeScript, 12 site checks and 64 Android unit checks. Lint reported no errors. Sharing a photo with a note needed separate investigation.
+
 ### Navigation and reload checks
 
 The Samsung SM-M307F on Android 11 kept its session through three in-place Dev upgrades. WebView was 159.0.8154.107. The package, version code 1, certificate and installed APK digest matched before and after each upgrade. The default debuggable build used the rebuilt local SDK. The browser, runtime, Kotlin SDK and embedded provider archives matched the staged dependencies byte for byte. Applet validation, strict TypeScript, 12 site checks and 64 JVM tests passed. Lint reported 45 warnings, two hints and no errors.

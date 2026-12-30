@@ -63,10 +63,20 @@ fun App.highlight(shelf: List<Entry>, row: Entry, access: Access) {
 
 // Messages
 fun App.chat(talk: Talk, ask: Boolean = false) = open(ChatScreen(talk.key, talk, ask))
+
+/** A group preview can name the same person. Only reuse one exact direct chat. */
+internal fun Live.conversation(who: Author): ChatScreen? {
+    val match = feeds.live("inbox").rows.asSequence().map(::Talk).singleOrNull { talk ->
+        !talk.group && talk.folder == "inbox" && talk.mates.singleOrNull()?.who?.let {
+            it.id == who.id && it.handle == who.handle
+        } == true
+    } ?: return null
+    return ChatScreen(match.key, match, recipient = who)
+}
+
 /** Opens the chat with [who]. When none is known, Instagram is asked for the number it writes to them by. */
 fun App.write(who: Author) {
-    val known = live?.feeds?.live("inbox")?.rows?.map(::Talk)?.find { talk -> !talk.group && talk.mates.any { it.who.id == who.id } }
-    if (known != null) chat(known) else open(NewChatScreen(who))
+    open(live?.conversation(who) ?: NewChatScreen(who))
 }
 fun App.newChat() = open(NewChatScreen(null))
 fun App.asks() = open(AsksScreen())

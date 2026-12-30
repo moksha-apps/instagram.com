@@ -4,7 +4,7 @@ import { denies, holdsAny } from "./evidence.ts";
 import { askedAt, person } from "./media.ts";
 import { setMessages } from "./self.ts";
 import { accept, hasMore, info, knows, type Row } from "./store.ts";
-import { id, list, media, number, outside, slim, text, type Json } from "./values.ts";
+import { id, list, media, number, outside, readJson, slim, text, type Json } from "./values.ts";
 
 /*
  * Chats, held here for as long as the document lasts. Answers bring a chat and its latest messages, and the socket
@@ -33,7 +33,7 @@ export interface Chat {
   /** When the viewer last read it. */
   read: number;
   marked: boolean;
-  last: { at: number; id: string; mine: boolean; text: string };
+  last: { at: number; id: string; mine: boolean; text: string; revised?: boolean };
   seen: Map<string, number>;
   messages: Map<string, Message>;
   live: Set<string>;
@@ -288,7 +288,9 @@ function add(chat: Chat, source: Json, live: boolean): Message | null {
   const found = message(chat, source);
   if (!found) return null;
   const known = chat.messages.get(found.id);
-  if (known && !known.row.gone && known.row.kind !== "other" && found.row.kind === "other") {
+  // A delayed page or repeated packet must not bring back an unsent line.
+  if (known?.row.gone) return known;
+  if (known && known.row.kind !== "other" && found.row.kind === "other") {
     // After a break the socket repeats messages with only a line about what they hold, and the full row stays.
     if (list(found.row.reactions).length) known.row = { ...known.row, reactions: found.row.reactions };
     if (live) chat.live.add(known.id);
@@ -339,9 +341,10 @@ function meet(source: Json | null | undefined, folder?: Chat["folder"]): Chat | 
       return who ? [{ ...known.get(who.id), ...who, fbid, nick: nicknames ? nicknames.get(fbid) || undefined : known.get(who.id)?.nick }] : [];
     });
     // Instagram names nobody in the chat that people have with themselves. The desktop page needs to know it too, and never starts this module.
-    const self = !users.length && source.is_group !== true ? viewer(document) : null;
+    const group = typeof source.is_group === "boolean" ? source.is_group : chat.head.group ?? users.length > 1;
+    const self = !users.length && !group ? viewer(document) : null;
     if (self) users.push({ id: self.id, handle: self.handle, name: self.name, pic: self.avatar, fbid: chat.me, nick: undefined });
-    chat.head = { ...chat.head, title: source.thread_title === undefined ? chat.head.title : text(source.thread_title, 200), users, group: source.is_group === true, image: media(source.thread_image_url) };
+    chat.head = { ...chat.head, title: source.thread_title === undefined ? chat.head.title : text(source.thread_title, 200), users, group, image: media(source.thread_image_url) };
   }
   if (typeof source.is_muted === "boolean") chat.head.muted = source.is_muted;
   if (typeof source.is_pin === "boolean") chat.head.pin = source.is_pin;
@@ -365,11 +368,12 @@ function latest(chat: Chat, source: Json | undefined) {
   const at = number(source.timestamp_ms);
   // Without its time nothing tells whether it was read.
   if (!at) { if (!holds(chat, text(source.message_id, 200))) arrived(chat.key, source); return; }
-  if (at < chat.last.at) return;
+  const key = text(source.message_id, 200);
+  if (at < chat.last.at || chat.messages.get(key)?.row.gone || key === chat.last.id && chat.last.revised) return;
   const mine = !!chat.me && text(source.sender_fbid, 40) === chat.me;
   // Only some answers say "You:" themselves, so a text of one's own is always named here.
-  const said = text(source.text_body, 200);
-  chat.last = { at, id: text(source.message_id, 200), mine, text: mine && said ? `You: ${said}` : text(source.igd_snippet, 200) || said || chat.last.text };
+  const said = text(source.text_body, 200) || text(source.content?.text_body, 200);
+  chat.last = { at, id: key, mine, text: mine && said ? `You: ${said}` : text(source.igd_snippet, 200) || said || (key && key === chat.last.id ? chat.last.text : "") };
 }
 
 function thread(source: Json, asked: { variables: Json }) {
@@ -510,12 +514,25 @@ function fresh(chat: Chat, source: Json) {
 const react = (chat: Chat, name: unknown, by: string, emoji: string) => change(chat, name, row => {
   row.reactions = [...list(row.reactions).filter(one => one.by !== by), ...(emoji ? [{ e: emoji, by }] : [])];
 });
-const reword = (chat: Chat, name: unknown, words: string) => change(chat, name, (row, message) => { row.text = message.face = words; row.edited = true; });
-const remove = (chat: Chat, name: unknown) => change(chat, name, (row, message) => {
-  for (const field of Object.keys(row)) if (!["id", "at", "by", "mine"].includes(field)) delete row[field];
-  row.gone = true;
-  message.face = "";
-});
+/** The inbox can have a preview without having opened the message itself. */
+function revise(chat: Chat, name: unknown, words: string | null) {
+  const key = text(name, 200);
+  if (!key || chat.messages.get(key)?.row.gone) return;
+  change(chat, key, (row, message) => {
+    if (words !== null) {
+      row.text = message.face = words;
+      row.edited = true;
+    } else {
+      for (const field of Object.keys(row)) if (!["id", "at", "by", "mine"].includes(field)) delete row[field];
+      row.gone = true;
+      message.face = "";
+    }
+  });
+  if (chat.last.id !== key) return;
+  chat.last.revised = true;
+  chat.last.text = words === null ? "Message unavailable" : (chat.last.mine ? "You: " : "") + words.slice(0, 200);
+  publishChats();
+}
 function mute(chat: Chat, on: boolean) { chat.head = { ...chat.head, muted: on }; publishHead(chat); publishChats(); }
 
 /** One change from the socket. */
@@ -544,8 +561,8 @@ function update(source: Json) {
     if (chat.me && text(source.message.sender_fbid, 40) === chat.me) { chat.read = Math.max(chat.read, number(source.message.timestamp_ms)); chat.marked = false; publishChats(); }
   } else if (type === "CreateReaction") react(chat, source.message_id, by, text(source.reaction?.reaction, 20));
   else if (type === "DeleteReaction") react(chat, source.message_id, by, "");
-  else if (type === "EditMessage") reword(chat, source.message_id, text(source.text_body, 4000));
-  else if (type === "DeleteMessage") remove(chat, source.message_id);
+  else if (type === "EditMessage" && typeof source.text_body === "string") revise(chat, source.message_id, text(source.text_body, 4000));
+  else if (type === "DeleteMessage") revise(chat, source.message_id, null);
   else if (type === "PinUnpinMessage") {
     const ids = (value: unknown) => (Array.isArray(value) ? value : []).map(one => (typeof one === "string" ? one : one?.message_id));
     for (const one of ids(source.pinned_messages)) change(chat, one, row => { row.pinned = true; });
@@ -588,7 +605,7 @@ function frame(data: string | ArrayBuffer): Json[] {
   const inner = plain.decode(Uint8Array.from(atob(payload), letter => letter.charCodeAt(0)));
   const from = inner.indexOf("[{");
   const to = from < 0 ? -1 : closing(inner, from);
-  return to < 0 ? [] : list(JSON.parse(inner.slice(from, to))).flatMap(one => list(one.data?.slide_delta_processor));
+  return to < 0 ? [] : list(readJson(inner.slice(from, to))).flatMap(one => list(one.data?.slide_delta_processor));
 }
 
 export function startDirect(runtime: PageRuntime) {

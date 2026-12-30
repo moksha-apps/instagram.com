@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +53,11 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         live.feeds.mute("chat:$real")
         live.feeds.forget("chat:$real")
         live.feeds.drop("chat:$real")
-        if (real != address) live.feeds.drop("chat:$address")
+        live.feeds.drop("sent:$real")
+        if (real != address) {
+            live.feeds.drop("sent:$address")
+            live.feeds.drop("chat:$address")
+        }
     }
 
     private var leave: () -> Unit = {}
@@ -97,6 +102,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
 
     internal var sending by mutableStateOf(false)
         private set
+    private var lastSend = ""
     private var uncertain: Pair<String, String?>? = null
 
     internal fun canWrite(live: Live) = when (mailbox(live)) {
@@ -122,7 +128,9 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             app.warn("Check this chat before sending again", "Open chat") { if (current()) app.reveal(place, "Chat") }
             return
         }
-        val args = JSONObject().put("chat", thread).put("text", text).put("reply", reply)
+        val tag = UUID.randomUUID().toString()
+        lastSend = tag
+        val args = JSONObject().put("chat", thread).put("text", text).put("reply", reply).put("tag", tag)
         recipient?.let { args.put("handle", it.handle).put("person", it.id) }
         sending = true
         live.actions.scope.launch {
@@ -132,7 +140,10 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             when (result) {
                 Outcome.DONE -> {
                     if (draft.text.trim().toString() == text && to?.id == reply) { draft.clearText(); to = null }
-                    if (app.visits.top === this@ChatScreen) app.tell("Message sent")
+                    if (app.visits.top === this@ChatScreen) {
+                        app.tell("Message sent")
+                        checkArrival(live, owner, thread, tag)
+                    }
                 }
                 Outcome.FAILED -> if (current()) app.warn("Couldn’t send here", "Copy and open") { if (current()) hand(live, text) }
                 else -> {
@@ -141,6 +152,21 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                 }
             }
         }
+    }
+
+    /** A first socket packet can arrive before the site knows the new thread.
+     * Check the receipt's exact ID. Only reread the page, never repeat Send. */
+    private suspend fun checkArrival(live: Live, owner: String, thread: String, tag: String) {
+        val receipt = live.feeds.info("sent:$thread")
+        delay(2_000)
+        fun missing(): Boolean {
+            if (lastSend != tag || live.app.live !== live || live.account.self?.id != owner ||
+                live.app.visits.top !== this || !live.app.fronted) return false
+            val sent = receipt.value?.takeIf { it.optString("tag") == tag } ?: return false
+            val id = sent.optString("message")
+            return id.isNotEmpty() && id !in held(live) && live.feeds.live("chat:$real").rows.none { it.key == id }
+        }
+        if (missing()) live.web.retryMissing(place, ::missing)
     }
 
     /** Manual fallback. Matching words in the chat could be an older message. */

@@ -93,7 +93,8 @@ class Live(val app: App, val session: Session, scope: CoroutineScope, floor: and
     val web = WebPage(session, account, scope, app.net, desk, feeds::known, feeds::holds) { place ->
         val page = app.visits.top
         app.fronted && page.place == place && place != Site.typing &&
-            (page !is CommentsScreen || !page.sending && page.field.text.isEmpty())
+            (page !is CommentsScreen || !page.sending && page.field.text.isEmpty()) &&
+            (page !is ChatScreen || !page.sending && page.draft.text.isEmpty() && page.to == null)
     }
     val journal = Journal(session, app.accounts.handle)
     val actions = Actions(session, account, app.net, web, desk, feeds, journal, scope, { text, action, run -> app.warn(text, action, run = run) }, app::review) { effect, place -> app.finish(effect, place) }
