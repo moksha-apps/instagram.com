@@ -11,6 +11,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -53,16 +54,17 @@ val ContextHeight = 30.dp
 fun PostRow(app: App, live: Live, read: Post, from: Place, whole: Boolean = false) {
     val post = live.feeds.now(read)
     val mark = remember(post.id, live) { live.feeds.mark(post) }
+    val nudge = remember(post.id) { Nudge() }
     val own = post.author.id == live.account.self?.id
     Column(Modifier.fillMaxWidth().line().padding(bottom = 12.dp)) {
         if (post.suggested) Context(Icons.Spark, "Suggested for you")
         Head(app, live, post, from)
-        Gallery(app, live, post, mark, from, if (whole) (post.cover?.ratio ?: 1f).coerceIn(.5f, 1.91f) else post.frame, whole)
+        Gallery(app, live, post, mark, nudge, from, if (whole) (post.cover?.ratio ?: 1f).coerceIn(.5f, 1.91f) else post.frame, whole)
         post.offer?.let { offer -> if (offer.link.isNotEmpty()) Row(Modifier.fillMaxWidth().background(colors.cream).line().clickable(role = Role.Button) { app.postLink(offer.link, post, from) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(offer.action.ifEmpty { "Learn more" }, Modifier.weight(1f), 15, colors.action, FontWeight.Bold, 1)
             Icon(Icons.Right, colors.action, size = 18.dp)
         } }
-        ActionBar(app, live, post, mark, from)
+        Offering(live, post, nudge) { ActionBar(app, live, post, mark, from) }
         LikedBy(app, post, mark)
         Caption(app, live, post, from, whole)
         if (post.noComments) Label("Comments are turned off.", Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp), 13.5f, colors.quiet)
@@ -145,10 +147,9 @@ private fun LikedBy(app: App, post: Post, mark: Mark) {
 
 /** The pictures and films of a post. A double tap likes, a drag sideways turns the page. */
 @Composable
-private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, frame: Float, whole: Boolean) {
+private fun Gallery(app: App, live: Live, post: Post, mark: Mark, nudge: Nudge, from: Place, frame: Float, whole: Boolean) {
     val first = remember(post.id) { if (mark.slide in 1..post.shots.lastIndex) mark.slide else post.start.also { mark.slide = it } }
     val burst = remember(post.id) { Burst() }
-    val nudge = remember(post.id) { Nudge() }
     val scope = rememberCoroutineScope()
     val hidden = app.hideCounts(post)
     val like = { at: Offset -> if (mark.liked) { scope.launch { burst.play(at) }; mark.burst++ } else nudge.make() }
@@ -186,7 +187,6 @@ private fun Gallery(app: App, live: Live, post: Post, mark: Mark, from: Place, f
                 Dots(pager, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
             }
             Burst(burst)
-            Offered(live, post, nudge)
         }
     }
 }
@@ -251,22 +251,43 @@ private fun Dots(pager: PagerState, modifier: Modifier) {
     })
 }
 
-/** A double tap is easily made by accident, so it only offers the way to Instagram's own heart. The offer lies on the picture that was pressed and goes where that goes. */
+/** A double tap is easily made by accident, so it only offers the way to Instagram's own heart. The offer belongs to the post that was pressed and goes where that goes. */
 @Stable
 class Nudge {
     internal var made by mutableIntStateOf(0)
     fun make() { made++ }
+
+    /** Ends the offer after a moment, or once the post isn't [there] any more. */
+    @Composable
+    internal fun End(there: () -> Boolean) {
+        val now = made
+        val front = LocalFront.current
+        LaunchedEffect(this, now, front) { if (front) withTimeoutOrNull(8_000) { snapshotFlow(there).first { !it } }; made = 0 }
+    }
 }
 
-/** Shows [nudge] for [post], while [there]. */
+/** Shows [nudge] for [post] in place of its [actions], at the same height, so nothing on the picture is covered and nothing moves. The way to like is where the heart was. */
 @Composable
-fun BoxScope.Offered(live: Live, post: Post, nudge: Nudge, there: () -> Boolean = { true }) {
-    val made = nudge.made
-    if (made == 0) return
-    val front = LocalFront.current
-    LaunchedEffect(nudge, made, front) { if (front) withTimeoutOrNull(8_000) { snapshotFlow(there).first { !it } }; nudge.made = 0 }
+private fun Offering(live: Live, post: Post, nudge: Nudge, actions: @Composable () -> Unit) = Box {
+    val on = nudge.made > 0
+    Box(if (on) Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics { } else Modifier) { actions() }
+    if (!on) return@Box
+    nudge.End { true }
+    // Large words leave no room for two things.
+    val large = LocalDensity.current.fontScale > 1.3f
+    Row(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } }.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Button(if (large) "Like on Instagram" else "Open post", kind = Kind.GOLD, small = true) { nudge.made = 0; live.actions.like(post) }
+        if (!large) Label("Likes are made on Instagram", Modifier.weight(1f), 13, colors.soft, lines = 2)
+    }
+}
+
+/** Shows [nudge] over the film of [post], while [there]. On a [low] screen it stands beside the play button, since there is no room above it. */
+@Composable
+fun BoxScope.Offered(live: Live, post: Post, nudge: Nudge, low: Boolean, there: () -> Boolean) {
+    if (nudge.made == 0) return
+    nudge.End(there)
     // Above the middle, where a third tap doesn't land on it.
-    Column(Modifier.align(BiasAlignment(0f, -.6f)).padding(16.dp).clip(Control).background(Plate).padding(horizontal = 16.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.align(BiasAlignment(if (low) -1f else 0f, -.6f)).padding(16.dp).clip(Control).background(Plate).padding(horizontal = 16.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
         Label("Likes are made on Instagram", size = 14, color = OnPlate, align = TextAlign.Center)
         Button("Open post", Modifier.padding(top = 8.dp), Kind.GOLD, small = true) { nudge.made = 0; if (there()) live.actions.like(post) }
     }

@@ -264,7 +264,7 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
             if (slot != null) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill)
             Burst(burst)
         }
-        Offered(live, post, nudge, settled)
+        Offered(live, post, nudge, low, settled)
         // It turns until the first frame is drawn. Over a still picture it waits a moment first, and over nothing it is there at once.
         val bare = remember(shot.id) { app.images.ready(shot.url(app.wide(width)), width) == null }
         val coming = app.autoplay && LocalFront.current && shot.video.isNotEmpty() && slot?.drawn != true
