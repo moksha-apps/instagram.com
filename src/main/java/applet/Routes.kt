@@ -79,7 +79,7 @@ fun App.activity() = open(ActivityScreen())
 fun App.search(words: String) {
     if (words.isBlank()) return
     library.looked(words)
-    tagName(words)?.let(::tag) ?: open(ResultsScreen(words.trim()))
+    tagName(words)?.let { tag(it, library.postsFor(it)) } ?: open(ResultsScreen(words.trim()))
 }
 /** The posts with a tag. [posts] is how many there are, when that is known. */
 fun App.tag(name: String, posts: Long = 0) = open(HashtagScreen(name.lowercase(), posts))

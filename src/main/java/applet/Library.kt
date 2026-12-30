@@ -74,13 +74,23 @@ internal class Library(private val store: Store) {
     var searched by mutableStateOf<List<String>>(emptyList())
         private set
 
-    private fun searched(next: List<String>) {
+    private var tagCounts by mutableStateOf<Map<String, Long>>(emptyMap())
+    fun postsFor(tag: String) = tagCounts[tag.lowercase()] ?: 0L
+
+    private fun searched(next: List<String>, posts: Long = 0L) {
         if (scope.isEmpty() || !store.free(asked = false)) return
         searched = next
-        store.write { putStringSet("$scope.searched", next.mapIndexed { index, words -> "$index:$words" }.toSet()) }
+        val tags = next.mapNotNull(::tagName).toSet()
+        tagCounts = tagCounts.filterKeys { it in tags }.toMutableMap().apply {
+            if (posts > 0) next.firstOrNull()?.let(::tagName)?.let { put(it, posts) }
+        }
+        store.write {
+            putStringSet("$scope.searched", next.mapIndexed { index, words -> "$index:$words" }.toSet())
+            putStringSet("$scope.tagCounts", tagCounts.map { (tag, count) -> "$tag:$count" }.toSet())
+        }
     }
 
-    fun looked(words: String) = words.trim().take(200).let { new -> if (new.isNotEmpty()) searched((listOf(new) + searched.filterNot { it.equals(new, true) }).take(20)) }
+    fun looked(words: String, posts: Long = 0L) = words.trim().take(200).let { new -> if (new.isNotEmpty()) searched((listOf(new) + searched.filterNot { it.equals(new, true) }).take(20), posts) }
     fun unlook(words: String) = searched(searched - words)
     fun unlook() = searched(emptyList())
 
@@ -143,6 +153,12 @@ internal class Library(private val store: Store) {
         sounds = read("sounds").sortedBy { it.substringBefore(':').toIntOrNull() ?: Int.MAX_VALUE }
             .mapNotNull { SavedSound.decode(it.substringAfter(':', "")) }.distinctBy { it.id }.take(100)
         searched = read("searched").sortedBy { it.substringBefore(':').toIntOrNull() ?: Int.MAX_VALUE }.map { it.substringAfter(':') }.filter(String::isNotBlank).take(20)
+        val tags = searched.mapNotNull(::tagName).toSet()
+        tagCounts = read("tagCounts").mapNotNull { record ->
+            val tag = record.substringBefore(':')
+            val count = record.substringAfter(':', "").toLongOrNull() ?: return@mapNotNull null
+            if (tag in tags && count > 0) tag to count else null
+        }.toMap()
         followed = read("followed")
         hidden = read("hidden")
         away = read("away").filter { it.substringBefore(':').isNotEmpty() }.associate { it.substringBefore(':') to it.substringAfter(':', "") }

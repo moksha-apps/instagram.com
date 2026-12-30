@@ -11,6 +11,26 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
+/** Straight-line distance from the selected place. No device location is required. */
+private fun distanceFrom(origin: String, destination: String): String {
+    fun coordinates(pair: String): Pair<Double, Double>? {
+        val lat = pair.substringBefore(',').toDoubleOrNull() ?: return null
+        val lng = pair.substringAfter(',', "").toDoubleOrNull() ?: return null
+        return if (lat in -90.0..90.0 && lng in -180.0..180.0) lat to lng else null
+    }
+    val from = coordinates(origin) ?: return ""
+    val to = coordinates(destination) ?: return ""
+    val result = FloatArray(1)
+    android.location.Location.distanceBetween(from.first, from.second, to.first, to.second, result)
+    val meters = result[0]
+    return when {
+        !meters.isFinite() -> ""
+        meters < 10f -> "Less than 10 m from this place"
+        meters < 1000f -> "%.0f m from this place".format(meters)
+        else -> java.text.DecimalFormat("0.#").format(meters / 1000f) + " km from this place"
+    }
+}
+
 /** What the page of a place shows: its posts in either order, or the places around it. */
 enum class Around(val word: String, val label: String) { TOP("ranked", "Top"), RECENT("recent", "Recent"), NEAR("nearby", "Nearby") }
 
@@ -51,7 +71,7 @@ class LocationScreen(private val id: String, private val name: String, start: Ar
                     Stated(live, listing, here, Modifier, if (near) "Nothing around here" to "Instagram knows no other places close by." else "No posts yet" to "Posts made at this place show here.", { if (near) Lines(count = 6, face = 48.dp) else Tiles(ratio = TILE) }) {}
                 } else if (part == Around.NEAR) LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
                     item("about") { Head(app, about) }
-                    items(listing.rows, { it.key }) { Near(app, it.data) }
+                    items(listing.rows, { it.key }) { Near(app, it.data, about?.optString("at").orEmpty()) }
                 } else Mosaic(app, live, listing, scroll, here, padding, title, TILE) { item("about") { Head(app, about, listing.rows.firstOrNull()?.post?.small.orEmpty()) } }
             }
         }
@@ -76,10 +96,11 @@ class LocationScreen(private val id: String, private val name: String, start: Ar
 
     /** A place close by, with the newest pictures from there. */
     @Composable
-    private fun Near(app: App, spot: JSONObject) {
+    private fun Near(app: App, spot: JSONObject, origin: String) {
+        val distance = remember(origin, spot) { distanceFrom(origin, spot.optString("at")) }
         val shots = spot.optJSONArray("shots").strings().take(3)
         ItemRow(spot.optString("name"), Modifier.clickable(onClickLabel = "Open place", role = Role.Button) { app.location(spot.optString("id"), spot.optString("name")) },
-            listOf("category", "hours", "posts").map(spot::optString).filter(String::isNotEmpty).joinToString(" · "), top = shots.isNotEmpty(), lead = { Sign(Icons.Location) }, extra = {
+            (listOf(distance) + listOf("category", "hours", "posts").map(spot::optString)).filter(String::isNotEmpty).joinToString(" · "), top = shots.isNotEmpty(), lead = { Sign(Icons.Location) }, extra = {
                 if (shots.isNotEmpty()) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(2.dp)) {
                     for (shot in shots) Picture(shot, 330, Modifier.weight(1f).aspectRatio(1f))
                     repeat(3 - shots.size) { Spacer(Modifier.weight(1f)) }

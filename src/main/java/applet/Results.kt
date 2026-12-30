@@ -69,11 +69,12 @@ class ResultsScreen(private val words: String) : Screen {
     }
 
     /** Fewer words find more. The first is tried when there are several. */
-    private val fewer = words.trim().split(' ').first().takeIf { it.length > 1 && it != words.trim() }
+    private val firstWord = words.trim().split(' ').first().takeIf { it.length > 1 && it != words.trim() }
 
     @Composable
     private fun Posts(app: App, live: Live, kind: Result, scroll: LazyListState, padding: PaddingValues) {
         val listing = live.feeds.follow(posts.list)
+        val fewer = remember(app.library.searched) { correction(words, app.library.searched) ?: firstWord }
         val ratio = if (kind == Result.REELS) .5625f else TILE
         Stated(live, listing, posts, Modifier.padding(padding), none, { if (kind == Result.AUDIO) Lines(face = 40.dp) else Tiles(ratio = ratio) }, fewer?.let { "Search “$it”" }.orEmpty(), { fewer?.let { app.search(it) } }) {
             if (kind != Result.AUDIO) return@Stated Mosaic(app, live, listing, scroll, posts, padding, words, ratio, films = true, reelsOnly = kind == Result.REELS)
@@ -94,6 +95,7 @@ class ResultsScreen(private val words: String) : Screen {
     @Composable
     private fun Proposals(app: App, live: Live, kind: Result, scroll: LazyListState, padding: PaddingValues, front: Boolean) {
         val listing = live.feeds.follow("search:$words")
+        val fewer = remember(app.library.searched) { correction(words, app.library.searched) ?: firstWord }
         var failed by remember { mutableStateOf(false) }
         var again by remember { mutableIntStateOf(0) }
         LaunchedEffect(listing, front, again) { if (front && (!listing.known || listing.problem.isNotEmpty())) { failed = false; failed = !live.propose(words) } }

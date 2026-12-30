@@ -104,7 +104,7 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
     @Composable
     private fun Found(app: App, live: Live, bottom: Dp) {
         val text by remember { derivedStateOf { words.text.trim().toString().take(200) } }
-        // While the next answer is on its way, the people of the last one who still fit stay, so the list does not blink at every letter.
+        // Only an answer for the current words may supply suggestions.
         var shown by remember { mutableStateOf<Listing?>(null) }
         var answered by remember { mutableStateOf("") }
         var failed by remember { mutableStateOf(false) }
@@ -116,14 +116,14 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
             if (!front) return@LaunchedEffect
             snapshotFlow { text to again }.collectLatest { (now) ->
                 failed = false
-                if (now.isEmpty()) { shown = null; return@collectLatest }
+                if (now.isEmpty()) { shown = null; answered = ""; return@collectLatest }
                 delay(250)
                 if (live.propose(now)) {
                     shown = live.feeds.follow("search:$now")
                     answered = now
                     if (before.isNotEmpty() && before != now) live.feeds.forget("search:$before")
                     before = now
-                } else { shown = null; failed = true }
+                } else { shown = null; answered = ""; failed = true }
             }
         }
         val recent = live.feeds.follow(Site.typing.list)
@@ -138,7 +138,9 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                     PersonRow(app, live, who, if (live.feeds.bond(who).following) "Following" else "") { Tap(Icons.Close, "Remove ${who.handle}", tint = colors.quiet) { app.forgetRecent(live, "Remove ${who.handle} here, then close to come back.") } }
                 } } }
                 items(before, { "words $it" }) { one ->
-                    Plain(if (tagName(one) != null) Icons.Hash else Icons.Clock, one.removePrefix("#"), "", moving(), plain = tagName(one) == null, end = {
+                    val tag = tagName(one)
+                    val count = tag?.let(app.library::postsFor) ?: 0L
+                    Plain(if (tag != null) Icons.Hash else Icons.Clock, one, postCount(count), moving(), plain = tag == null, end = {
                         Tap(Icons.Close, "Remove $one", tint = colors.quiet) { app.library.unlook(one) }
                     }) { app.search(one) }
                 }
@@ -151,11 +153,17 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                 return@LazyColumn
             }
             item("words") { Plain(Icons.Search, text, "", plain = true, end = {}) { app.search(text) } }
+            val corrected = correction(text, app.library.searched)?.takeUnless { it.startsWith(text, true) }
+            if (corrected != null) item("correction") {
+                Plain(Icons.Search, corrected, "Did you mean", moving(), true, {
+                    Tap(Icons.ArrowUp, "Use $corrected", tint = colors.quiet) { words.setTextAndPlaceCursorAtEnd(corrected) }
+                }) { app.search(corrected) }
+            }
             // What was searched for before and starts the same way. The arrow puts it in the field to go on from.
             items(app.library.searched.filter { it.startsWith(text, true) && !it.equals(text, true) }.take(3), { "words $it" }) { one ->
                 Plain(Icons.Clock, one, "", moving(), true, { Tap(Icons.ArrowUp, "Use $one", tint = colors.quiet) { words.setTextAndPlaceCursorAtEnd(one) } }) { app.search(one) }
             }
-            val found = shown?.rows.orEmpty().filter { row -> text == answered || row.person?.let { it.handle.contains(text, true) || it.name.contains(text, true) } == true }
+            val found = if (text == answered) shown?.rows.orEmpty() else emptyList()
             items(found, { it.key }, { it.kind }) { row -> Proposed(app, live, row, moving()) }
             if (failed) item("failed") { Blank("Search didn’t answer", "Check the connection, then try again.", action = AGAIN, small = true) { again++ } }
             else if (found.isEmpty() && text != answered) item("bones") { Lines(count = 6, face = 46.dp) }
@@ -174,9 +182,41 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
 internal fun Proposed(app: App, live: Live, row: Entry, modifier: Modifier = Modifier, follow: Boolean = false) {
     val name = row.data.optString("name")
     when (row.kind) {
-        "person" -> row.person?.let { who -> Box(modifier) { if (follow) PersonRow(app, live, who) else PersonRow(app, live, who) { } } }
-        "hashtag" -> row.data.optLong("posts").let { posts -> Plain(Icons.Hash, name, if (posts > 0) short(posts) + " posts" else "", modifier) { app.library.looked("#$name"); app.tag(name, posts) } }
+        "person" -> row.person?.let { who ->
+            val count = row.data.optLong("followers", -1L)
+            val note = when {
+                count < 0 || who.note.contains("follower", true) -> who.note
+                else -> listOf(if (count == 1L) "1 follower" else "${short(count)} followers", who.note)
+                    .filter(String::isNotBlank).joinToString(" · ")
+            }
+            Box(modifier) { if (follow) PersonRow(app, live, who, note) else PersonRow(app, live, who, note) { } }
+        }
+        "hashtag" -> row.data.optLong("posts").let { posts -> Plain(Icons.Hash, "#$name", postCount(posts), modifier) { app.library.looked("#$name", posts); app.tag(name, posts) } }
         "place" -> Plain(Icons.Location, name, row.data.optString("note"), modifier) { app.location(row.data.optString("id"), name) }
+    }
+}
+
+private fun postCount(posts: Long) = when {
+    posts == 1L -> "1 post"
+    posts > 1L -> "${short(posts)} posts"
+    else -> ""
+}
+
+/** Offer one recent phrase with a single typo, including an adjacent swap. Never submit it automatically. */
+internal fun correction(words: String, recent: List<String>): String? {
+    val query = words.lowercase()
+    if (query.length !in 4..200) return null
+    return recent.firstOrNull { phrase ->
+        val candidate = phrase.lowercase()
+        if (candidate == query || kotlin.math.abs(candidate.length - query.length) > 1) return@firstOrNull false
+        val at = query.commonPrefixWith(candidate).length
+        when {
+            candidate.length > query.length -> candidate.removeRange(at, at + 1) == query
+            candidate.length < query.length -> query.removeRange(at, at + 1) == candidate
+            query.regionMatches(at + 1, candidate, at + 1, query.length - at - 1) -> true
+            else -> at + 1 < query.length && query[at] == candidate[at + 1] && query[at + 1] == candidate[at] &&
+                query.regionMatches(at + 2, candidate, at + 2, query.length - at - 2)
+        }
     }
 }
 

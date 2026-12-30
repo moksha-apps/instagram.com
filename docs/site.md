@@ -20,6 +20,8 @@
 | Read another language | `translate`, `translateMessage` |
 | Reveal chat information | `showMessage`, `openNicknames` |
 
+Search suggestions use the response query. A new query drops the previous suggestions. A tag can supply `media_count`. The account and map readers accept `user.follower_count` and a complete latitude and longitude pair on a nearby pin or its place. Confirm those optional fields on a live result before relying on their availability.
+
 The separate `look` revision identifies a document or inspects a bookmark. The registered `findPeople` lacks a verified recipient field container. Recipient entry filters existing suggestions locally. Explore search can send text as the reader types. A website visit can itself mark content seen.
 
 [Network responses](../site/network.ts), route changes and [embedded answers](../site/embedded.ts) can each supply rows. The first batch can replace the content of existing IDs. Later batches extend a list. A collection summary can lack details available on a permalink. A search that rewrites spaces or reuses an already scanned script node can miss a fallback. Keep a failed refresh distinct from an empty result.

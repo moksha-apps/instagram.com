@@ -4,7 +4,7 @@ The applet reads Instagram and prepares changes. For example, a reader can revie
 
 | Inventory | Done | Handoff | Partial | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Screens](#screen-inventory) | 121 | 113 | 50 | 56 | 340 |
+| [Screens](#screen-inventory) | 124 | 113 | 47 | 56 | 340 |
 | [Flows](#flow-inventory) | 23 | 75 | 8 | 15 | 121 |
 
 Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
@@ -36,7 +36,8 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 ### 3. Finish the partial screens
 
 - [ ] Check repeated multiword queries, Back and refresh in `Site.kt`, `WebPage.kt` and `site/embedded.ts`. Exercise a space rewritten as a plus sign and changed text in a reused script element. Each query must show its own result or an explicit failure. Four earlier phone searches succeeded. Neither fallback failure was reproduced.
-- [ ] Check the site data for 05.04 and 05.10 in `Discover.kt` and `Results.kt`. Show a tag's post count and audio preview or reel total only when tied to the result. In `OwnPages.kt`, 11.36 still needs a verified Help Center address. Keep the terms link distinct.
+- [ ] Check the search changes with two accounts. Select a tag with a known count, reopen it from Recent and remove it. Check that neither the tag nor its count returns after clearing or appears under the other account. Search for "night train" and then "night tarin". The arrow should fill the field and the row should submit. Confirm that the empty results button uses the same suggestion.
+- [ ] Check 05.09 and 05.19 on a signed-in page. Verify the follower count and the coordinates of both places against the search result and the selected pin. A missing field must leave its label out. For 05.10, show an audio preview or reel total only when tied to the result. In `OwnPages.kt`, 11.36 still needs a verified Help Center address. Keep the terms link distinct.
 - [ ] Recheck the limits of the catch-up boundary, mutual followers, request deletion, hidden posts and account type choices in 02.07, 06.27, 08.06, 08.11, 11.22 and 11.35. A local list must state its scope. A site menu must identify the next step without promising a change. For 09.07, retain a safe preview on rejection when available and let Choose another reopen the picker.
 - [ ] For the remaining partial rows, start with the linked files in each group. Confirm each missing field on a suitable site page before displaying it. Keep unavailable values absent. Verify the corresponding flow after the screen changes.
 
@@ -49,7 +50,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 
 ## Remaining verification
 
-The [phone record](docs/verification.md) covers only a short walk on the latest build.
+The [phone record](docs/verification.md) covers only a short walk before the search changes.
 
 - [ ] Repeat cold starts under matching conditions. Time first display, first live post, story cover, first video frame and first usable action separately. Measure frame times on long feeds in both directions and memory with desktop closed and open. Check pagination, return position, account covers, offline recovery and a failed image or film.
 - [ ] Walk all five tabs twice, open a post, request further posts and return. Check links, recent searches, the profile bell, Reposts, the saved audio route and Friends with comments open. Confirm that quick taps, Back during transitions and disabled animations cannot activate a departing control.
@@ -221,22 +222,22 @@ The [phone record](docs/verification.md) covers only a short walk on the latest 
 | 05.01 | Explore | ✅ Done |  |
 | 05.02 | Hold a picture | ✅ Done | Like opens Instagram. |
 | 05.03 | Couldn't load | ✅ Done |  |
-| 05.04 | Recent searches | ⚠️ Partial | People precede local words. The number of posts beside a tag is missing. |
+| 05.04 | Recent searches | ✅ Done | People precede local words. A tag selected with a post count keeps the last count with its history entry. |
 | 05.05 | Clear recents | Handoff |  |
 | 05.06 | No recents | ✅ Done |  |
-| 05.07 | While typing | ⚠️ Partial | Missing corrected spelling. |
+| 05.07 | While typing | ✅ Done | Offers a recent phrase one edit away, including swapped letters. |
 | 05.08 | For you | ✅ Done |  |
-| 05.09 | Accounts | ⚠️ Partial | Missing the follower count under a name, unless Instagram's own line gives it. |
+| 05.09 | Accounts | ⚠️ Partial | Shows the supplied follower count. Check which results include it. |
 | 05.10 | Audio | ⚠️ Partial | Missing the play button and the number of reels. |
 | 05.11 | Tags | ✅ Done |  |
 | 05.12 | Places | ✅ Done |  |
 | 05.13 | Reels | ✅ Done |  |
-| 05.14 | Nothing found | ⚠️ Partial | Missing the button that searches a similar word. |
+| 05.14 | Nothing found | ✅ Done | Searches a close recent phrase or the first word of a longer query when available. |
 | 05.15 | Tag page | ✅ Done | Following a tag is kept on the phone. |
 | 05.16 | Tag options | Handoff | Report opens the original page. Hiding the tag works on the phone. |
 | 05.17 | Place, top posts | ✅ Done | The first post for this place supplies the picture. |
 | 05.18 | Place, recent | ✅ Done |  |
-| 05.19 | Nearby places | ⚠️ Partial | Missing distances. |
+| 05.19 | Nearby places | ⚠️ Partial | Calculates distance from the selected place when both coordinate pairs are available. Verify a real pin. |
 
 ### Screen group 6. Profiles
 
@@ -581,10 +582,10 @@ See screen group 5.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 8.1 | Browse Explore | Handoff | Browsing works here. Like opens Instagram. |
-| 8.2 | Search | ⚠️ Partial | Missing audio preview, reel count and similar words. |
+| 8.2 | Search | ⚠️ Partial | Similar searches use local history. Audio preview and reel count are missing. |
 | 8.3 | Remove recent searches | Handoff |  |
 | 8.4 | Follow or hide a tag | ✅ Done | On the phone, not on Instagram. |
-| 8.5 | Explore a place | ⚠️ Partial | Missing distances in Nearby. |
+| 8.5 | Explore a place | ⚠️ Partial | Verify distance in Nearby with and without pin coordinates. |
 
 ### Flow group 9. Profiles
 

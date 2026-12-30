@@ -31,7 +31,11 @@ const results = (asked: Asked) => `results:${text(asked.variables.query, 200).to
 const spot = (asked: Asked) => `place:${id(asked.variables.location_id)}:${text(asked.variables.tab, 20)}`;
 
 /** Both numbers, or nothing: a missing one would read as 0 and put the place in the sea. */
-const spotOn = (lat: unknown, lng: unknown) => lat != null && lat !== "" && lng != null && lng !== "" && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180 ? `${lat},${lng}` : "";
+const spotOn = (lat: unknown, lng: unknown) => {
+  const coordinate = (part: unknown) => typeof part === "number" || (typeof part === "string" && /^-?\d+(?:\.\d+)?$/.test(part)) ? Number(part) : NaN;
+  const x = coordinate(lat), y = coordinate(lng);
+  return Math.abs(x) <= 90 && Math.abs(y) <= 180 ? `${x},${y}` : "";
+};
 
 const posts = (items: (Json | null | undefined)[]) => items.map(post).filter(item => item !== null).map(item => row(item.id, "post", item));
 /** Not every answer says that what is on this list is saved. */
@@ -194,7 +198,14 @@ export const handlers: Record<string, Handler> = {
   xdt_api__v1__fbsearch__topsearch_connection: (value, asked) => {
     const query = text(asked.variables.data?.query, 200);
     const found = [
-      ...list(value.users).map(item => ({ at: number(item.position), row: person(item.user) && row(`u ${id(item.user.pk)}`, "person", { ...person(item.user)!, note: text(item.user.search_social_context, 100) }) })),
+      ...list(value.users).map(item => {
+        const who = person(item.user);
+        const count = item.user?.follower_count;
+        return { at: number(item.position), row: who && row(`u ${id(item.user.pk)}`, "person", {
+          ...who, note: text(item.user.search_social_context, 100),
+          followers: Number.isSafeInteger(count) && count >= 0 ? count : undefined,
+        }) };
+      }),
       ...list(value.hashtags).map(item => ({ at: number(item.position), row: row(`h ${text(item.hashtag?.name, 100)}`, "hashtag", { name: text(item.hashtag?.name, 100), posts: number(item.hashtag?.media_count) }) })),
       ...list(value.places).map(item => ({ at: number(item.position), row: row(`p ${id(item.place?.location?.pk)}`, "place", { id: id(item.place?.location?.pk), name: text(item.place?.title, 100), note: text(item.place?.subtitle, 100) }) })),
     ].filter(item => item.row).sort((a, b) => a.at - b.at).map(item => item.row as Row);
@@ -217,6 +228,7 @@ export const handlers: Record<string, Handler> = {
       const key = id(about.location_id);
       return key ? [row(key, "place", slim({
         id: key, name: text(about.name, 100), category: text(about.category, 60), hours: text(about.hours?.status, 60), posts: text(pin.formatted_media_count, 30),
+        at: spotOn(about.lat, about.lng) || spotOn(pin.lat, pin.lng),
         shots: list(pin.preview_medias).map(shot => media(shot.thumbnail_url)).filter(Boolean).slice(0, 3),
       }))] : [];
     }), append: false, more: false,
