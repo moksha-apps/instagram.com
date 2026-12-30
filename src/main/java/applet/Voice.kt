@@ -1,6 +1,9 @@
 package applet
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
@@ -35,7 +38,7 @@ class Run internal constructor(internal val player: ExoPlayer) {
  */
 @Stable
 @OptIn(UnstableApi::class)
-internal class Voice(context: Context, private val scope: CoroutineScope) {
+internal class Voice(private val context: Context, private val scope: CoroutineScope) {
     private val audio = context.getSystemService(AudioManager::class.java)
     /** What can be heard now. */
     var heard by mutableStateOf<Run?>(null)
@@ -57,16 +60,18 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
     /** Tells the reader that what they pressed can't be heard now, with true when that is because of a player that is [stuck]. */
     var refused: (Boolean) -> Unit = {}
 
-    private val ear = object : Player.Listener {
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) end(taken = true)
-        }
+    /** The headphones were pulled out. What is heard then is taken away, and what is still on its way comes without sound. */
+    private val ear = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = end(taken = heard != null)
     }
+
+    /** What the phone can play on now: its speaker, headphones and the like, by number. */
+    fun outputs(): Set<Int> = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty().mapTo(HashSet()) { it.id }
 
     /**
      * Lets [run] be heard once everything else is silent, it is loaded, and [ready] says that the reader can stop it again. [start] lets
      * it play when it doesn't yet. All of that has [LIMIT] from the press. What isn't heard by then is given up, so sound never comes when
-     * the press is long forgotten. [ended] is called when the sound goes again, with true when the phone took it, for another app or
+     * the press is long forgotten, and so is one that began on headphones that are gone by then. [ended] is called when the sound goes again, with true when the phone took it, for another app or
      * because the headphones were pulled out.
      */
     fun give(run: Run, ready: () -> Boolean, start: () -> Unit = {}, ended: (Boolean) -> Unit) {
@@ -75,9 +80,11 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
         asked = run
         request++
         this.ended = ended
+        val on = outputs()
+        context.registerReceiver(ear, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         asking = scope.launch {
             // The clock of a timeout stands still while the phone sleeps, so the time is asked for as well.
-            val may = { ready() && SystemClock.elapsedRealtime() < due }
+            val may = { ready() && SystemClock.elapsedRealtime() < due && outputs().containsAll(on) }
             val player = run.player
             val done = withTimeoutOrNull(LIMIT) {
                 if (!hushed()) return@withTimeoutOrNull false
@@ -85,13 +92,11 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
                 player.until { playbackState == Player.STATE_READY }
                 snapshotFlow(ready).first { it }
                 if (!may() || !take(run)) return@withTimeoutOrNull false
-                player.addListener(ear)
-                player.setHandleAudioBecomingNoisy(true)
                 start()
                 player.until { isPlaying }
-                may()
+                true
             }
-            if (done != true) {
+            if (done != true || !may()) {
                 end()
                 return@launch refused(stuck)
             }
@@ -124,8 +129,7 @@ internal class Voice(context: Context, private val scope: CoroutineScope) {
         asking = null
         asked = null
         heard = null
-        last.player.removeListener(ear)
-        last.player.setHandleAudioBecomingNoisy(false)
+        context.unregisterReceiver(ear)
         last.player.volume = 0f
         back()
         val tell = ended

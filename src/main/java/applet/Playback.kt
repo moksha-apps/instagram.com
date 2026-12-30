@@ -2,7 +2,6 @@ package applet
 
 import android.content.Context
 import android.graphics.Matrix
-import android.media.AudioManager
 import android.net.Uri
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -230,8 +229,6 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
 
     /** The film that the reader stopped while it could be heard, and what the phone played it on. Going on with that film brings its sound back. Whatever else ends sound ends this too. */
     private var paused: Pair<Run, Set<Int>>? = null
-    private val audio = context.getSystemService(AudioManager::class.java)
-    private fun outputs() = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty().mapTo(HashSet()) { it.id }
 
     /** Ends the sound, from [run] only when it is given, and with it the way back to it. */
     private fun silence(run: Run? = null) {
@@ -327,8 +324,8 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
             if (on) {
                 val heard = loud || pending
                 silence()
-                if (run != null && heard) paused = run to outputs()
-            } else paused?.let { (last, on) -> if (last === run && awake && Hold.PANEL !in holds && outputs().containsAll(on)) return sound(last) else silence() }
+                if (run != null && heard) paused = run to voice.outputs()
+            } else paused?.let { (last, on) -> if (last === run && awake && Hold.PANEL !in holds && voice.outputs().containsAll(on)) return sound(last) else silence() }
             this@Playback.stopped = on
             drive()
         }
