@@ -189,8 +189,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
             LaunchedEffect(listing.known, late) { if (!listing.known && !late) { delay(25_000); late = true } }
             LaunchedEffect(order) { if (scroll.firstVisibleItemIndex > 0) scroll.scrollToItem(0) }
             // The part of the panel below the screen's edge has to be reachable too.
-            val rest = with(LocalDensity.current) { panel.rest.toDp() }
-            val below = if (over) 96.dp + (if (panel.low) rest else 0.dp) + (if (waits(live)) 60.dp else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding() else 16.dp
+            val below = if (over) with(LocalDensity.current) { panel.foot.toDp() + 16.dp + if (panel.low) panel.rest.toDp() else 0.dp } else 16.dp
             LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = below)) {
                 for (comment in ordered) {
                     item(comment.id, "comment") { CommentRow(app, live, comment, reply, moving()) }

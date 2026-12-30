@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,15 +108,18 @@ internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
     val ready by remember { derivedStateOf { !writing.bare(to) } }
     Begin(field, visit = to ?: Unit, on = to != null)
     Column(Modifier.fillMaxWidth().line(top = true)) { Proven(writing, Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
-        to?.let { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label("Replying to ${it.by.handle}", Modifier.weight(1f), 13.5f, colors.quiet, lines = 1)
-            Tap(Icons.Close, "Stop replying", size = 19.dp, tint = colors.quiet) { answer(null) }
-        } }
-        KeptWords(live, key, writing, Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp), { to },
-            { if (it.to.isEmpty()) "" else find(live, it.to)?.id },
-            { if (it == null) "You have an unsent reply. The comment it answers isn’t here." else if (it.isEmpty()) "You have an unsent comment" else "You have an unsent reply" },
-            { if (it == null) "Use as a new comment" else "Use them" }) { words, under -> use(words, under?.let { find(live, it) }) }
-        Copying(ready, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), "post")
+        // The field keeps its room. What stands over it scrolls when there is too little.
+        Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
+            to?.let { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label("Replying to ${it.by.handle}", Modifier.weight(1f), 13.5f, colors.quiet, lines = 1)
+                Tap(Icons.Close, "Stop replying", size = 19.dp, tint = colors.quiet) { answer(null) }
+            } }
+            KeptWords(live, key, writing, Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp), { to },
+                { if (it.to.isEmpty()) "" else find(live, it.to)?.id },
+                { if (it == null) "You have an unsent reply. The comment it answers isn’t here." else if (it.isEmpty()) "You have an unsent comment" else "You have an unsent reply" },
+                { if (it == null) "Use as a new comment" else "Use them" }) { words, under -> use(words, under?.let { find(live, it) }) }
+            Copying(ready, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), "post")
+        }
         Row(Modifier.padding(start = 16.dp, end = if (ready) 16.dp else 8.dp, top = if (to == null) 12.dp else 0.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Avatar(live.account.self?.avatar.orEmpty(), 32.dp)
             WriteField(field, "Add a comment", Modifier.weight(1f))

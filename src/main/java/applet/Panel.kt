@@ -18,6 +18,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
@@ -36,6 +37,8 @@ class Panel : NestedScrollConnection {
         private set
     /** Below its highest place. It changes once, however far the panel is dragged. */
     val low by derivedStateOf { shift > 0f }
+    /** How much of the panel's lower end its foot covers, with the keyboard. */
+    var foot by mutableIntStateOf(0)
     /** Where it first stops. */
     var rest by mutableFloatStateOf(0f)
         private set
@@ -117,6 +120,6 @@ fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composab
             }
             content()
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { translationY = maxOf((panel.shift - panel.rest).coerceAtLeast(0f), (1f - cover()) * height) }.background(colors.card).navigationBarsPadding().imePadding()) { foot() }
+        Box(Modifier.align(Alignment.BottomCenter).statusBarsPadding().fillMaxWidth().onSizeChanged { panel.foot = it.height }.graphicsLayer { translationY = maxOf((panel.shift - panel.rest).coerceAtLeast(0f), (1f - cover()) * height) }.background(colors.card).navigationBarsPadding().imePadding()) { foot() }
     }
 }

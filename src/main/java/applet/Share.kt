@@ -160,10 +160,10 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         val current = listing.known && words.text.trim().take(100).toString() == asked
         // Someone found by a search stays in sight once the search is gone.
         val shown = if (asked.isNotEmpty()) rows else chosen.filter { one -> rows.none { it.key == one.key } } + rows
-        val rest = with(LocalDensity.current) { panel.rest.toDp() }
+        val below = with(LocalDensity.current) { panel.foot.toDp() + 16.dp + if (panel.low) panel.rest.toDp() else 0.dp }
         Panel(app, this, panel, "Choose people", { if (chosen.isNotEmpty()) Review(app, live) }) {
             SearchField(words, "Find people or groups", Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-            LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = (if (chosen.isEmpty()) 24.dp else if (waits(live)) 210.dp else 150.dp) + (if (panel.low) rest else 0.dp) + WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
+            LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = below)) {
                 if (picking) items(shown, { it.key }, { "person" }) { row -> row.person?.let { who ->
                     val on = chosen.any { it.key == row.key }
                     val ready = current || on
@@ -201,7 +201,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     private fun Review(app: App, live: Live) {
         val keys = LocalFocusManager.current
         val now = LocalOwners.current
-        Foot { Proven(writing) {
+        Foot(Modifier.verticalScroll(rememberScrollState())) { Proven(writing) {
             KeptWords(live, key, writing)
             WriteField(message, "Add a message", Modifier.fillMaxWidth())
             Button("Review", Modifier.fillMaxWidth().padding(top = 10.dp), wide = true) {

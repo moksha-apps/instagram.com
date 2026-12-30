@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -79,20 +80,24 @@ internal fun Reply(paper: Palette, open: Boolean, visit: Int, name: String, writ
     if (!there) return
     Begin(field, visit = visit)
     val still by rememberUpdatedState(open)
-    Box(Modifier.fillMaxSize().off { !still }.drawBehind { drawRect(Scrim, alpha = part.value) }.pointerInput(Unit) { detectTapGestures { close() } }) {
+    Box(Modifier.fillMaxSize().off { !still }.drawBehind { drawRect(Scrim, alpha = part.value) }.pointerInput(Unit) { detectTapGestures { close() } }.statusBarsPadding()) {
         Themed(paper) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { translationY = (1f - part.value) * size.height }.clip(SheetShape).background(colors.card)
                 .pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = "Reply to $name" }.imePadding().navigationBarsPadding().padding(start = 12.dp, end = 4.dp, top = 14.dp, bottom = 12.dp)) {
-                Copying(true, Modifier.padding(end = 8.dp, bottom = 10.dp))
-                Label("Quick reactions", Modifier.padding(bottom = 8.dp), 13, colors.quiet)
-                FlowRow(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-                    for (one in QUICK) Row(Modifier.weight(1f).widthIn(min = 72.dp).heightIn(min = 48.dp).clip(Control).border(1.dp, colors.rim, Control).clickable(role = Role.Button) { send(one.sends) }.padding(horizontal = 8.dp, vertical = 6.dp),
-                        Arrangement.Center, Alignment.CenterVertically) {
-                        Icon(one.glyph, colors.strong, size = 17.dp)
-                        Label(one.name, Modifier.padding(start = 6.dp), 13.5f, colors.strong, FontWeight.Bold)
+                // With large text and the keyboard open there is little room. All but the field gives way and scrolls.
+                Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
+                    kept()
+                    Copying(true, Modifier.padding(end = 8.dp, bottom = 10.dp))
+                    Label("Quick reactions", Modifier.padding(bottom = 8.dp), 13, colors.quiet)
+                    val least = 72.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                    FlowRow(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                        for (one in QUICK) Row(Modifier.weight(1f).widthIn(min = least).heightIn(min = 48.dp).clip(Control).border(1.dp, colors.rim, Control).clickable(role = Role.Button) { send(one.sends) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                            Arrangement.Center, Alignment.CenterVertically) {
+                            Icon(one.glyph, colors.strong, size = 17.dp)
+                            Label(one.name, Modifier.padding(start = 6.dp), 13.5f, colors.strong, FontWeight.Bold)
+                        }
                     }
                 }
-                Box(Modifier.padding(top = 4.dp)) { kept() }
                 val written by remember(field) { derivedStateOf { field.text.isNotBlank() } }
                 val go = { if (written) send(null) }
                 Proven(writing) { Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
