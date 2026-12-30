@@ -72,6 +72,7 @@ private val INSIDE = Topic.entries.flatMap { topic -> topic.settings.map { one -
     Way("Saved", Icons.Bookmark, "collections saved audio sounds music tracks", "Profile") { it.shelves() },
     Way("Scheduled posts", Icons.Calendar, "schedule planned later calendar reels", "Profile") { it.planned() },
     Way("Insights", Icons.Stats, "views followers statistics analytics professional", "Profile. $OPENS") { it.reveal(INSIGHTS, "Insights", MEASURED) },
+    Way("Help Center", Icons.Help, "help centre support", "Opens help.instagram.com") { it.link(HELP_CENTER) },
     Way("Sleep mode", Icons.Moon, "quiet hours notifications", "Notifications") { app -> app.open(OwnScreen("Notifications") { it, owner -> AlertPage(it, owner) }) },
     Way("Text size", Icons.Text, "large small font", "Accessibility") { it.open(SettingScreen(Topic.ACCESS)) },
     Way("Reduce motion in the applet", Icons.Speed, "animation movement", "Accessibility") { it.open(SettingScreen(Topic.ACCESS)) },

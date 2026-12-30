@@ -37,7 +37,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 
 - [ ] Check repeated multiword queries, Back and refresh in `Site.kt`, `WebPage.kt` and `site/embedded.ts`. Exercise a space rewritten as a plus sign and changed text in a reused script element. Each query must show its own result or an explicit failure. Four earlier phone searches succeeded. Neither fallback failure was reproduced.
 - [ ] Check the search changes with two accounts. Select a tag with a known count, reopen it from Recent and remove it. Check that neither the tag nor its count returns after clearing or appears under the other account. Search for "night train" and then "night tarin". The arrow should fill the field and the row should submit. Confirm that the empty results button uses the same suggestion.
-- [ ] Check 05.09 and 05.19 on a signed-in page. Verify the follower count and the coordinates of both places against the search result and the selected pin. A missing field must leave its label out. For 05.10, show an audio preview or reel total only when tied to the result. In `OwnPages.kt`, 11.36 still needs a verified Help Center address. Keep the terms link distinct.
+- [ ] Check 05.09 and 05.19 on a signed-in page. Verify the follower count and the coordinates of both places against the search result and the selected pin. A missing field must leave its label out. For 05.10, show an audio preview or reel total only when tied to the result. For 11.36, check Help Center from both Settings search and Help. Verify the browser failure offers Copy link. Account status and support summaries need confirmed sources.
 - [ ] Recheck the limits of the catch-up boundary, mutual followers, request deletion, hidden posts and account type choices in 02.07, 06.27, 08.06, 08.11, 11.22 and 11.35. A local list must state its scope. A site menu must identify the next step without promising a change.
 - [ ] In New post, choose just one MP4. Next should show Edit reel with cover, trim and sound controls. Repeat with a picture and video, removing the picture in the order editor. Check Undo, then remove the picture again and tap Next.
 - [ ] Try New post with two suitable pictures and one rejected file. Keep the two thumbnails behind the warning. Cancel Choose another and check the order. Deselect both, verify Next is unavailable, then select them in reverse order and check the cover. Change accounts while a file opens and confirm no thumbnail appears for the other account.
@@ -55,7 +55,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 
 ## Remaining verification
 
-The [phone record](docs/verification.md) covers only a short walk before the search changes.
+The [phone record](docs/verification.md) covers earlier builds, including search correction, picker cancellation and repeated tab switches. It does not verify the final video editor, captions or Help Center.
 
 - [ ] Repeat cold starts under matching conditions. Time first display, first live post, story cover, first video frame and first usable action separately. Measure frame times on long feeds in both directions and memory with desktop closed and open. Check pagination, return position, account covers, offline recovery and a failed image or film.
 - [ ] Walk all five tabs twice, open a post, request further posts and return. Check links, recent searches, the profile bell, Reposts, the saved audio route and Friends with comments open. Confirm that quick taps, Back during transitions and disabled animations cannot activate a departing control.
@@ -477,7 +477,7 @@ The [phone record](docs/verification.md) covers only a short walk before the sea
 | 11.33 | Storage on this phone | ⚠️ Partial | Combined media budget and category totals are shown. There is no separate offline message archive to measure. |
 | 11.34 | Storage cleared | ⚠️ Partial | After clearing, remeasure cached files and report actual space freed. The same offline limit as 11.33 applies. |
 | 11.35 | Account type | Handoff | The three types are explained here. |
-| 11.36 | Help and status | ⚠️ Partial | No known Help Center address or row values. Privacy, terms and more opens instead. |
+| 11.36 | Help and status | ⚠️ Partial | Help Center has its own link. The account status summary and report counts remain unknown. |
 | 11.37 | A report you made | Blocked | No verified site controls or outcome. |
 | 11.38 | About this applet | ⚠️ Partial | No updater or reader date. |
 | 11.39 | Log out | Handoff | One sheet lists all accounts up to the confirmation. Instagram logs out one account at a time. |

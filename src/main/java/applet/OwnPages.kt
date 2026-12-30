@@ -190,14 +190,17 @@ private fun MediaLimit(app: App) {
     Note("Video uses up to $VIDEO_CACHE_MIB MB. Pictures use the rest. Older files go first as the cache fills. Drafts and camera pictures stay outside this limit.")
 }
 
+internal const val HELP_CENTER = "https://help.instagram.com/"
+
 @Composable
 internal fun HelpPage(app: App) {
     @Composable
     fun site(label: String, glyph: Glyph, path: String, words: String) = Go(label, note = OPENS, glyph = glyph) { app.reveal(Place(path), label, words) }
     site("Account status", Icons.Check, "/settings/help/account_status/", "Here Instagram says whether something you posted was removed or limits your account.")
-    site("Help and support requests", Icons.Flag, "/settings/help/", "Support requests has the answers to what you reported.")
-    site("Privacy, terms and more", Icons.Help, "/accounts/more/", "Instagram’s own help, rules and terms are here.")
-    Go("A problem with this applet", note = "Record what goes wrong, on this phone", glyph = Icons.Warn) { MokshaSettings.show(app.context) }
+    site("Support requests", Icons.Flag, "/settings/help/", "Support requests has the answers to what you reported.")
+    Go("Help Center", note = "Opens help.instagram.com", glyph = Icons.Help) { app.link(HELP_CENTER) }
+    Go("Report a problem with this applet", note = "Record what goes wrong on this phone", glyph = Icons.Warn) { MokshaSettings.show(app.context) }
+    site("Privacy, terms and more", Icons.Info, "/accounts/more/", "Instagram’s own rules and terms are here.")
 }
 
 @Composable
