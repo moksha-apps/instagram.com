@@ -39,7 +39,7 @@ fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifie
     if (!bond.known && !late) return Spacer(modifier.size(88.dp, 44.dp))
     val held = bond.following || bond.requested
     // Without an answer nothing says whether to offer Follow. A private account may also have been asked already.
-    if (!held && !bond.blocking && (!bond.known || who.locked != false && !bond.knows("requested")))
+    if (!held && !bond.blocking && (!bond.known || bond.locks(who) != false && !bond.knows("requested")))
         return Button("View", modifier, Kind.LINE, small = true, wide = wide, tall = tall) { app.finish(Effect.FOLLOW, Site.profile(who.handle), hint = "The button at the top says whether you follow ${who.handle}.") }
     Button(if (bond.blocking) "Unblock" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, if (held || bond.blocking || plain) Kind.LINE else Kind.WINE, small = true, wide = wide, tall = tall) {
         if (bond.blocking) app.unblock(live, who) else if (held) app.show { FollowSheet(app, live, who, bond) } else app.follow(live, who, true)

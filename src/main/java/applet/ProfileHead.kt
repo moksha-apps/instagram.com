@@ -54,7 +54,7 @@ internal fun ProfileHead(app: App, live: Live, handle: String, who: Author?, bon
     Column(Modifier.fillMaxWidth().background(colors.page).then(modifier)) {
         val facts: @Composable RowScope.() -> Unit = {
             val id = profile?.who?.id.orEmpty()
-            val listed = id.isNotEmpty() && !blocked && (own || profile?.who?.locked != true || bond?.following == true)
+            val listed = id.isNotEmpty() && !blocked && (own || bond?.locks(profile?.who) != true || bond.following)
             val waiting = profile == null && !blocked
             Fact(profile?.posts?.takeIf { !blocked }, "posts", waiting)
             Fact(profile?.followers?.takeIf { !blocked }, "followers", waiting, if (listed) ({ app.follows(handle, id, "followers") }) else null)

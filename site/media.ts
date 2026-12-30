@@ -23,14 +23,14 @@ export function person(user: Json | null | undefined): Json | null {
     }),
     // Not every answer says whether the account is private, and silence is not a no.
     ...(typeof user.is_private === "boolean" ? { private: user.is_private } : {}),
-    ...(bond && typeof bond === "object" ? { bond: relation(bond) } : {}),
+    ...(bond && typeof bond === "object" || typeof user.is_private === "boolean" ? { bond: relation(bond ?? {}, user.is_private) } : {}),
   };
 }
 
-/** Instagram says only some of these in each place, so one that is missing is not a no. */
-export const relation = (bond: Json): Json => ({ at: asked, ...Object.fromEntries(Object.entries({
+/** Instagram says only some of these in each place, so one that is missing is not a no. Whether the account is private is dated here as well. */
+export const relation = (bond: Json, lock?: unknown): Json => ({ at: asked, ...Object.fromEntries(Object.entries({
   following: bond.following, requested: bond.outgoing_request, follower: bond.followed_by, asks: bond.incoming_request, favorite: bond.is_feed_favorite,
-  close: bond.is_bestie, restricted: bond.is_restricted, blocking: bond.blocking, muted: bond.muting, mutedStories: bond.is_muting_reel,
+  close: bond.is_bestie, restricted: bond.is_restricted, blocking: bond.blocking, muted: bond.muting, mutedStories: bond.is_muting_reel, private: lock,
 }).filter(([, value]) => typeof value === "boolean").map(([key, value]) => [key, value ? 1 : 0])) });
 
 const picture = (item: Json): Json | null => {

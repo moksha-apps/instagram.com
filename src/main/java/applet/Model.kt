@@ -59,19 +59,43 @@ class Bond {
     var blocking by mutableStateOf(false)
     var muted by mutableStateOf(false)
     var mutedStories by mutableStateOf(false)
-    val recent = Recent()
+    /** Whether their account is private, or null while Instagram has not said so together with the time. */
+    var locked by mutableStateOf<Boolean?>(null)
+    /** When the website asked for the answer that each fact here is from, or 0 for an answer without a time. */
+    private val dates = HashMap<String, Long>()
     /** When a button first waited for the answer, or 0. */
     var awaited = 0L
 
-    /** Takes what Instagram said. It says only some of it in each place, and the rest stays as it was. */
+    /**
+     * Takes what Instagram said. It says only some of it in each place, and the rest stays as it was. Answers come in any order, so for each
+     * fact the one asked for last counts. Of two asked for at once the [strict] one does, which shows the reader less.
+     */
     fun take(json: JSONObject) {
         val asked = json.optLong("at")
-        fun told(name: String, set: (Boolean) -> Unit) { if (json.has(name) && !recent.beats(name, asked)) { set(json.optInt(name) == 1 || json.optBoolean(name)); learn(name) } }
-        told("following") { following = it }
-        told("requested") { requested = it }; told("follower") { follower = it }; told("asks") { asks = it }
-        told("favorite") { favorite = it }; told("close") { close = it }; told("restricted") { restricted = it }; told("blocking") { blocking = it }
-        told("muted") { muted = it }; told("mutedStories") { mutedStories = it }
+        fun told(name: String, strict: Boolean? = null, set: (Boolean) -> Unit) {
+            if (!json.has(name)) return
+            val on = json.optInt(name) == 1 || json.optBoolean(name)
+            // A clock that was set back ends an older time.
+            val last = dates[name]?.takeIf { it <= System.currentTimeMillis() }
+            if (last != null && (asked < last || asked == last && strict == !on)) return
+            dates[name] = asked
+            set(on)
+            learn(name)
+        }
+        told("following", false) { following = it }; told("requested", true) { requested = it }
+        told("blocking", true) { blocking = it }; told("private", true) { locked = it }
+        told("follower") { follower = it }; told("asks") { asks = it }; told("favorite") { favorite = it }; told("close") { close = it }
+        told("restricted") { restricted = it }; told("muted") { muted = it }; told("mutedStories") { mutedStories = it }
+        // Nobody is followed and asked at once. The later of the two answers ended the other.
+        if (following && requested) {
+            val request = dates["requested"] ?: 0L
+            val follow = dates["following"] ?: 0L
+            if (request >= follow) { following = false; dates["following"] = request } else { requested = false; dates["requested"] = follow }
+        }
     }
+
+    /** Whether [who] has a private account. A row or a profile read before may say otherwise than what Instagram said since. */
+    fun locks(who: Author?) = locked ?: who?.locked
 }
 
 /** Text with links in it. */

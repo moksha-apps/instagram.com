@@ -58,7 +58,7 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place, reel: B
     SheetRow("Add to collection", Icons.Folder) { app.collect(post) }
     if (post.offer == null && post.likers.isEmpty() && !app.hideCounts(post) && mark.likes > 0) SheetRow("See who liked it", Icons.Heart) { app.hide(); app.likers(post) }
     if (app.visits.top.key != "post:${post.code}" && post.offer == null) SheetRow("Go to post", Icons.Photo) { app.hide(); app.post(post) }
-    if (!own && post.offer == null && who.locked == false) SheetRow("Embed", Icons.Code) { app.show { EmbedSheet(app, post) } }
+    if (!own && post.offer == null && bond.locks(who) == false) SheetRow("Embed", Icons.Code) { app.show { EmbedSheet(app, post) } }
     if (!own) SheetRow("About this account", Icons.Info, note = OPENS) { app.reveal(Site.profile(who.handle), "About this account", ABOUT) }
     if (!own) SheetRow(if (post.offer != null) "Report ad" else "Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(Site.post(post.code), "Report", "Open the three dots on this post, then Report. Instagram asks for the reason next.") }
     if (own) SheetRow("Delete", Icons.Trash, colors.danger) {

@@ -62,13 +62,16 @@ private class FoldScroll(private val fold: Fold) : NestedScrollConnection {
 /** Whether this reader may see somebody's posts. [SHUT]: the reader blocked the account, or it is private and Instagram said that they don't follow it. [UNSURE]: Instagram has not said. */
 internal enum class Sight { OPEN, SHUT, UNSURE }
 
-/** Decides for [who], as their own profile tells it. Unless it is [Sight.OPEN], posts read before stay away until Instagram shows them again. */
-internal fun sight(who: Author?, own: Boolean, bond: Bond?) = when {
-    !own && bond?.blocking == true -> Sight.SHUT
-    own || who != null && bond?.following == true || who?.locked == false -> Sight.OPEN
-    // Saying nothing about following is no refusal.
-    who?.locked == true && (bond?.known == true || bond?.requested == true) -> Sight.SHUT
-    else -> Sight.UNSURE
+/** Decides for [who], once their own profile was read. Unless it is [Sight.OPEN], posts read before stay away until Instagram shows them again. */
+internal fun sight(who: Author?, own: Boolean, bond: Bond?): Sight {
+    val locked = who?.let { if (bond == null) it.locked else bond.locks(it) }
+    return when {
+        !own && bond?.blocking == true -> Sight.SHUT
+        own || who != null && bond?.following == true || locked == false -> Sight.OPEN
+        // Saying nothing about following is no refusal.
+        locked == true && (bond?.known == true || bond?.requested == true) -> Sight.SHUT
+        else -> Sight.UNSURE
+    }
 }
 
 /**
@@ -293,7 +296,7 @@ class ProfileScreen(private val given: String = "") : Screen {
     private fun Strip(app: App, live: Live, who: Author?, own: Boolean, missing: Boolean) = Row(Modifier.fillMaxWidth().heightIn(min = BarHeight).line().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (given.isNotEmpty()) Tap(Icons.Back, "Back") { app.back() } else Spacer(Modifier.width(12.dp))
         Row(Modifier.weight(1f).then(if (own) Modifier.clickable(role = Role.Button, onClickLabel = "Switch account") { app.accountsMenu() } else Modifier).heightIn(min = 44.dp).padding(horizontal = if (given.isNotEmpty()) 8.dp else 0.dp).semantics(mergeDescendants = true) { heading() }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-            if (own) who?.locked?.let { Icon(if (it) Icons.Lock else Icons.Globe, colors.quiet, size = 16.dp, label = if (it) "Private" else "Public") }
+            if (own) who?.let { live.feeds.bond(it).locks(it) }?.let { Icon(if (it) Icons.Lock else Icons.Globe, colors.quiet, size = 16.dp, label = if (it) "Private" else "Public") }
             Label(if (missing) "Profile" else who?.handle ?: handle, Modifier.weight(1f, false), if (own) 19 else 18, colors.strong, FontWeight.Bold, 1)
             if (who?.verified == true) Icon(Icons.Seal, colors.action, size = 17.dp, label = "Verified")
             if (own) Icon(Icons.Down, colors.strong, size = 18.dp)

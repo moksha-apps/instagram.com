@@ -106,12 +106,8 @@ class Feeds(private val session: Session, private val account: Account, private 
         val id = one.optString("id")
         val on = one.optBoolean("on")
         when (one.optString("kind")) {
-            "follow" -> bonds.getOrPut(id) { Bond() }.apply {
-                val asked = one.optBoolean("asked")
-                learn("following", "requested")
-                following = on && !asked
-                requested = on && asked
-                recent.set(listOf("following", "requested"), false)
+            "follow" -> one.optBoolean("asked").let { asked ->
+                bonds.getOrPut(id) { Bond() }.take(JSONObject().put("at", one.optLong("at")).put("following", on && !asked).put("requested", on && asked))
             }
             "like" -> marks[id]?.apply { if (liked != on) { liked = on; likes = (likes + if (on) 1 else -1).coerceAtLeast(0) }; recent.set(listOf("setLiked"), false) }
             "repost" -> marks[id]?.apply { if (reposted != on) { reposted = on; reposts = (reposts + if (on) 1 else -1).coerceAtLeast(0) }; recent.set(listOf("setReposted"), false) }
