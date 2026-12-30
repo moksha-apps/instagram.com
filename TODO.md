@@ -131,7 +131,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.23 | Pick a collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
 | 02.24 | New collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
-| 02.26 | Reposted | ⚠️ Partial | Plain repost and undo need a unique toolbar. Check both on device. |
+| 02.26 | Reposted | ⚠️ Partial | Samsung showed the native confirmation. Check delivery and undo on a matching toolbar. |
 | 02.27 | Share | Handoff | People, message and review work here. The choice does not carry over, and the review says so. Copy link and More apps finish here. |
 | 02.28 | Send to people | Handoff | People, message and review work here. The choice does not carry over, and the review says so. Copy link and More apps finish here. |
 | 02.29 | Sent | Handoff | Instagram alone shows delivery. |
@@ -523,7 +523,7 @@ See screen group 2.
 | 3.1 | Like or unlike a post | ⚠️ Partial | Like changed the Samsung toolbar. Unlike needed a manual correction. Receipt review worked. Verify the revised tap. |
 | 3.2 | See who liked a post | ⚠️ Partial | Follow needs a verified profile. |
 | 3.3 | Save a post to a collection | ⚠️ Partial | Individual bookmarks work here. Pick the collection on Instagram. |
-| 3.4 | Repost | ⚠️ Partial | Plain repost and undo need a unique toolbar. Check both on device. |
+| 3.4 | Repost | ⚠️ Partial | Samsung showed the native confirmation. Check delivery and undo on a matching toolbar. |
 | 3.5 | Send a post to people | Handoff | People, message and review work here. The choice is made again on Instagram. |
 | 3.6 | Copy a link | ✅ Done |  |
 | 3.7 | Embed a post | ✅ Done |  |
