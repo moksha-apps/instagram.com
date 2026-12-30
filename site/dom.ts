@@ -61,10 +61,16 @@ export const mentions = (value: unknown, id: string): boolean => value !== null 
 const commentOf = (link: HTMLAnchorElement) => /\/c\/\d+\/r\/(\d+)\/$/.exec(link.pathname)?.[1] ?? /\/c\/(\d+)\//.exec(link.pathname)?.[1] ?? "";
 
 /** The part of the page that holds comment [id], proven by its own link, and no other comment. Null when the page does not show the number. */
-export function commentRow(doc: Document, id: string): Element | null {
+export function commentRow(doc: Document, id: string, post?: { code: string; thread: string }): Element | null {
+  const path = post && (post.thread ? `/p/${post.code}/c/${post.thread}/r/${id}/` : `/p/${post.code}/c/${id}/`);
   const rows = new Set<Element>();
   for (const link of doc.querySelectorAll<HTMLAnchorElement>('a[href*="/c/"]')) {
-    if (commentOf(link) !== id) continue;
+    const linked = commentOf(link);
+    // Distinct links that collapse to the same number are ambiguous to Instagram's mobile form.
+    if (post && linked && linked !== id && Number(linked) === Number(id)) return null;
+    if (post?.thread && linked && linked !== post.thread && Number(linked) === Number(post.thread)) return null;
+    if (linked !== id) continue;
+    if (path && (link.origin !== doc.location.origin || link.pathname !== path)) return null;
     let at: Element | null = link;
     while (at && !at.querySelector('svg[aria-label="Like"],svg[aria-label="Unlike"]')) at = at.parentElement;
     if (at) rows.add(at);

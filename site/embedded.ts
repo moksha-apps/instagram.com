@@ -1,3 +1,5 @@
+import { readJson } from "./values.ts";
+
 type Entry = any[];
 
 /**
@@ -10,7 +12,7 @@ export function* entries(doc: Document, mark: string, list: "require" | "define"
     const text = script.textContent ?? "";
     if (!text.includes(mark)) { skip?.add(script); continue; }
     let root: any;
-    try { root = JSON.parse(text); } catch { continue; }
+    try { root = readJson(text); } catch { continue; }
     skip?.add(script);
     yield* inside(root, list, 0);
   }
@@ -48,7 +50,7 @@ export function routed(body: string): { data: any; variables: Record<string, any
     if (!line.includes('"preloaderID"') && !line.includes('"data"')) continue;
     let node: any;
     // An answer that took long has spaces in front, sent to keep the connection open.
-    try { node = JSON.parse(line.replace(/^\s*for \(;;\);/, "")); } catch { continue; }
+    try { node = readJson(line.replace(/^\s*for \(;;\);/, "")); } catch { continue; }
     if (node?.result?.result?.data) found.push({ id: String(node.id), data: node.result.result.data });
     else questions(node, asked, 0);
   }

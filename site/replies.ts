@@ -4,7 +4,7 @@ import { ad, person, post, relation } from "./media.ts";
 import { setBadge } from "./self.ts";
 import { accept, info, type Row } from "./store.ts";
 import { failedStory, readStories } from "./stories.ts";
-import { https, id, list, media, number, outside, slim, text, type Json } from "./values.ts";
+import { https, id, list, media, number, outside, replyId, slim, text, type Json } from "./values.ts";
 
 /** What an answer was asked with, and the address it came from. An embedded answer has only its variables. */
 export interface Asked {
@@ -63,9 +63,9 @@ function connection(key: string, value: Json, asked: Asked, rows: Row[]) {
 
 export function comment(node: Json): Row | null {
   const by = person(node.user);
-  const pk = id(node.pk);
+  const pk = typeof node.pk === "number" && !Number.isSafeInteger(node.pk) ? "" : id(node.pk);
   return by && pk ? row(pk, "comment", slim({
-    id: pk, by, text: text(node.text, 2300), at: number(node.created_at), likes: number(node.comment_like_count), liked: node.has_liked_comment === true,
+    id: pk, precise: replyId(pk), by, text: text(node.text, 2300), at: number(node.created_at), likes: number(node.comment_like_count), liked: node.has_liked_comment === true,
     replies: number(node.child_comment_count), edited: node.is_edited === true, covered: node.is_covered === true, foreign: node.has_translation === true, pinned: node.is_pinned === true, gif: media(node.giphy_media_info?.images?.fixed_height?.url),
     author: node.is_liked_by_media_owner === true || node.has_liked_by_author === true,
   })) : null;

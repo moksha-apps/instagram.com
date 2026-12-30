@@ -6,13 +6,13 @@ import { denies, settle } from "./evidence.ts";
 import { dated } from "./media.ts";
 import { failedList, handlers, rest, type Asked } from "./replies.ts";
 import { info, reject } from "./store.ts";
-import { id, type Json } from "./values.ts";
+import { id, readJson, type Json } from "./values.ts";
 
 /** The name and the variables of a question. Instagram sends both in a form. */
 export function question(body = ""): { name: string; variables: Json } {
   const form = new URLSearchParams(body);
   let variables: Json = {};
-  try { variables = JSON.parse(form.get("variables") ?? "{}") ?? {}; } catch { /* An older form has none. */ }
+  try { variables = readJson(form.get("variables") ?? "{}") ?? {}; } catch { /* An older form has none. */ }
   return { name: form.get("fb_api_req_friendly_name") ?? "", variables };
 }
 
@@ -36,7 +36,7 @@ function read(response: NetResponse) {
   const { name, variables } = question(response.requestBody);
   const asked: Asked = { name, variables, url, path: location.pathname, form: new URLSearchParams(response.requestBody) };
   let whole: any = null;
-  try { whole = JSON.parse(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
+  try { whole = readJson(response.body.replace(/^for \(;;\);/, "")); } catch { /* It counts as a failure below. */ }
   settle(name, variables, response, whole);
   if (url.pathname.startsWith("/rupload_igphoto/")) return;
   const reply = response.status === 200 ? whole : null;

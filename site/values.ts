@@ -1,6 +1,20 @@
 /** Safe readings of what Instagram sent. Nothing here throws on a missing or odd value. */
 export type Json = Record<string, any>;
 
+/** Preserve long decimal IDs before JSON.parse rounds them. Only match object keys after an
+ * opening brace or comma. Quotes inside JSON strings are escaped and cannot start a match. */
+export function readJson(source: string): any {
+  return JSON.parse(source.replace(/([,{]\s*"(?:pk|id|media_id|comment_id|parent_comment_id|replied_to_comment_id|target_user_id)"\s*:\s*)([1-9]\d{15,})(?=\s*[,}])/g, '$1"$2"'));
+}
+
+/** Instagram converts the parent ID to a number and serializes it again. Its exact integer
+ * and the shortest JSON representation must both preserve every digit. Never use the result as an ID. */
+export function replyId(value: string) {
+  if (!/^[1-9]\d{0,19}$/.test(value)) return false;
+  const numeric = Number(value);
+  return numeric.toFixed(0) === value && JSON.stringify(numeric) === value;
+}
+
 export const text = (value: unknown, max = 300) => (typeof value === "string" ? value.slice(0, max) : typeof value === "number" ? String(value) : "");
 export const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : Number(value) || 0);
 export const list = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(item => item && typeof item === "object") : []);

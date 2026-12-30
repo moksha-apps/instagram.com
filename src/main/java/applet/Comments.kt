@@ -22,6 +22,7 @@ import org.json.JSONObject
 @Stable
 class Said(json: JSONObject, val thread: String) {
     val id: String = json.optString("id")
+    val precise = json.optBoolean("precise")
     val by = Read.author(json.getJSONObject("by"))
     val text: String = json.optString("text")
     val words = Words.of(text)
@@ -86,7 +87,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
 
     private fun said(row: Entry, thread: String): Said {
         val old = made[row.key]
-        if (old != null && old.text == row.data.optString("text") && old.covered == row.data.optBoolean("covered")) return old
+        if (old != null && old.thread == thread && old.precise == row.data.optBoolean("precise") && old.text == row.data.optString("text") && old.covered == row.data.optBoolean("covered")) return old
         return Said(row.data, thread).also { made[row.key] = it }
     }
 
@@ -137,8 +138,8 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     internal var sending by mutableStateOf(false)
         private set
 
-    /** Instagram rounds long parent IDs in the mobile form. Do not risk posting a reply at the top level. */
-    internal val manualReply get() = to?.let { (it.thread.ifEmpty { it.id }.toLongOrNull() ?: Long.MAX_VALUE) > 9_007_199_254_740_991L } == true
+    /** Keep the original strings. The page reader checks Instagram’s number conversion for both IDs. */
+    internal val manualReply get() = to?.let { !it.precise || it.thread.isNotEmpty() && made[it.thread]?.precise != true } == true
 
     private fun send(live: Live, owners: Owners) {
         if (sending || notice(live) != null || writing.bare(to)) return
@@ -187,7 +188,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
         if (comment.liking) return
         val on = !comment.liked
         val count = comment.likes
-        val args = JSONObject().put("code", post.code).put("id", comment.id).put("on", on)
+        val args = JSONObject().put("code", post.code).put("id", comment.id).put("thread", comment.thread).put("on", on)
         fun current() = live.app.live === live && live.app.fronted && live.app.visits.top === this && grant?.allowed != false && find(live, comment.id) === comment
         comment.liking = true
         comment.liked = on
