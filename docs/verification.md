@@ -8,13 +8,17 @@ On the Dev build at `464356c`, a phone search for "night train" followed by "nig
 
 On the Samsung Dev build at `8f4c229`, opening New then Post launched the Android picker. Back returned to an empty selection with Next disabled. Choose files reopened the picker. No files were selected.
 
-A single Samsung run on that build switched between Search and Profile twice, starting and ending on Search. Android counted 79 janky frames out of 113. The 90th percentile was 44 ms. This measures a Dev build and includes work outside the transition itself.
+On Samsung Dev build `10685de`, Settings search showed Captions on videos enabled. Storage offered 64, 112, 176, 256 and 500 MB with 112 MB selected. The check left the selection unchanged. Searching Settings for Help Center opened Instagram's Help Center. Back returned to the applet. These checks did not exercise a timed caption track or a change of storage limit.
+
+### Tab switches on Samsung
+
+The baseline came from the applet already installed on the Samsung before the first upgrade in this task. Its exact revision was not verified. The run switched between Search and Profile four times, starting and ending on Search. Android's frame counts include work outside the transition itself.
 
 After changing the tab transition to one fade, the Samsung repeated the same four switches on Dev build `f54a55a`.
 
 | Run | Janky frames | 90th percentile |
 | --- | ---: | ---: |
-| First run before the change | 79 of 113 | 44 ms |
+| Before any upgrade, revision unknown | 79 of 113 | 44 ms |
 | First run after the change | 68 of 99 | 89 ms |
 | First warm repeat after the change | 40 of 71 | 29 ms |
 | Second warm repeat after the change | 42 of 71 | 25 ms |
