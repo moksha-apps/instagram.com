@@ -103,7 +103,7 @@
     },
     "addComment": {
       "context": "main",
-      "actionClass": "toggle",
+      "actionClass": "once",
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },

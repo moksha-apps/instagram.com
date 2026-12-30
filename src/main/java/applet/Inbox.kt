@@ -19,9 +19,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** The chats, with the notes of the day above them. */
@@ -210,70 +207,54 @@ class AsksScreen(private val closed: Boolean = false) : Screen {
     }
 }
 
+/** Only loaded inbox participants are suggested. Typed names use the same
+ * account search as tagging. A search result alone never authorizes delivery. */
+@Composable
+internal fun recipientRows(live: Live, found: Finding, query: String): List<Entry> {
+    val inbox = live.feeds.live("inbox").rows
+    val owner = live.account.self?.id ?: return emptyList()
+    return remember(inbox, owner, found.rows, found.asked, query) {
+        val local = inbox.flatMap { Talk(it).mates }.map { it.who }
+            .filter { it.handle.contains(query, true) || it.name.contains(query, true) }
+        val remote = if (query.isNotEmpty() && found.asked == query) found.rows else emptyList()
+        (local + remote).filter { it.id.isNotEmpty() && it.id != owner && it.handle.isNotBlank() }
+            .distinctBy { it.id }.map { Entry(it.id, "person", null, it, JSONObject()) }
+    }
+}
+
 /** Finds someone to write to. With [to] it looks for that person by itself and goes on to their chat. */
 @Stable
 class NewChatScreen(private val to: Author?, start: String = "") : Screen {
     override val direct = true
     override val key = "new chat ${to?.id.orEmpty()}"
-    override val place = Site.writing
+    override val place = Site.typing
     private val words = TextFieldState(to?.handle ?: start)
     private val scroll = LazyListState()
-    private var asked by mutableStateOf("")
-    private var failed by mutableStateOf(false)
-    private var tries by mutableIntStateOf(0)
     private var chosen by mutableStateOf<Entry?>(null)
     override val rises get() = to == null
     override val bare = true
 
-    override fun close(live: Live) { if (asked.isNotEmpty()) live.feeds.forget("recipients:$asked") }
-
     private fun open(app: App, live: Live, row: Entry, swap: Boolean) {
         val who = row.person ?: return
         val known = live.feeds.live("inbox").rows.map(::Talk).find { talk -> !talk.group && talk.mates.any { it.who.id == who.id } }
-        val fbid = row.data.optString("fbid")
-        if (known == null && fbid.isEmpty()) return app.reveal(Site.profile(who.handle), who.handle, "Tap Message at the top of this profile, if they take messages.")
-        val seed = known ?: Talk(fbid, JSONObject().put("users", org.json.JSONArray().put(JSONObject(row.data.toString()).put("id", who.id))))
-        val screen = ChatScreen(seed.key, seed)
-        if (swap) { app.visits.swap(screen); close(live) } else app.open(screen)
+        if (known == null) return app.reveal(Site.profile(who.handle), who.handle, "Tap Message at the top of this profile, if they take messages.")
+        val screen = ChatScreen(known.key, known)
+        if (swap) { app.visits.swap(screen) } else app.open(screen)
     }
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        val first = live.feeds.follow("recipients")
         Begin(words, 250, on = to == null)
-        LaunchedEffect(live, tries) {
-            snapshotFlow { words.text.trim().toString().take(100) }.collectLatest { text ->
-                failed = false
-                if (text.isEmpty()) { asked = ""; return@collectLatest }
-                if (!SEEKS) {
-                    asked = text
-                    failed = withTimeoutOrNull(6_000) { while (!first.known) delay(30) } == null
-                    return@collectLatest
-                }
-                delay(300)
-                val before = asked
-                asked = text
-                val list = live.feeds.follow("recipients:$text")
-                if (!list.known) {
-                    // The page draws its field a moment after it is reached.
-                    var found = false
-                    repeat(3) { if (!found) { if (it > 0) delay(700); found = live.web.at(place) { live.actions.view("findPeople", "more recipients:$text", JSONObject().put("query", text)) } == true } }
-                    if (found) withTimeoutOrNull(2_000) { while (!list.known) delay(30) }
-                    failed = !list.known
-                }
-                if (before.isNotEmpty() && before != text) live.feeds.forget("recipients:$before")
-            }
+        val asked = words.text.toString().trim().trimStart('@').take(100)
+        val found = rememberPeople(live) { asked }
+        val rows = recipientRows(live, found, asked)
+        val current = asked.isEmpty() || found.asked == asked && !found.waiting
+        val missing = current && found.failed && rows.isEmpty()
+        val failed = current && to != null && rows.none { it.person?.id == to.id }
+        LaunchedEffect(asked) { chosen = null }
+        LaunchedEffect(current, rows, asked) {
+            if (to != null && current && asked == to.handle) rows.find { it.person?.id == to.id }?.let { open(app, live, it, true) }
         }
-        val listing = if (asked.isEmpty() || !SEEKS) first else live.feeds.follow("recipients:$asked")
-        var kept by remember { mutableStateOf<List<Entry>>(emptyList()) }
-        LaunchedEffect(listing.rows, listing.known, failed) { if (listing.known) kept = listing.rows else if (failed) kept = emptyList() }
-        LaunchedEffect(listing.known, asked) {
-            if (to != null && asked == to.handle && listing.known) listing.rows.find { it.person?.id == to.id }?.let { open(app, live, it, true) } ?: run { failed = true }
-        }
-        val missing = failed && !listing.known
-        // Whoever an earlier search found stays in sight while the next one runs, and nobody can choose them under other words.
-        val rows = (if (listing.known) listing.rows else if (missing) emptyList() else kept).let { if (SEEKS) it else it.named(asked) }
-        val current = listing.known && words.text.trim().take(100).toString() == asked
         val chats = live.feeds.live("inbox")
         val known = remember(chats.rows, asked) { if (asked.isEmpty()) emptyList() else chats.rows.map(::Talk).filter { talk -> talk.group && talk.title.contains(asked, true) } }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -282,11 +263,11 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
                 if (failed) Blank("Couldn’t open this chat", "Instagram didn’t offer ${to.handle} as someone to write to.", site = { app.reveal(Site.profile(to.handle), to.handle, "Tap Message at the top of this profile, if they take messages.") }) else Lines(count = 5)
                 return@Column
             }
-            TopBar(app, "New message", close = true) { Button("Chat", Modifier.padding(end = 10.dp), enabled = chosen != null, small = true) { chosen?.let { open(app, live, it, true) } } }
+            TopBar(app, "New message", close = true) { Button("Chat", Modifier.padding(end = 10.dp), enabled = current && rows.any { it.key == chosen?.key }, small = true) { chosen?.let { open(app, live, it, true) } } }
             SearchField(words, "Search people", Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             LazyColumn(Modifier.weight(1f).imePadding(), scroll, PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                 if (asked.isEmpty()) {
-                    item("group") { Go("Create a group chat", note = OPENS, glyph = Icons.People) { app.reveal(place, "New group", "Choose everyone who should be in the group, then Chat.") } }
+                    item("group") { Go("Create a group chat", note = OPENS, glyph = Icons.People) { app.reveal(Site.writing, "New group", "Choose everyone who should be in the group, then Chat.") } }
                     if (rows.isNotEmpty()) item("suggested") { Section("Suggested") }
                 }
                 items(known, { "chat ${it.key}" }, { "chat" }) { TalkRow(app, it, moving()) }
@@ -295,10 +276,10 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
                     ItemRow(who.handle, moving(Modifier.alpha(if (current || on) 1f else .5f).selectable(on, current || on, role = Role.RadioButton) { chosen = if (on) null else row }), who.name, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, true) }
                 } }
                 if (missing || rows.isEmpty() && known.isEmpty()) item("blank") { when {
-                    missing -> Blank(if (asked.isEmpty()) "The people didn’t load" else "Couldn’t search for “$asked”", "Check the connection, then try again.", action = AGAIN) { tries++ }
-                    !listing.known -> Lines(count = 5)
-                    SEEKS -> Blank("Nobody found", "Try another name.", small = true)
-                    else -> Blank("Not among the people here", "This list holds the people Instagram suggests. You can search for everyone on Instagram’s own page.", action = OPEN, small = true) { app.reveal(place, "New message", "Search for $asked there, then tap Chat.") }
+                    missing -> Blank(if (asked.isEmpty()) "The people didn’t load" else "Couldn’t search for “$asked”", "Check the connection, then try again.", action = AGAIN) { found.tries++ }
+                    !current -> Lines(count = 4)
+                    asked.isEmpty() -> Blank("Find someone", "Search by name or username.", small = true)
+                    else -> Blank("Nobody found", "Try another name.", small = true)
                 } }
             }
         }

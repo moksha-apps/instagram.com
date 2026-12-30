@@ -53,10 +53,20 @@ export function postControl(doc: Document, code: string, kind: string) {
   const box = element.getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0 || element.closest('[hidden],[aria-hidden="true"]')) return null;
   const label = heart.getAttribute("aria-label");
-  const on = repost ? label !== "Repost" : label === "Unlike";
+  // The toolbar keeps its label after a repost. The separate thought editor
+  // with our avatar appears on this article only after creation.
+  const editor = repost ? sole([...element.closest("article")!.querySelectorAll('svg[aria-label="Repost"]')]
+    .filter(icon => !section.contains(icon))
+    .map(icon => icon.closest('button,[role="button"]'))
+    .filter((bubble): bubble is Element => {
+      return !!bubble?.querySelector("img") &&
+        !bubble.closest('[hidden],[aria-hidden="true"]') && bubble.getBoundingClientRect().width > 0 &&
+        /^(?:Add a thought|Tag a friend)(?:…|\.\.\.)?$/i.test((bubble as HTMLElement).innerText?.trim() ?? "");
+    })) : null;
+  const on = repost ? label !== "Repost" || !!editor : label === "Unlike";
   const pressed = element.getAttribute("aria-pressed");
   if (repost && pressed !== null && pressed !== String(on)) return null;
-  return { element, on };
+  return { element, on, editor };
 }
 
 /** Whether what was asked of Instagram names exactly this number, and not a longer one that contains it. */
@@ -65,7 +75,7 @@ export const mentions = (value: unknown, id: string): boolean => value !== null 
   : String(value).split(/\D+/).includes(id);
 
 /** The number of the comment a link leads to. An answer comes after the comment it is under. */
-const commentOf = (link: HTMLAnchorElement) => /\/c\/\d+\/r\/(\d+)\/$/.exec(link.pathname)?.[1] ?? /\/c\/(\d+)\//.exec(link.pathname)?.[1] ?? "";
+const commentOf = (link: HTMLAnchorElement) => /\/c\/\d+\/r\/(\d+)\/(?:liked_by\/)?$/.exec(link.pathname)?.[1] ?? /\/c\/(\d+)\//.exec(link.pathname)?.[1] ?? "";
 
 /** The part of the page that holds comment [id], proven by its own link, and no other comment. Null when the page does not show the number. */
 export function commentRow(doc: Document, id: string, post?: { code: string; thread: string }): Element | null {
@@ -77,7 +87,7 @@ export function commentRow(doc: Document, id: string, post?: { code: string; thr
     if (post && linked && linked !== id && Number(linked) === Number(id)) return null;
     if (post?.thread && linked && linked !== post.thread && Number(linked) === Number(post.thread)) return null;
     if (linked !== id) continue;
-    if (path && (link.origin !== doc.location.origin || link.pathname !== path)) return null;
+    if (path && (link.origin !== doc.location.origin || link.pathname !== path && link.pathname !== `${path}liked_by/`)) return null;
     let at: Element | null = link;
     while (at && !at.querySelector('svg[aria-label="Like"],svg[aria-label="Unlike"]')) at = at.parentElement;
     if (at) rows.add(at);
@@ -167,7 +177,7 @@ export function follow(doc: Document, handle: string, id: string, on = true) {
   const header = sole([...doc.querySelectorAll("main header")].filter(one =>
     [...one.querySelectorAll("h1,h2")].some(title => title.textContent?.trim().toLowerCase() === name)));
   if (!header) return null;
-  const button = sole([...header.querySelectorAll('button,[role="button"]')].filter(one => (on ? /^(Follow|Follow back)$/i : /^Following$/i).test(one.textContent?.trim() ?? "")));
+  const button = sole([...header.querySelectorAll('button,[role="button"]')].filter(one => (on ? /^(Follow|Follow back)$/i : /^Following$/i).test((one as HTMLElement).innerText?.trim() ?? "")));
   return button && !button.closest(':disabled,[aria-disabled="true"]') ? button : null;
 }
 

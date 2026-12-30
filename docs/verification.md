@@ -2,6 +2,20 @@
 
 ## Current evidence
 
+The Samsung SM-M307F ran five in-place Dev upgrades with matching package, signer and version code 1. These results revisit the [earlier action failures](instagram-action-verification.md). Build identifiers below are APK SHA-256 prefixes. Checks used public posts and a public profile. No private messages were sent.
+
+| Build | Result |
+| --- | --- |
+| `c9eaaf39` | Double tap and Unlike held in both views. A numbered comment heart went from 41 to 42 and back. Follow worked. A comment and a reply reached Instagram, but the reply draft remained. Repost added the bubble. New message found accounts and enabled Chat. Share reached review with a selected person. |
+| `c746c6c7` | Unfollow restored Follow in both views. The repost prompt could say Tag a friend. Looking only for Add a thought missed it. |
+| `336f827f` | The removal sheet hid the underlying toolbar from accessibility. A fresh check could report no repost too early. |
+| `70079c94` | Native Undo removed the owner bubble and restored the count. An exact-parent reply appeared under its parent. A comment appeared in the website discussion and above the visible area in the applet. Both drafts cleared. |
+| `cd5b8bf5` | After reopening the profile, the original count and Repost control remained. A new comment on another post appeared without scrolling. The editor cleared and the website showed the text. An older unresolved reminder remained separate. |
+
+Three comments and two replies were left in place. Like, comment like, follow and repost were reversed. Visibility and notifications may persist. Older unresolved submissions were not repeated. The applet check, strict TypeScript, 12 site tests, 64 Kotlin tests and default Dev build passed. The phone checks span builds. They do not cover private requests, unavailable controls, every reply ID, account changes or interrupted submissions. No frame times were measured.
+
+## Earlier checks
+
 On Samsung Dev build `80169dba`, the applet changed Save, Remove and Like on one public profile post. The original page showed the corresponding control states. Unlike did not produce the same result. Check appeared after about six seconds and the page still offered Unlike after ten seconds. Manually removing the like restored Like in both views. The old reminder remained. The check did not isolate a cause or confirm the exact mutation response.
 
 On Samsung Dev build `330a8e0f`, Check read Not liked. Reviewed cleared the reminder without repeating the action. The revised Unlike action reloads the permalink and uses a centered tap. Its retest was blocked.

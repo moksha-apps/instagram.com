@@ -4,8 +4,8 @@ The applet reads Instagram and can act on an identified post, comment or profile
 
 | Inventory | Done | Handoff | Partial | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Screens](#screen-inventory) | 133 | 100 | 53 | 54 | 340 |
-| [Flows](#flow-inventory) | 23 | 63 | 20 | 15 | 121 |
+| [Screens](#screen-inventory) | 136 | 99 | 51 | 54 | 340 |
+| [Flows](#flow-inventory) | 26 | 63 | 17 | 15 | 121 |
 
 Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
 
@@ -32,10 +32,12 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 - [x] Astra connected the post heart, double tap, bookmark, comment composer, comment heart and Follow to [individual page commands](docs/site.md#changes-and-recovery). A press expires after 30 seconds. It belongs to one account, action, target and set of inputs. A changed icon no longer confirms a write.
 - [x] On the Samsung, the post toolbar on Instagram showed Save, Remove and Like taking effect from the applet on one public post. See [the phone check](docs/verification.md#current-evidence).
 - [x] On the Samsung, Check showed Not liked and Reviewed cleared the earlier reminder without replay. The comment list opened, Reply added a mention and Stop replying removed it. No comment was posted.
-- [ ] Recheck the revised Unlike tap. Also try an absent toolbar, an account switch and restart.
-- [ ] On a controlled account, verify the actual target, direction and server result for each action. Check public and private Follow, Unfollow confirmation and fallback, double taps, a busy bookmark and a missing toolbar. Verify failed, delayed and conflicting replies, a lost connection and a restart with an outstanding receipt. No check should replay a change.
+- [x] On a public post, double tap and Unlike held in both views. Follow and Unfollow worked from a public profile. A numbered comment heart changed both ways. Repost added the owner bubble and Undo removed it. See [current evidence](docs/verification.md#current-evidence).
+- [x] Posted a comment and an exact-parent reply. Both appeared in the applet and cleared their drafts. New message found a public account and Share reached recipient review without sending.
+- [ ] Try an absent toolbar, an account switch and restart. Check private Follow and post-menu Unfollow separately.
+- [ ] On a controlled account, verify the actual target, direction and server result for each action. Check fallback from an unfamiliar sheet, rapid double taps and a busy bookmark. Verify failed, delayed and conflicting replies, a lost connection and a restart with an outstanding receipt. No check should replay a change.
 - [ ] Check a first comment, a changed draft during posting, a prefilled website form, a removed parent and an unnumbered heart. Check an exact long ID and one that rounds. Only the exact reply should be eligible for Post. Confirm the actual parent on a controlled account.
-- [ ] Verify the recipient field and its container before enabling website lookup in `Choosing.kt` and `Effects.kt`. Check new groups, requests, accepted chats and forwarded posts separately. A name in the review must never imply a selected recipient or a delivery. Check copy failure and failed opening after a copy.
+- [ ] Verify the recipient field before enabling direct lookup inside the website composer. Account search already works in the applet. Check new groups, requests, accepted chats and forwarded posts separately. A name in the review must never imply a selected recipient or a delivery. Check copy failure and failed opening after a copy.
 
 ### 3. Finish the partial screens
 
@@ -124,14 +126,14 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.16 | Like count hidden | ✅ Done |  |
 | 02.17 | Ad | ✅ Done |  |
 | 02.18 | Comments off | ✅ Done |  |
-| 02.19 | Liked | ⚠️ Partial | Like worked on one Samsung post. Recheck Unlike. |
+| 02.19 | Liked | ✅ Done | Double tap likes the photo. Unlike restores the original count. |
 | 02.20 | Double tap to like | ✅ Done | Double tap requests Like only. |
 | 02.21 | Who liked it | ✅ Done |  |
 | 02.22 | Saved | ⚠️ Partial | Save and Remove worked on one Samsung post. Collection changes still open Instagram. |
 | 02.23 | Pick a collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
 | 02.24 | New collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
-| 02.26 | Reposted | ⚠️ Partial | Samsung showed the native confirmation. Check delivery and undo on a matching toolbar. |
+| 02.26 | Reposted | ✅ Done | Repost and undo worked on a public photo with a matching owner indicator. |
 | 02.27 | Share | Handoff | People, message and review work here. The choice does not carry over, and the review says so. Copy link and More apps finish here. |
 | 02.28 | Send to people | Handoff | People, message and review work here. The choice does not carry over, and the review says so. Copy link and More apps finish here. |
 | 02.29 | Sent | Handoff | Instagram alone shows delivery. |
@@ -150,7 +152,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.42 | Why you're seeing this | ⚠️ Partial | The sheet links to the post. Reasons are unavailable. |
 | 02.43 | Suggestions paused | ✅ Done |  |
 | 02.44 | Added to favorites | Handoff |  |
-| 02.45 | Unfollow | ⚠️ Partial | Confirm in the app when the dialog identifies the profile. Verify on device. |
+| 02.45 | Unfollow | ⚠️ Partial | Unfollow worked on a public profile. Check the post menu separately. |
 | 02.46 | About this account | Handoff | Guidance to the three dots. The facts are shown by Instagram only. |
 | 02.47 | Embed | ✅ Done |  |
 | 02.48 | Report, step 1 | Handoff | Guidance to Report. Instagram asks for the reason itself, so it is not asked twice. |
@@ -269,7 +271,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 06.13 | Profile not found | ✅ Done |  |
 | 06.14 | Loading | ✅ Done |  |
 | 06.15 | Blocked | ✅ Done | Unblock opens Instagram's page. |
-| 06.16 | Followed | ⚠️ Partial | The response distinguishes Following from Requested. |
+| 06.16 | Followed | ✅ Done | A public profile changed to Following. Private requests have a separate check. |
 | 06.17 | Following | Handoff |  |
 | 06.18 | Mute | Handoff |  |
 | 06.19 | Restrict | Handoff |  |
@@ -354,7 +356,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 08.35 | Group details | Handoff | Reading works here. Name, picture and adding people open Instagram. |
 | 08.36 | A member | ⚠️ Partial | Roles are unknown. Instagram handles removal and promotion. |
 | 08.37 | Leave group | Handoff | Confirm here before continuing on Instagram. |
-| 08.38 | New message | Handoff | Filter suggestions here. Search everyone or start a group on Instagram. |
+| 08.38 | New message | ⚠️ Partial | Search people and select a recipient here. Open a known chat or start a new one on Instagram. |
 | 08.39 | New group | Handoff | Opens the original page with the steps. |
 
 ### Screen group 9. Create
@@ -520,17 +522,17 @@ See screen group 2.
 
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
-| 3.1 | Like or unlike a post | ⚠️ Partial | Like changed the Samsung toolbar. Unlike needed a manual correction. Receipt review worked. Verify the revised tap. |
+| 3.1 | Like or unlike a post | ✅ Done | Like and Unlike held on a public photo after checking the post again. |
 | 3.2 | See who liked a post | ⚠️ Partial | Follow needs a verified profile. |
 | 3.3 | Save a post to a collection | ⚠️ Partial | Individual bookmarks work here. Pick the collection on Instagram. |
-| 3.4 | Repost | ⚠️ Partial | Samsung showed the native confirmation. Check delivery and undo on a matching toolbar. |
+| 3.4 | Repost | ✅ Done | Confirm a plain repost and remove it from the applet. Adding a thought is separate. |
 | 3.5 | Send a post to people | Handoff | People, message and review work here. The choice is made again on Instagram. |
 | 3.6 | Copy a link | ✅ Done |  |
 | 3.7 | Embed a post | ✅ Done |  |
 | 3.8 | Hide a post you don't want | Handoff |  |
 | 3.9 | Find out why a post was suggested | Blocked | No reasons on the site. |
 | 3.10 | Pause suggested posts | ✅ Done |  |
-| 3.11 | Unfollow from a post | ⚠️ Partial | Confirm in the app when the dialog identifies the profile. Verify on device. |
+| 3.11 | Unfollow from a post | ⚠️ Partial | The profile route worked. Verify the post menu and an unidentified sheet. |
 | 3.12 | Report something | Handoff | Opens the original page with the steps. |
 | 3.13 | Edit your own post | Handoff |  |
 | 3.14 | Archive your own post | Handoff | Opens the original page with the steps. |
@@ -566,8 +568,8 @@ See screen group 4.
 
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
-| 6.1 | Read and sort comments | ⚠️ Partial | The heart needs a row with its own comment ID. |
-| 6.2 | Write a comment or reply | ⚠️ Partial | Post here. Unnumbered rows and IDs the form would round still need Instagram. |
+| 6.1 | Read and sort comments | ⚠️ Partial | Like and unlike a numbered comment here. Rows without an exact link still need Instagram. |
+| 6.2 | Write a comment or reply | ⚠️ Partial | Post a comment or reply to an exact parent here. Continue on Instagram if the form would round the ID or the row has no number. |
 | 6.3 | Comment with a GIF | Blocked | The signed-in outcome is unverified. |
 | 6.4 | Translate a comment | ⚠️ Partial | The original language is unknown. |
 | 6.5 | Edit or delete your comment | Handoff |  |
@@ -603,7 +605,7 @@ See screen group 6.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 9.1 | Look at someone's profile | ✅ Done |  |
-| 9.2 | Follow someone | ⚠️ Partial | Check the profile ID and Follow button. |
+| 9.2 | Follow someone | ✅ Done | Follow a public account from its profile. The button changes to Following. |
 | 9.3 | Ask to follow a private account | ⚠️ Partial | Only an outgoing request counts as Requested. |
 | 9.4 | Contact a business | ✅ Done |  |
 | 9.5 | Change how you follow someone | Handoff |  |
@@ -635,7 +637,7 @@ See screen group 8.
 
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
-| 11.1 | Start a new chat | Handoff |  |
+| 11.1 | Start a new chat | Handoff | Select a search result here. Start a new conversation from its Instagram profile. |
 | 11.2 | Send a message | Handoff |  |
 | 11.3 | Send something other than text | Handoff |  |
 | 11.4 | Send a voice message | Blocked | The shared browser gives pages no microphone. |

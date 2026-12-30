@@ -1,7 +1,7 @@
 import type { Command, CommandContext } from "@moksha/page";
 import { change } from "./changes.ts";
 import { chat } from "./chat.ts";
-import { locate, postControl, scroller } from "./dom.ts";
+import { bookmark, locate, postControl, scroller } from "./dom.ts";
 import { comments, deskComments } from "./comments.ts";
 import { already, begin, pick, settled, type Call } from "./evidence.ts";
 import { nicknames } from "./nicknames.ts";
@@ -16,13 +16,36 @@ const toggle = (kind: "like" | "save" | "repost"): Command<Toggle> => ({ documen
   if (!found || args.target !== `${kind} ${args.code}` || !/^\d{1,30}$/.test(args.id)) throw new Error("The post is not on its own page");
   if (found.on === args.on) return already(args);
   const { question, proof } = change(kind, args.on);
+  const editor = kind === "repost" && !args.on && "editor" in found ? found.editor : null;
+  const modal = '[role="presentation"],[role="dialog"],[role="alertdialog"]';
+  const existing = editor ? new Set(document.querySelectorAll(modal)) : null;
   let spent = false;
   return {
     // The bare click has no pointer coordinates. Give the filled heart one tap at its centre.
-    steps: [{ op: "click", target: locate(found.element), ...(kind === "like" && !args.on ? { gesture: "tap" } : {}) }],
-    guard: (element: Element | null) => {
-      const now = postControl(document, args.code, kind);
-      if (spent || element !== found.element || now?.element !== element || now.on === args.on) return false;
+    steps: editor ? [
+      { op: "click", target: locate(editor) },
+      { op: "click", target: { css: `:is(${modal}) :is(button,[role="button"])`, text: "Delete", strict: true, exact: true },
+        timeoutMs: 3000, force: true },
+    ] : [{ op: "click", target: locate(found.element), ...(kind === "like" && !args.on ? { gesture: "tap" } : {}) }],
+    guard: (element: Element | null, completed: number) => {
+      if (spent || !element) return false;
+      if (editor && completed === 1) {
+        // Opening the sheet hides the article from accessibility. Recheck its
+        // address, links and original nodes without treating it as tappable.
+        const article = bookmark(document, args.code)?.element.closest("article");
+        if (!article?.contains(editor) || !article.contains(found.element)) return false;
+        // The mobile sheet can clip Delete underneath Add. Only activate the
+        // unique removal control inside the newly opened own-repost sheet.
+        const sheet = element.closest(modal);
+        if (!sheet || existing?.has(sheet) || sheet.contains(found.element) ||
+            sheet.closest('[hidden],[aria-hidden="true"]') || element.textContent?.trim() !== "Delete" ||
+            ![...sheet.querySelectorAll("span,div")].some(node => /^You reposted this\.?$/i.test(node.textContent?.trim() ?? ""))) return false;
+      } else {
+        const now = postControl(document, args.code, kind);
+        if (completed || now?.element !== found.element || now.on === args.on) return false;
+        if (editor) return element === editor && "editor" in now && now.editor === editor;
+        if (element !== found.element) return false;
+      }
       spent = true;
       begin({ ...pick(args), question, names: variables => String(variables.input?.media_id ?? variables.media_id ?? "").split("_")[0] === args.id, proof: proof(args.id) });
       return true;

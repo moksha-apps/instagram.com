@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -101,7 +102,8 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     }
 
     /** The comment [id], if it is among those on the page. */
-    internal fun find(live: Live, id: String): Said? = live.feeds.follow(place.list).rows.firstOrNull { it.data.optString("id") == id }?.let { said(it, "") }
+    internal fun find(live: Live, id: String): Said? = posted.find { it.key == id }?.let { said(it, it.data.optString("parent")) }
+        ?: live.feeds.follow(place.list).rows.firstOrNull { it.data.optString("id") == id }?.let { said(it, "") }
         ?: opened.firstNotNullOfOrNull { top -> live.feeds.follow("thread:$top").rows.firstOrNull { it.data.optString("id") == id }?.let { said(it, top) } }
 
     /** Puts [kept] back as it was: under [under], the very comment it answered. Without that one it is a comment of its own, and the name in front goes. */
@@ -135,6 +137,9 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
         return commentNotice(post.noComments, post.viewerLimited, tools?.optBoolean("disabled") == true, tools?.optString("notice").orEmpty())
     }
 
+    private val posted = mutableStateListOf<Entry>()
+    private var uncertain: Pair<String, String?>? = null
+
     internal var sending by mutableStateOf(false)
         private set
 
@@ -146,7 +151,17 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
         if (manualReply) return hand(live)
         val under = to
         val draft = field.text.toString()
-        val args = JSONObject().put("code", post.code).put("post", post.id).put("text", draft.trim())
+        val owner = live.account.self ?: return
+        val key = draft.trim() to under?.id
+        if (uncertain == key) {
+            live.app.warn("Check Instagram before posting again. Your draft is here.", "Check") {
+                if (live.app.live === live && live.account.self?.id == owner.id) live.app.reveal(place, "Comments")
+            }
+            return
+        }
+        val token = java.util.UUID.randomUUID().toString()
+        val receipt = live.feeds.info("postedComment")
+        val args = JSONObject().put("token", token).put("code", post.code).put("post", post.id).put("text", draft.trim())
         if (under != null) args.put("to", under.args().put("thread", under.thread))
         fun sameDraft() = to === under && field.text.toString() == draft
         fun current() = live.app.live === live && live.app.fronted && live.app.visits.top === this &&
@@ -158,15 +173,31 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
             } finally { sending = false }
             when (outcome) {
                 Outcome.DONE -> {
+                    uncertain = null
                     if (sameDraft()) { field.clearText(); to = null }
                     live.feeds.mark(post).comments++
                     live.app.tell(if (under == null) "Comment posted" else "Reply posted")
-                    live.actions.renew(live.feeds.follow(place.list), place)
+                    val result = withTimeoutOrNull(1200) {
+                        snapshotFlow { receipt.value }.first { it?.optString("token") == token }
+                    }
+                    if (result != null && result.optString("owner") == owner.id && live.account.self?.id == owner.id &&
+                        live.app.live === live && live.app.visits.top === this@CommentsScreen) {
+                        val id = result.getString("id")
+                        val parent = result.optString("parent")
+                        val by = JSONObject().put("id", owner.id).put("handle", owner.handle).put("name", owner.name).put("pic", owner.avatar)
+                        val data = JSONObject(result.toString()).put("by", by).put("text", draft.trim())
+                        posted.add(0, Entry(id, "comment", null, null, data))
+                        if (parent.isEmpty()) scroll.requestScrollToItem(0)
+                        else if (parent !in opened) opened += parent
+                    } else live.actions.renew(live.feeds.follow(place.list), place)
                 }
                 Outcome.FAILED -> if (current()) live.app.warn("Couldn’t post here", "Copy and open") {
                     if (current() && !sending) hand(live)
                 }
-                else -> live.app.warn("Check Instagram before posting again. Your draft is here.")
+                else -> {
+                    uncertain = key
+                    live.app.warn("Check Instagram before posting again. Your draft is here.")
+                }
             }
         }
     }
@@ -215,8 +246,9 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
         val reason = notice(live)
         val owners = LocalOwners.current
         val reply = { comment: Said -> if (notice(live) == null) { answer(comment); typing.want(field) }; Unit }
-        val ordered by remember(listing.rows, order) {
-            val comments = listing.rows.map { said(it, "") }
+        val ordered by remember(listing.rows, posted.size, order) {
+            val comments = (posted.filter { it.data.optString("parent").isEmpty() } + listing.rows)
+                .distinctBy { it.key }.map { said(it, "") }
             val bonds = if (order == CommentOrder.FOLLOWING)
                 comments.associateWith { live.feeds.bond(it.by) } else emptyMap()
             derivedStateOf {
@@ -253,21 +285,23 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
                     item(comment.id, "comment") { CommentRow(app, live, comment, reply, moving()) }
                     val open = comment.id in opened
                     val thread = if (open) live.feeds.follow("thread:${comment.id}") else null
-                    val rows = thread?.rows.orEmpty()
-                    val left = comment.replies - rows.size
-                    if (comment.replies > 0) item("fold ${comment.id}", "fold") {
-                        Fold(if (open && rows.isNotEmpty()) "Hide replies" else "View ${comment.replies} ${if (comment.replies == 1) "reply" else "replies"}", open && rows.isNotEmpty(), asking[comment.id] == true && rows.isEmpty(), moving()) {
+                    val ownReplies = posted.filter { it.data.optString("parent") == comment.id }
+                    val rows = if (open) (ownReplies + thread?.rows.orEmpty()).distinctBy { it.key } else emptyList()
+                    val total = comment.replies + ownReplies.count { own -> thread?.rows?.none { it.key == own.key } != false }
+                    val left = total - rows.size
+                    if (total > 0) item("fold ${comment.id}", "fold") {
+                        Fold(if (open && rows.isNotEmpty()) "Hide replies" else "View $total ${if (total == 1) "reply" else "replies"}", open && rows.isNotEmpty(), asking[comment.id] == true && rows.isEmpty(), moving()) {
                             if (open && rows.isNotEmpty()) opened -= comment.id else open(live, comment)
                         }
                     }
                     items(rows, { "${comment.id} ${it.key}" }, { "comment" }) { CommentRow(app, live, said(it, comment.id), reply, moving()) }
-                    if (rows.isNotEmpty() && thread?.more == true && left > 0) item("more ${comment.id}", "fold") { Fold("View $left more", false, asking[comment.id] == true, moving()) { open(live, comment) } }
+                    if (rows.isNotEmpty() && thread != null && (!thread.known || thread.more) && left > 0) item("more ${comment.id}", "fold") { Fold("View $left more", false, asking[comment.id] == true, moving()) { open(live, comment) } }
                 }
                 when {
                     listing.rows.isNotEmpty() -> foot(live, listing, place)
                     listing.problem.isNotEmpty() || late && !listing.known -> item { Blank("The comments didn’t load", problem(listing), action = AGAIN) { late = false; listing.problem = ""; live.actions.scope.launch { live.web.again(place) } } }
                     !listing.known -> item { Lines(count = 7, face = 40.dp) }
-                    else -> item { Blank("No comments yet", if (reason == null) "Start the conversation." else "") }
+                    ordered.isEmpty() -> item { Blank("No comments yet", if (reason == null) "Start the conversation." else "") }
                 }
             }
         }

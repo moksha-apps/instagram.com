@@ -100,6 +100,13 @@ class Actions(val session: Session, private val account: Account, private val ne
         null
     }
 
+    // The toolbar appears before the owner bubble. Its plain Repost label
+    // alone cannot confirm removal.
+    private suspend fun repostPresent(target: String): Boolean? = withTimeoutOrNull(4_000) {
+        while (revision("look", target) != "2") delay(150)
+        true
+    }
+
     private fun toggle(post: Post, on: Boolean, effect: Effect, done: (Outcome) -> Unit) {
         val mark = feeds.mark(post)
         val owner = account.self?.id ?: return
@@ -137,12 +144,24 @@ class Actions(val session: Session, private val account: Account, private val ne
                 // A history entry can still hold the pre-like toolbar or a handler from its animation.
                 if (!save && !on) web.outdate(place)
                 result = web.at(place) {
-                    when (state(target)) {
+                    val state = if (repost && !on) repostPresent(target) else state(target)
+                    when (state) {
                         null -> Outcome.FAILED
                         on -> Outcome.DONE
                         else -> submit(command, target, args, leave)
                     }
                 } ?: Outcome.FAILED
+                if (result == Outcome.UNSURE && owner() == owner) {
+                    val pending = unresolved.singleOrNull { it.command == command && it.target == target }
+                    if (pending != null) {
+                        // A fresh read is safe here. Never send the change twice.
+                        val actual = inspect(pending, place)
+                        if (actual == on) {
+                            acknowledge(pending)
+                            result = Outcome.DONE
+                        }
+                    }
+                }
             } finally {
                 mark.busy -= key
                 if (result == Outcome.DONE) mark.recent.set(listOf(key), false)
@@ -156,8 +175,9 @@ class Actions(val session: Session, private val account: Account, private val ne
                 if (proven(owner, PRIMARY)) finish(effect, place)
             } else if (result != Outcome.DONE) {
                 web.outdate(place)
-                if (unresolved.none { it.command == command && it.target == target }) {
-                    warn("Instagram didn’t confirm the change", "Check") { retidy() }
+                val pending = unresolved.firstOrNull { it.command == command && it.target == target }
+                warn("Instagram didn’t confirm the change", "Check") {
+                    if (pending != null) check(pending) else retidy()
                 }
             }
             done(result)
@@ -169,7 +189,9 @@ class Actions(val session: Session, private val account: Account, private val ne
         if (!one.postToggle || one !in unresolved) return null
         val owner = owner() ?: return null
         web.outdate(place)
-        val on = web.at(place) { state(one.target) } ?: return null
+        val on = web.at(place) {
+            if (one.command == "setReposted") repostPresent(one.target) else state(one.target)
+        } ?: return null
         if (!proven(owner, PRIMARY) || one !in unresolved) return null
         feeds.checkedPost(one.target.substringAfter(' '), one.command, on)
         return on
@@ -224,7 +246,7 @@ class Actions(val session: Session, private val account: Account, private val ne
     private val reviews = Mutex()
     private val unresolved = mutableStateListOf<Attempt>()
     /** The first change that Instagram never confirmed. The journal keeps each of them, so a restart brings them back. */
-    val pending get() = unresolved.firstOrNull()
+    val pending get() = unresolved.lastOrNull()
     internal var checking by mutableStateOf(false)
 
     /** Some notes about earlier changes can't be read. They are kept, and the others are still looked at. */

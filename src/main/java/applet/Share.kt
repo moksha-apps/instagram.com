@@ -25,15 +25,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
 
-/** The people Instagram offers first when a message is written. */
-private const val FIRST = "recipients"
 private const val SHOWN = 8
 
 /** What is sent: a post, or one slide of a story. The website shares it where [page] is, and knows it by [code]. */
@@ -49,13 +44,13 @@ class Shared(val id: String, val code: String, val page: Place, val story: Boole
  */
 @Stable
 class ShareScreen(private val item: Shared, override val grant: Grant? = null) : Screen {
-    /** The link needs nobody's chats, so Instagram's page for a new message opens only once the reader goes to choose people. */
+    /** Only choosing people needs inbox suggestions and account search. */
     private var people by mutableStateOf(false)
     override val direct get() = people
     override fun waits(live: Live) = writing.claimed || key in live.feeds.kept
     override val checks = true
     override val key = "share:${item.id}"
-    override val place = null
+    override val place get() = if (people) Site.typing else null
     override val bare = true
     override val rises = true
     override val clear = true
@@ -65,11 +60,8 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     private val writing = Writing(key)
     private val message get() = writing.field
     private val chosen = mutableStateListOf<Entry>()
-    private var asked by mutableStateOf("")
     /** The picture being copied for a story. */
     private var copying by mutableStateOf<Job?>(null)
-    private var failed by mutableStateOf(false)
-    private var tries by mutableIntStateOf(0)
     /** Whether everyone is listed instead of the first few faces. */
     private var more by mutableStateOf(false)
     private val picking get() = more || chosen.isNotEmpty() || words.text.isNotEmpty()
@@ -132,48 +124,27 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
 
     @Composable
     private fun People(app: App, live: Live) {
-        val first = live.feeds.follow(FIRST)
-        LaunchedEffect(live, tries) {
-            snapshotFlow { words.text.trim().toString().take(100) }.collectLatest { text ->
-                failed = false
-                if (text.isNotEmpty()) delay(300)
-                val before = asked
-                asked = text
-                if (text.isNotEmpty()) live.feeds.hold("$FIRST:$text", this@ShareScreen)
-                val list = if (text.isEmpty() || !SEEKS) first else live.feeds.follow("$FIRST:$text")
-                if (!list.known) {
-                    // Opening the page for a new message lists the first people. Its field appears a moment later.
-                    var found = false
-                    repeat(3) { if (!found) { if (it > 0) delay(700); found = live.web.at(Site.writing) { text.isEmpty() || !SEEKS || live.actions.view("findPeople", "more $FIRST:$text", JSONObject().put("query", text)) } == true } }
-                    if (found) withTimeoutOrNull(if (text.isEmpty() || !SEEKS) 6_000 else 2_000) { while (!list.known) delay(30) }
-                    failed = !list.known
-                }
-                if (before.isNotEmpty() && before != text) live.feeds.release("$FIRST:$before", this@ShareScreen)
-            }
-        }
-        val listing = if (asked.isEmpty() || !SEEKS) first else live.feeds.follow("$FIRST:$asked")
-        // The faces found before stay in sight until the new ones are in, but nobody can choose them under other words. A failed search drops them.
-        var kept by remember { mutableStateOf<List<Entry>>(emptyList()) }
-        LaunchedEffect(listing.rows, listing.known, failed) { if (listing.known) kept = listing.rows else if (failed) kept = emptyList() }
-        val missing = failed && !listing.known
-        val rows = (if (listing.known) listing.rows else if (missing) emptyList() else kept).let { if (SEEKS) it else it.named(asked) }
-        val current = listing.known && words.text.trim().take(100).toString() == asked
+        val asked = words.text.toString().trim().trimStart('@').take(100)
+        val found = rememberPeople(live) { asked }
+        val rows = recipientRows(live, found, asked)
+        val current = asked.isEmpty() || !found.waiting && found.asked == asked
+        val missing = current && found.failed && rows.isEmpty()
         // Someone found by a search stays in sight once the search is gone.
         val shown = if (asked.isNotEmpty()) rows else chosen.filter { one -> rows.none { it.key == one.key } } + rows
         val below = with(LocalDensity.current) { panel.foot.toDp() + 16.dp + if (panel.low) panel.rest.toDp() else 0.dp }
         Panel(app, this, panel, "Choose people", { if (chosen.isNotEmpty()) Review(app, live) }) {
-            SearchField(words, "Find people or groups", Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            SearchField(words, "Find people", Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = below)) {
                 if (picking) items(shown, { it.key }, { "person" }) { row -> row.person?.let { who ->
                     val on = chosen.any { it.key == row.key }
                     val ready = current || on
                     ItemRow(who.name.ifEmpty { who.handle }, moving(Modifier.alpha(if (ready) 1f else .5f).toggleable(on, ready, role = Role.Checkbox) { choose(row) }), who.handle, chosen = on, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) }) { Chosen(on, false) }
-                } } else if (shown.isNotEmpty() || !listing.known && !missing) item("faces") { Faces(shown.take(SHOWN), current) }
-                if (missing) item("blank") { Blank(if (asked.isEmpty()) "The people didn’t load" else "Couldn’t search for “$asked”", "Check the connection. You can also go back to copy the link or use another app.", action = AGAIN, small = true) { tries++ } }
-                else if (picking && shown.isEmpty()) item("blank") { when {
-                    !listing.known -> Lines(count = 4)
-                    SEEKS -> Blank("Nobody found", "Try another name.", small = true)
-                    else -> Blank("Not among the people here", "This list holds the people Instagram suggests. You can search for everyone on Instagram’s own page.", action = OPEN, small = true) { app.back(); app.finish(Effect.SHARE, item.page, hint = "Tap the paper plane, then search for $asked.") }
+                } } else if (shown.isNotEmpty() || !current && !missing) item("faces") { Faces(shown.take(SHOWN), current) }
+                if (missing) item("blank") { Blank(if (asked.isEmpty()) "The people didn’t load" else "Couldn’t search for “$asked”", "Check the connection. You can also go back to copy the link or use another app.", action = AGAIN, small = true) { found.tries++ } }
+                else if (shown.isEmpty() && (picking || current)) item("blank") { when {
+                    !current -> Lines(count = 4)
+                    asked.isEmpty() -> Blank("Find someone", "Search by name or username.", small = true)
+                    else -> Blank("Nobody found", "Try another name.", small = true)
                 } }
                 if (!picking && shown.size > SHOWN) item("more") { SheetRow("More people", Icons.People) { more = true } }
             }

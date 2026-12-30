@@ -16,7 +16,7 @@ enum class Effect(val title: String, val hint: String, vararg val commands: Stri
     REPOST("Repost on Instagram", "Tap the repost arrows under this post.", "setReposted"),
     SHARE("Send on Instagram", "Tap the paper plane under this post, then choose who gets it."),
     FOLLOW("Follow on Instagram", "Use the button at the top of this profile.", "followProfile"),
-    TIE("Change on Instagram", "Open the menu at the top of this profile.", "followProfile"),
+    TIE("Change on Instagram", "Open the menu at the top of this profile."),
     HIDE("Tell Instagram", "Open the three dots on this post and choose Not interested."),
     OWN_POST("Your post on Instagram", "Open the three dots on this post."),
     COMMENT("Comment on Instagram", "Your comment is copied. Paste it in the comment field.", "addComment"),
@@ -51,7 +51,11 @@ private val PROVEN: Set<Effect> = setOf(Effect.FOLLOW, Effect.REPOST, Effect.LIK
 /** On a button that ends on Instagram's own page. */
 const val OPEN = "Continue on Instagram"
 
-private val effects = Effect.entries.flatMap { effect -> effect.commands.map { it to effect } }.toMap()
+private val effects = buildMap {
+    for (effect in Effect.entries) for (command in effect.commands) {
+        check(put(command, effect) == null) { "Duplicate action: $command" }
+    }
+}
 
 /** Whether the website may be asked for [command]. One that no effect names changes something nobody has looked at. */
 internal fun allowed(command: String) = effects[command]?.on == true
@@ -64,12 +68,6 @@ private val READS = setOf("loadMore", "loadOlder", "deskMore", "openReplies", "d
 
 /** Whether [command] may run as a look. A step that opens the menu of a change is no look: it needs that change to be on. */
 internal fun readable(command: String) = command in READS
-
-/** Whether people to write to can be looked for by name. Until then the names filter the people that Instagram offered by itself. */
-internal val SEEKS get() = readable("findPeople")
-
-/** Those among the loaded people whose name or handle holds [words]. */
-internal fun List<Entry>.named(words: String) = if (words.isEmpty()) this else filter { row -> row.person?.let { it.handle.contains(words, true) || it.name.contains(words, true) } == true }
 
 /** Puts what the reader wrote where Instagram's page can paste it. Marked, so that Android does not show it. */
 fun App.carry(text: String) {

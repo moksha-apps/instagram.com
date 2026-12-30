@@ -76,7 +76,12 @@ internal fun App.review(one: Attempt) {
             val on = try { live.actions.inspect(one, place) } finally { live.actions.checking = false }
             if (!current() || !fronted) return@launch
             if (on == null) {
-                warn("Couldn’t read the post", "Open Instagram") { if (current()) reveal(place, "Post") }
+                if (one.command == "setReposted") {
+                    ask("Check your repost", "Instagram didn’t confirm the result. Open the post to check it. Reviewed closes this reminder without changing the post.",
+                        "Reviewed", "Not now", danger = false, other = "Open post", also = { if (current()) reveal(place, "Post") }) {
+                        if (current()) live.actions.acknowledge(one)
+                    }
+                } else warn("Couldn’t read the post", "Open Instagram") { if (current()) reveal(place, "Post") }
                 return@launch
             }
             val state = if (one.command == "setReposted") {
@@ -104,7 +109,7 @@ internal fun App.review(one: Attempt) {
 @Composable
 internal fun Doubt(app: App, one: Attempt, modifier: Modifier) = Row(modifier.fillMaxWidth().background(colors.cream).line(top = true).padding(start = 16.dp, end = 6.dp)
     .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
-    Label("Instagram didn’t confirm your ${one.word}. Look at it there first.", Modifier.weight(1f).padding(vertical = 11.dp), 13.5f, colors.soft)
+    Label("Earlier ${one.word} unconfirmed. Check Instagram before trying again.", Modifier.weight(1f).padding(vertical = 11.dp), 13.5f, colors.soft)
     Word(if (app.live?.actions?.checking == true) "Checking…" else "Check") { app.review(one) }
 }
 

@@ -1,8 +1,8 @@
-import type { Command, CommandContext } from "@moksha/page";
+import { formAction, type Command, type CommandContext } from "@moksha/page";
 import { isDesk } from "./desk.ts";
 import { commentRow, discussing, holder, locate, mentions, sole } from "./dom.ts";
 import { already, begin, made, mark, pick, settled, type Call } from "./evidence.ts";
-import { knows, replies } from "./store.ts";
+import { info, knows, replies } from "./store.ts";
 import { replyId } from "./values.ts";
 
 /**
@@ -80,38 +80,57 @@ function heart(doc: Document, code: string, id: string, thread: string) {
     ? { element, on: drawing!.getAttribute("aria-label") === "Unlike" } : null;
 }
 
-interface Comment extends Call { owner: string; post: string; code: string; text: string; to?: Named & { thread: string } }
+// A reply may omit the parent in its response. In that case only a named
+// parent field on the matching request can establish the thread.
+function parentOf(value: unknown): string[] {
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, part]) =>
+    /^(parent_comment_id|replied_to_comment_id|parentCommentId)$/.test(key) && part != null
+      ? [String(part)] : parentOf(part));
+}
+
+interface Comment extends Call { token: string; owner: string; post: string; code: string; text: string; to?: Named & { thread: string } }
 
 export const comments: Record<string, Command<any>> = {
   /** Re-read the entire draft and reply banner just before Post. Never overwrite someone else's draft. */
   addComment: ({ document }: CommandContext, args: Comment) => {
     const { code, text, to } = args;
     const box = field(document);
-    const available = () => discussing(document, code, args.post) && box && field(document) === box && box.form && !box.disabled && !box.readOnly &&
+    const available = (box: HTMLTextAreaElement) => discussing(document, code, args.post) && !!box.form && !box.disabled && !box.readOnly &&
       !box.closest('[aria-disabled="true"]') && [box.placeholder, box.getAttribute("aria-label")].some(label => /^Add a comment(?:…|\.\.\.)?$/i.test(label?.trim() ?? ""));
-    if (args.target !== `comment ${code}` || !box || !available() || !text.trim() || box.value || answering(box)) throw new Error("No empty comment field");
+    if (args.target !== `comment ${code}` || !box || !available(box) || !text.trim() || box.value || answering(box)) throw new Error("No empty comment field");
     const answer = () => to && button(commentRow(document, to.id, { code, thread: to.thread }), "Reply");
     const reply = answer();
     if (to && (!reply || !replyId(to.id) || !replyId(to.thread || to.id))) throw new Error("No exact reply target");
     const first = reply ? [{ op: "click", target: locate(reply) }] : [];
-    let sent = false;
+    const onTarget = (input: HTMLTextAreaElement) => available(input) && answering(input) === (to?.handle ?? "") &&
+      (!to || !!commentRow(document, to.id, { code, thread: to.thread }));
+    const post = formAction(document, "Post", text, () => field(document), input =>
+      input instanceof HTMLTextAreaElement && onTarget(input));
     return {
-      steps: [...first, { op: "fill", target: locate(box), value: text }, { op: "click", target: { css: 'form [role="button"],form button', text: "Post", exact: true, strict: true } }],
+      steps: [...first, { op: "fill", target: { css: "form textarea", strict: true }, value: text, timeoutMs: 3000 }, post.step],
       guard: (element: Element | null, completed: number) => {
-        if (sent || !available() || !element) return false;
-        if (completed < first.length) return !box.value && !answering(box) && element === reply && answer() === element;
-        if (answering(box) !== (to?.handle ?? "") || to && !commentRow(document, to.id, { code, thread: to.thread })) return false;
-        if (completed === first.length) return element === box && (!box.value || !!to && box.value.trim() === `@${to.handle}`);
-        if (box.value !== text || element !== button(box.form, "Post")) return false;
-        sent = true;
-        begin({ ...pick(args), question: /PostCommentInput\w*Mutation$/, names: variables => mentions(variables, args.post)
-          && (!to || mentions(variables, to.thread || to.id)) && JSON.stringify(variables).includes(JSON.stringify(text.trim())), proof: reply => {
+        const current = field(document);
+        if (!element || !current || !available(current)) return false;
+        if (completed < first.length) return !current.value && !answering(current) && element === reply && answer() === element;
+        if (completed === first.length) return element === current && onTarget(current) &&
+          (!current.value || !!to && current.value.trim() === `@${to.handle}`);
+        if (!post.accepts(element)) return false;
+        const expected = to?.thread || to?.id || "";
+        let parents: string[] = [];
+        begin({ ...pick(args), question: /PostCommentInput\w*Mutation$/, names: variables => {
+          parents = parentOf(variables);
+          return mentions(variables, args.post) && (!to || mentions(variables, expected)) &&
+            parents.every(parent => parent === expected) && JSON.stringify(variables).includes(JSON.stringify(text.trim()));
+        }, proof: reply => {
           const created = reply.data?.xig_comment_create?.comment;
           if (!created?.pk || created.text !== text.trim() || String(created.user?.pk ?? created.user?.id) !== args.owner) return false;
           const raw = created.parent_comment_id ?? created.replied_to_comment_id;
           if (typeof raw === "number" && !Number.isSafeInteger(raw)) return false;
-          const parent = String(raw ?? "");
-          return parent === (to?.thread || to?.id || "");
+          if (String(raw ?? parents[0] ?? "") !== expected || !/^\d+$/.test(String(created.pk))) return false;
+          info("postedComment", { token: args.token, id: String(created.pk), owner: args.owner, parent: expected,
+            precise: replyId(String(created.pk)), at: Number(created.created_at) || Math.floor(Date.now() / 1000) });
+          return true;
         } });
         return true;
       },

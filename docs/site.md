@@ -22,7 +22,7 @@
 
 Search suggestions use the response query. A new query drops the previous suggestions. A tag can supply `media_count`. The account and map readers accept `user.follower_count` and a complete latitude and longitude pair on a nearby pin or its place. Confirm those optional fields on a live result before relying on their availability.
 
-The separate `look` revision identifies a document or checks the current toolbar, profile or discussion. The registered `findPeople` lacks a verified recipient field container. Recipient entry filters existing suggestions locally. Explore search can send text as the reader types. A website visit can itself mark content seen.
+The separate `look` revision identifies a document or checks the current toolbar, profile or discussion. The registered `findPeople` lacks a verified recipient field container. New message and Share combine loaded chat participants with the regular account search. Only the current query can supply selectable search results. A profile ID alone cannot open a new thread. Explore search can send text as the reader types. A website visit can itself mark content seen.
 
 [Network responses](../site/network.ts), route changes and [embedded answers](../site/embedded.ts) can each supply rows. The first batch can replace the content of existing IDs. Later batches extend a list. A collection summary can lack details available on a permalink. A search that rewrites spaces or reuses an already scanned script node can miss a fallback. Keep a failed refresh distinct from an empty result.
 
@@ -41,9 +41,10 @@ The separate `look` revision identifies a document or checks the current toolbar
 | Command | Before pressing | Confirmation |
 | --- | --- | --- |
 | `setLiked`, `setPostSaved` | The post address, single article and links agree. The heart shares the bookmark toolbar. An already satisfied state needs no press. | The matching media mutation names the numeric post and returns the requested like state or saved media ID. |
-| `addComment` | The discussion response names the post, the field is empty and enabled, and the filled text matches. A reply needs the numbered row, a parent ID that survives numeric conversion and the matching banner. | The request names the post and text. The created comment supplies its ID, author, text and expected parent. |
-| `setCommentLiked` | An exact comment link identifies one row and heart. | The matching like or unlike mutation names the comment and returns its result type. |
-| `followProfile` | The profile response, address, header and Follow control agree. | The target ID matches and the result shows a follow or outgoing request. |
+| `setReposted` | The post toolbar identifies the post. Undo checks the owner bubble and a new sheet saying You reposted this before pressing Delete. | Check the matching media mutation. An absent bubble alone never proves removal. |
+| `addComment` | The discussion response names the post, the field is empty and enabled, and the live form still matches after a redraw and the Post button is unique. A reply needs the numbered row, a parent ID that survives numeric conversion and the matching banner. | The request names the post and text. The created comment supplies its ID, author and text. If it omits the parent, the request must explicitly name the expected parent for a reply. |
+| `setCommentLiked` | A direct comment link or its liked_by link identifies one row and heart. | The matching like or unlike mutation names the comment and returns its result type. |
+| `followProfile` | The profile response, address, header and visible Follow control agree. Unfollow also needs a new sheet naming that handle. | The target ID matches and the result shows a follow or outgoing request. |
 
 [The JSON reader](../site/values.ts) quotes long decimal ID fields before parsing network, embedded and routed answers or request variables. Kotlin keeps the original strings. The mobile form converts a reply parent to a number. For a native reply both the exact integer and its JSON spelling must equal the original digits for the selected comment and its parent. [The row check](../site/dom.ts) also matches the origin, post, thread and comment link. Two distinct IDs that would become the same number prevent a press. A rounded outgoing ID cannot confirm a reply.
 
