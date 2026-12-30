@@ -431,6 +431,13 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         val film = if (slide.film) viewer.slot(shot.id) else null
         val ready = if (slide.film) film?.drawn == true && !film.waiting else picture == true
         val failed = if (slide.film) film?.failed == true else picture == false
+        // The slide before this one stays under it until this one has something to show, so nothing goes black in between.
+        val last = remember { arrayOfNulls<Slide>(1) }
+        val before = remember(slide.id) { last[0] }
+        SideEffect { last[0] = slide }
+        var over by remember(slide.id) { mutableStateOf(before == null) }
+        LaunchedEffect(slide.id, ready || picture == true) { if (ready || picture == true) { delay(250); over = true } }
+        val under = before?.takeIf { one -> !over && !failed && slides.any { it.id == one.id } }
         val still = stopped || held || paused || typing || bubble != null || app.sheet != null || app.question != null || copying != null || moving || pager.isScrollInProgress
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
@@ -451,10 +458,11 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                 // Only the first slide of a highlight has an address.
                 if (!own && (!reel.highlight || slide === slides.first())) tell(app, live, slide, place)
                 // Only what the same person shows next. The next person's story would count as seen.
-                slides.getOrNull(slides.indexOf(slide) + 1)?.let { next ->
-                    app.images.soon(next.shot.url(app.wide(width)), width)
-                    if (next.film) viewer.prepare(next.shot.id, next.shot.video)
-                }
+                slides.getOrNull(slides.indexOf(slide) + 1)?.let { next -> if (next.film) viewer.prepare(next.shot.id, next.shot.video) }
+            }
+            // A picture is small, so it does not wait until this film plays.
+            LaunchedEffect(slide.id, active, ready || picture != null) {
+                if (active && (ready || picture != null)) slides.getOrNull(slides.indexOf(slide) + 1)?.let { app.images.soon(it.shot.url(app.wide(width)), width) }
             }
             LaunchedEffect(slide.id, active, still || !ready, again) {
                 if (!active || still || !ready) return@LaunchedEffect
@@ -472,14 +480,15 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
             }
             val forward = { scope.launch { next(app, live, reel, slides.size, true) }; Unit }
             val back = { scope.launch { if (!previous(reel)) { clock.floatValue = 0f; again++ } }; Unit }
-            val frame = remember(slide.id, constraints) {
+            fun fill(shot: Shot): Size {
                 val wide = constraints.maxWidth / shot.width.coerceAtLeast(1).toFloat()
                 val high = constraints.maxHeight / shot.height.coerceAtLeast(1).toFloat()
                 // A picture that nearly has the shape of the screen fills it. Any other is shown whole.
                 val scale = if (maxOf(wide, high) / minOf(wide, high) < 1.16f) maxOf(wide, high) else minOf(wide, high)
-                Size(shot.width * scale, shot.height * scale)
+                return Size(shot.width * scale, shot.height * scale)
             }
-            val whole = frame.width <= constraints.maxWidth + 1f && frame.height <= constraints.maxHeight + 1f
+            fun whole(frame: Size) = frame.width <= constraints.maxWidth + 1f && frame.height <= constraints.maxHeight + 1f
+            val frame = remember(slide.id, constraints) { fill(shot) }
             Box(Modifier.fillMaxSize().clipToBounds().pointerInput(slide.id, stopped) {
                 var pressed = 0L
                 detectTapGestures(
@@ -528,8 +537,14 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                 onClick(if (stopped) "Go on" else "Next") { if (stopped) resume(app, live, reel) else forward(); true }
                 customActions = listOf(CustomAccessibilityAction("Previous") { back(); true })
             }) {
-                Picture(url, width, Modifier.fillMaxSize(), fit = whole, back = colors.page, again = again) { picture = it }
-                if (film != null) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (film.drawn) 1f else 0f }, !whole)
+                // By its number a slide keeps its place here when it goes under the next one, and a film its last picture.
+                for (one in listOfNotNull(under, slide)) key(one.id) {
+                    val top = one === slide
+                    val fit = whole(if (top) frame else fill(one.shot))
+                    val film = if (one.film) viewer.slot(one.shot.id) else null
+                    Picture(one.shot.url(app.wide(width)), width, Modifier.fillMaxSize(), fit = fit, back = if (under != null && top) Color.Transparent else colors.page, again = if (top) again else 0) { if (top) picture = it }
+                    if (film != null) Film(viewer, one.shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (film.drawn) 1f else 0f }, !fit)
+                }
                 Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.4f).background(Brush.verticalGradient(listOf(Color.Transparent, colors.page.copy(.55f)))))
             }
             val shown = remember { Animatable(1f) }
@@ -538,7 +553,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
             else if (stopped) Button("Go on", Modifier.align(Alignment.Center), kind = Kind.GOLD, glyph = Icons.Play) { resume(app, live, reel) }
             else if (!ready && active) {
                 // Over nothing it turns from the start. A picture that is there already, or a film that stalls, is left alone for a moment.
-                if (bare && film?.drawn != true) Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) else Late { Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) }
+                if (bare && under == null && film?.drawn != true) Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) else Late { Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) }
             }
             // Out of sight there is nothing to press either.
             val seen by remember { derivedStateOf { shown.value > 0f } }

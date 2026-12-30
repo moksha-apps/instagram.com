@@ -293,8 +293,9 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
             voice.end()
             slot(current)?.go(false)
             slot(id)?.takeIf { it.failed }?.clear()
-            current = ""
+            // The film before keeps its player, and with it its last picture, until this one draws.
             load(id, url, keep)
+            current = ""
             val next = slot(id) ?: return
             current = id
             next.player.setPlaybackSpeed(1f)
