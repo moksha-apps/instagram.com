@@ -46,7 +46,9 @@ fun Shell(app: App, reconnect: () -> Unit) {
             }
         }
         if (app.accounts.switching) {
-            Ring(Modifier.align(Alignment.Center))
+            val waiting = app.accounts.waiting
+            if (waiting.isEmpty()) Ring(Modifier.align(Alignment.Center))
+            else Blank("Switching accounts", waiting, Modifier.align(Alignment.Center), "Stay here") { app.accounts.stayHere() }
             return@Box
         }
         when {

@@ -92,19 +92,23 @@ class Desk(private val session: Session, private val account: Account, private v
      * What the last piece of work left on the page is gone after a reload. [keep] is for work that leaves nothing behind:
      * the page is then used as it is when it is there already, unless [anew], and stays open longer.
      */
-    suspend fun <T> use(place: Place = Site.editProfile, keep: Boolean = false, anew: Boolean = false, work: suspend () -> T): T? = lane.withLock {
-        leaving?.cancel()
-        try {
-            val there = net.on && enter() && (!anew && (keep && at == place || !used && (place == Site.editProfile || place == storyReader)) || fresh(place))
-            at = null
-            if (!there) return@withLock null
-            if (account.proof.value == 0L || account.covered) return@withLock null
-            used = true
-            stays = keep
-            opened()
-            work().also { if (stays) at = place }
+    suspend fun <T> use(place: Place = Site.editProfile, keep: Boolean = false, anew: Boolean = false, work: suspend () -> T): T? {
+        val queued = android.os.SystemClock.elapsedRealtime()
+        return lane.withLock {
+            Blood.mark("desktopWait", queued)
+            leaving?.cancel()
+            try {
+                val there = net.on && enter() && (!anew && (keep && at == place || !used && (place == Site.editProfile || place == storyReader)) || fresh(place))
+                at = null
+                if (!there) return@withLock null
+                if (account.proof.value == 0L || account.covered) return@withLock null
+                used = true
+                stays = keep
+                opened()
+                work().also { if (stays) at = place }
+            }
+            finally { idle(if (keep) 90_000 else 30_000) }
         }
-        finally { idle(if (keep) 90_000 else 30_000) }
     }
 
     // Use the second browser for Stories so a site navigation never interrupts

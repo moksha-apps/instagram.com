@@ -151,10 +151,20 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                     }
                 }
                 val cached = live.feeds.follow("search:$now").known
-                if (live.propose(now)) {
+                val owner = live.account.verifiedScope
+                val answeredNow = live.propose(now)
+                if (Blood.enabled && !Blood.accepts(app.accounts.switching, app.live === live && owner != null && owner == live.account.verifiedScope,
+                    typing && app.visits.top === this@DiscoverScreen && text == now, live.account.proof.value != 0L && !live.account.covered)) {
+                    Blood.mark("discard", started)
+                    if (typing && text == now) failed = true
+                    return@collectLatest
+                }
+                if (answeredNow) {
                     shown = live.feeds.follow("search:$now")
                     answered = now
                     Blood.mark(if (cached) "cached" else if (shown?.rows.isNullOrEmpty()) "empty" else "rows", started)
+                    withFrameNanos { }
+                    if (text == now) Blood.mark("nextFrame", started)
                     if (before.isNotEmpty() && before != now) live.feeds.forget("search:$before")
                     before = now
                 } else { Blood.mark("failed", started); shown = null; answered = ""; failed = true }

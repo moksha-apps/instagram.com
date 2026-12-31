@@ -311,7 +311,14 @@ internal fun App.editFolder(mode: String, folder: Folder? = null, name: String =
     hide()
     actions.collecting = true
     tell(if (mode == "new") "Creating collection…" else "Updating collection…")
+    val progress = notice.takeIf { Blood.enabled }
     actions.scope.launch {
+        val watcher = progress?.let { message ->
+            launch {
+                snapshotFlow { visits.top !== screen || live !== reader || notice !== message }.first { it }
+                quiet(message)
+            }
+        }
         try {
             val result = actions.collection(destination, target, args, ::current)
             reader.feeds.collectionsChanged()
@@ -334,7 +341,11 @@ internal fun App.editFolder(mode: String, folder: Folder? = null, name: String =
                     if (current()) open(ShelvesScreen(handle))
                 }
             }
-        } finally { actions.collecting = false }
+        } finally {
+            watcher?.cancel()
+            progress?.let(::quiet)
+            actions.collecting = false
+        }
     }
 }
 

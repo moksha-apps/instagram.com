@@ -72,8 +72,10 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** Called just before what is shown gets covered, while it can still be used. */
     var hiding: () -> Unit = {}
 
+    private var hiddenSince = 0L
     private fun hide() {
         if (covered) return
+        hiddenSince = android.os.SystemClock.elapsedRealtime()
         Blood.mark("cover")
         hiding()
         covered = true
@@ -185,6 +187,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         }
         self = found
         phase = Phase.READY
+        if (covered) Blood.mark("uncover", hiddenSince)
         covered = false
         settling = false
         if (sure == 0L) sure = System.currentTimeMillis()

@@ -2,5 +2,5 @@ Package {
     name: "policy"
     entry: "policy.main"
     caps: []
-    ffi: Ffi { symbols: ["ig_route", "ig_budget"] }
+    ffi: Ffi { symbols: ["ig_route", "ig_budget", "ig_admit", "ig_drain", "ig_receipt", "ig_step"] }
 }

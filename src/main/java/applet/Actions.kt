@@ -264,7 +264,33 @@ class Actions(val session: Session, private val account: Account, private val ne
     }
 
     /** What the website is doing for the applet right now. Anything else in the journal is left over. */
-    private val running = mutableSetOf<String>()
+    // Entries live through receipt cleanup. A journal reminder by itself owns no slot.
+    private val running = mutableMapOf<String, Blood.Operation>()
+    private var retiring = false
+    private var generation = 0L
+    internal fun retire() {
+        retiring = true
+        generation++
+        web.pause()
+    }
+    internal fun resumeAdmission() { retiring = false }
+
+    internal fun blocker(stop: Boolean) = Blood.gate(running.values.any { !it.view },
+        running.values.any { it.view }, account.pressing > 0, stop)
+
+    internal fun describeWait(): String {
+        val age = running.values.minOfOrNull { it.since }?.let { (android.os.SystemClock.elapsedRealtime() - it) / 1000 }
+        val task = when (blocker(false)) {
+            Blood.Gate.WRITE -> "Finishing a change"
+            Blood.Gate.VIEW -> "Finishing a website request"
+            else -> "Waiting for the browser"
+        }
+        return if (age == null) task else "$task · ${running.size} active · oldest ${age}s"
+    }
+
+    private fun release(id: String) {
+        running.remove(id)?.advance(Blood.Phase.RELEASED)
+    }
     val busy get() = running.isNotEmpty() || account.pressing > 0
     /** Leftovers are looked at by one piece of work at a time, so the reader hears of each once. */
     private val tidying = Mutex()
@@ -373,17 +399,23 @@ class Actions(val session: Session, private val account: Account, private val ne
         // Without a connection a press would only leave everyone guessing.
         if (!net.on) return Outcome.FAILED
         val owner = owner() ?: return Outcome.FAILED
+        val ticket = generation
+        if (retiring) return Outcome.FAILED
         val before = baseline(command, target, context).ifEmpty { return null }
+        if (!Blood.accepts(retiring, ticket == generation, true, owner() == owner)) return Outcome.FAILED
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
-        running += identity.submissionId
+        val op = Blood.Operation(false)
+        running[identity.submissionId] = op
         try {
-            if (!journal.open(owner, identity)) return Outcome.FAILED
-            if (account.stopped || account.visiting || account.covered || owner() != owner || !proven(owner, context) || proof?.current(account.proof.value, desk.proof.value) == false || !leave.take(command, target, args, owner)) {
+            if (!journal.open(owner, identity) || !op.advance(Blood.Phase.RECORDED)) return Outcome.FAILED
+            if (retiring || ticket != generation || account.stopped || account.visiting || account.covered || owner() != owner || !proven(owner, context) || proof?.current(account.proof.value, desk.proof.value) == false || !leave.take(command, target, args, owner)) {
                 withContext(NonCancellable) { journal.close(owner, identity) }
                 return Outcome.FAILED
             }
             args.put("owner", owner)
+            if (!op.advance(Blood.Phase.DISPATCHED)) return Outcome.FAILED
             val status = cleanly(owner, identity) { answer(identity, args) }
+            if (!op.advance(Blood.Phase.RECONCILING)) return Outcome.UNSURE
             val outcome = when (status) {
                 "confirmed" -> Outcome.DONE
                 "cancelled", "rejected" -> { refused(); Outcome.FAILED }
@@ -395,7 +427,7 @@ class Actions(val session: Session, private val account: Account, private val ne
             else if (status == FULL) journal.close(owner, identity)
             else reconcile(owner, Journal.Left(identity, false, false))
             return outcome
-        } finally { running -= identity.submissionId }
+        } finally { release(identity.submissionId) }
     }
 
     /** A conflict may be an earlier delivery. Check it without issuing the input again. */
@@ -445,7 +477,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         }
         if (!proven(owner, identity.context)) return
         // Without its receipt nobody knows how a change ended, and an earlier build took a press on Share for a post that is out.
-        val step = when {
+        val step = if (Blood.enabled) Blood.lookup(status, one.quiet, one.old && identity.command in PUBLISHED) else when {
             one.quiet -> receiptStep(status, true)
             status == null || one.old && status == "confirmed" && identity.command in PUBLISHED -> ReceiptStep.ASK
             else -> receiptStep(status, false)
@@ -501,20 +533,34 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     private suspend fun move(command: String, target: String, args: JSONObject, context: String, current: () -> Boolean): Boolean {
         val owner = owner() ?: return false
+        val ticket = generation
+        if (retiring) return false
         val before = revision(command, target, context).ifEmpty { return false }
+        if (retiring || ticket != generation) return false
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
-        running += identity.submissionId
-        if (!journal.open(owner, identity, quiet = true)) { running -= identity.submissionId; return false }
-        args.put("owner", owner)
+        val id = identity.submissionId
+        val op = Blood.Operation(true)
+        running[id] = op
         var status = "cancelled"
+        var opened = false
         try {
-            if (owner() != owner || !proven(owner, context) || !current()) return false
+            opened = journal.open(owner, identity, quiet = true)
+            if (!opened || !op.advance(Blood.Phase.RECORDED)) return false
+            args.put("owner", owner)
+            if (!Blood.accepts(retiring, ticket == generation, current(), owner() == owner && proven(owner, context))) return false
+            if (!op.advance(Blood.Phase.DISPATCHED)) return false
             status = cleanly(owner, identity) { read(identity, args) }
         }
         finally {
             // Moksha keeps every result until it is cleared, and takes no more commands when too many are left.
-            val clearing = base.launch { try { reconcile(owner, Journal.Left(identity, false, true)) } finally { running -= identity.submissionId } }
-            if (status != "confirmed") withContext(NonCancellable) { clearing.join() }
+            if (!opened || !op.advance(Blood.Phase.RECONCILING)) release(id)
+            else {
+                // Start even if the parent is already cancelling. A failed lookup leaves the journal intact.
+                val clearing = base.launch(start = CoroutineStart.UNDISPATCHED) {
+                    try { reconcile(owner, Journal.Left(identity, false, true)) } finally { release(id) }
+                }
+                if (status != "confirmed") withContext(NonCancellable) { clearing.join() }
+            }
         }
         return status == "confirmed"
     }

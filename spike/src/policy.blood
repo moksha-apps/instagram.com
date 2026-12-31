@@ -17,3 +17,59 @@ pub fn budget(scrolling: i32, visible: i32, kind: i32) -> i32 {
 }
 
 pub fn main() {}
+
+// A request may start or publish only in the same generation, with a live
+// consumer and valid authorization. The host still checks the actual proof.
+@export("ig_admit")
+pub fn admit(draining: i32, same: i32, wanted: i32, proven: i32) -> i32 {
+    if draining != 0 { return 0 }
+    if same != 1 { return 0 }
+    if wanted != 1 { return 0 }
+    if proven != 1 { return 0 }
+    1
+}
+
+// Switch decisions. 0 = drained, 1 = wait for write, 2 = wait for view,
+// 3 = wait for browser use, 4 = stay. Old reminders are not active work.
+@export("ig_drain")
+pub fn drain(write: i32, view: i32, pressing: i32, stop: i32) -> i32 {
+    if stop != 0 { return 4 }
+    if write != 0 { return 1 }
+    if view != 0 { return 2 }
+    if pressing != 0 { return 3 }
+    0
+}
+
+// Successful lookup only. Facts: 0 missing, 1 terminal, 2 uncertain,
+// 3 in progress, 4 confirmed. Output: 0 hold, 1 remove, 2 ask, 3 review.
+// There is deliberately no command to dispatch an input from a receipt.
+@export("ig_receipt")
+pub fn receipt(status: i32, quiet: i32, legacy: i32) -> i32 {
+    if status == 0 {
+        if quiet == 1 { return 1 }
+        return 2
+    }
+    if status == 1 { return 3 }
+    if status == 2 {
+        if quiet == 1 { return 3 }
+        return 2
+    }
+    if status == 4 {
+        if quiet == 0 && legacy == 1 { return 2 }
+        return 3
+    }
+    0
+}
+
+// One submission ID, one possible dispatch. State 0 registered, 1 journal
+// open, 2 dispatched, 3 reconciling, 4 released. Rejection (-1) is a no-op.
+// A release ends host occupancy only. It cannot delete a receipt.
+@export("ig_step")
+pub fn step(state: i32, event: i32) -> i32 {
+    if state < 0 || state >= 4 { return -1 }
+    if event == 4 { return 4 }
+    if state == 0 && event == 1 { return 1 }
+    if state == 1 && event == 2 { return 2 }
+    if (state == 1 || state == 2) && event == 3 { return 3 }
+    -1
+}

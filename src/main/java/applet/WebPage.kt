@@ -270,7 +270,9 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** Runs [work] with the website at [place]. Null when it could not be brought there. */
     suspend fun <T> at(place: Place, work: suspend () -> T): T? {
         val claim = claim()
+        val queued = SystemClock.elapsedRealtime()
         return lane.withLock {
+            Blood.mark("primaryWait", queued)
             try { if (go(place, claim)) pressing(work) else null }
             finally { if (wanted.path != place.path) resume() }
         }
@@ -386,10 +388,12 @@ class WebPage(private val session: Session, private val account: Account, privat
     private suspend fun go(place: Place, claim: Claim, passive: Boolean = false): Boolean = withContext(NonCancellable) {
         fun current() = !passive || showing(place) && !account.stopped && !account.visiting
         if (place.story || !current() || !cleared(place, claim) || !current()) return@withContext false
+        val began = SystemClock.elapsedRealtime()
         val there = if (path == place.path && !owes(path)) {
             proven(claim) && current() && (stands(place.path, claim, passive) ||
                 moving { current() && recover(place.path, claim, ::current) && proven(claim) })
         } else moving { move(place.path, claim, passive, ::current) && proven(claim) }
+        Blood.mark(if (there) "proven" else "miss", began)
         if (there) stood = account.proof.value
         there
     }
