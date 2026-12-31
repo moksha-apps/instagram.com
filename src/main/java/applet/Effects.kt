@@ -35,6 +35,7 @@ enum class Effect(val title: String, val hint: String, vararg val commands: Stri
     STORY_SHARE("", ""),
     PLANNED("Scheduled post on Instagram", "Open the menu of this post."),
     COLLECTION("Collection on Instagram", "Make the change here, then close to come back."),
+    EDIT_FOLDER("Edit saved collection", "Check your saved posts.", "editCollection"),
     PROFILE("Your profile on Instagram", "Make the change here, then close to come back."),
     SETTING("Setting on Instagram", "Make the change here, then close to come back."),
     AUDIO("Save audio on Instagram", "Tap the bookmark beside this audio."),
@@ -47,7 +48,7 @@ enum class Effect(val title: String, val hint: String, vararg val commands: Stri
  * The changes whose exact buttons and questions were seen on Instagram, with the number of the post, person or message on them.
  * Nothing else is ever pressed: [Actions.submit] refuses the command of any other.
  */
-private val PROVEN: Set<Effect> = setOf(Effect.REACTION, Effect.MESSAGE, Effect.SHARE, Effect.FOLLOW, Effect.REPOST, Effect.LIKE, Effect.SAVE, Effect.COMMENT, Effect.COMMENT_LIKE)
+private val PROVEN: Set<Effect> = setOf(Effect.EDIT_FOLDER, Effect.REACTION, Effect.MESSAGE, Effect.SHARE, Effect.FOLLOW, Effect.REPOST, Effect.LIKE, Effect.SAVE, Effect.COMMENT, Effect.COMMENT_LIKE)
 
 /** On a button that ends on Instagram's own page. */
 const val OPEN = "Continue on Instagram"
@@ -82,21 +83,28 @@ fun App.carry(text: String) {
  * The line over that page can't change once it is open, so [look] may read the page first and choose better words than [hint]. */
 fun App.finish(effect: Effect, place: Place, text: String = "", hint: String = effect.hint, look: (suspend () -> String)? = null, went: (Boolean) -> Unit = {}, back: suspend () -> Unit = {}) {
     val live = live ?: return
-    if (away || live.desk.visiting) return
+    if (away) return
     if (place.over) { hide(); return warn("This story has ended") }
     val owner = live.account.verifiedScope ?: return warn("Couldn’t open Instagram")
     fun current() = this.live === live && live.account.verifiedScope == owner
-    rest()
-    hide()
-    shut()
-    playback.leave()
-    carry(text)
-    went(true)
-    scope.launch {
-        val shown = if (place.desk) live.desk.visit(place, website(effect.title, hint), ::current)
-            else live.web.visit(place) { website(effect.title, look?.invoke() ?: hint) }
-        if (!shown) { went(false); if (current()) warn("Couldn’t open Instagram"); return@launch }
-        // The page may have changed what the applet read before.
-        if (live.actions.same() && current()) back()
+    val reason = when (effect) {
+        Effect.STORY, Effect.STORY_REPLY -> "Instagram handles this Story action on its own page."
+        Effect.SETTING, Effect.PROFILE -> "Instagram requires you to change this setting on its own page."
+        Effect.COLLECTION -> "This collection option needs Instagram’s own controls."
+        else -> "The applet can’t complete this step here. Continue on instagram.com."
+    }
+    val copy = if (text.isBlank()) "" else " Proceed also copies your text so you can paste it there."
+    requestVisit(effect.title.ifBlank { "Open Instagram?" }, reason + copy) {
+        if (!current() || place.over) return@requestVisit warn("This item is no longer available")
+        hide()
+        shut()
+        playback.leave()
+        carry(text)
+        went(true)
+        scope.launch {
+            val shown = live.web.visit(place.copy(desk = false)) { website(effect.title, look?.invoke() ?: hint) }
+            if (!shown) { went(false); if (current()) warn("Couldn’t open Instagram"); return@launch }
+            if (live.actions.same() && current()) back()
+        }
     }
 }

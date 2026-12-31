@@ -209,6 +209,18 @@
       "accountReader": "account",
       "evidenceReader": "viewEvidence"
     },
+    "prepareCollection": {
+      "context": "desk",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "editCollection": {
+      "context": "desk",
+      "actionClass": "once",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "deskMore": {
       "context": "desk",
       "actionClass": "toggle",

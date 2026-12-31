@@ -41,6 +41,20 @@ class Journal(private val session: Session, private val profile: String?) {
         } && present
     }
 
+    /** One read and write per journal, even when a restart recovers many attempts. */
+    suspend fun notified(owner: String, attempts: List<Attempt>) {
+        val (publications, changes) = attempts.partition { it.identity == null }
+        if (changes.isNotEmpty()) change(OPERATIONS, owner) { stored ->
+            for (one in changes) stored.optJSONObject(one.id)?.put("notified", true)
+        }
+        if (publications.isNotEmpty()) change(PLEDGES, owner) { stored ->
+            for (one in publications) {
+                val word = stored.optString(one.id)
+                if (word.isNotEmpty() && !word.startsWith(HIDDEN)) stored.put(one.id, HIDDEN + word)
+            }
+        }
+    }
+
     /** The reader wants no more reminders of [id]. It stays here as not confirmed, because their word is no answer from Instagram. */
     suspend fun hide(owner: String, id: String, publication: Boolean): Boolean {
         var present = false
@@ -51,7 +65,7 @@ class Journal(private val session: Session, private val profile: String?) {
     }
 
     /** [old] says that it was read back and not made just now. */
-    class Left(val identity: Submission, val reviewing: Boolean, val quiet: Boolean, val hidden: Boolean = false, val old: Boolean = false)
+    class Left(val identity: Submission, val reviewing: Boolean, val quiet: Boolean, val hidden: Boolean = false, val old: Boolean = false, val notified: Boolean = false)
 
     /**
      * The entries that can be read. The [broken] ones stay as they are and never keep the others back. [unavailable] says that
@@ -78,7 +92,8 @@ class Journal(private val session: Session, private val profile: String?) {
         val reviewing = mark("review") ?: return null
         val hidden = mark("hidden") ?: return null
         val identity = runCatching { Submission(context, word("command") ?: return null, word("target") ?: return null, id, word("attempt") ?: return null, word("revision") ?: return null) }.getOrNull()
-        return identity?.let { Left(it, reviewing, quiet, hidden, true) }
+        val notified = mark("notified") ?: return null
+        return identity?.let { Left(it, reviewing, quiet, hidden, true, notified) }
     }
 
     /** What an earlier build was making public and never got an answer for, by identifier: the word for each, such as "post". */

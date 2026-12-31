@@ -41,7 +41,7 @@ class Attempt(val id: String, val command: String, val target: String, val ident
         "storyShare", "storyAttach" -> "story"
         "deskShare" -> "post"
         "setLiked", "setCommentLiked", "deskHeart", "setStoryLiked" -> "like"
-        "setPostSaved", "setSaved", "shelfDone" -> "change to your saved posts"
+        "setPostSaved", "setSaved", "shelfDone", "editCollection" -> "change to your saved posts"
         "setReposted" -> "repost"
         "followProfile", "setFollowed", "setTie" -> "change to who you follow"
         "addComment", "deskSay" -> "comment"
@@ -55,6 +55,7 @@ class Attempt(val id: String, val command: String, val target: String, val ident
     fun place(self: Self): Place? = target.substringAfter(' ', "").substringBefore(' ').let { named ->
         runCatching {
             when (command) {
+                "editCollection" -> Site.shelves(self.handle)
                 "share" -> Site.inbox
                 "addComment" -> Place(Site.post(named).path + "comments/")
                 "setCommentLiked" -> Site.comment(named, target.substringAfterLast(' '))
@@ -76,6 +77,7 @@ class Attempt(val id: String, val command: String, val target: String, val ident
 internal fun App.review(one: Attempt) {
     val live = live ?: return
     val self = live.account.self ?: return
+    live.actions.notified(listOf(one))
     val place = if (one.command == "share" && one.reviewable)
         live.shareDestination(one.target.substringAfterLast(' ')) else one.place(self)
     fun settle() = ask("Hide this reminder?", if (place == null) "This phone didn’t keep which page your ${one.word} was on, so look for it on Instagram. It stays noted as not confirmed, and nothing is sent again."
@@ -83,7 +85,7 @@ internal fun App.review(one: Attempt) {
     if (place == null) return settle()
     val owner = live.account.verifiedScope ?: return warn("Couldn’t open Instagram")
     fun current() = this.live === live && live.account.verifiedScope == owner
-    if (away || live.desk.visiting) return
+    if (away) return
     if (one.postToggle) {
         if (live.actions.checking) return
         live.actions.checking = true
@@ -120,28 +122,41 @@ internal fun App.review(one: Attempt) {
             else -> "Open the conversation and check for the post and any note."
         }
         ask("Check the earlier ${one.word}", "$where Reviewed clears this reminder and lets you send again. Nothing will be sent now.",
-            "Reviewed", "Keep reminder", danger = false, other = "Open Instagram", also = {
-                if (current()) reveal(place, "Check your ${one.word}", "When you come back, tap Check to finish reviewing.")
+            "Reviewed", "Not now", danger = false, other = "Open Instagram", also = {
+                if (current()) reveal(place, "Check your ${one.word}", "Review later in Settings → Unconfirmed changes.")
             }) {
             if (current()) live.actions.acknowledge(one)
         }
         return
     }
-    playback.leave()
-    scope.launch {
-        val sheet = website("Check your ${one.word}", "See whether it’s there, then close to come back.")
-        val shown = if (place.desk) live.desk.visit(place, sheet, ::current) else live.web.visit(place) { sheet }
-        if (!current()) return@launch
-        if (shown) { if (live.actions.same() && current()) settle() } else warn("Couldn’t open Instagram")
+    requestVisit("Check on Instagram?", "Instagram didn’t confirm this change. Check the original page before trying again.") {
+        playback.leave()
+        scope.launch {
+            val shown = live.web.visit(place.copy(desk = false)) { website("Check your ${one.word}", "See whether it’s there, then close to come back.") }
+            if (!current()) return@launch
+            if (shown) { if (live.actions.same() && current()) settle() } else warn("Couldn’t open Instagram")
+        }
     }
 }
 
-/** Keep earlier receipts on Home, away from the active editor. */
-@Composable
-internal fun Doubt(app: App, one: Attempt, modifier: Modifier) = Row(modifier.fillMaxWidth().background(colors.cream).line(top = true).padding(start = 16.dp, end = 6.dp)
-    .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
-    Label("Earlier ${one.word} unconfirmed. Check Instagram before trying again.", Modifier.weight(1f).padding(vertical = 11.dp), 13.5f, colors.soft)
-    Word(if (app.live?.actions?.checking == true) "Checking…" else "Check") { app.review(one) }
+internal fun App.unconfirmed() {
+    val reader = live ?: return
+    val owner = reader.account.verifiedScope ?: return
+    fun current() = live === reader && reader.account.verifiedScope == owner && !reader.account.covered
+    show(still = ::current) {
+        SheetTitle("Unconfirmed changes")
+        val items = reader.actions.outstanding
+        if (items.isEmpty()) Note("No changes need review.")
+        else Note("Check the result before trying again. Nothing will be sent automatically.")
+        for (one in items.asReversed()) {
+            SheetRow(one.word.replaceFirstChar { it.titlecase() }, value = "Check", enabled = !reader.actions.checking) {
+                if (current() && one in reader.actions.outstanding) {
+                    hide()
+                    review(one)
+                }
+            }
+        }
+    }
 }
 
 /** Shown once when part of what was noted about earlier changes can't be read. Nothing of it is removed. */

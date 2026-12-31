@@ -2,6 +2,12 @@
 
 [The manifest](../moksha.json) admits one data origin, `https://www.instagram.com`. [The page entry](../page.ts) starts the [adapter](../site/module.ts). The mobile context `main` starts at Home. The desktop context `desk` starts at the edit profile page on demand. A feed or command name in the manifest describes an interface. It does not establish that the applet uses it to change Instagram.
 
+## Collection edits and visits
+
+[Collection commands](../site/collection.ts) prepare a chooser on the signed-in secondary page and submit once through the action journal. Match the rendered post ID and the full checked set. Never select by thumbnail or grid position. A missing tile, expired document or changed owner stops the action. Inspect Saved separately if the response cannot prove completion. A collection name alone cannot identify a folder for editing.
+
+The secondary page also reads Story data without navigating the foreground document. The visible site uses the mobile context. A new prompt binds each opening to the current screen and owner. Approval expires on a change of either. Returning from a visit requires fresh account proof.
+
 ## Identity and navigation
 
 [WebPage.kt](../src/main/java/applet/WebPage.kt) coordinates mobile moves, visits and recovery. Check the document as well as its address. Instagram can rewrite a Reels path or change the address before replacing the old content. Returning to a loaded tab can leave the page where it is. A fresh identity check establishes who can see a row. It does not refresh that row.

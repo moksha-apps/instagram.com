@@ -8,7 +8,6 @@ import computer.nirvana.moksha.contracts.Bounds
 import computer.nirvana.moksha.contracts.Query
 import computer.nirvana.moksha.runtime.DesktopPage
 import computer.nirvana.moksha.runtime.SiteOptions
-import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.FeedState
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
@@ -44,6 +43,14 @@ class Desk(private val session: Session, private val account: Account, private v
         if (readers == 0) leaving = scope.launch {
             delay(wait)
             lane.withLock { if (readers == 0) leave() }
+        }
+    }
+
+    internal fun warm() {
+        if (open || lane.isLocked || !net.on || account.covered) return
+        scope.launch {
+            hold()
+            try { matchReader() } finally { release() }
         }
     }
 
@@ -88,7 +95,7 @@ class Desk(private val session: Session, private val account: Account, private v
     suspend fun <T> use(place: Place = Site.editProfile, keep: Boolean = false, anew: Boolean = false, work: suspend () -> T): T? = lane.withLock {
         leaving?.cancel()
         try {
-            val there = net.on && enter() && (!anew && (keep && at == place || !used && place == Site.editProfile) || fresh(place))
+            val there = net.on && enter() && (!anew && (keep && at == place || !used && (place == Site.editProfile || place == storyReader)) || fresh(place))
             at = null
             if (!there) return@withLock null
             if (account.proof.value == 0L || account.covered) return@withLock null
@@ -100,24 +107,38 @@ class Desk(private val session: Session, private val account: Account, private v
         finally { idle(if (keep) 90_000 else 30_000) }
     }
 
-    private var dismissal: CompletableDeferred<Unit>? = null
-    val visiting get() = dismissal != null
-    fun returned() { dismissal?.complete(Unit) }
+    // Use the second browser for Stories so a site navigation never interrupts
+    // the account proof that protects the foreground viewer.
+    private val storyReader = Place("/", "story-reader", true)
 
-    /** Keep the desktop page exclusive until the website sheet has closed. */
-    suspend fun visit(place: Place, sheet: WebsiteSheet, current: () -> Boolean): Boolean {
-        if (visiting || !place.desk) return false
-        val closed = CompletableDeferred<Unit>()
-        dismissal = closed
+    suspend fun story(place: Place, pass: Opening, seen: Boolean, most: Long, anew: Boolean,
+                      enough: () -> Boolean, work: suspend () -> Unit): Boolean {
+        val owner = account.verifiedScope ?: return false
+        fun active() = pass.grants(place) && !account.stopped && !account.visiting &&
+            !account.covered && account.verifiedScope == owner && account.proof.value != 0L
+        if (!active()) return false
+        suspend fun pictures(path: String, ms: Long) = withTimeoutOrNull(2_000) {
+            session.control(DESK, "pictures", org.json.JSONObject().put("path", path).put("ms", ms), Json) { it == "true" }
+        } == true
         return try {
-            use(place, anew = true) {
-                if (!current() || !session.showWebsite(DESK, sheet)) return@use false
-                closed.await()
-                true
+            use(storyReader, keep = true, anew = anew) {
+                if (!active() || enough()) return@use false
+                try {
+                    if (!pictures(if (seen) place.path else "", if (seen) most + 3_000 else 0) || !active()) return@use false
+                    if (!session.openPath(DESK, place.path) || !active() || !prove() || !active()) return@use false
+                    val left = if (place.until > 0) place.until * 1000 - System.currentTimeMillis() else most
+                    withTimeoutOrNull(minOf(most, left)) { work() }
+                    true
+                } finally {
+                    withContext(NonCancellable) { pictures("", 0) }
+                }
             } == true
-        } catch (_: ClientFailure) {
-            false
-        } finally { dismissal = null }
+        } catch (_: ClientFailure) { false }
+    }
+
+    /** A hidden Story can keep advancing. Retire the borrowed page on viewer exit. */
+    internal fun endStories() {
+        scope.launch { lane.withLock { if (at == storyReader && readers == 0) leave() } }
     }
 
     /** Loads the page again, so that nothing half done is left on it. */

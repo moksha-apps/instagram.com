@@ -1,11 +1,11 @@
 # Instagram tasks
 
-The applet reads Instagram and can act on an identified post, comment or profile. Some actions still require a handoff. For example, a reader can review a collection here, but must choose the posts again on Instagram. See [current behavior](SPEC.md), [site boundaries](docs/site.md) and [verification evidence](docs/verification.md).
+The applet reads Instagram and can act on an identified post, comment or profile. Some actions still require a handoff. For example, readers can create and rename collections here. Inviting people still requires Instagram. Follow the [flow repair plan](docs/flow-fix-plan.md). See [current behavior](SPEC.md), [site boundaries](docs/site.md) and [verification evidence](docs/verification.md).
 
 | Inventory | Done | Handoff | Partial | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Screens](#screen-inventory) | 139 | 91 | 56 | 54 | 340 |
-| [Flows](#flow-inventory) | 28 | 59 | 19 | 15 | 121 |
+| [Screens](#screen-inventory) | 140 | 83 | 63 | 54 | 340 |
+| [Flows](#flow-inventory) | 28 | 55 | 23 | 15 | 121 |
 
 Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
 
@@ -28,7 +28,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 
 ### 2. Verify account actions
 
-- [x] ✅ [Story handoffs](src/test/site/story.test.mjs) and [collection handoffs](src/test/site/selection.test.mjs) now cover the current page commands and responses. They check the feeds for observed views and bookmarks and the absence of automatic story and collection commands. The site suite passes all 12 cases.
+- [x] ✅ [Story handoffs](src/test/site/story.test.mjs) and [collection handoffs](src/test/site/selection.test.mjs) now cover the current page commands and responses. They check observed views and bookmarks and guard against the old commands. The newer collection edits have device evidence only. The site suite passes all 12 cases.
 - [x] Astra connected the post heart, double tap, bookmark, comment composer, comment heart and Follow to [individual page commands](docs/site.md#changes-and-recovery). A press expires after 30 seconds. It belongs to one account, action, target and set of inputs. A changed icon no longer confirms a write.
 - [x] On the Samsung, the post toolbar on Instagram showed Save, Remove and Like taking effect from the applet on one public post. See [the phone check](docs/verification.md#current-evidence).
 - [x] On the Samsung, Check showed Not liked and Reviewed cleared the earlier reminder without replay. The comment list opened, Reply added a mention and Stop replying removed it. No comment was posted.
@@ -69,7 +69,9 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 
 ## Remaining verification
 
-- [ ] Check the collection website after an interruption, verify focus with TalkBack and confirm that a changed collection refreshes when reopened. On a slow connection, type immediately into Share and New message, then clear and retype. Check that only the current query can supply new recipients. Verify the exact chat and inbox fallback with controlled conversations and a lost receipt.
+- [x] The [Samsung check](docs/verification.md#story-playback-saved-and-recovery) covered sound controls after Story and Reel navigation, one expiring Home notice, access to review after relaunch and a newly created collection with one matching post.
+- [ ] Repeat with consecutive video Stories and measure audible output, first frames and stalls. Check that a dismissed reminder stays gone after opening and closing Check and that a new unresolved attempt can still notify.
+- [ ] Check the collection website after an interruption, verify focus with TalkBack and check recovery from a missing collection reply. On a slow connection, type immediately into Share and New message, then clear and retype. Check that only the current query can supply new recipients. Verify the exact chat and inbox fallback with controlled conversations and a lost receipt.
 
 The [phone record](docs/verification.md) covers search correction, picker cancellation and repeated tab switches. On `10685de`, the Samsung showed the caption switch and storage choices and opened Help Center through Settings search. The video editor, timed text and changes to the storage limit still need checks.
 
@@ -140,8 +142,8 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.20 | Double tap to like | ✅ Done | Double tap requests Like only. |
 | 02.21 | Who liked it | ✅ Done |  |
 | 02.22 | Saved | ⚠️ Partial | Save and Remove worked on one Samsung post. Collection changes still open Instagram. |
-| 02.23 | Pick a collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
-| 02.24 | New collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
+| 02.23 | Pick a collection | ⚠️ Partial | Choose one destination at a time. Multi-select and Done remain open. |
+| 02.24 | New collection | ⚠️ Partial | Create and save keeps the post selected. Shared creation is missing. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
 | 02.26 | Reposted | ✅ Done | Repost and undo worked on a public photo with a matching owner indicator. |
 | 02.27 | Share | ⚠️ Partial | Choose a recent chat, search, copy a link or send a post or reel directly to one person. Stories, groups and multiple recipients need Instagram. |
@@ -426,12 +428,12 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 10.02 | Nothing saved | ✅ Done |  |
 | 10.03 | A collection | ⚠️ Partial | Membership is unknown. Never assume a collection is private. |
 | 10.04 | Empty collection | ✅ Done |  |
-| 10.05 | Collection options | Handoff | Find the item on the page. It is not preselected. |
-| 10.06 | New collection | Handoff | Name, selection and review grid work here. The selection does not carry over, and the review says so. |
-| 10.07 | Rename | Handoff | Find the item on the page. It is not preselected. |
-| 10.08 | Add from saved | Handoff | Name, selection and review grid work here. The selection does not carry over, and the review says so. |
-| 10.09 | Select posts | Handoff | Name, selection and review grid work here. The selection does not carry over, and the review says so. |
-| 10.10 | Delete collection | Handoff | Find the item on the page. It is not preselected. |
+| 10.05 | Collection options | ⚠️ Partial | Rename, add and delete use applet controls. Inviting still needs Instagram. |
+| 10.06 | New collection | ⚠️ Partial | Review and submit a named collection here. Automatic opening remains. |
+| 10.07 | Rename | ✅ Done | Verified by reopening Saved after renaming. |
+| 10.08 | Add from saved | ⚠️ Partial | Verified one added post. Older chooser pages and multi-item recovery need checks. |
+| 10.09 | Select posts | ⚠️ Partial | Add here. Removing or unsaving multiple items still requires a visit. |
+| 10.10 | Delete collection | ⚠️ Partial | Has an explicit destructive confirmation. Live deletion remains unverified. |
 | 10.11 | Story archive | Blocked | No verified signed-in reader. |
 | 10.12 | Post archive | Blocked | No verified signed-in reader. |
 | 10.13 | Live archive, empty | Blocked | No verified signed-in reader. |
@@ -500,6 +502,8 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 
 ## Flow inventory
 
+See the [comparison with Instagram for Android](docs/flow-review.md) for results by group and the limits of the phone checks.
+
 ### Flow group 1. Start and accounts
 
 See screen group 1.
@@ -534,7 +538,7 @@ See screen group 2.
 | --- | --- | --- | --- |
 | 3.1 | Like or unlike a post | ✅ Done | Like and Unlike held on a public photo after checking the post again. |
 | 3.2 | See who liked a post | ⚠️ Partial | Follow needs a verified profile. |
-| 3.3 | Save a post to a collection | ⚠️ Partial | Individual bookmarks work here. Pick the collection on Instagram. |
+| 3.3 | Save a post to a collection | ⚠️ Partial | Create and save works for one post. Multiple destinations and shared creation remain. |
 | 3.4 | Repost | ✅ Done | Confirm a plain repost and remove it from the applet. Check the immediate Undo action on a controlled post. Adding a thought remains unavailable. |
 | 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text here to one person. Choose multiple recipients again on Instagram. |
 | 3.6 | Copy a link | ✅ Done |  |
@@ -564,7 +568,7 @@ See screen group 3.
 
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
-| 5.1 | Watch stories | ✅ Done | Tap or swipe to open the next person. |
+| 5.1 | Watch stories | ✅ Done | Tap or swipe to open the next person. The sound choice stays with the viewer. |
 | 5.2 | Reply to a story | Handoff |  |
 | 5.3 | Like a story | Handoff |  |
 | 5.4 | Use a sticker | Blocked | Polls, questions and quizzes open the original page. Links, places and mentions work. |
@@ -692,10 +696,10 @@ See screen group 10.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 13.1 | Find something you saved | ✅ Done |  |
-| 13.2 | Create a collection | Handoff | Name and selection work here and do not carry over. |
-| 13.3 | Rename or share a collection | Handoff |  |
-| 13.4 | Move or remove several saved posts | Handoff | Selection and review work here and do not carry over. |
-| 13.5 | Delete a collection | Handoff |  |
+| 13.2 | Create a collection | ⚠️ Partial | Name and select posts here. Finish with the exact new grid instead of View Saved. |
+| 13.3 | Rename or share a collection | ⚠️ Partial | Renaming works here. Sharing still needs Instagram. |
+| 13.4 | Move or remove several saved posts | ⚠️ Partial | Add from saved works for a loaded post. Removal and bulk unsave still require a visit. |
+| 13.5 | Delete a collection | ⚠️ Partial | Custom delete requires confirmation. Verify the receipt and retained bookmarks with a disposable fixture. |
 | 13.6 | Make or change a highlight | Handoff | Opens the original page with the steps. |
 | 13.7 | Look through your archive | Blocked | The signed-in outcome is unverified. |
 | 13.8 | Look back over what you did | Blocked | The signed-in outcome is unverified. |

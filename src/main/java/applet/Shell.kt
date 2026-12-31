@@ -77,6 +77,10 @@ fun Shell(app: App, reconnect: () -> Unit) {
             }
         }
         if (live?.account?.covered != true) ToastHost(app)
+        app.offer?.let { visit ->
+            if (!visit.current()) SideEffect { if (app.offer === visit) app.offer = null }
+            else VisitDialog(app, visit)
+        }
         // With one account to open links with, or no wish to be asked, a link opens at once. One to a chat always asks.
         val private = app.incoming?.let(Site::inside)?.direct == true
         val direct = app.incoming != null && !private && (!app.accounts.asks || app.accounts.order.size == 1) && app.fronted && app.sheet == null && app.question == null && account?.phase == Phase.READY && !account.covered
@@ -207,7 +211,7 @@ private fun Cover(app: App) = Box(Modifier.fillMaxSize().background(colors.page)
             }
         }
     }
-    if (page.dark) Ring(Modifier.padding(bottom = if (page.bare) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight).align(Alignment.Center), 32.dp)
+    if (page.dark && (page !is StoriesScreen || long)) Ring(Modifier.padding(bottom = if (page.bare) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight).align(Alignment.Center), 32.dp)
     if (!page.bare) BottomBar(app, null, Modifier.align(Alignment.BottomCenter), still = true)
 }
 

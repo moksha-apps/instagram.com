@@ -2,6 +2,38 @@
 
 ## Current evidence
 
+### Collection edits, Story interruptions and mobile visits
+
+The [flow plan](flow-fix-plan.md) separates the December 28 design comparison from these checks. The default Dev applet at `5eda457` used the locally rebuilt runtime. Android lint and assembly, the applet check, strict TypeScript, 12 site cases and 64 Kotlin tests passed. The existing suites do not exercise the new chooser against a live site.
+
+| Samsung SM-M307F check | Observation |
+| --- | --- |
+| Story open and advance | Before isolation, the account cover appeared in two of five snapshots. With the secondary reader on `8c91bb33476b`, none of eleven samples showed it during the opening and advances. These were different samples, not a frame benchmark. On `84a7f64de342` the initial open still reached Still loading before playback controls appeared. No claim about every black frame or buffering duration. |
+| Post options → Add to collection → New collection | On `bb8e8709b0ec`, Create and save returned to the same post. Saved listed a new one-post collection. Opening the grid showed one video. Rename changed the title. Adding a different saved item produced two grid entries and two on the refreshed card. |
+| Repeated creation on `84a7f64de342` | The success notice appeared on the source post. Reopening Saved showed the new card with one post and its grid had a video. Add from saved offered 14 candidates instead of the earlier 15 and excluded the existing first item. No second bookmark tap was required. |
+| Website fallback | Ignore left the picker open. The next attempt prompted again. Proceed opened Saved on mobile. Page options switched to desktop, where the collection grid appeared, and back to mobile. Closing in desktop returned to the post. Another visit prompted again and offered Desktop view, confirming the mobile reset. |
+| Appearance | Compared the picker and confirmation with the theme and collection references. The cream card, wine primary action and compact corners match. The single-destination interaction and missing sharing switch differ from 02.23 and 02.24. No full screenshot diff was run. |
+
+These checks left two additional collections and their memberships in place using already saved posts. No invitation, deletion, comment or message was sent. Older posts beyond the rendered chooser, multi-item edits, account switches during submission, external links, Gecko and live destructive changes still need separate checks. Story views can be visible to authors.
+
+## Earlier evidence
+
+### Story playback, Saved and recovery
+
+On a Samsung SM-M307F, the signed-in Android reference and the default Dev applet used the same test account. The following builds were in-place upgrades. Identifiers are APK SHA-256 prefixes.
+
+| Build | Observation |
+| --- | --- |
+| `7a97fb49554c` | After enabling sound, navigation triggered an account check and a later video showed the muted state. |
+| `3a477ff53081` | Enabled sound, advanced to another author with a silent slide and swiped back. The control still offered Turn sound off without a second tap. Account checks remained visible. |
+| `f995c2af9dd2` | One grouped Home notice for 12 unresolved attempts disappeared without input. Holding an unsaved bookmark offered Save and choose. Cancelling left that post alone. A saved post opened Add to collection and the name form. |
+| `f99355f9aab2` | The notice stayed gone on relaunch. Settings still offered review. A Reel kept the enabled sound control after a swipe. From Saved, opened the saved post, chose Add to collection, prepared a name and continued to Instagram. Selected the same post there and finished. The native app confirmed one private collection containing that item. The applet initially showed a stale empty result. |
+| `e0ca36332984` | After the refresh change, opened Saved from the profile menu. The new collection showed one post. Opening it showed the same item as in the native app. No second save or creation was needed. |
+
+The account retained one save and one private collection. Story views can be visible. This walk sent no messages or comments. It checked playback controls without measuring speaker output, frame times or buffering. The native sound policy across consecutive videos remains unverified. The final build checked collection readback after an upgrade. A fresh create and immediate return on that build remains untested.
+
+The applet check and build, strict TypeScript check, 12 site tests, 64 Android unit tests and default Dev assembly passed. Lint reported zero errors, 45 warnings and two hints. See the [flow review](flow-review.md) for gaps beyond these samples.
+
 ### Direct between two accounts
 
 On the Samsung SM-M307F, both accounts kept independent sessions through an in-place upgrade from Dev `e2bd2cc9f958` to `f8c35fd657e9`. The sender found the other username in New message. The match opened an existing chat. The first text was visible in the other account's inbox and conversation. A long press and Reply sent a quoted answer. Switching back showed the answer with the original quote. The composer also sent a new plain text on the upgraded build.

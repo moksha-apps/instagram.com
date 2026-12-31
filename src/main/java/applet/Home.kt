@@ -65,16 +65,31 @@ class HomeScreen : Screen {
         val seen = remember(shelf) { Animatable(if (shelf === shelves[0]) 1f else 0f) }
         LaunchedEffect(shelf) { seen.animateTo(1f, Motion.tab()) }
         if (!app.alerts.offered && listing.rows.isNotEmpty()) OfferAlerts(app)
+        // Combine restored attempts and wait for a free notice slot. Never resize the feed.
+        val batch = live.actions.reminders
+        val available = LocalFront.current && app.fronted && app.sheet == null &&
+            app.question == null && app.toast == null && app.visits.top === this
+        LaunchedEffect(live, batch, available) {
+            if (!available || batch.isEmpty()) return@LaunchedEffect
+            kotlinx.coroutines.delay(500)
+            val one = batch.singleOrNull()
+            val message = if (one == null) "Instagram didn’t confirm ${batch.size} earlier changes"
+                else "Instagram didn’t confirm your earlier ${one.word}"
+            app.tell(message, "Check") {
+                if (app.live === live && app.fronted) {
+                    if (one != null && one in live.actions.outstanding) app.review(one)
+                    else app.unconfirmed()
+                }
+            }
+            live.actions.notified(batch)
+        }
         // Under the clock the bar gives way to plain paper, so nothing is written over the time.
         Headed({
             Bar(app, live)
             AnimatedVisibility(!app.net.on, enter = Motion.open, exit = Motion.shut) { Banner(stale(listing), Icons.Offline) }
             Unread(app)
             Departing(app)
-            // The measured header reserves room for Check, even with large text.
-            val pending = live.actions.pending
             when {
-                pending != null -> Doubt(app, pending, Modifier)
                 live.actions.unavailable -> Unopened(live, Modifier)
                 live.actions.damaged -> Damaged(live, Modifier)
             }
@@ -131,6 +146,14 @@ class HomeScreen : Screen {
     @Composable
     private fun Tray(app: App, live: Live) {
         val tray = live.feeds.follow("tray")
+        // Prepare the signed-in browser, never an author's page, after Home has content.
+        val warm = LocalFront.current && app.fronted && app.net.wifi && tray.rows.isNotEmpty()
+        LaunchedEffect(live, warm) {
+            if (warm) {
+                kotlinx.coroutines.delay(600)
+                live.desk.warm()
+            }
+        }
         val self = live.account.self
         if (tray.rows.isEmpty() && !tray.known) return TrayBones()
         LazyRow(Modifier.fillMaxWidth().line().padding(top = 4.dp, bottom = 8.dp), stories, PaddingValues(horizontal = 11.dp)) {

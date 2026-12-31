@@ -244,3 +244,27 @@ fun LookSheet(app: App) {
     }
     for (look in Look.entries) ChoiceRow(look.label, app.appearance.look == look) { app.appearance.choose(look) }
 }
+
+/** This dialog stays above the originating editor. Ignore and Back leave it intact. */
+@Composable
+internal fun VisitDialog(app: App, visit: App.VisitOffer) {
+    fun close() { if (app.offer === visit) app.offer = null }
+    androidx.compose.ui.window.Dialog(onDismissRequest = ::close) {
+        val shape = RoundedCornerShape(3.dp)
+        Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().clip(shape).background(colors.card)
+            .border(1.dp, colors.edge, shape).verticalScroll(rememberScrollState()).padding(20.dp)
+            .semantics { paneTitle = visit.title }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Label(visit.title, Modifier.semantics { heading() }, 18, colors.strong, FontWeight.Bold)
+            Label(visit.message, size = 15, color = colors.soft)
+            FlowRow(Modifier.align(Alignment.End), Arrangement.spacedBy(8.dp, Alignment.End)) {
+                Button("Ignore", kind = Kind.TEXT) { close() }
+                Button("Proceed", kind = Kind.WINE) {
+                    if (app.offer === visit && visit.current()) {
+                        close()
+                        visit.go()
+                    }
+                }
+            }
+        }
+    }
+}

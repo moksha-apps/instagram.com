@@ -34,7 +34,9 @@ internal fun App.postLink(address: String, post: Post, from: Place) {
     if (Site.inside(address) != null) return link(address)
     val host = outsideHost(address) ?: return warn("This link can’t be opened")
     val owner = live?.account?.verifiedScope ?: return
-    if (fronted) open(SourcePostScreen(post, from, address, host, owner, visits.top.grants(post)))
+    if (fronted) requestVisit("Open $host?", "This post links to a separate website. Close the page to return to this post.") {
+        open(SourcePostScreen(post, from, address, host, owner, visits.top.grants(post)))
+    }
 }
 
 /** Recomposition, Back from comments and a new account proof must never reopen a link. */
@@ -90,6 +92,7 @@ internal class SourcePostScreen(
         val open = app.library.showSource
         val mark = live.feeds.mark(post)
         fun act(what: () -> Unit) { if (current()) what() }
+        fun reopen() = app.requestVisit("Open $host?", "The linked page opens outside Instagram. Close it to return to this post.") { if (current()) request++ }
         Box(Modifier.fillMaxSize()) {
             Spacer(Modifier.fillMaxSize().background(Scrim).clickable(onClickLabel = "Close link options", role = Role.Button) { act { app.back() } })
             Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().widthIn(max = 560.dp).fillMaxWidth()
@@ -106,11 +109,11 @@ internal class SourcePostScreen(
                     visit.failed -> Column(Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(8.dp)) {
                         Label("This page didn’t load", size = 18, color = colors.strong, weight = FontWeight.Bold)
                         Label("The site may be down for a moment.", size = 15, color = colors.quiet)
-                        Button(AGAIN, glyph = Icons.Reload) { act { request++ } }
+                        Button(AGAIN, glyph = Icons.Reload) { act { reopen() } }
                     }
-                    else -> SheetRow("Back to the page", Icons.Globe) { act { request++ } }
+                    else -> SheetRow("Back to the page", Icons.Globe) { act { reopen() } }
                 }
-                SheetRow("Open in your browser", Icons.Open) { act { app.outside(address) } }
+                SheetRow("Open in your browser", Icons.Open) { act { app.requestVisit("Open $host?", "This opens the link in your phone’s browser, which has its own sign-in.") { app.outside(address) } } }
                 SheetRow("Copy link", Icons.Copy) { act { app.copy(address) } }
                 SheetRow("Share this page", Icons.Share) { act { app.send(address) } }
                 Row(Modifier.fillMaxWidth().line(top = true).clickable(onClickLabel = if (open) "Hide the post" else "Show the post", role = Role.Button) { act { app.library.showSource(owner, !open) } }

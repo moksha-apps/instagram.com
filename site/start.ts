@@ -56,9 +56,19 @@ export function pictures({ path, ms }: { path: string; ms: number }) {
 /** Runs once per document. Instagram keeps the document on its own moves, so this lasts for the visit. */
 export function start(page: PageRuntime) {
   if (page.location.origin !== "https://www.instagram.com") return;
-  if (isDesk()) return startDesk(page);
-  connect(page);
   let open = false;
+  if (isDesk()) {
+    // A hidden Story must never advance the site's seen state for the next slide.
+    page.net.holdMedia(true);
+    gate = () => {
+      const now = page.location.pathname.includes("/saved/") || !!allowed.path && page.location.pathname === allowed.path && Date.now() < allowed.until;
+      if (now !== open) images(page, open = now);
+    };
+    images(page, false);
+    gate();
+    return startDesk(page, gate);
+  }
+  connect(page);
   let still = false;
   images(page, open);
   page.net.holdMedia(true);

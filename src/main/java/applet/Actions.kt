@@ -244,6 +244,25 @@ class Actions(val session: Session, private val account: Account, private val ne
         } ?: Outcome.FAILED
     }
 
+    internal var collecting by mutableStateOf(false)
+
+    internal suspend fun collection(place: Place, target: String, args: JSONObject, current: () -> Boolean): Outcome {
+        val person = owner() ?: return Outcome.FAILED
+        val before = account.proof.value
+        val command = Effect.EDIT_FOLDER.commands.single()
+        fun valid() = current() && before != 0L && account.proof.value == before && !account.covered && !account.stopped
+        val permit = Permit(command, target, person, args, ::valid)
+        if (!allowed(command) || !valid()) return Outcome.FAILED
+        return desk.use(place, anew = true) {
+            val proof = OwnerProof(before, desk.proof.value)
+            fun ready() = valid() && proof.current(account.proof.value, desk.proof.value)
+            if (!ready() || unresolved.any { it.command == command && it.target == target }) return@use Outcome.UNSURE
+            val prepared = move("prepareCollection", target, JSONObject(args.toString()), DESK, ::ready)
+            if (!prepared || !ready()) return@use Outcome.FAILED
+            submit(command, target, args, permit, DESK)
+        } ?: Outcome.FAILED
+    }
+
     /** What the website is doing for the applet right now. Anything else in the journal is left over. */
     private val running = mutableSetOf<String>()
     val busy get() = running.isNotEmpty() || account.pressing > 0
@@ -251,9 +270,23 @@ class Actions(val session: Session, private val account: Account, private val ne
     private val tidying = Mutex()
     private val reviews = Mutex()
     private val unresolved = mutableStateListOf<Attempt>()
-    /** The first change that Instagram never confirmed. The journal keeps each of them, so a restart brings them back. */
     private val hidden = mutableStateListOf<String>()
+    internal val outstanding get() = unresolved.toList()
+    internal val reminders get() = unresolved.filterNot { it.id in hidden }
     val pending get() = unresolved.lastOrNull { it.id !in hidden }
+
+    /** Silence a batch of Home notices without acknowledging a single submission. */
+    internal fun notified(batch: List<Attempt>) {
+        val fresh = batch.filter { it in unresolved && it.id !in hidden }
+        if (fresh.isEmpty()) return
+        hidden.addAll(fresh.map { it.id })
+        scope.launch {
+            val reader = owner() ?: return@launch
+            tidying.withLock {
+                if (proven(reader, PRIMARY)) journal.notified(reader, fresh.filter { it in unresolved })
+            }
+        }
+    }
     internal fun earlier(effect: Effect, target: String) =
         unresolved.firstOrNull { it.target == target && it.command in effect.commands && it.reviewable }
     internal var checking by mutableStateOf(false)
@@ -424,8 +457,8 @@ class Actions(val session: Session, private val account: Account, private val ne
                 val attempt = Attempt(identity.submissionId, identity.command, identity.target, identity)
                 // Hiding a banner never consumed its host receipt. Keep the
                 // exact destination available to the composer for review.
-                if (one.hidden && attempt.reviewable && attempt.id !in hidden) hidden += attempt.id
-                if (!one.hidden || attempt.reviewable) doubt(attempt)
+                if ((one.hidden || one.notified) && attempt.id !in hidden) hidden += attempt.id
+                if (!one.hidden || attempt.reviewable || attempt.postToggle) doubt(attempt)
             }
             ReceiptStep.REVIEW -> review(owner, identity, one.quiet)
         }
