@@ -245,7 +245,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         if (on) holds += by else holds -= by
         // What covers a film ends its sound. A finger only holds it still.
         if (on && by != Hold.FINGER) {
-            viewer?.forgetStorySound()
+            viewer?.forgetSequenceSound()
             silence()
         }
         drive()
@@ -297,6 +297,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         /** The page is in front. Whatever could be heard on another one ends. */
         fun take() {
             if (term != era || viewer === this) return
+            viewer?.forgetSequenceSound()
             silence()
             holds -= Hold.FINGER
             viewer = this
@@ -339,13 +340,13 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         }
 
         // Scoped to this viewer. Never reuse an audio choice on another output or after focus loss.
-        private var storyOutputs: Set<Int>? = null
-        internal fun forgetStorySound() { storyOutputs = null }
+        private var sequenceOutputs: Set<Int>? = null
+        internal fun forgetSequenceSound() { sequenceOutputs = null }
 
-        internal fun continueStory(run: Run) {
-            val outputs = storyOutputs ?: return
+        internal fun continueSequence(run: Run) {
+            val outputs = sequenceOutputs ?: return
             if (!held(run) || loud || pending || stopped) return
-            if (voice.outputs() != outputs) return forgetStorySound()
+            if (voice.outputs() != outputs) return forgetSequenceSound()
             sound(run)
         }
 
@@ -353,23 +354,23 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         internal fun request(run: Run?) = voice.request(run)
 
         /**
-         * The reader's press on the sound button of [run]. Nothing else lets a film be heard. A press that began on another film does
+         * Only an explicit press can enable sound for this film or its viewer sequence. A press that began on another film does
          * nothing. One that [ends] a request does only that, and nothing once that request is over.
          */
-        internal fun press(run: Run, ends: Int, pressed: () -> Unit, stories: Boolean = false) {
-            if (ends != 0) return if (ends == voice.request(run)) { forgetStorySound(); pressed(); silence() } else Unit
+        internal fun press(run: Run, ends: Int, pressed: () -> Unit, sequence: Boolean = false) {
+            if (ends != 0) return if (ends == voice.request(run)) { forgetSequenceSound(); pressed(); silence() } else Unit
             pressed()
             if (!has || run !== this.run || !awake || Hold.PANEL in holds || loud || pending) return
-            if (stories) storyOutputs = voice.outputs()
+            if (sequence) sequenceOutputs = voice.outputs()
             sound(run)
         }
 
-        /** Lets [run] play and be heard, because the reader asked for it just now. */
+        /** Ask for focus again, including when continuing an explicitly enabled sequence. */
         private fun sound(run: Run) {
             paused = null
             voice.give(run, { held(run) }) { taken ->
                 if (!taken) return@give
-                forgetStorySound()
+                forgetSequenceSound()
                 if (run === own) lost() else if (run === this.run) { this@Playback.stopped = true; drive() }
             }
             this@Playback.stopped = false
@@ -386,6 +387,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         /** The page went from sight. It is silent at once, and stops a moment later unless it comes back, since another page may only pass over it. */
         suspend fun left() {
             if (!has) return
+            forgetSequenceSound()
             silence()
             hold(false)
             delay(200)
@@ -451,7 +453,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
     fun leave() = stop()
 
     private fun stop() {
-        viewer?.forgetStorySound()
+        viewer?.forgetSequenceSound()
         silence()
         if (stopped) rested = current
         slots.forEach { it.clear() }
@@ -546,14 +548,14 @@ private fun Modifier.grip(viewer: Playback.Viewer, run: Run, moving: () -> Boole
 
 /** Turns the sound of film [id] on and off. A touch that began on one film never turns on the next. [moving] says that the button doesn't stand still. */
 @Composable
-fun SoundTap(viewer: Playback.Viewer, id: String, modifier: Modifier = Modifier, moving: () -> Boolean = { false }, stories: Boolean = false, pressed: () -> Unit = {}) {
+fun SoundTap(viewer: Playback.Viewer, id: String, modifier: Modifier = Modifier, moving: () -> Boolean = { false }, sequence: Boolean = false, pressed: () -> Unit = {}) {
     val run = viewer.run.takeIf { viewer.film == id }
     key(run) {
         val modifier = if (run == null) modifier else modifier.grip(viewer, run, moving)
         val on = viewer.loud
         val name = soundName(on, viewer.pending)
         val meant = rememberMeant { viewer.request(run) }
-        val press = { ends: Int -> if (run != null) viewer.press(run, ends, pressed, stories) }
+        val press = { ends: Int -> if (run != null) viewer.press(run, ends, pressed, sequence) }
         // It stays the same button while it waits, so a finger that is on it when that ends still counts.
         Tap(if (on) Icons.SoundOn else Icons.SoundOff, name, modifier.meant(meant, run != null, press), enabled = run != null, busy = waits(viewer.pending)) { press(meant.take()) }
     }

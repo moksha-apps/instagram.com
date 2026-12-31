@@ -165,7 +165,7 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                         }
                     }
                     else if (listing.problem.isNotEmpty() || late.value || listing.known && !listing.more) Night { Blank("Reels didn’t load", problem(listing), Modifier.align(Alignment.Center), "Try again") { if (root) way.leave(); late.value = false; listing.problem = ""; listing.known = false; live.actions.scope.launch { live.actions.again(from) } } }
-                    else Night { Ring(Modifier.align(Alignment.Center), 32.dp) }
+                    else Night { Late { Ring(Modifier.align(Alignment.Center), 32.dp) } }
                 } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films.getOrNull(it)?.id ?: it },
                     flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page ->
                     films.getOrNull(page)?.let { film -> Reel(app, live, film, from, width, speed, linked[film.id], { options(app, live, film) }) { way.at == film.id } }
@@ -187,7 +187,16 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                         Tap(Icons.Back, "Back") { app.back() }
                         Label(title, Modifier.padding(start = 4.dp).weight(1f).semantics { heading() }, 18, OnPlate, FontWeight.Bold, 1)
                     }
-                    SoundTap(viewer, films.firstOrNull { it.id == way.at }?.shots?.firstOrNull()?.id ?: "none")
+                    val selected = films.firstOrNull { it.id == way.at }?.shots?.firstOrNull()
+                    val slot = selected?.let { viewer.slot(it.id) }
+                    val run = slot?.run
+                    val resumeAudio = front && automatic && !pager.isScrollInProgress &&
+                        selected?.silent == false && slot?.drawn == true && !slot.waiting &&
+                        run != null && viewer.held(run)
+                    LaunchedEffect(run, resumeAudio) {
+                        if (resumeAudio) viewer.continueSequence(run)
+                    }
+                    SoundTap(viewer, selected?.id ?: "none", moving = { pager.isScrollInProgress }, sequence = true)
                     Tap(Icons.Camera, "New reel") { app.make(Make.REEL) }
                 } }
             }
@@ -278,11 +287,9 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
             if (slot != null) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill, app.mediaSettings.captions)
             Burst(burst)
         }
-        // It turns until the first frame is drawn. Over a still picture it waits a moment first, and over nothing it is there at once.
-        val bare = remember(shot.id) { app.images.ready(shot.url(app.wide(width)), width) == null }
         val coming = app.autoplay && LocalFront.current && shot.video.isNotEmpty() && slot?.drawn != true
         if (active && !viewer.stopped && slot?.failed != true && (coming || slot?.waiting == true)) Night {
-            if (bare && slot?.drawn != true) Ring(Modifier.align(Alignment.Center), 32.dp) else Late { Ring(Modifier.align(Alignment.Center), 32.dp) }
+            Late { Ring(Modifier.align(Alignment.Center), 32.dp) }
         }
         val failed = active && slot?.failed == true
         AnimatedVisibility(!failed && (active && viewer.stopped || !active && !app.autoplay), Modifier.align(Alignment.Center), Motion.show, Motion.hide) { PlayTile(size = 76.dp) }

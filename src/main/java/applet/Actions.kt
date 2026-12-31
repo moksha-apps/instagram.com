@@ -439,7 +439,7 @@ class Actions(val session: Session, private val account: Account, private val ne
                 // Hiding a banner never consumed its host receipt. Keep the
                 // exact destination available to the composer for review.
                 if ((one.hidden || one.notified) && attempt.id !in hidden) hidden += attempt.id
-                if (!one.hidden || attempt.reviewable) doubt(attempt)
+                if (!one.hidden || attempt.reviewable || attempt.postToggle) doubt(attempt)
             }
             ReceiptStep.REVIEW -> review(owner, identity, one.quiet)
         }

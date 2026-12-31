@@ -35,6 +35,10 @@ private val GROUPS = listOf(
         Way("Edit profile", Icons.Person, "bio photo picture gender website links name username pronouns") { it.editProfile() },
         Way("Accounts on this phone", Icons.People, "switch add remove account order", now = { it.accounts.order.size.toString() }) { it.open(AccountsScreen()) },
         Way("Password and security", Icons.Shield, "meta accounts center email phone two-factor personal details delete deactivate ads payments", OPENS) { it.reveal(Site.settings, "Password and security", "Passwords and sign-in checks stay on the real page.") }),
+    "How you use Instagram" to listOf(
+        Way("Saved", Icons.Bookmark, "collections saved audio sounds music tracks") { it.shelves() },
+        Way("Your activity", Icons.Clock, "likes comments history time interactions download") { it.open(HistoryScreen()) },
+        Way("Unconfirmed changes", Icons.Clock, "check earlier comments reminders messages review") { it.unconfirmed() }),
     "Who can see and reach you" to listOf(
         way(Topic.PRIVACY) { app -> when (app.live?.feeds?.info("form:${Sheaf.PRIVACY.slug}")?.value?.opt("private")) { true -> "Private"; false -> "Public"; else -> "" } },
         Way("Close friends", Icons.Star, "stories list", go = chosen(Tie.CLOSE)),
@@ -52,7 +56,6 @@ private val GROUPS = listOf(
         Way("Places and tags", Icons.Location, "saved locations bookmarks hidden hashtags following") { app -> app.show { LibrarySheet(app) } },
         site("Subscriptions", Icons.Seal, "/accounts/subscriptions/", "creators", "Here are the creators you pay each month.")),
     "Notifications and app" to listOf(
-        Way("Unconfirmed changes", Icons.Clock, "check earlier comments reminders messages review") { it.unconfirmed() },
         local("Notifications", Icons.Bell, "alerts banners comments likes messages mentions followers pause quiet sleep mode push email") { app, owner -> AlertPage(app, owner) },
         Way("Appearance", Icons.Moon, "theme dark light moksha colours colors", now = { it.appearance.look.label }) { app -> app.show { LookSheet(app) } },
         way(Topic.ARCHIVE), way(Topic.ACCESS),
@@ -69,8 +72,6 @@ private val GROUPS = listOf(
 
 /** Single settings and pages of the profile, so that a search finds them by their own name and says where they are. */
 private val INSIDE = Topic.entries.flatMap { topic -> topic.settings.map { one -> Way(one.label, topic.glyph, "${one.head} ${one.note}", topic.title) { it.open(SettingScreen(topic)) } } } + listOf(
-    Way("Your activity", Icons.Clock, "likes comments history time interactions download", "Profile") { it.open(HistoryScreen()) },
-    Way("Saved", Icons.Bookmark, "collections saved audio sounds music tracks", "Profile") { it.shelves() },
     Way("Scheduled posts", Icons.Calendar, "schedule planned later calendar reels", "Profile") { it.planned() },
     Way("Insights", Icons.Stats, "views followers statistics analytics professional", "Profile. $OPENS") { it.reveal(INSIGHTS, "Insights", MEASURED) },
     Way("Help Center", Icons.Help, "help centre support", "Opens help.instagram.com") { it.link(HELP_CENTER) },

@@ -305,13 +305,13 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                 viewer.hush()
                 viewer.hold(true)
             } else if (!front) {
-                viewer.forgetStorySound()
+                viewer.forgetSequenceSound()
                 viewer.left()
             }
         }
         // Whatever the reader does instead of watching ends the sound. A finger that only holds the film does not.
         val busy = paused || typing || bubble != null
-        LaunchedEffect(busy, viewer) { if (busy) { viewer.forgetStorySound(); viewer.hush() } }
+        LaunchedEffect(busy, viewer) { if (busy) { viewer.forgetSequenceSound(); viewer.hush() } }
         // Under another page nobody looks at the story, so a visit on its way is given up.
         val top = LocalFront.current
         LaunchedEffect(top) { if (!top) leave() }
@@ -520,7 +520,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
             val run = film?.run
             val audible = active && ready && !shot.silent && !stands && run != null && viewer.held(run)
             LaunchedEffect(run, audible) {
-                if (audible) viewer.continueStory(run)
+                if (audible) viewer.continueSequence(run)
             }
             LaunchedEffect(slide.id, clip, active, again, viewer) {
                 if (!active) return@LaunchedEffect
@@ -699,7 +699,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                 }
                 Tap(Icons.Close, "Close") { app.back() }
             }
-            if (slide != null && slide.film && !slide.shot.silent) SoundTap(LocalViewer.current, slide.clip, Modifier.align(Alignment.End).padding(end = 2.dp).early(early), { moving || pager.isScrollInProgress }, stories = true) { paused = false; typing = false; bubble = null }
+            if (slide != null && slide.film && !slide.shot.silent) SoundTap(LocalViewer.current, slide.clip, Modifier.align(Alignment.End).padding(end = 2.dp).early(early), { moving || pager.isScrollInProgress }, sequence = true) { paused = false; typing = false; bubble = null }
         }
         }
     }
