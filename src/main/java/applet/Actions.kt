@@ -123,8 +123,21 @@ class Actions(val session: Session, private val account: Account, private val ne
         }
     }
 
-    private suspend fun state(target: String): Boolean? = withTimeoutOrNull(7_000) {
-        while (true) {
+    /** A verified button may tell the person which action is available. It never grants access to posts. */
+    internal suspend fun following(who: Author, current: () -> Boolean): Boolean? {
+        val reader = owner() ?: return null
+        if (!current() || !proven(reader, PRIMARY)) return null
+        val place = Site.profile(who.handle)
+        if (earlier(Effect.FOLLOW, "follow ${who.id}") != null) web.outdate(place)
+        return web.at(place, current) {
+            val page = account.proof.value
+            fun valid() = current() && proven(reader, PRIMARY) && account.proof.value == page
+            state("relationship ${who.handle} ${who.id}", ::valid)?.takeIf { valid() }
+        }
+    }
+
+    private suspend fun state(target: String, current: () -> Boolean = { true }): Boolean? = withTimeoutOrNull(7_000) {
+        while (current()) {
             when (revision("look", target)) { "1" -> return@withTimeoutOrNull false; "2" -> return@withTimeoutOrNull true }
             delay(120)
         }
@@ -269,7 +282,7 @@ class Actions(val session: Session, private val account: Account, private val ne
                 Effect.COMMENT -> "discussion ${args.getString("code")} ${args.getString("post")}"
                 else -> null
             }
-            if (!current() || ready != null && state(ready) == null || !current()) return@at Outcome.FAILED
+            if (!current() || ready != null && state(ready, current) == null || !current()) return@at Outcome.FAILED
             if (!prepare() || !current()) return@at Outcome.FAILED
             submit(command, target, args, leave)
         } ?: Outcome.FAILED

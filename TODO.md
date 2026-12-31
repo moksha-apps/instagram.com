@@ -180,7 +180,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.42 | Why you're seeing this | ⚠️ Partial | The sheet links to the post. Reasons are unavailable. |
 | 02.43 | Suggestions paused | ✅ Done |  |
 | 02.44 | Added to favorites | Handoff |  |
-| 02.45 | Unfollow | ⚠️ Partial | Unfollow worked on a public profile. Check the post menu separately. |
+| 02.45 | Unfollow | ⚠️ Partial | The post menu and public profile share the confirmation. Check the menu separately. |
 | 02.46 | About this account | Handoff | Guidance to the three dots. The facts are shown by Instagram only. |
 | 02.47 | Embed | ✅ Done |  |
 | 02.48 | Report, step 1 | Handoff | Guidance to Report. Instagram asks for the reason itself, so it is not asked twice. |
@@ -553,7 +553,7 @@ See screen group 2.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 3.1 | Like or unlike a post | ✅ Done | Like and Unlike held on a public photo after checking the post again. |
-| 3.2 | See who liked a post | ⚠️ Partial | Follow needs a verified profile. |
+| 3.2 | See who liked a post | ⚠️ Partial | Check reads the numbered profile before offering Follow. Missing or ambiguous profiles still need Instagram. |
 | 3.3 | Save a post to a collection | ⚠️ Partial | Pick several destinations or create one. Inviting others during creation remains open. |
 | 3.4 | Repost | ✅ Done | Confirm a plain repost and remove it from the applet. Check the immediate Undo action on a controlled post. Adding a thought remains unavailable. |
 | 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text separately to one or more people. Groups and Undo still need Instagram. |
@@ -562,7 +562,7 @@ See screen group 2.
 | 3.8 | Hide a post you don't want | Handoff |  |
 | 3.9 | Find out why a post was suggested | Blocked | No reasons on the site. |
 | 3.10 | Pause suggested posts | ✅ Done |  |
-| 3.11 | Unfollow from a post | ⚠️ Partial | The profile route worked. Verify the post menu and an unidentified sheet. |
+| 3.11 | Unfollow from a post | ⚠️ Partial | The post and reel menus include followed suggestions. Verify the menu and an unidentified confirmation sheet. |
 | 3.12 | Report something | Handoff | Opens the original page with the steps. |
 | 3.13 | Edit your own post | Handoff |  |
 | 3.14 | Archive your own post | Handoff | Opens the original page with the steps. |
@@ -643,7 +643,7 @@ See screen group 6.
 | 9.7 | Restrict or unrestrict someone | Handoff |  |
 | 9.8 | Block or unblock someone | Handoff |  |
 | 9.9 | Get notifications from one person | Handoff | Opens Instagram's app with the steps. |
-| 9.10 | Find similar accounts | ⚠️ Partial | Follow needs a verified profile. |
+| 9.10 | Find similar accounts | ⚠️ Partial | Check verifies the relationship in the applet. Unidentified profiles still need Instagram. |
 | 9.11 | Look through someone's followers | Handoff | Removing a follower opens Instagram. |
 | 9.12 | Look after who you follow and who follows you | Handoff |  |
 | 9.13 | Edit your profile | Handoff | Written and cropped here, then set on Instagram. |
@@ -656,7 +656,7 @@ See screen group 7.
 
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
-| 10.1 | See what happened | ⚠️ Partial | Follow back needs a verified profile. |
+| 10.1 | See what happened | ⚠️ Partial | Follow back and Check use the numbered profile. Unidentified profiles still need Instagram. |
 | 10.2 | Filter notifications | ✅ Done |  |
 | 10.3 | Answer follow requests | Blocked | The signed-in outcome is unverified. |
 | 10.4 | Answer from a phone notification | Blocked | No phone notifications. |

@@ -41,9 +41,18 @@ fun ColumnScope.PostSheet(app: App, live: Live, post: Post, from: Place, reel: B
             val on = !bond.favorite
             app.tie(live, who, Tie.FAVORITE, on)
         }
-        if (bond.following || bond.requested) SheetRow(if (bond.requested) "Cancel request" else "Unfollow ${who.handle}", Icons.PersonOff) { app.unfollow(live, who, bond) }
         // Only these lists draw the note that stands for a hidden post, with its Undo.
         if (!reel && (from == Site.home || from == Site.following || from == Site.favorites)) SheetRow("Not interested", Icons.EyeOff) { app.hide(); app.unwanted(live, post, true) }
+    }
+    if (!own && post.offer == null && who.identifiable() && !bond.blocking) {
+        val held = bond.following || bond.requested
+        when {
+            bond.sendingFollow -> Note("Sending…")
+            !held && !bond.canFollow(who) || live.actions.earlier(Effect.FOLLOW, "follow ${who.id}") != null ->
+                SheetRow("Check whether you follow ${who.handle}", Icons.Person) { app.checkFollow(live, who, bond) }
+            held -> SheetRow(if (bond.requested) "Cancel request" else "Unfollow ${who.handle}", Icons.PersonOff) { app.unfollow(live, who, bond) }
+            else -> SheetRow("Follow ${who.handle}", Icons.PersonAdd) { app.hide(); app.follow(live, who, true) }
+        }
     }
     if (reel && !own && !away) {
         SheetRow("Copy link", Icons.Link, action = copy)

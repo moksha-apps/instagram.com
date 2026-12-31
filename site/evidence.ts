@@ -1,5 +1,5 @@
 import type { NetResponse } from "@moksha/page";
-import { commentRow, discussing, follow, postControl } from "./dom.ts";
+import { commentRow, discussing, follow, postControl, relationship } from "./dom.ts";
 import { replies } from "./store.ts";
 import type { Json } from "./values.ts";
 
@@ -134,6 +134,11 @@ export function pageEvidence(doc: Document, args: unknown) {
     doc.querySelectorAll('[role="textbox"][data-lexical-editor="true"]').length === 1 ? 1 : 0);
   const profile = /^(?:profile|following) ([\w.]{1,30}) (\d{1,30})$/.exec(target);
   if (profile) return said(follow(doc, profile[1]!, profile[2]!, target.startsWith("profile ")) ? 1 : 0);
+  const check = /^relationship ([\w.]{1,30}) (\d{1,30})$/.exec(target);
+  if (check) {
+    const found = relationship(doc, check[1]!, check[2]!);
+    return said(!found || found.button.closest('[aria-hidden="true"]') ? 0 : found.following ? 2 : 1);
+  }
   const post = /^discussion ([\w-]{1,40}) (\d{1,30})$/.exec(target);
   if (post) return said(discussing(doc, post[1]!, post[2]!) && doc.querySelector("form textarea") ? 1 : 0);
   const [, kind, code] = /^(like|save|repost) ([\w-]{1,40})$/.exec(target) ?? [];

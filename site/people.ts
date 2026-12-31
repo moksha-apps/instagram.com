@@ -22,7 +22,7 @@ export const people: Record<string, Command<any>> = {
     return {
       steps: confirm ? [opener, confirm] : [opener],
       guard: (element: Element | null, completed: number) => {
-        if (spent || follow(document, args.handle, args.id, args.on) !== button) return false;
+        if (spent || follow(document, args.handle, args.id, args.on, !!confirm && completed > 0) !== button) return false;
         if (!completed && element !== button) return false;
         if (confirm && !completed) return true;
         if (confirm) {

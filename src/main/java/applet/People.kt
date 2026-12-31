@@ -1,6 +1,5 @@
 package applet
 
-import android.os.SystemClock
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,18 +17,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** A follow can become a request. Only the site's answer distinguishes them. */
 fun App.follow(live: Live, who: Author, on: Boolean) {
+    if (!who.identifiable() || who.id == live.account.self?.id) return
     val place = Site.profile(who.handle)
     val bond = live.feeds.bond(who)
+    if (live.actions.earlier(Effect.FOLLOW, "follow ${who.id}") != null) return checkFollow(live, who, bond)
     if (!on && bond.requested) return finish(Effect.FOLLOW, place, hint = "Tap Requested at the top of ${who.handle}’s profile.")
-    if (bond.sendingFollow || bond.blocking || bond.following == on || bond.requested || who.id == live.account.self?.id) return
+    if (bond.sendingFollow || bond.blocking || bond.following == on || bond.requested) return
     val args = JSONObject().put("id", who.id).put("handle", who.handle).put("on", on)
     val origin = visits.top
-    fun current() = this.live === live && fronted && visits.top === origin && bond.following != on && !bond.requested && !bond.blocking
+    val since = live.account.sure
+    fun current() = this.live === live && fronted && visits.top === origin && origin.facing?.allowed != false &&
+        since != 0L && live.account.sure == since && bond.following != on && !bond.requested && !bond.blocking
+    if (!current()) return
     bond.sendingFollow = true
     live.actions.scope.launch {
         val outcome = try {
@@ -41,24 +44,72 @@ fun App.follow(live: Live, who: Author, on: Boolean) {
     }
 }
 
+internal fun Author.identifiable() = Site.isName(handle) && id.length in 1..30 && id.all { it in '0'..'9' }
+
+/** Checking a row never presses Follow. Leaving the sheet ends the check. */
+internal fun App.checkFollow(live: Live, who: Author, bond: Bond) {
+    val origin = visits.top
+    val since = live.account.sure
+    fun here() = this.live === live && visits.top === origin && since != 0L && live.account.sure == since
+    if (!here() || !fronted || !who.identifiable() || who.id == live.account.self?.id) return
+    val previous = live.actions.earlier(Effect.FOLLOW, "follow ${who.id}")
+    show(still = ::here) {
+        val opened = remember { sheet }
+        fun current() = here() && fronted && sheet === opened && opened != null && !barred(opened)
+        var checked by remember { mutableStateOf(false) }
+        var following by remember { mutableStateOf<Boolean?>(null) }
+        LaunchedEffect(Unit) {
+            following = live.actions.following(who, ::current)
+            checked = true
+        }
+        SheetTitle(who.handle)
+        when {
+            !checked -> Note("Checking whether you follow @${who.handle}…")
+            previous != null -> {
+                Note("Your earlier change wasn’t confirmed. Nothing was sent again.")
+                when (following) {
+                    true -> Note("The profile now shows Following.")
+                    false -> Note("The profile now offers Follow.")
+                    null -> Note("Couldn’t check the current setting.")
+                }
+                if (following != null) SheetRow("Reviewed", note = "Clear the earlier reminder") {
+                    if (current()) { hide(); live.actions.acknowledge(previous) }
+                }
+                SheetRow("Check on Instagram", Icons.Open) { if (current()) finish(Effect.FOLLOW, Site.profile(who.handle)) }
+            }
+            bond.blocking -> SheetRow("Unblock", Icons.PersonAdd) { if (current()) unblock(live, who) }
+            bond.following || bond.requested -> SheetRow(if (bond.requested) "Requested" else "Following", Icons.Person) {
+                if (current()) show { FollowSheet(this@checkFollow, live, who, bond) }
+            }
+            following == false -> {
+                Note("If the account is private, Instagram will send a follow request.")
+                SheetRow(if (bond.follower) "Follow back" else "Follow", Icons.PersonAdd) {
+                    if (!current() || bond.following || bond.requested || bond.blocking) return@SheetRow
+                    hide()
+                    follow(live, who, true)
+                }
+            }
+            else -> {
+                Note(if (following == true) "Instagram shows you follow @${who.handle}." else "Couldn’t check whether you follow @${who.handle}.")
+                if (origin.key != "profile:${who.handle.lowercase()}") SheetRow("Open profile", Icons.Person) {
+                    if (current()) { hide(); person(who.handle) }
+                }
+                SheetRow("Check on Instagram", Icons.Open) { if (current()) finish(Effect.FOLLOW, Site.profile(who.handle)) }
+            }
+        }
+    }
+}
+
 /** Follow, Following or Requested. Nothing for the reader's own name. */
 @Composable
 fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifier, wide: Boolean = false, plain: Boolean = false, tall: Boolean = false) {
-    if (who.id == live.account.self?.id) return
+    if (who.id == live.account.self?.id || !who.identifiable()) return
     val bond = remember(who.id, live) { live.feeds.bond(who) }
-    // Instagram says who is followed a moment after the list itself.
-    val late by produceState(false, bond) {
-        if (bond.awaited == 0L) bond.awaited = SystemClock.uptimeMillis()
-        delay(bond.awaited + 1_000 - SystemClock.uptimeMillis())
-        value = true
-    }
-    // The place is kept free for a moment. After that it offers the profile, which is right whatever the answer will be.
-    if (!bond.known && !late) return Spacer(modifier.size(88.dp, 44.dp))
     val held = bond.following || bond.requested
-    // Without an answer nothing says whether to offer Follow. A private account may also have been asked already.
-    if (!held && !bond.blocking && (!bond.known || bond.locks(who) != false && !bond.knows("requested")))
-        return Button("View", modifier, Kind.LINE, small = true, wide = wide, tall = tall) { app.finish(Effect.FOLLOW, Site.profile(who.handle), hint = "The button at the top says whether you follow ${who.handle}.") }
-    Button(if (bond.sendingFollow) "Sending…" else if (bond.blocking) "Unblock" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, if (held || bond.blocking || plain) Kind.LINE else Kind.WINE, small = true, wide = wide, tall = tall) {
+    val checking = !held && !bond.blocking && !bond.canFollow(who)
+    if (checking || live.actions.earlier(Effect.FOLLOW, "follow ${who.id}") != null)
+        return Button(if (bond.sendingFollow) "Sending…" else "Check", modifier, Kind.LINE, enabled = !bond.sendingFollow, small = true, wide = wide, tall = tall) { app.checkFollow(live, who, bond) }
+    Button(if (bond.sendingFollow) "Sending…" else if (bond.blocking) "Unblock" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, if (held || bond.blocking || plain) Kind.LINE else Kind.WINE, enabled = !bond.sendingFollow, small = true, wide = wide, tall = tall) {
         if (bond.blocking) app.unblock(live, who) else if (held) app.show { FollowSheet(app, live, who, bond) } else app.follow(live, who, true)
     }
 }

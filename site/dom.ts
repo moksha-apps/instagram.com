@@ -171,14 +171,27 @@ export function identified(handle: string, id: string) {
   profile = { handle: handle.toLowerCase(), id };
 }
 
-export function follow(doc: Document, handle: string, id: string, on = true) {
+export function relationship(doc: Document, handle: string, id: string) {
   const name = handle.toLowerCase();
-  if (doc.location.pathname.toLowerCase() !== `/${name}/` || profile?.id !== id || profile.handle !== name) return null;
+  if (!/^[\w.]{1,30}$/.test(name) || !/^\d{1,30}$/.test(id) || doc.location.pathname.toLowerCase() !== `/${name}/` ||
+      profile?.id !== id || profile.handle !== name) return null;
   const header = sole([...doc.querySelectorAll("main header")].filter(one =>
     [...one.querySelectorAll("h1,h2")].some(title => title.textContent?.trim().toLowerCase() === name)));
   if (!header) return null;
-  const button = sole([...header.querySelectorAll('button,[role="button"]')].filter(one => (on ? /^(Follow|Follow back)$/i : /^Following$/i).test((one as HTMLElement).innerText?.trim() ?? "")));
-  return button && !button.closest(':disabled,[aria-disabled="true"]') ? button : null;
+  const label = (one: Element) => (one as HTMLElement).innerText?.trim() ?? "";
+  const button = sole([...header.querySelectorAll('button,[role="button"]')].filter(one =>
+    /^(Follow|Follow back|Following|Requested|Unblock)$/i.test(label(one))));
+  if (!button || button.closest(':disabled,[aria-disabled="true"],[hidden]')) return null;
+  const text = label(button);
+  if (/^Following$/i.test(text)) return { button, following: true };
+  return /^(Follow|Follow back)$/i.test(text) ? { button, following: false } : null;
+}
+
+export function follow(doc: Document, handle: string, id: string, on = true, confirming = false) {
+  const found = relationship(doc, handle, id);
+  if (!found || found.following === on) return null;
+  // A new confirmation dialog can hide the original profile, never the other way around.
+  return confirming || !found.button.closest('[aria-hidden="true"]') ? found.button : null;
 }
 
 /** Reject a composer left behind during a route change. The list response names the numeric media ID. */

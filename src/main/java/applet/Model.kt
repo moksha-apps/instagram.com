@@ -72,8 +72,9 @@ class Bond {
      */
     internal var refused by mutableLongStateOf(0L)
         private set
-    /** When a button first waited for the answer, or 0. */
-    var awaited = 0L
+    /** A private profile can already have a pending request even when the reader does not follow it. */
+    fun canFollow(who: Author) = known && !following && !requested && !blocking &&
+        (locks(who) == false || knows("requested"))
 
     /**
      * Takes what Instagram said. It says only some of it in each place, and the rest stays as it was. Answers come in any order, so for each
