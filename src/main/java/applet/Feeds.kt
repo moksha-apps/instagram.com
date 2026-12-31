@@ -465,7 +465,7 @@ class Feeds(private val session: Session, private val account: Account, private 
     /** Lists that are different on every visit, so new rows go to the end. */
     private fun endless(key: String) = key == "clips" || key == "explore"
     /** Lists that only the second page brings. */
-    private fun second(key: String) = key.substringBefore('/').let { it == "shelves" || it == "planned" || it.startsWith("shelf:") || it.startsWith("tiles:") }
+    private fun second(key: String) = key.substringBefore('/').let { it == "seen" || it.startsWith("story:") || it.startsWith("highlight:") || it == "shelves" || it == "planned" || it.startsWith("shelf:") || it.startsWith("tiles:") }
 
     private suspend fun read(key: String): List<Entry>? = reading.withPermit {
         val rows = withTimeoutOrNull(5_000) {

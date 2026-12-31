@@ -125,7 +125,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         return live.feeds.follow(reel.place.list).shown(false, maxOf(sure, refused, opened - RECENT))
     }
 
-    override fun end(live: Live) { closed = true; pass?.end(); copying?.cancel(); for ((of, words) in drafts) words.close(live, !answers(live, of.first, of.second)) }
+    override fun end(live: Live) { closed = true; pass?.end(); leave(); live.desk.endStories(); copying?.cancel(); for ((of, words) in drafts) words.close(live, !answers(live, of.first, of.second)) }
 
     override fun back(): Boolean = when {
         typing -> { typing = false; true }

@@ -1,6 +1,6 @@
 import { readBatch, type NetResponse, type PageRuntime } from "@moksha/page";
 import { directAnswers } from "./direct.ts";
-import { answers } from "./embedded.ts";
+import { answers, routed } from "./embedded.ts";
 import { settle } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { dated } from "./media.ts";
@@ -14,17 +14,24 @@ import { readJson, type Json } from "./values.ts";
 /** The second page is laid out for a desktop. It lists the collections and shows the replies that the phone layout lacks. */
 export const isDesk = () => !/Android/.test(navigator.userAgent);
 
-export function startDesk(page: PageRuntime) {
-  page.net.block({ types: ["media", "font"] });
+export function startDesk(page: PageRuntime, gate: () => void) {
+  page.net.tap(["/ajax/route-definition/"], response => {
+    const url = new URL(response.url);
+    if (url.origin !== page.location.origin || !url.pathname.startsWith("/ajax/route-definition/") || response.status !== 200) return;
+    dated(response.sentAt, () => {
+      for (const { data, variables } of routed(response.body)) stories(data, variables);
+    });
+  });
   connect(page, true);
   // Whose page this is goes with every word of it, so that the applet can hold it against its own person.
   const publish = () => { const me = viewer(page.document); if (me) page.feed("upload").set({ me: me.id }); };
   page.net.tap(["/graphql"], response => {
-    try { dated(response.sentAt, () => read(response)); } catch { console.warn("Instagram: an answer did not read"); }
+    try { dated(response.sentAt, () => read(response, page)); } catch { console.warn("Instagram: an answer did not read"); }
   }, { requestBody: true });
   let phase = "";
   let lastGrid = "";
   const look = () => {
+    gate();
     const current = viewer(page.document);
     const next = current ? "ready" : current === false ? "signin" : "pending";
     if (next !== phase) {
@@ -35,6 +42,7 @@ export function startDesk(page: PageRuntime) {
       for (const { data, variables } of answers(page.document)) {
         shelves(data, variables, page.location.pathname);
         plans(data);
+        stories(data, variables);
         talk(data, { variables, url: null, path: page.location.pathname });
       }
     });
@@ -62,15 +70,25 @@ function talk(data: Json, asked: Asked) {
   }
 }
 
-function read(response: NetResponse) {
+function stories(data: Json, variables: Json) {
+  for (const key of ["xdt_api__v1__feed__reels_media", "xdt_api__v1__feed__reels_media__connection"]) {
+    if (data?.[key]) handlers[key]?.(data[key], { variables, url: null, path: location.pathname }, data);
+  }
+}
+
+function read(response: NetResponse, page: PageRuntime) {
   const url = apiReply(response.url);
   if (!url) return;
   const reply: Json | null = (() => { try { return readJson(response.body.replace(/^for \(;;\);/, "")); } catch { return null; } })();
   const { name, variables } = question(response.requestBody);
   settle(name, variables, response, reply);
+  if (/StoriesV\d+SeenMutation$/.test(name)) {
+    page.feed("deskTimeline", "seen").set({ id: String(variables.reelMediaId), at: Date.now() });
+  }
   if (/Mutation$/.test(name)) return;
   if (!reply?.data) return;
   talk(reply.data, { name, variables, url, path: location.pathname });
+  stories(reply.data, variables);
   shelves(reply.data, variables, location.pathname);
   plans(reply.data);
 }

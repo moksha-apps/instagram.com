@@ -87,8 +87,6 @@ class WebPage(private val session: Session, private val account: Account, privat
     private fun holds(claim: Claim) = claim.generation == generation && claim.reader == reader() && claim.pass?.good != false
     /** The one story that is open. */
     private var opening: Opening? = null
-    /** How many visits to a story are under way or waiting for their turn. */
-    private var stories = 0
     /** Who opened the website that the reader is on, or has just closed. */
     private var left: Reader? = null
     /** The website was closed and nobody has been proven since, at an address that says nothing about anyone. */
@@ -134,7 +132,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     private fun rests(place: Place) = place != Site.typing && (!place.direct || place == Site.inbox) && holds(place.list) && !owes(place.path) && !unsettled &&
         trail.last().let { at -> at == Site.inbox.path || at.startsWith("/") && QUICK.none(at::startsWith) }
 
-    /** A story is never wanted. It is only borrowed with [story], so nothing that loads the wanted place again can open one. */
+    /** Background Story visits use the other browser. Never restore one automatically. */
     fun want(place: Place) {
         if (place.story) return
         if (place != wanted) {
@@ -225,36 +223,20 @@ class WebPage(private val session: Session, private val account: Account, privat
     fun open(list: String): Opening { opening?.end(); return Opening(list).also { opening = it } }
 
     /**
-     * Runs [work] with the website at a story, for at most [most] milliseconds, and takes it back to what the screen wants. False when
+     * Runs [work] in the secondary browser for at most [most] milliseconds. False when
      * it was never there. All of it ends with [pass], also while the website is still on its way.
      *
      * Only with [seen] may the slide's picture load, which is what tells its owner. Without, the website answers what the slides are.
      * With [anew] it starts from its first page, because it would give the same answer again. Once [enough] is known it goes nowhere any more.
      */
     suspend fun story(place: Place, pass: Opening, seen: Boolean, most: Long, anew: Boolean = false, enough: () -> Boolean = { false }, work: suspend () -> Unit): Boolean {
-        val claim = claim(pass)
-        stories++
-        try {
-            return lane.withLock {
-                if (!pass.grants(place) || account.visiting || enough()) return@withLock false
-                // A story goes on by itself, also while it is being left.
-                pressing { try {
-                    coroutineScope {
-                        val job = async {
-                            if (!arrive(place, claim, if (seen) most + 15_000 else 0, anew, enough)) return@async false
-                            // Asked what the slides are, the website goes on to the address of the one it would show.
-                            account.settling = !seen
-                            // The address may end sooner than that.
-                            val left = if (place.until > 0) place.until * 1000 - System.currentTimeMillis() else most
-                            withTimeoutOrNull(minOf(most, left)) { work() }
-                            true
-                        }
-                        val leave = launch { pass.ended(); job.cancel() }
-                        try { job.await() } catch (left: CancellationException) { currentCoroutineContext().ensureActive(); false } finally { leave.cancel() }
-                    }
-                } finally { account.settling = false; withContext(NonCancellable) { confine("", 0) } } }
-            }
-        } finally { stories--; resume() }
+        return coroutineScope {
+            val job = async { desk.story(place, pass, seen, most, anew, enough, work) }
+            val stop = launch { pass.ended(); job.cancel() }
+            try { job.await() }
+            catch (_: CancellationException) { currentCoroutineContext().ensureActive(); false }
+            finally { stop.cancel() }
+        }
     }
 
     /**
@@ -297,10 +279,9 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** Brings the website back to what the screen wants, once it is free. */
     private fun resume() {
         val claim = claim()
-        // The next story goes there straight from this one.
         scope.launch {
             lane.withLock {
-                if (account.visiting || stories != 0) return@withLock
+                if (account.visiting) return@withLock
                 // Recheck the owner on a neutral page. Decide where to go only
                 // afterwards: that load may already have restored the visible list.
                 if (unsettled && !cleared(Site.home, claim)) return@withLock

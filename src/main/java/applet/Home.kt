@@ -146,6 +146,14 @@ class HomeScreen : Screen {
     @Composable
     private fun Tray(app: App, live: Live) {
         val tray = live.feeds.follow("tray")
+        // Prepare the signed-in browser, never an author's page, after Home has content.
+        val warm = LocalFront.current && app.fronted && app.net.wifi && tray.rows.isNotEmpty()
+        LaunchedEffect(live, warm) {
+            if (warm) {
+                kotlinx.coroutines.delay(600)
+                live.desk.warm()
+            }
+        }
         val self = live.account.self
         if (tray.rows.isEmpty() && !tray.known) return TrayBones()
         LazyRow(Modifier.fillMaxWidth().line().padding(top = 4.dp, bottom = 8.dp), stories, PaddingValues(horizontal = 11.dp)) {

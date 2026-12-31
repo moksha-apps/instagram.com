@@ -90,7 +90,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
                     .setSelectUndeterminedTextLanguage(true)
                     .build()
                 addListener(object : Player.Listener {
-                    override fun onRenderedFirstFrame() { drawn = true; watch?.cancel() }
+                    override fun onRenderedFirstFrame() { if (view?.isAvailable == true) { drawn = true; watch?.cancel() } }
                     override fun onVideoSizeChanged(videoSize: VideoSize) { size = videoSize.width to videoSize.height; shape() }
                     override fun onPlaybackStateChanged(state: Int) { waiting = state == Player.STATE_BUFFERING }
                     override fun onPlayerError(error: PlaybackException) {
@@ -598,7 +598,7 @@ fun Film(viewer: Playback.Viewer, id: String, modifier: Modifier, crop: Boolean,
                     isOpaque = false
                     addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> slot.shape() }
                 }
-            }, Modifier.fillMaxSize(), onRelease = { view -> if (slot.view === view) { slot.view = null; slot.player.clearVideoTextureView(view) } }) { view ->
+            }, Modifier.fillMaxSize(), onRelease = { view -> if (slot.view === view) { slot.view = null; slot.drawn = false; slot.player.clearVideoTextureView(view) } }) { view ->
                 slot.crop = crop
                 if (slot.view !== view) { slot.view = view; slot.player.setVideoTextureView(view) }
                 slot.shape()
