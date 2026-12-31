@@ -143,19 +143,10 @@ private class SelectScreen(private val app: App, private val handle: String, pri
 
     @Composable
     private fun Targets(live: Live) {
-        val listing = live.feeds.follow(SHELVES)
-        val page = Site.shelves(handle)
-        Fetch(live, listing, page)
-        val selection = SavedSelection(owner, folder?.id, chosen.toList())
-        val inside = chosen.flatMap { live.feeds.shelved(it) }.mapTo(HashSet()) { it.key.removePrefix("shelf:") }
-        val rows = listing.rows.map { it.folder }.filter { it.name.isNotBlank() && selection.destination(it.id, inside) }
         SheetTitle("Add ${size(chosen.size)} to")
-        for (one in rows) ItemRow(one.name, Modifier.clickable(role = Role.Button) { app.hide(); plan = Errand.Add(one) }, size(one.count), lead = { Covers(one.covers, 160, Modifier.size(48.dp)) })
-        when {
-            listing.problem.isNotEmpty() -> SheetRow("Your collections didn’t load", Icons.Warn, value = AGAIN) { listing.problem = ""; live.actions.scope.launch { if (!live.actions.again(page)) listing.problem = "failed" } }
-            !listing.known -> Lines(count = 3, face = 48.dp)
-            listing.more -> SheetRow("Load more collections", Icons.Down) { live.actions.more(listing, page) }
-            rows.isEmpty() -> Note("No other collection can take all of these posts.")
+        Destinations(live, handle, SavedSelection(owner, folder?.id, chosen.toList())) { one ->
+            app.hide()
+            plan = Errand.Add(one)
         }
         SheetRow("New collection", Icons.Plus) { app.hide(); app.named("New collection", "Review") { plan = Errand.New(it) } }
     }
@@ -171,3 +162,28 @@ private fun Pick(post: Post, width: Int, on: Boolean, press: () -> Unit) =
         Picture(post.cover?.url(width).orEmpty(), width, Modifier.fillMaxSize())
         Chosen(on, modifier = Modifier.padding(6.dp))
     }
+
+/** Shared by the bookmark and bulk selection. Only show folders from this reader's desktop. */
+@Composable
+internal fun Destinations(live: Live, handle: String, selection: SavedSelection, choose: (Folder) -> Unit) {
+    val listing = live.feeds.follow(SHELVES)
+    val page = Site.shelves(handle)
+    Fetch(live, listing, page)
+    if (live.account.verifiedScope != selection.owner || live.account.covered) return
+    val inside = selection.ids.flatMap { live.feeds.shelved(it) }.mapTo(HashSet()) { it.key.removePrefix("shelf:") }
+    val rows = listing.rows.map { it.folder }.filter { it.name.isNotBlank() && selection.destination(it.id, inside) }
+    for (one in rows) ItemRow(one.name, Modifier.clickable(role = Role.Button) {
+        if (live.account.verifiedScope == selection.owner && !live.account.covered &&
+            listing.rows.any { it.folder.id == one.id && it.folder.name == one.name }) choose(one)
+    }, size(one.count), lead = { Covers(one.covers, 160, Modifier.size(48.dp)) })
+    when {
+        listing.problem.isNotEmpty() -> SheetRow("Your collections didn’t load", Icons.Warn, value = AGAIN) {
+            listing.problem = ""
+            live.actions.scope.launch { if (!live.actions.again(page)) listing.problem = "failed" }
+        }
+        !listing.known -> Lines(count = 3, face = 48.dp)
+        listing.more -> SheetRow("Load more collections", Icons.Down) { live.actions.more(listing, page) }
+        listing.rows.isEmpty() -> Note("Create your first collection to organize saved posts.")
+        rows.isEmpty() -> Note("No other collection can take this selection.")
+    }
+}

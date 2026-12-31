@@ -286,13 +286,47 @@ internal fun App.shelve(place: Place, hint: String, text: String = "") = finish(
     if (place != Site.shelves(handle) && live.feeds.follow(SHELVES).rows.any { "shelf:${it.key}" == place.list }) live.actions.refresh(live.feeds.follow(place.list), place)
 }
 
-/** Which collections [post] is in is chosen on Instagram, at the post itself. */
-internal fun App.collect(post: Post) = finish(Effect.COLLECTION, Site.wide(post.code), hint = "Hold the bookmark under this post to choose a collection.") {
-    val live = live ?: return@finish
-    // The user may have closed without changing anything. Don't navigate
-    // away from Home to load a post and all collections on every return.
-    live.feeds.collectionsChanged()
-    val page = Site.post(post.code)
-    live.web.outdate(page)
-    live.web.visible.value?.takeIf { it.path == page.path }?.let { live.web.renew(it) }
+/**
+ * Keep the post in view while choosing a destination. A collection page can receive
+ * its own ID, but Instagram still requires the final selection in Add from saved.
+ */
+internal fun App.collect(post: Post) {
+    val reader = live ?: return
+    val owner = reader.account.verifiedScope ?: return warn("Check your account before saving")
+    val handle = reader.account.self?.handle ?: return
+    val mark = reader.feeds.mark(post)
+    val screen = visits.top
+    fun current() = live === reader && visits.top === screen && reader.account.verifiedScope == owner && !reader.account.covered
+    fun saved() = current() && mark.saved && SAVED !in mark.busy
+    fun choose() {
+        if (!saved()) return
+        show(about = post, still = ::saved) {
+            SheetTitle("Add to collection")
+            ItemRow("Saved to All posts", Modifier, "Select this post again on Instagram to finish.", lead = {
+                Picture(post.small, 160, Modifier.size(48.dp), shape = Control)
+            })
+            Destinations(reader, handle, SavedSelection(owner, null, listOf(post.id))) { folder ->
+                if (saved()) shelve(Site.shelf(handle, folder.id), "Open the collection menu, choose Add from saved and select this post.")
+            }
+            SheetRow("New collection", Icons.Plus) {
+                hide()
+                if (saved()) named("New collection", "Continue on Instagram",
+                    detail = "The name will be copied. Create the collection on Instagram and select this saved post.") { name ->
+                    if (saved()) shelve(Site.shelves(handle), "Choose New collection, paste the name and select the saved post.", name)
+                }
+            }
+            SheetRow("Open Saved on Instagram", Icons.Bookmark) {
+                if (saved()) shelve(Site.shelves(handle), "Choose a collection, then Add from saved.")
+            }
+        }
+    }
+    if (SAVED in mark.busy) return warn("Wait for Instagram to finish saving")
+    if (mark.saved) return choose()
+    hide()
+    ask("Save to All posts?", "Save this post first, then choose a collection.", "Save and choose", danger = false) {
+        if (current() && SAVED !in mark.busy) {
+            if (mark.saved) choose()
+            else reader.actions.save(post, true) { if (it == Outcome.DONE) choose() }
+        }
+    }
 }

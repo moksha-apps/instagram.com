@@ -140,8 +140,8 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.20 | Double tap to like | ✅ Done | Double tap requests Like only. |
 | 02.21 | Who liked it | ✅ Done |  |
 | 02.22 | Saved | ⚠️ Partial | Save and Remove worked on one Samsung post. Collection changes still open Instagram. |
-| 02.23 | Pick a collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
-| 02.24 | New collection | Handoff | Hold the bookmark again on Instagram to choose the collection. |
+| 02.23 | Pick a collection | Handoff | Choose a destination or prepare a name here. Select the saved post on Instagram to finish. |
+| 02.24 | New collection | Handoff | Choose a destination or prepare a name here. Select the saved post on Instagram to finish. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
 | 02.26 | Reposted | ✅ Done | Repost and undo worked on a public photo with a matching owner indicator. |
 | 02.27 | Share | ⚠️ Partial | Choose a recent chat, search, copy a link or send a post or reel directly to one person. Stories, groups and multiple recipients need Instagram. |
@@ -534,7 +534,7 @@ See screen group 2.
 | --- | --- | --- | --- |
 | 3.1 | Like or unlike a post | ✅ Done | Like and Unlike held on a public photo after checking the post again. |
 | 3.2 | See who liked a post | ⚠️ Partial | Follow needs a verified profile. |
-| 3.3 | Save a post to a collection | ⚠️ Partial | Individual bookmarks work here. Pick the collection on Instagram. |
+| 3.3 | Save a post to a collection | ⚠️ Partial | Choose a collection here. Instagram requires the final selection again. |
 | 3.4 | Repost | ✅ Done | Confirm a plain repost and remove it from the applet. Check the immediate Undo action on a controlled post. Adding a thought remains unavailable. |
 | 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text here to one person. Choose multiple recipients again on Instagram. |
 | 3.6 | Copy a link | ✅ Done |  |
