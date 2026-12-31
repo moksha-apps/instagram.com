@@ -1,6 +1,6 @@
 # Contributing to Instagram
 
-Keep website reads in `site/` and Compose screens in `src/main/java/applet/`. Check account ownership before displaying messages or drafts.
+Keep website reads in `site/` and Compose screens in `src/main/java/applet/`. Require matching mobile and desktop ownership before displaying messages or drafts. See the [site boundaries](docs/site.md) before changing an action.
 
 ## Start a change
 
@@ -16,7 +16,9 @@ Use a short lowercase name such as `feat/search`, `fix/restore-scroll` or `docs/
 
 ## Check your change
 
-Set `MOKSHA_HOME` and `ANDROID_HOME` as described in the [README](README.md). Run `npm run check` from this directory. For app changes run `npm run build` and use the default Dev APK on an assigned emulator. Open a post from Home and go Back. Confirm the same feed position. For uploads and Direct, use a controlled account and synthetic attachments. Confirm the website accepted a write before updating the screen.
+Set `MOKSHA_HOME` and `ANDROID_HOME` as described in the [README](README.md). Run `npm run check` from this directory. For app changes run `npm run build` and use the default Dev APK on an assigned emulator. Open a post from Home and go Back. Confirm the same feed position. For sharing and Direct, use controlled data and synthetic attachments. Check cancellation and return without sending. Opening Instagram does not prove delivery.
+
+Run the existing site checks with `node --test src/test/site/*.test.mjs` on Node with TypeScript support. The [handoff checks](TODO.md#2-verify-account-actions) cover observed website changes and the limits of what those changes prove. Bind each change to one gesture, account and exact target. Check the final input and match a fresh site response before reporting success. Never retry an uncertain submission.
 
 For a docs change, check the links and commands you touched. Review `git diff --check` and stage only your own paths. Keep private data, local paths, credentials and generated build outputs out of commits.
 

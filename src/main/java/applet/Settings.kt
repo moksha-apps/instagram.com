@@ -1,246 +1,159 @@
 package applet
 
-import computer.nirvana.moksha.runtime.DebugControls
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
-import org.json.JSONObject
 
-/** One setting. Without [answers] it is a switch. The [key] is the one the page side knows it by. */
-class Setting(val key: String, val label: String, val note: String = "", val answers: List<Pair<String, String>> = emptyList(), val head: String = "")
-
-private val PEOPLE = listOf("everyone" to "Everyone", "people_you_follow" to "People you follow", "off" to "No one")
-
-/** The pages of settings the applet draws itself. Everything else opens on Instagram. */
-enum class Settings(val title: String, val glyph: Glyph, path: String, val settings: List<Setting>, val more: Pair<String, String>? = null) {
-    PRIVACY("Profile privacy", Icons.Lock, "settings/v2/account_privacy", listOf(
-        Setting("private", "Private profile", "Only followers you approve see your photos and videos. Your current followers stay."))),
-    STATUS("Activity status", Icons.Eye, "activity_status", listOf(
-        Setting("active", "Show activity status", "People you follow and people you message see when you were last active. When this is off, you can’t see theirs."))),
-    TAGS("Tags and mentions", Icons.Tag, "settings/v2/tags_and_mentions", listOf(
-        Setting("tag", "Who can tag you", answers = PEOPLE),
-        Setting("mention", "Who can mention you", "They can link to your profile in stories, notes, comments, live videos and captions.", PEOPLE))),
-    APPROVE("Tag approval", Icons.Check, "manually_approve_tags", listOf(
-        Setting("approve", "Approve tags yourself", "Posts you are tagged in show on your profile only after you approve them."))),
-    SHARING("Sharing and reuse", Icons.Share, "settings/v2/sharing_and_reuse", listOf(
-        Setting("stories", "Stories in messages", "Others can send your stories in messages", head = "What others can share"),
-        Setting("posts", "Posts and reels in stories", "Others can add them to their own stories"),
-        Setting("reposts", "Reposts of posts and reels"),
-        Setting("embeds", "Website embeds", "Whether other websites can show your profile and posts.", listOf("1" to "On", "2" to "Off")),
-        Setting("products", "Feature with products", "Shops can ask to show your posts and reels next to their products", head = "Shops"),
-        Setting("approveProducts", "Approve requests automatically", "Shops don’t have to wait for your answer"))),
-    WORDS("Hidden words", Icons.Block, "settings/v2/hidden_words", listOf(
-        Setting("comments", "Hide comments", "Comments that may be offensive are kept apart", head = "Offensive words and phrases"),
-        Setting("advanced", "Advanced comment filtering", "Hides more comments that fit the filter"),
-        Setting("requests", "Hide message requests", "Requests that may be offensive go to a folder of their own"),
-        Setting("ownComments", "Hide comments", "Comments with words from your list", head = "Your own words and phrases"),
-        Setting("ownRequests", "Hide message requests", "Requests with words from your list")), "Your list of words" to "/accounts/hide_custom_words/"),
-    CONTACT("Who can message you", Icons.Plane, "settings/v2/message_controls", listOf(
-        Setting("write", "Who can send you message requests", answers = listOf("everyone" to "Everyone", "people_i_may_know" to "Your followers", "nobody" to "No one")),
-        Setting("group", "Who can add you to group chats", answers = listOf("everyone" to "Everyone", "people_i_follow" to "People you follow or have messaged")))),
-    SENSITIVE("Sensitive content", Icons.EyeOff, "settings/v2/sensitive_content", listOf(
-        Setting("sensitive", "How much you see", "Some people don’t want to see certain topics, such as violence. This changes what you see from profiles you don’t follow.",
-            listOf("2" to "Less", "1" to "Standard", "0" to "More")))),
-    COUNTS("Like and share counts", Icons.Heart, "settings/v2/hidden_feedback", listOf(
-        Setting("counts", "Hide like and share counts", "You don’t see how often posts by others were liked and shared. For your own posts, choose this in the post’s menu."))),
-    ARCHIVE("Archiving", Icons.Clock, "settings/v2/archiving_and_downloading", listOf(
-        Setting("archive", "Save stories to your archive", "Only you see them there after they are gone from your profile")), "Story archive" to "/archive/stories/"),
-    MOTION("Motion on Instagram", Icons.Play, "accessibility", listOf(
-        Setting("motion", "Reduce motion", "Limits movement on Instagram’s own pages. This applet follows your phone’s animation setting.")));
-
-    val place = Place("/accounts/$path/", "info form:${path.substringAfterLast('/')}")
-}
-
-private class Way(val label: String, val glyph: Glyph, val words: String = "", val note: String = "", val outside: Boolean = false, val go: (App) -> Unit) {
+internal class SettingSearch(label: String, words: String) {
     private val parts = "$label $words".lowercase().split(Regex("[^\\p{L}\\p{N}]+"))
-    /** Every word asked for has to begin a word of this one. */
-    fun found(asked: String) = asked.split(' ').filter(String::isNotEmpty).all { part -> parts.any { it.startsWith(part) } }
+    fun found(asked: String) = asked.lowercase().split(' ').filter(String::isNotEmpty).all { part -> parts.any { it.startsWith(part) } }
 }
 
-private fun way(page: Settings) = Way(page.title, page.glyph, page.settings.joinToString(" ") { "${it.head} ${it.label} ${it.note}" }) { it.open(SettingScreen(page)) }
-private fun site(label: String, glyph: Glyph, path: String, words: String = "") = Way(label, glyph, words, outside = true) { it.reveal(Place(path), label) }
+/** A line of the settings. [now] says how it is set, but only when that is really known. */
+private class Way(val label: String, val glyph: Glyph, val words: String = "", val note: String = "", val tint: Boolean = false, val now: @Composable (App) -> String = { "" }, val go: (App) -> Unit) {
+    private val search = SettingSearch(label, words)
+    fun found(asked: String) = search.found(asked)
+}
+
+private fun way(topic: Topic, now: @Composable (App) -> String = { "" }) = Way(topic.title, topic.glyph, topic.words, now = now) { it.open(SettingScreen(topic)) }
+private fun site(label: String, glyph: Glyph, path: String, words: String, hint: String) = Way(label, glyph, words, OPENS) { it.reveal(Place(path), label, hint) }
+private fun local(label: String, glyph: Glyph, words: String, now: @Composable (App) -> String = { "" }, draw: @Composable ColumnScope.(App, String) -> Unit) = Way(label, glyph, words, now = now) { it.open(OwnScreen(label, draw)) }
+private fun chosen(tie: Tie): (App) -> Unit = { app -> app.live?.account?.self?.let { app.open(ChosenScreen(it, tie)) } }
 
 private val GROUPS = listOf(
     "Your account" to listOf(
-        Way("Edit profile", Icons.Edit, "bio photo picture gender website links name username pronouns") { it.editProfile() },
-        site("Meta Account", Icons.People, "/accounts/settings/", "accounts center password security email phone two-factor personal details delete deactivate ads payments"),
-        site("Log in to another account or log out", Icons.Person, "/accounts/settings/", "switch account log out sign out")),
-    "How you use Instagram" to listOf(
-        Way("Saved", Icons.Bookmark, "collections") { it.shelves() },
-        Way("Planned posts", Icons.Clock, "schedule scheduled later calendar reels") { it.planned() },
-        site("Your activity", Icons.Clock, "/your_activity/", "likes comments history time interactions download"),
-        site("Archive", Icons.Reload, "/archive/stories/", "stories"),
-        site("Insights", Icons.Eye, "/accounts/insights/?timeframe=30", "views followers statistics analytics professional"),
-        site("Your QR code", Icons.Grid, "/qr/", "share profile scan"),
-        site("Notifications", Icons.Bell, "/accounts/notifications/", "push email pause")),
-    "Who can see your content" to listOf(way(Settings.PRIVACY),
-        site("Close friends", Icons.Star, "/accounts/close_friends/", "stories"),
-        site("Blocked", Icons.Block, "/accounts/blocked_accounts/", "block people unblock"),
-        site("Hide story and live", Icons.EyeOff, "/accounts/hide_story_and_live/"),
-        way(Settings.STATUS)),
-    "How others reach you" to listOf(way(Settings.CONTACT),
-        site("Story replies", Icons.Reply, "/accounts/messages_and_story_replies/", "messages"),
-        way(Settings.TAGS), way(Settings.APPROVE),
-        site("Comments", Icons.Comment, "/accounts/comments/", "who can comment block"),
-        way(Settings.SHARING),
-        site("Restricted", Icons.Shield, "/accounts/restricted_accounts/", "restrict people"),
-        way(Settings.WORDS)),
+        Way("Edit profile", Icons.Person, "bio photo picture gender website links name username pronouns") { it.editProfile() },
+        Way("Accounts on this phone", Icons.People, "switch add remove account order", now = { it.accounts.order.size.toString() }) { it.open(AccountsScreen()) },
+        Way("Password and security", Icons.Shield, "meta accounts center email phone two-factor personal details delete deactivate ads payments", OPENS) { it.reveal(Site.settings, "Password and security", "Passwords and sign-in checks stay on the real page.") }),
+    "Who can see and reach you" to listOf(
+        way(Topic.PRIVACY) { app -> when (app.live?.feeds?.info("form:${Sheaf.PRIVACY.slug}")?.value?.opt("private")) { true -> "Private"; false -> "Public"; else -> "" } },
+        Way("Close friends", Icons.Star, "stories list", go = chosen(Tie.CLOSE)),
+        site("Blocked", Icons.Block, "/accounts/blocked_accounts/", "block people unblock", "People you block can’t find you or see what you post. Unblock someone here."),
+        site("Story and live", Icons.EyeOff, "/accounts/hide_story_and_live/", "hide story from replies", "Choose who can’t see your stories and live videos."),
+        way(Topic.CONTACT), way(Topic.TAGS),
+        site("Comments", Icons.Comment, "/accounts/comments/", "who can comment gif block", "Choose who can comment on your posts, and whose comments nobody else sees."),
+        way(Topic.SHARING),
+        site("Restricted accounts", Icons.PersonOff, "/accounts/restricted_accounts/", "restrict people", "Restricting limits someone without blocking them. They aren’t told."),
+        way(Topic.WORDS) { app -> app.library.words.entries.size.let { if (it > 0) "$it" else "" } }),
     "What you see" to listOf(
-        Way("Appearance", Icons.Moon, "theme dark light moksha colours colors") { app -> app.show { LookSheet(app) } },
-        site("Muted", Icons.Mute, "/accounts/muted_accounts/", "mute accounts"),
-        way(Settings.SENSITIVE), way(Settings.COUNTS),
-        site("Subscriptions", Icons.Seal, "/accounts/subscriptions/", "creators")),
-    "App and website" to listOf(way(Settings.ARCHIVE), way(Settings.MOTION),
-        Way("Accessibility", Icons.Info, "shortcuts debug diagnostics reports") { DebugControls.showSettings(it.context) },
-        site("Language", Icons.Globe, "/language/preferences/"),
-        site("Professional account", Icons.Star, "/accounts/convert_to_professional_account/", "creator business account type switch"),
-        site("Supervision for teens", Icons.Shield, "/accounts/supervision/?supervision_entrypoint=main_settings_screen", "parents family center"),
-        site("Website permissions", Icons.Link, "/accounts/website_permissions/", "apps websites access")),
-    "Help" to listOf(
-        site("Help and support", Icons.Info, "/settings/help/", "report a problem privacy security support requests"),
-        site("Profile status", Icons.Shield, "/settings/help/account_status/", "account removed content limits"),
-        site("About Instagram", Icons.Globe, "/accounts/more/", "terms privacy policy press jobs api")),
+        Way("Favorites", Icons.StarFill, "feed people first", go = chosen(Tie.FAVORITE)),
+        site("Muted accounts", Icons.Mute, "/accounts/muted_accounts/", "mute accounts unmute", "You still follow the people you mute. They aren’t told."),
+        way(Topic.CONTENT), way(Topic.COUNTS),
+        Way("Places and tags", Icons.Location, "saved locations bookmarks hidden hashtags following") { app -> app.show { LibrarySheet(app) } },
+        site("Subscriptions", Icons.Seal, "/accounts/subscriptions/", "creators", "Here are the creators you pay each month.")),
+    "Notifications and app" to listOf(
+        local("Notifications", Icons.Bell, "alerts banners comments likes messages mentions followers pause quiet sleep mode push email") { app, owner -> AlertPage(app, owner) },
+        Way("Appearance", Icons.Moon, "theme dark light moksha colours colors", now = { it.appearance.look.label }) { app -> app.show { LookSheet(app) } },
+        way(Topic.ARCHIVE), way(Topic.ACCESS),
+        site("Language", Icons.Globe, "/language/preferences/", "translation english", "This changes the language of Instagram’s own pages."),
+        local("Website permissions", Icons.Link, "apps websites access links other sites post") { app, owner -> LinkPage(app, owner) },
+        local("Storage on this phone", Icons.Download, "clear free space cache pictures video drafts limit", now = { stored(it) }) { app, _ -> StoragePage(app) }),
+    "More" to listOf(
+        Way("Account type", Icons.Swap, "professional creator business personal switch") { app -> app.show { TypeSheet(app) } },
+        site("Supervision", Icons.Shield, "/accounts/supervision/?supervision_entrypoint=main_settings_screen", "parents family center teens", "A parent and a teen can share some settings here. Both have to agree."),
+        local("Help and account status", Icons.Help, "support report a problem requests removed content limits") { app, _ -> HelpPage(app) },
+        local("About this applet", Icons.Info, "version reader updates software licences licenses moksha browser diagnostics debug webview geckoview") { app, _ -> AboutPage(app) },
+        Way("Log out", Icons.Logout, "sign out leave", tint = true) { it.logOut() }),
 )
+
+/** Single settings and pages of the profile, so that a search finds them by their own name and says where they are. */
+private val INSIDE = Topic.entries.flatMap { topic -> topic.settings.map { one -> Way(one.label, topic.glyph, "${one.head} ${one.note}", topic.title) { it.open(SettingScreen(topic)) } } } + listOf(
+    Way("Your activity", Icons.Clock, "likes comments history time interactions download", "Profile") { it.open(HistoryScreen()) },
+    Way("Saved", Icons.Bookmark, "collections saved audio sounds music tracks", "Profile") { it.shelves() },
+    Way("Scheduled posts", Icons.Calendar, "schedule planned later calendar reels", "Profile") { it.planned() },
+    Way("Insights", Icons.Stats, "views followers statistics analytics professional", "Profile. $OPENS") { it.reveal(INSIGHTS, "Insights", MEASURED) },
+    Way("Help Center", Icons.Help, "help centre support", "Opens help.instagram.com") { it.link(HELP_CENTER) },
+    Way("Sleep mode", Icons.Moon, "quiet hours notifications", "Notifications") { app -> app.open(OwnScreen("Notifications") { it, owner -> AlertPage(it, owner) }) },
+    Way("Text size", Icons.Text, "large small font", "Accessibility") { it.open(SettingScreen(Topic.ACCESS)) },
+    Way("Reduce motion in the applet", Icons.Speed, "animation movement", "Accessibility") { it.open(SettingScreen(Topic.ACCESS)) },
+    Way("Captions on videos", Icons.Captions, "subtitles closed captions", "Accessibility") { it.open(SettingScreen(Topic.ACCESS)) },
+    Way("Play videos by themselves", Icons.Play, "autoplay", "Accessibility") { it.open(SettingScreen(Topic.ACCESS)) },
+    Way("Your QR code", Icons.Qr, "share profile scan", "Profile") { app -> app.live?.account?.self?.let { me -> app.open(CodeScreen(Author(me.id, me.handle, me.name, me.avatar, false, null, 0, "", null), true)) } })
+
+/** The kinds of account. Which one this is has not been told, so none is marked. */
+@Composable
+private fun TypeSheet(app: App) {
+    SheetTitle("Account type")
+    SheetRow("Personal", Icons.Person) { app.reveal(Site.settings, "Personal account", "Open Account type and tools, then switch to a personal account.") }
+    for ((name, note, glyph) in listOf(Triple("Creator", "Insights and scheduling", Icons.Star), Triple("Business", "Contact buttons and shop", Icons.Tag)))
+        SheetRow(name, glyph, note = note) { app.reveal(Place("/accounts/convert_to_professional_account/"), "$name account", "Choose $name here. Instagram asks a few questions first.") }
+    Note("Changing the type finishes on the original page.")
+}
 
 /** Every setting in one place, with a field that also finds what is inside the pages. */
 @Stable
 class SettingsScreen : Screen {
     override val key = "settings"
     override val place = null
+    override val inner get() = looking
+    private var looking by mutableStateOf(false)
+    /** How often the search was opened here. */
+    private var visit by mutableIntStateOf(0)
     private val words = TextFieldState()
     private val list = LazyListState()
+    private val results = LazyListState()
 
-    override suspend fun top(app: App) = glide(list)
+    override suspend fun top(app: App) = glide(if (looking) results else list)
+    override fun back(): Boolean { if (!looking) return false; looking = false; words.clearText(); return true }
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Settings") {
-        val asked = words.text.trim().toString().lowercase()
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Search, colors.quiet, size = 20.dp)
-            Typing(words, "Search settings", Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp))
-            if (asked.isNotEmpty()) Tap(Icons.Close, "Clear", tint = colors.quiet, size = 20.dp) { words.clearText() }
-        }
-        val found = if (asked.isEmpty()) emptyList() else GROUPS.flatMap { it.second }.filter { way -> way.found(asked) }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), list) {
-            if (asked.isEmpty()) for ((title, ways) in GROUPS) {
-                item(title) { Head(title) }
-                items(ways, { "$title ${it.label}" }) { Row(app, it) }
-            } else if (found.isEmpty()) item("none") { Blank("Nothing found", "No setting here matches “${words.text.trim()}”.", action = "Clear") { words.clearText() } }
-            else items(found, { it.label }) { Row(app, it) }
-            item("end") { Spacer(Modifier.height(DockHeight + 24.dp)) }
-        }
+    override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+        AnimatedContent(looking, transitionSpec = { Motion.swap() }, label = "settings") { looking -> if (looking) Reach({ !this@SettingsScreen.looking }) { Box(Modifier.off { !this@SettingsScreen.looking }) { Search(app) } } else All(app) }
     }
 
     @Composable
-    private fun Row(app: App, way: Way) =
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { way.go(app) }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(way.glyph, colors.strong)
-            Label(way.label, Modifier.padding(horizontal = 16.dp).weight(1f), 16, colors.text)
-            Icon(if (way.outside) Icons.Globe else Icons.Right, colors.quiet, size = 18.dp, label = if (way.outside) "Opens on Instagram" else null)
-        }
-}
-
-@Composable
-private fun Head(text: String) = Label(text, Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp).semantics { heading() }, 14, colors.quiet, FontWeight.Bold)
-
-/** One page of settings. What Instagram has is read from its own page, and until then nothing can be changed. */
-@Stable
-class SettingScreen(private val page: Settings) : Screen {
-    override val key = "setting:${page.name}"
-    override val place = page.place
-    /** What the reader chose here. It counts before what the website last said. */
-    private val chosen = mutableStateMapOf<String, Any>()
-    private val busy = mutableStateMapOf<String, Boolean>()
-
-    @Composable
-    override fun Draw(app: App, live: Live) = Page(app, page.title) {
-        val info = live.feeds.info(place.list.removePrefix("info "))
-        val value = info.value
-        val late = late(info)
-        if (value == null && late.value) return@Page Blank("This didn’t load", "Instagram didn’t say what your settings are.", action = "Try again") { late.value = false; app.scope.launch { live.actions.again(place) } }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            for (setting in page.settings) {
-                if (value != null && !value.has(setting.key)) continue
-                val now = chosen[setting.key] ?: value?.opt(setting.key)
-                if (setting.head.isNotEmpty()) Head(setting.head)
-                if (setting.answers.isEmpty()) Toggle(setting.label, setting.note, now == true, now != null) { flip(app, live, setting, it) }
-                else {
-                    Head(setting.label)
-                    if (setting.note.isNotEmpty()) Label(setting.note, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), 14, colors.quiet)
-                    for ((answer, label) in setting.answers) Option(label, now == answer, now != null && busy[setting.key] != true) { if (now != answer) choose(app, live, setting, answer, now!!) }
-                }
+    private fun All(app: App) = Column {
+        TopBar(app, "Settings")
+        Unread(app)
+        LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = DockHeight + 24.dp)) {
+            item("search") { SearchLink("Search settings", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) { visit++; looking = true } }
+            for ((title, ways) in GROUPS) {
+                item(title) { Section(title) }
+                items(ways, { "$title ${it.label}" }) { way -> SheetRow(way.label, way.glyph, if (way.tint) colors.danger else colors.strong, way.note, way.now(app)) { way.go(app) } }
             }
-            page.more?.let { (label, path) -> Divider(Modifier.padding(vertical = 8.dp)); Step(label, "", Icons.Globe) { app.reveal(Place(path), label) } }
-            Spacer(Modifier.height(DockHeight + 24.dp))
         }
     }
 
-    private suspend fun send(live: Live, setting: Setting, value: Any) = live.actions.write("setting", "setting ${setting.key}", JSONObject().put("key", setting.key).put("value", value), place)
-
-    private fun flip(app: App, live: Live, setting: Setting, on: Boolean) {
-        val turn = {
-            live.actions.wish("setting ${page.name} ${setting.key}", on, { busy[setting.key] = it }, { chosen[setting.key] = it }, { send(live, setting, it) }) { result, held -> missed(app, live, setting, result, held) }
+    @Composable
+    private fun Search(app: App) = Column {
+        Begin(words, visit = visit)
+        Row(Modifier.fillMaxWidth().line().heightIn(min = BarHeight).padding(start = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Tap(Icons.Back, "Back") { app.back() }
+            SearchField(words, "Search settings", Modifier.weight(1f))
         }
-        if (page != Settings.PRIVACY) turn()
-        else if (on) app.ask("Make your profile private?", "Only followers you approve will see your photos and videos. Nobody new can use your sounds or share your reels.", "Make private") { turn() }
-        else app.ask("Make your profile public?", "Anyone can see your photos and videos, on and off Instagram.", "Make public") { turn() }
-    }
-
-    private fun choose(app: App, live: Live, setting: Setting, answer: String, before: Any) {
-        chosen[setting.key] = answer
-        busy[setting.key] = true
-        live.actions.scope.launch {
-            val result = try { send(live, setting, answer) } finally { busy[setting.key] = false }
-            if (result != Outcome.DONE) missed(app, live, setting, result, before)
+        val asked = words.text.trim().toString().lowercase()
+        val found = remember(asked) { if (asked.isEmpty()) emptyList() else GROUPS.flatMap { (title, ways) -> ways.filter { it.found(asked) }.map { it to title } } + INSIDE.filter { it.found(asked) }.map { it to it.note } }
+        LaunchedEffect(asked) { results.scrollToItem(0) }
+        if (asked.isEmpty()) Note("Type what you want to change, such as “private”, “tags” or “text size”.")
+        else if (found.isEmpty()) Blank("Nothing found", "No setting here matches “${words.text.trim()}”.", action = "Clear", kind = Kind.LINE) { words.clearText() }
+        else LazyColumn(Modifier.fillMaxSize(), results, PaddingValues(bottom = DockHeight + 24.dp)) {
+            items(found, { (way, where) -> "$where ${way.label}" }) { (way, where) ->
+                Box(Motion.run { moving(Modifier) }) { SheetRow(way.label, way.glyph, note = where) { way.go(app) } }
+            }
         }
-    }
-
-    private suspend fun missed(app: App, live: Live, setting: Setting, result: Outcome, held: Any) {
-        if (result == Outcome.FAILED) { chosen[setting.key] = held; app.tell("Couldn’t change “${setting.label}”"); return }
-        // The website is read again, and what it says then is what holds.
-        app.tell("Instagram didn’t confirm “${setting.label}”", "Check on Instagram") { app.reveal(place, page.title) }
-        live.feeds.info(place.list.removePrefix("info ")).value = null
-        chosen.remove(setting.key)
-        live.actions.again(place)
     }
 }
 
-/** One of several answers. */
-@Composable
-fun Option(label: String, chosen: Boolean, enabled: Boolean = true, action: () -> Unit) =
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(chosen, enabled, Role.RadioButton, onClick = action).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Label(label, Modifier.weight(1f), 16, if (enabled || chosen) colors.text else colors.quiet)
-        Box(Modifier.size(20.dp).then(if (chosen) Modifier.background(colors.action, CircleShape) else Modifier.border(2.dp, colors.quiet, CircleShape)), Alignment.Center) {
-            if (chosen) Icon(Icons.Check, colors.onAction, size = 14.dp)
-        }
-    }
+/** A page of what is kept on this phone for the account [Draw] is shown to. Nothing on it needs Instagram. */
+@Stable
+internal class OwnScreen(private val title: String, private val draw: @Composable ColumnScope.(App, String) -> Unit) : Screen {
+    override val key = "own:$title"
+    override val place = null
 
-/** Turns true when a page of settings has had its time and still said nothing. */
-@Composable
-fun late(info: Info): MutableState<Boolean> {
-    val late = remember(info) { mutableStateOf(false) }
-    val known = info.value != null
-    LaunchedEffect(info, known, late.value) { if (known) late.value = false else if (!late.value) { kotlinx.coroutines.delay(25_000); late.value = true } }
-    return late
+    @Composable
+    override fun Draw(app: App, live: Live) = Page(app, title) {
+        val owner = live.account.verifiedScope ?: return@Page
+        Unread(app)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { draw(app, owner); Spacer(Modifier.height(DockHeight + 24.dp)) }
+    }
 }

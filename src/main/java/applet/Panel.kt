@@ -7,20 +7,18 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
@@ -37,11 +35,18 @@ class Panel : NestedScrollConnection {
     /** How far its top is below its highest place. */
     var shift by mutableFloatStateOf(0f)
         private set
+    /** Below its highest place. It changes once, however far the panel is dragged. */
+    val low by derivedStateOf { shift > 0f }
+    /** How much of the panel's lower end its foot covers, with the keyboard. */
+    var foot by mutableIntStateOf(0)
     /** Where it first stops. */
     var rest by mutableFloatStateOf(0f)
         private set
     internal var scope: CoroutineScope? = null
     internal var leave: () -> Unit = {}
+    internal var gestures = Gestures()
+    /** What [Gestures.count] was when the finger last moved it. */
+    private var by = 0
     private var motion: Job? = null
 
     internal fun size(height: Float) {
@@ -52,24 +57,26 @@ class Panel : NestedScrollConnection {
     }
 
     fun move(by: Float): Float {
+        this.by = gestures.count
         motion?.cancel()
         val to = (shift + by).coerceAtLeast(0f)
         return (to - shift).also { shift = to }
     }
 
-    fun full() = go(0f)
+    fun full() = go(0f, 0f)
 
-    private fun go(to: Float) {
+    private fun go(to: Float, speed: Float) {
         motion?.cancel()
-        motion = scope?.launch { animate(shift, to, animationSpec = Motion.rise()) { now, _ -> shift = now } }
+        motion = scope?.launch { animate(shift, to, speed, Motion.settle()) { now, _ -> shift = now.coerceAtLeast(0f) } }
     }
 
     /** The finger let go with this [speed], down being more than 0. */
     fun settle(speed: Float) {
         when {
+            by != gestures.count -> go(if (shift < rest * .5f) 0f else rest, 0f)
             shift > rest && (speed > 700f || shift > rest * 1.5f) -> leave()
-            speed < -700f || shift < rest * .5f && speed < 700f -> go(0f)
-            else -> go(rest)
+            speed < -700f || shift < rest * .5f && speed < 700f -> go(0f, speed)
+            else -> go(rest, speed)
         }
     }
 
@@ -88,11 +95,14 @@ class Panel : NestedScrollConnection {
 
 /** [foot] stays at the bottom of the screen, above the keyboard, wherever the panel is. */
 @Composable
-fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composable () -> Unit = {}, end: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     val scope = rememberCoroutineScope()
     panel.scope = scope
-    panel.leave = { app.back() }
+    panel.gestures = app.gestures
     val visits = app.visits
+    // On its way out it closes nothing more, or the page below would go too.
+    val leave = { if (visits.top === screen) app.back() }
+    panel.leave = leave
     // Only this page's own coming and going moves it, not that of a page opened from it.
     val cover = { if (visits.leaving === screen || visits.leaving == null && visits.top === screen) visits.cover.value else 1f }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -100,16 +110,16 @@ fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composab
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
         SideEffect { panel.size(height) }
-        Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .5f * cover() * (1f - ((panel.shift - panel.rest) / (height - panel.rest)).coerceIn(0f, 1f))) }
-            .pointerInput(Unit) { detectTapGestures { app.back() } }.semantics { onClick("Close") { app.back(); true } })
+        Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Scrim, alpha = cover() * (1f - ((panel.shift - panel.rest) / (height - panel.rest)).coerceIn(0f, 1f))) }
+            .pointerInput(Unit) { detectTapGestures { leave() } }.semantics { onClick("Close") { leave(); true } })
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 8.dp).graphicsLayer { translationY = panel.shift + (1f - cover()) * (size.height - panel.shift) }
-            .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).background(colors.page).pointerInput(Unit) { detectTapGestures { } }.nestedScroll(panel).semantics { paneTitle = title }) {
-            Box(Modifier.fillMaxWidth().draggable(rememberDraggableState { panel.move(it) }, Orientation.Vertical, onDragStopped = { panel.settle(it) }).padding(bottom = 4.dp)) {
-                Spacer(Modifier.align(Alignment.TopCenter).padding(top = 8.dp).size(36.dp, 4.dp).background(colors.divider, CircleShape))
-                SheetTitle(title, Modifier.padding(top = 16.dp))
+            .clip(SheetShape).background(colors.card).pointerInput(Unit) { detectTapGestures { } }.nestedScroll(panel).semantics { paneTitle = title }) {
+            Column(Modifier.fillMaxWidth().draggable(rememberDraggableState { panel.move(it) }, Orientation.Vertical, onDragStopped = { panel.settle(it) })) {
+                Grip()
+                Box { SheetTitle(title); Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) { end() } }
             }
             content()
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { translationY = maxOf((panel.shift - panel.rest).coerceAtLeast(0f), (1f - cover()) * height) }.background(colors.page).navigationBarsPadding().imePadding()) { foot() }
+        Box(Modifier.align(Alignment.BottomCenter).statusBarsPadding().fillMaxWidth().onSizeChanged { panel.foot = it.height }.graphicsLayer { translationY = maxOf((panel.shift - panel.rest).coerceAtLeast(0f), (1f - cover()) * height) }.background(colors.card).navigationBarsPadding().imePadding()) { foot() }
     }
 }

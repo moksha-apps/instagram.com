@@ -1,348 +1,273 @@
 package applet
 
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
 
 const val WORDS = 2_200
-private const val MATES = 5
-private const val TAGS = 20
 
-/** What goes with the pictures. The files are already on their way into Instagram's composer while this is filled in. */
+/** The words that go with the pictures. Instagram's own app takes both, and everything else is chosen there. */
 @Stable
 class DetailsScreen(private val app: App, val draft: Draft) : Screen {
     override val key = "details"
     override val place = null
     override val bare = true
-    private var sending by mutableStateOf<Parcel?>(null)
+    override val direct = draft.private
+    private var storing by mutableStateOf(false)
 
-    override fun close(live: Live) { app.outbox.drop() }
+    /** Until the copy is made nothing may be changed that it would not have. */
+    override fun back() = storing
 
-    private fun share() {
-        val now = sending ?: return
-        if (draft.at?.let { it < soonest() } == true) return app.tell("That time is too close now. Choose a later one.")
-        now.share()
-        // The editor below is done too. Going back from here leads to where the reader started.
-        app.visits.stack.removeAll { it is EditScreen }
-        app.visits.pop()
+    private fun share(live: Live) {
+        if (storing || !app.fronted || app.visits.top !== this) return
+        storing = true
+        app.rest()
+        app.outbox.begin(live, draft, { storing = false }) {
+            // The editor below is done too. Going back from here leads to where the reader started.
+            if (app.visits.top === this) { app.visits.stack.removeAll { it is Making }; app.visits.pop() }
+        }
     }
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        LaunchedEffect(Unit) { if (sending == null) sending = app.outbox.begin(live, draft) }
-        val size by remember { derivedStateOf { draft.words.text.trim().length } }
-        val failed = sending?.stage == Stage.FAILED
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            TopBar(app, if (draft.reel) "New reel" else "New post") { Pill(if (draft.at == null) "Share" else "Schedule", Modifier.padding(end = 8.dp), enabled = size <= WORDS && !failed && sending != null) { share() } }
+        val long by remember { derivedStateOf { draft.words.text.trim().length > WORDS } }
+        Page(app, if (draft.reel) "New reel" else "New post", { Button(if (storing) "Saving…" else "Continue", Modifier.padding(end = 8.dp), enabled = !long && !storing, small = true) { share(live) } }) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Box(Modifier.width(72.dp)) {
-                        Thumb(draft.items[0], draft.ratio, 72.dp)
-                        if (draft.items.size > 1) Label("${draft.items.size}", Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color.Black.copy(alpha = .6f), CircleShape).padding(horizontal = 7.dp, vertical = 1.dp), 12, Color.White, FontWeight.Bold)
-                    }
-                    Typing(draft.words, "Write a caption", Modifier.weight(1f).padding(start = 12.dp, top = 4.dp).heightIn(min = 84.dp), lines = 9, top = true)
-                }
-                // In the line of the count, so the rows below stay where they are when it goes.
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (sending?.stage == Stage.PREPARING) {
-                        Ring(size = 16.dp)
-                        Label("Getting ${if (draft.items.size > 1) "the files" else if (draft.reel) "the video" else "the photo"} ready", Modifier.padding(start = 10.dp), 13, colors.quiet)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Label("${WORDS - size}", Modifier, 13, if (size > WORDS) colors.danger else colors.quiet)
-                }
-                sending?.takeIf { it.stage == Stage.FAILED }?.let { now ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Label(now.problem, Modifier.weight(1f), 15, colors.danger)
-                        Pill("Try again", quiet = true) { now.start() }
+                val finding = CaptionBox(live, draft.words, !storing) {
+                    val item = draft.items[0]
+                    Box {
+                        Small(item, if (draft.reel) Modifier.size(72.dp, 110.dp) else Modifier.size(72.dp), if (draft.reel) 72f / 110 else 1f)
+                        if (draft.items.size > 1) Plated("${draft.items.size}", Modifier.align(Alignment.TopEnd).padding(4.dp))
                     }
                 }
-                Divider()
-                val count = draft.items.sumOf { it.people.size }
-                if (draft.reel) Step("Tag people", draft.items[0].people.joinToString { it.who.handle }, Icons.Person) { app.open(NamesScreen(app, draft.items[0].people)) }
-                else if (draft.items.any { !it.film }) Step("Tag people", if (count == 0) "" else "$count", Icons.Person) { app.open(TagScreen(app, draft)) }
-                Step(if (draft.place == null) "Add a location" else "Location", draft.place?.name.orEmpty(), Icons.Location) { app.open(SpotScreen(app, Spot(draft))) }
-                Step("Invite others to share it", draft.mates.joinToString { it.handle }, Icons.PersonAdd) { app.open(MatesScreen(app, draft.mates)) }
-                if (draft.items.any { !it.film }) Step("Describe the photos", draft.items.count { it.alt.text.isNotBlank() }.let { if (it == 0) "" else "$it of ${draft.items.size}" }, Icons.Eye) { app.open(AltScreen(app, draft.items.filter { !it.film }.map { item -> Described(item.alt) { Thumb(item, draft.ratio, 72.dp) } })) }
-                Step("Share later", draft.at?.let(app::moment).orEmpty(), Icons.Clock) { app.open(WhenScreen(app, draft.at, if (draft.at == null) null else "Share it at once") { draft.at = it }) }
-                Divider(Modifier.padding(vertical = 8.dp))
-                Toggle("Label as made with AI", "Instagram asks for this on realistic pictures or sound made with AI", draft.ai) { draft.ai = it }
-                Toggle("Hide like and view counts", "Only you will see them", draft.quiet) { draft.quiet = it }
-                Toggle("Turn off commenting", "", draft.closed) { draft.closed = it }
-                val upload by live.desk.upload.collectAsState()
-                // Comes last, because it is known only once Instagram has the film.
-                if (draft.reel && upload.optBoolean("speech")) Toggle("Captions made by Instagram", "It writes down what is said in the reel", draft.captions) { draft.captions = it }
-                Spacer(Modifier.height(24.dp))
+                if (finding) return@Column
+                Choices(app)
+                Eyebrow("Next", Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp))
+                ItemRow("Share in Instagram’s app", sub = "Your ${if (draft.reel) "reel" else "post"} opens there with your edits. The caption is copied, ready to paste.", subLines = 3, lead = { Icon(Icons.Share, colors.quiet, size = 22.dp) })
+                live.account.self?.let { ItemRow("Check the account", sub = "Share it as ${it.handle}. Instagram’s app can be signed in as someone else.", subLines = 3, lead = { Icon(Icons.Person, colors.quiet, size = 22.dp) }) }
+                Note("A copy stays in Drafts until you say it was shared.")
             }
         }
     }
 
-    private inner class Spot(private val draft: Draft) : Placed {
-        override var spot by draft::place
-        override val waiting get() = sending?.stage == Stage.PREPARING
-        override val excuse = "Getting your files ready first"
-        override suspend fun places(words: String) = sending?.places(words)
+    /** Prepared here and set there. Nothing on this page says that Instagram has any of it. */
+    @Composable
+    private fun ColumnScope.Choices(app: App) {
+        val photos = draft.items.filter { !it.film }
+        val tagged = draft.items.sumOf { it.people.size }
+        fun go(page: () -> Screen) { if (!storing) app.open(page()) }
+        Eyebrow("To set on Instagram", Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp))
+        if (draft.reel) Step("Tag people", if (tagged == 0) "" else "$tagged", Icons.Person) { go { NamesScreen(app, draft.items[0].people, draft.private) } }
+        else if (photos.isNotEmpty()) Step("Tag people", if (tagged == 0) "" else "$tagged", Icons.Person) { go { TagScreen(app, draft) } }
+        Step("Add a place", draft.place?.name.orEmpty(), Icons.Location) { go { SpotScreen(app, draft.place, draft.private) { draft.place = it } } }
+        if (draft.reel) Step("Rename audio", draft.title.ifEmpty { "Original audio" }, Icons.Music) { if (!storing) app.named("Rename audio", "Note it", draft.title, "You set this name on Instagram.") { draft.title = it } }
+        else Step("Add music", draft.music, Icons.Music) { if (!storing) app.show { MusicSheet(app, draft) } }
+        Step("Invite collaborators", draft.mates.joinToString { it.handle }, Icons.PersonAdd) { go { MatesScreen(app, draft.mates, direct = draft.private) } }
+        if (photos.isNotEmpty()) Step("Alt text", photos.count { it.alt.text.isNotBlank() }.let { if (it == 0) "" else if (photos.size == 1) "Written" else "$it of ${photos.size}" }, Icons.Access) {
+            go { AltScreen(app, photos.map { item -> Described(item.alt, draft.ratio) { Small(item, it, draft.ratio) } }, draft.private) }
+        }
+        Step("Plan a time", draft.at?.let(app::moment).orEmpty(), Icons.Calendar) { if (!storing) app.show { LaterSheet(app, draft.at, if (draft.at == null) null else "No planned time") { draft.at = it } } }
+        if (!draft.reel) Step("Audience", if (draft.near) "Close friends" else "Everyone", Icons.People) { if (!storing) app.show { AudienceSheet(app, draft) } }
+        Toggle("AI label", "Say if AI made or changed this", draft.ai, !storing) { draft.ai = it }
+        Toggle("Hide like count", "Only you will see the likes and views", draft.quiet, !storing) { draft.quiet = it }
+        Toggle("Turn off commenting", "", draft.closed, !storing) { draft.closed = it }
+        if (draft.reel) Toggle("Captions", "Instagram writes down what is said", draft.captions, !storing) { draft.captions = it }
+        if (draft.reel) {
+            Toggle("Also show on your profile grid", "", draft.grid, !storing) { draft.grid = it }
+            Toggle("Let others reuse this reel", "", draft.reuse, !storing) { draft.reuse = it }
+        }
+        Note("Instagram’s app takes your files and the caption. The rest becomes a list to follow there.")
     }
+}
+
+/** A song to add there. The ones saved here are offered, and any other goes by its name. */
+@Composable
+private fun MusicSheet(app: App, draft: Draft) {
+    val sounds = app.library.sounds
+    fun use(song: String) { draft.music = song; app.hide() }
+    SheetTitle("Add music")
+    if (draft.music.isNotEmpty()) SheetRow("Remove ${draft.music}", Icons.Close) { use("") }
+    SheetRow("Write a song’s name", Icons.Edit) { app.hide(); app.named("Add music", "Note it", draft.music, "You look for it in Instagram’s app.") { draft.music = it } }
+    if (!app.store.sound) Unread(app)
+    else if (sounds.isEmpty()) Note("Audio you save here shows up in this list.")
+    else {
+        Eyebrow("Saved", Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp))
+        for (sound in sounds) {
+            val song = listOf(sound.title, sound.artist).filter(String::isNotEmpty).joinToString(", ")
+            ChoiceRow(sound.title, draft.music == song, note = sound.artist) { use(song) }
+        }
+    }
+}
+
+@Composable
+private fun AudienceSheet(app: App, draft: Draft) {
+    SheetTitle("Who can see this")
+    ChoiceRow("Everyone", !draft.near) { draft.near = false; app.hide() }
+    ChoiceRow("Close friends", draft.near) { draft.near = true; app.hide() }
+    app.live?.account?.self?.let { self -> SheetRow("Change close friends", Icons.Star) { app.hide(); app.open(ChosenScreen(self, Tie.CLOSE)) } }
+    Note("You choose the audience again on Instagram.")
+}
+
+/** Everything of a draft that Instagram's app can't be given. The reader sets it there from this list. */
+internal fun Draft.dues(app: App): List<Due> = if (make == Make.STORY) buildList {
+    if (near) add(Due("Share it with", "Close friends"))
+    if (closed) add(Due("Switch off", "Replies"))
+    if (ai) add(Due("Switch on", "AI label"))
+} else buildList {
+    if (near && !reel) add(Due("Audience", "Close friends"))
+    if (music.isNotEmpty() && !reel) add(Due("Add music", music, music))
+    if (title.isNotEmpty() && reel) add(Due("Rename audio", title, title))
+    items.forEachIndexed { index, item ->
+        val which = if (items.size == 1) "" else ", picture ${index + 1}"
+        if (item.people.isNotEmpty()) add(Due("Tag people$which", item.people.joinToString("\n") { if (item.film) it.who.handle else "${it.who.handle}, ${it.where}" }))
+        item.alt.text.trim().toString().takeIf(String::isNotEmpty)?.let { add(Due("Alt text$which", it, it)) }
+    }
+    place?.let { add(Due("Add a place", listOf(it.name, it.note).filter(String::isNotBlank).joinToString("\n"), it.name)) }
+    if (mates.isNotEmpty()) add(Due("Invite collaborators", mates.joinToString("\n") { it.handle }))
+    at?.let { add(Due("Time you planned", app.moment(it) + if (it * 1000 < System.currentTimeMillis()) ". This has passed." else ". Nothing shares it by itself.")) }
+    listOfNotNull("AI label".takeIf { ai }, "Hide like count".takeIf { quiet }, "Turn off commenting".takeIf { closed }, "Captions".takeIf { captions }).takeIf { it.isNotEmpty() }?.let { add(Due("Switch on", it.joinToString("\n"))) }
+    if (reel) listOfNotNull("Also show on your profile grid".takeIf { !grid }, "Let others reuse this reel".takeIf { !reuse }).takeIf { it.isNotEmpty() }?.let { add(Due("Switch off", it.joinToString("\n"))) }
+}
+
+/** Where someone stands on a picture, in words. */
+private val Face.where: String get() {
+    val down = if (y < .34f) "top" else if (y > .66f) "bottom" else "middle"
+    val across = if (x < .34f) "left" else if (x > .66f) "right" else ""
+    return if (across.isEmpty()) if (down == "middle") "in the middle" else "$down, in the middle" else if (down == "middle") "$across side" else "$down $across"
 }
 
 /** A row that leads to a page of its own, with what is chosen there now. */
 @Composable
-fun Step(title: String, value: String, glyph: Glyph, action: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action).heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(glyph, colors.strong)
-        Label(title, Modifier.padding(start = 16.dp).weight(1f), 16, colors.text)
-        if (value.isNotEmpty()) Label(value, Modifier.widthIn(max = 184.dp).padding(start = 12.dp), 15, colors.action, FontWeight.Medium, 1)
-        Icon(Icons.Right, colors.quiet, Modifier.padding(start = 8.dp), 18.dp)
-    }
+fun Step(title: String, value: String, glyph: Glyph, action: () -> Unit) {
+    // Large text leaves no room for both beside each other.
+    val large = LocalDensity.current.fontScale >= 1.5f
+    Line(title, Modifier.clickable(role = Role.Button, onClick = action), if (large) value else "", glyph) { if (value.isNotEmpty() && !large) Label(value, Modifier.widthIn(max = 170.dp), 14, colors.quiet, lines = 1) }
+}
 
+/** The small picture of what is being shared. */
 @Composable
-private fun Thumb(item: Item, ratio: Float, wide: Dp, modifier: Modifier = Modifier) =
-    Spacer(modifier.size(wide, wide / ratio).clip(RoundedCornerShape(6.dp)).drawBehind { drawIntoCanvas { paint(it.nativeCanvas, item.face, item, ratio, size.width, 0) } })
+private fun Small(item: Item, modifier: Modifier, ratio: Float) {
+    val ground = colors.fog
+    Spacer(modifier.clip(Control).drawBehind { drawRect(ground); drawIntoCanvas { item.small(it.nativeCanvas, ratio, size.width) } })
+}
 
-/** Finds people while typing. The row says what a tap on it does. */
+/** The caption beside its picture. Says whether people are being offered for a name that is typed, which then take the place of what follows. */
 @Composable
-private fun PeopleSearch(app: App, live: Live, words: TextFieldState, modifier: Modifier = Modifier, end: @Composable (Author) -> Unit = { }, choose: (Author) -> Unit) {
-    val focus = remember { FocusRequester() }
-    var asked by remember { mutableStateOf("") }
-    var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(250); runCatching { focus.requestFocus() } }
-    LaunchedEffect(live) {
-        snapshotFlow { words.text.trim().toString().trimStart('@').take(100) }.collectLatest { text ->
-            failed = false
-            if (text.isEmpty()) { asked = ""; return@collectLatest }
-            delay(300)
-            val before = asked
-            asked = text
-            val list = live.feeds.follow("search:$text")
-            if (list.known) return@collectLatest
-            val came = live.web.at(Site.typing) { live.actions.view("search", "more search:$text", JSONObject().put("query", text)) } == true
-            if (came) withTimeoutOrNull(2_000) { while (!list.known) delay(30) }
-            failed = !came
-            if (before.isNotEmpty() && before != text) live.feeds.forget("search:$before")
-        }
+fun ColumnScope.CaptionBox(live: Live, words: TextFieldState, enabled: Boolean = true, picture: @Composable () -> Unit): Boolean {
+    val size by remember(words) { derivedStateOf { words.text.trim().length } }
+    // Words that were here already may end in a name. Nobody is looked for until something is typed.
+    val name by remember(words) { val first = words.text.toString(); derivedStateOf { if (words.text.contentEquals(first)) null else words.mention() } }
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp), Arrangement.spacedBy(12.dp)) {
+        picture()
+        Typing(words, "Write a caption", Modifier.weight(1f).padding(top = 2.dp).heightIn(min = 72.dp), lines = 9, enabled = enabled, top = true)
     }
-    Column(modifier) {
-        SearchField(words, "Search people", focus)
-        val shown = if (asked.isEmpty()) null else live.feeds.follow("search:$asked")
-        var kept by remember { mutableStateOf<List<Entry>>(emptyList()) }
-        LaunchedEffect(shown?.rows, shown?.known) { if (shown == null) kept = emptyList() else if (shown.known) kept = shown.rows }
-        val rows = (if (shown != null && !shown.known) kept else shown?.rows.orEmpty()).filter { it.person != null }
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(rows, { it.key }) { row ->
-                val who = row.person ?: return@items
-                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { choose(who) }.heightIn(min = 64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(who.avatar, 44.dp)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Named(who, size = 16); if (who.name.isNotEmpty()) Label(who.name, size = 14, color = colors.quiet, lines = 1) }
-                    end(who)
-                }
-            }
-            when {
-                failed -> item { Blank("Search didn’t answer", "Check the connection, then type again.") }
-                shown != null && !shown.known && rows.isEmpty() -> item { Lines(count = 6) }
-                shown?.known == true && rows.isEmpty() -> item { Blank("Nobody found", "Try another name.") }
-            }
-        }
-    }
+    Label("%,d/%,d".format(size, WORDS), Modifier.fillMaxWidth().line().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp), 12, if (size > WORDS) colors.danger else colors.quiet, align = androidx.compose.ui.text.style.TextAlign.End, mono = true)
+    val people = rememberPeople(live) { name.orEmpty() }
+    if (name == null || !enabled) return false
+    People(people, 8) { words.name(it.handle) }
+    return true
+}
+
+/** The name being typed after an @, when the cursor stands right behind it. */
+private fun TextFieldState.mention(): String? {
+    if (!selection.collapsed) return null
+    val before = text.subSequence(0, selection.start).toString()
+    val at = before.lastIndexOf('@')
+    if (at < 0 || at > 0 && !before[at - 1].isWhitespace()) return null
+    return before.substring(at + 1).takeIf { it.length in 1..30 && it.all { one -> one.isLetterOrDigit() || one == '.' || one == '_' } }
+}
+
+private fun TextFieldState.name(handle: String) = edit {
+    val at = asCharSequence().subSequence(0, selection.start).lastIndexOf('@')
+    if (at >= 0) { val end = selection.start; replace(at, end, "@$handle "); placeCursorBeforeCharAt(at + handle.length + 2) }
 }
 
 @Composable
-private fun SearchField(words: TextFieldState, hint: String, focus: FocusRequester) =
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(44.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Search, colors.quiet, Modifier.padding(end = 10.dp), 20.dp)
-        Typing(words, hint, Modifier.weight(1f), focus = focus)
-    }
+fun Page(app: App, title: String, end: @Composable RowScope.() -> Unit = {}, close: Boolean = false, content: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) { TopBar(app, title, close = close, end = end); content() }
 
-@Composable
-fun Page(app: App, title: String, end: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) { TopBar(app, title, end); content() }
-
-/** Others who are asked to put the post on their own page too. [held] are already on it. */
+/** Where it was. The places are the ones Instagram's search finds, and one that it does not find can still be noted. */
 @Stable
-class MatesScreen(private val app: App, private val mates: SnapshotStateList<Author>, private val held: List<Author> = emptyList()) : Screen {
-    override val key = "mates"
-    override val place = Site.typing
-    override val bare = true
-    private val words = TextFieldState()
-
-    @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Invite others", { if (mates.isNotEmpty()) Pill("Done", Modifier.padding(end = 8.dp)) { app.back() } }) {
-        Label("When they accept, the post is on their page too. You can invite $MATES people.", Modifier.padding(horizontal = 16.dp), 14, colors.quiet)
-        Chosen(mates) { mates.remove(it) }
-        PeopleSearch(app, live, words, Modifier.weight(1f), { who -> if ((held + mates).any { it.id == who.id }) Icon(Icons.Check, colors.action, label = "Invited") }) { who ->
-            val old = mates.find { it.id == who.id }
-            when { old != null -> mates.remove(old); held.any { it.id == who.id } -> Unit; who.id == live.account.self?.id -> app.tell("This is your own post already"); mates.size + held.size >= MATES -> app.tell("You can invite $MATES people"); else -> mates.add(who) }
-        }
-    }
-}
-
-/** Everyone who is chosen, each with a cross. */
-@Composable
-private fun Chosen(people: List<Author>, remove: (Author) -> Unit) {
-    if (people.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-        for (who in people) Row(Modifier.padding(top = 8.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).clickable(onClickLabel = "Remove") { remove(who) }.padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(who.avatar, 28.dp); Label(who.handle, Modifier.padding(horizontal = 8.dp), 15, colors.strong, FontWeight.Medium); Icon(Icons.Close, colors.quiet, size = 14.dp)
-        }
-    }
-}
-
-/** Who is in a reel. It has no point on a picture for them, so this is only a list. */
-@Stable
-private class NamesScreen(private val app: App, private val people: SnapshotStateList<Face>) : Screen {
-    override val key = "names"
-    override val place = Site.typing
-    override val bare = true
-    private val words = TextFieldState()
-
-    @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Tag people", { if (people.isNotEmpty()) Pill("Done", Modifier.padding(end = 8.dp)) { app.back() } }) {
-        Label("Their names are listed on the reel, and they hear about it.", Modifier.padding(horizontal = 16.dp), 14, colors.quiet)
-        Chosen(people.map { it.who }) { who -> people.removeAll { it.who.id == who.id } }
-        PeopleSearch(app, live, words, Modifier.weight(1f), { who -> if (people.any { it.who.id == who.id }) Icon(Icons.Check, colors.action, label = "Tagged") }) { who ->
-            when { people.removeAll { it.who.id == who.id } -> Unit; people.size >= TAGS -> app.tell("You can tag $TAGS people in one reel"); else -> people.add(Face(who, .5f, .5f)) }
-        }
-    }
-}
-
-/** Names on the photos. A tap on the photo asks who is there. */
-@Stable
-class TagScreen(private val app: App, private val draft: Draft) : Screen {
-    override val key = "tags"
-    override val place = Site.typing
-    override val bare = true
-    private var item by mutableStateOf(draft.items.first { !it.film })
-    private var spot by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
-    private var words = TextFieldState()
-
-    override fun back(): Boolean = (spot != null).also { spot = null }
-
-    @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Tag people", { Pill("Done", Modifier.padding(end = 8.dp)) { spot = null; app.back() } }) {
-        val at = spot
-        if (at != null) {
-            PeopleSearch(app, live, words, Modifier.weight(1f)) { who ->
-                item.people.removeAll { it.who.id == who.id }
-                item.people.add(Face(who, at.x, at.y))
-                spot = null
-            }
-            return@Page
-        }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(16.dp), Alignment.Center) {
-            val wide = minOf(maxWidth, maxHeight * draft.ratio)
-            Box(Modifier.size(wide, wide / draft.ratio).pointerInput(item) { detectTapGestures {
-                if (draft.items.sumOf { one -> one.people.size } >= TAGS) app.tell("You can tag $TAGS people in one post")
-                else { words = TextFieldState(); spot = androidx.compose.ui.geometry.Offset(it.x / size.width, it.y / size.height) }
-            } }.semantics { contentDescription = "Photo. Tap where someone is."; onClick("Tag someone in the middle") { spot = androidx.compose.ui.geometry.Offset(.5f, .5f); true } }) {
-                Spacer(Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)).drawBehind { drawIntoCanvas { paint(it.nativeCanvas, item.still ?: item.thumb, item, draft.ratio, size.width, 0) } })
-                for (one in item.people) Row(Modifier.align(BiasAlignment(one.x * 2 - 1, one.y * 2 - 1)).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = .75f)).clickable(onClickLabel = "Remove") { item.people.remove(one) }.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Label(one.who.handle, size = 14, color = Color.White, weight = FontWeight.Medium, lines = 1)
-                    Icon(Icons.Close, Color.White, Modifier.padding(start = 6.dp), 12.dp)
-                }
-            }
-            LaunchedEffect(item) {
-                try { item.still = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { try { photo(app.context.contentResolver, item.uri, 1_080).first } catch (_: Exception) { null } }; kotlinx.coroutines.awaitCancellation() }
-                finally { item.still = null }
-            }
-        }
-        Label(if (item.people.isEmpty()) "Tap the photo where someone is." else "Tap a name to take it off.", Modifier.align(Alignment.CenterHorizontally), 14, colors.quiet)
-        val photos = draft.items.filter { !it.film }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            if (photos.size > 1) for (one in photos) Thumb(one, 1f, 56.dp, Modifier.then(if (one === item) Modifier.border(3.dp, colors.action, RoundedCornerShape(6.dp)) else Modifier).clickable { item = one })
-        }
-    }
-}
-
-/** A post whose place can be chosen. */
-interface Placed {
-    var spot: Venue?
-    /** Instagram has to get ready before it can look for places. */
-    val waiting: Boolean
-    val excuse: String get() = "Opening Instagram’s editor"
-    suspend fun places(words: String): List<Venue>?
-}
-
-/** Where it was. The places are the ones Instagram's own composer finds. */
-@Stable
-class SpotScreen(private val app: App, private val post: Placed) : Screen {
+class SpotScreen(private val app: App, private val now: Venue?, override val direct: Boolean, private val choose: (Venue?) -> Unit) : Screen {
     override val key = "spot"
-    override val place = null
+    override val place = Site.typing
     override val bare = true
     private val words = TextFieldState()
+    /** The words that [found] answers. */
+    private var asked by mutableStateOf("")
     private var found by mutableStateOf<List<Venue>?>(emptyList())
-    private var busy by mutableStateOf(false)
+    private var tries by mutableIntStateOf(0)
+
+    private fun use(one: Venue?) { if (app.visits.top === this) { choose(one); app.back() } }
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, if (post.spot == null) "Add a location" else "Location", { if (post.spot != null) Pill("Remove", Modifier.padding(end = 8.dp), quiet = true) { post.spot = null; app.back() } }) {
-        val focus = remember { FocusRequester() }
+    override fun Draw(app: App, live: Live) = Page(app, "Add a place", { if (now != null) Button("Remove", Modifier.padding(end = 8.dp), Kind.LINE, small = true) { use(null) } }, close = true) {
         val keys = LocalFocusManager.current
-        LaunchedEffect(Unit) { delay(250); runCatching { focus.requestFocus() } }
+        val text by remember { derivedStateOf { words.text.trim().toString().take(80) } }
+        Begin(words)
         LaunchedEffect(live) {
-            snapshotFlow { words.text.trim().toString().take(80) }.collectLatest { text ->
-                if (text.isEmpty()) { found = emptyList(); busy = false; return@collectLatest }
+            snapshotFlow { text to tries }.collectLatest { (want) ->
+                if (want.isEmpty()) { found = emptyList(); asked = ""; return@collectLatest }
                 delay(400)
-                busy = true
-                found = post.places(text)
-                busy = false
+                val came = live.propose(want)
+                found = if (!came) null else live.feeds.follow("search:$want").rows.filter { it.kind == "place" }.map { Venue(it.data.optString("id"), it.data.optString("name"), it.data.optString("note"), want) }.distinctBy { it.id }
+                asked = want
+                live.feeds.forget("search:$want")
             }
         }
-        SearchField(words, "Search places", focus)
+        SearchField(words, "Search places", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))
         val rows = found
         LazyColumn(Modifier.weight(1f)) {
-            if (busy) item { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Ring(size = 20.dp); Label(if (post.waiting) post.excuse else "Searching", Modifier.padding(start = 12.dp), 15, colors.quiet) } }
-            else if (rows == null) item { Blank("Search didn’t answer", "Check the connection, then type again.") }
-            else if (rows.isEmpty() && words.text.isNotBlank()) item { Blank("No place found", "Try another name.") }
-            items(rows.orEmpty(), { it.id }) { one ->
-                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { keys.clearFocus(); post.spot = one; app.back() }.heightIn(min = 60.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Location, colors.quiet)
-                    Column(Modifier.padding(start = 16.dp)) { Label(one.name, size = 16, color = colors.strong, lines = 1); if (one.note.isNotEmpty()) Label(one.note, size = 13, color = colors.quiet, lines = 1) }
+            if (text.isEmpty()) item("now") { now?.let { ItemRow(it.name, sub = it.note, lead = { Pin() }) { Icon(Icons.Check, colors.action, label = "Chosen") } } }
+            else {
+                if (asked != text) item("busy") { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Ring(size = 20.dp); Label("Searching", Modifier.padding(start = 12.dp), 14, colors.quiet) } }
+                else if (rows == null) item("failed") { Blank("Couldn’t search", "Check your connection, then try again.", action = AGAIN, small = true) { tries++ } }
+                else if (rows.isEmpty()) item("none") { Blank("No place found", "Note the name, then look for it on Instagram.", small = true) }
+                items(rows.orEmpty(), { it.id }) { one ->
+                    ItemRow(one.name, moving(Modifier).clickable(role = Role.Button) { keys.clearFocus(); use(one) }, one.note, lead = { Pin() })
                 }
+                item("own") { ItemRow("Note “$text”", moving(Modifier).clickable(role = Role.Button) { keys.clearFocus(); use(Venue("", text, "", text)) }, "To look for on Instagram", lead = { Box(Modifier.width(40.dp), Alignment.Center) { Icon(Icons.Plus, colors.quiet, size = 20.dp) } }) }
             }
         }
     }
+
+    @Composable
+    private fun Pin() = Box(Modifier.size(40.dp).clip(Control).background(colors.track), Alignment.Center) { Icon(Icons.Location, colors.quiet, size = 20.dp) }
 }
 
-class Described(val text: TextFieldState, val picture: @Composable () -> Unit)
+/** A picture and the words that stand for it. */
+class Described(val text: TextFieldState, val ratio: Float, val picture: @Composable (Modifier) -> Unit)
 
 /** Words for people who don't see the photos. */
 @Stable
-class AltScreen(private val app: App, private val photos: List<Described>) : Screen {
+class AltScreen(private val app: App, private val photos: List<Described>, override val direct: Boolean = false) : Screen {
     override val key = "alt"
     override val place = null
     override val bare = true
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Describe the photos", { Pill("Done", Modifier.padding(end = 8.dp)) { app.back() } }) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Label("These words are read aloud to people who can’t see the photos. Leave one empty and Instagram describes it by itself.", Modifier.padding(horizontal = 16.dp), 14, colors.quiet)
-            for (photo in photos) Row(Modifier.fillMaxWidth().padding(16.dp)) {
-                photo.picture()
-                Box(Modifier.weight(1f).padding(start = 12.dp).heightIn(min = 72.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).padding(12.dp)) { Typing(photo.text, "What is in the photo?", Modifier.fillMaxWidth(), lines = 5) }
+    override fun Draw(app: App, live: Live) = Page(app, "Alt text", { Button("Done", Modifier.padding(end = 8.dp), small = true) { app.back() } }, close = true) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            Note("Describe the picture for people who can’t see it. You paste this on Instagram. If you leave it empty, Instagram writes one.")
+            photos.forEachIndexed { index, photo ->
+                photo.picture(Modifier.padding(horizontal = 16.dp).heightIn(max = 340.dp).aspectRatio(photo.ratio))
+                Field(photo.text, if (photos.size == 1) "Description" else "Picture ${index + 1}", Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), "What is in the picture?", most = 1_000, lines = 6)
+                Button("Copy", Modifier.padding(start = 16.dp, bottom = 24.dp), Kind.LINE, Icons.Copy, photo.text.text.isNotBlank(), small = true) { app.carry(photo.text.text.trim().toString()); app.tell("Copied", glyph = Icons.Check) }
             }
         }
     }

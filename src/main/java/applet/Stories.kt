@@ -2,23 +2,19 @@ package applet
 
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -31,143 +27,239 @@ import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
 
-/** Something on a slide that leads somewhere. Its place is a part of the picture, from its middle, or nothing. */
-@Immutable
-private class Sticker(val kind: String, val to: String, val x: Float, val y: Float, val width: Float, val height: Float) {
-    val placed get() = width > 0f
-    val label get() = when (kind) {
-        "person" -> "@$to"
-        "place" -> "See location"
-        "post" -> "See post"
-        "reel" -> "Watch full reel"
-        else -> "Visit " + plain(to).substringBefore('/')
-    }
-    val glyph get() = when (kind) { "person" -> Icons.Person; "place" -> Icons.Location; "post" -> Icons.Grid; "reel" -> Icons.Reels; else -> Icons.Link }
-}
-
-@Immutable
-private class Slide(json: JSONObject) {
-    val id: String = json.getString("id")
-    val at = json.optLong("at")
-    val until = json.optLong("until")
-    val shot = Read.shot(json.getJSONObject("shot"))
-    val film get() = shot.video.isNotEmpty()
-    val stickers = json.optJSONArray("marks").items { Sticker(it.getString("kind"), it.getString("to"), it.optDouble("x", .0).toFloat(), it.optDouble("y", .0).toFloat(), it.optDouble("w", .0).toFloat(), it.optDouble("h", .0).toFloat()) }
-    val liked = json.optBoolean("liked")
-    val reply = json.optBoolean("reply")
-    val noShare = json.optBoolean("noShare")
-    val paid = json.optBoolean("paid")
-    val ai: String = json.optString("ai")
-    val credit: String = json.optString("credit")
-    val music = json.optJSONObject("music")?.let { listOf(it.optString("by"), it.optString("title")).filter(String::isNotEmpty).joinToString(" · ") }.orEmpty()
-}
-
-/** The stories of one person, or one highlight. */
-@Stable
-class Reel(val name: String, val face: String, val handle: String, val place: Place, val seen: Long, val highlight: Boolean) {
-    /** Which slide is shown. Below zero until the slides are known. */
-    var spot by mutableIntStateOf(-1)
-}
-
-/** What the reader did with stories, shown everywhere at once and kept when a story is opened again. */
-@Stable
-class Looked {
-    /** The time of the newest slide seen, for each person. */
-    val seen = mutableStateMapOf<String, Long>()
-    val hearts = mutableStateMapOf<String, Boolean>()
-    fun see(person: String, at: Long) { if (at > (seen[person] ?: 0)) seen[person] = at }
-    fun clear() { seen.clear(); hearts.clear() }
-}
-
-private fun Actions.heart(slide: String, on: Boolean, place: Place) =
-    wish("story $slide", on, {}, { feeds.looked.hearts[slide] = it }, { now ->
-        web.at(place) {
-            when (find("story", slide)) {
-                0 -> Outcome.FAILED
-                if (now) 2 else 1 -> Outcome.DONE
-                else -> submit("setStoryLiked", "story $slide", JSONObject().put("id", slide).put("on", now))
-            }
-        } ?: Outcome.FAILED
-    }) { result, held ->
-        feeds.looked.hearts[slide] = held
-        tell(if (result == Outcome.FAILED) "Couldn’t like this story" else "Not confirmed by Instagram", null) {}
-    }
-
-private val QUICK = listOf("😂", "😮", "😍", "😢", "👏", "🔥", "🎉", "💯")
 private const val PHOTO_MS = 5_000f
+/** For how long, in milliseconds, an answer counts for stories that are opened after it came. */
+private const val RECENT = 300_000L
+/** For how long, in milliseconds, the slide before may stand in for one that has nothing to show yet. */
+private const val STAND = 5_000L
+
+/** The slide that stays on screen under the next one until that is there, so nothing goes black in between, and whether that time is [over]. */
+@Stable
+private class Under(val slide: Slide?) { var over by mutableStateOf(slide == null) }
 
 /**
  * Full screen stories. The website is brought to a slide's own address only once that slide is on screen, because that is
  * what tells its owner it was seen.
  */
 @Stable
-class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
+class StoriesScreen(private val reels: List<Reel>, first: Int, private val from: Access? = null) : Screen {
     override val key = "stories:${reels[first].place.list}"
     override val bare = true
     override val tall = true
     override val dark = true
-    override val place get() = where
-    override val clear get() = pull.value != 0f
-    private var where by mutableStateOf(reels[first].place)
-    /** Ends the website's visit to a story. It does not hang on what is drawn, so nothing can keep it from ending. */
-    private var leaving: Job? = null
+    override val grows get() = reels[pager.currentPage].takeIf { !it.highlight }?.let { "story:${it.place.list.substringAfter(':')}" } ?: "highlight:${reels[pager.currentPage].place.list.substringAfter(':')}"
+    override val inner get() = typing || bubble != null
+    /** A story only borrows the website, so the page below keeps its place there. */
+    override val place get() = null
+    override val clear get() = moving
+    /** The reader's leave for the story in front. Without a good one the story stands still and the website is taken nowhere. */
+    private var pass by mutableStateOf<Opening?>(null)
+    /** The leave under which the website is being asked what the slides are, or has answered. One leave is worth one question, and a question that was given up may be asked again. */
+    private var asked by mutableStateOf<Opening?>(null)
+    /** The website's visit to a story. It does not hang on what is drawn, so nothing can keep it from ending. */
+    private var visiting: Job? = null
+    private var closed = false
+    /** The reader heard that Instagram may not know what they saw. Once is enough. */
+    private var warned = false
     private val pager = PagerState(first) { reels.size }
     private val pull = Animatable(0f)
+    /** The story is off its place. Only the change is worth drawing the page again for, not each step of the finger. */
+    private val moving by derivedStateOf { pull.value != 0f }
+    /** Whose story has played to its end. The next person's would count as seen, so it waits for a tap or a swipe. */
+    private var rested by mutableStateOf<Reel?>(null)
     private var held by mutableStateOf(false)
+    /** One of the reader's own pictures is being copied. The story stands still meanwhile, so the choice stays the one that was made. */
+    private var copying by mutableStateOf<Job?>(null)
     private var paused by mutableStateOf(false)
-    /** A slide that is being deleted stays on the screen until Instagram has answered. */
-    private var erasing by mutableStateOf(false)
     private var typing by mutableStateOf(false)
+    /** How often an answer was begun here. */
+    private var visit by mutableIntStateOf(0)
     private var bubble by mutableStateOf<Pair<Sticker, Offset>?>(null)
     /** What was begun for each slide. It belongs to that slide's owner and must never reach another. */
-    private val drafts = HashMap<String, TextFieldState>()
-    private var unfocus: () -> Unit = {}
+    private val drafts = HashMap<Pair<Reel, String>, Writing>()
+    override fun waits(live: Live) = drafts.values.any { it.claimed } || reels.any { reel -> live.feeds.kept.keys.any { it.startsWith(reel.place.list + "/") } }
+
+    /** The leave for each person's story, whose profile is followed until the last of the stories is off the screen. The page, whatever is opened over it and the page on its way out ask the same one. */
+    private val leaves = HashMap<Reel, Grant>()
+    private val opened = System.currentTimeMillis()
+    override val facing get() = leaves[reels[pager.currentPage]]
+
+    /** Only a story says by number whose it is. A highlight goes by the profile it was opened from, and only while the reader may see it on the shelf there. */
+    private fun leave(live: Live, reel: Reel) = leaves.getOrPut(reel) {
+        if (reel.handle.isNotEmpty()) live.feeds.hold("info profile:${reel.handle.lowercase()}", this)
+        if (reel.highlight) {
+            val access = Access(live.feeds, reel.handle, opened)
+            val key = "highlights:${reel.handle.lowercase()}"
+            live.feeds.hold(key, this)
+            val shelf = live.feeds.follow(key)
+            val id = reel.place.list.substringAfter(':')
+            return@getOrPut Grant(access) { (from ?: access).of(shelf).any { it.data.optString("id") == id } }
+        }
+        val who = whose(reel)
+        Grant(Access(live.feeds, reel.handle, opened) { who })
+    }
+
+    private fun whose(reel: Reel) = Author(reel.place.list.substringAfter(':'), reel.handle, reel.name, reel.face, false, null, 0, "", null)
+
+    /**
+     * What may be drawn of [reel], whoever the reader follows: only what Instagram sent since the account was last proven with nothing in
+     * between, since it last refused something of theirs, and at most a few minutes before the stories were opened.
+     */
+    private fun rows(live: Live, reel: Reel): List<Entry> {
+        val sure = live.account.sure
+        if (sure == 0L || leave(live, reel).access.shut) return emptyList()
+        val refused = (if (reel.highlight) live.feeds.tie(reel.handle) else live.feeds.bond(whose(reel)))?.refused ?: 0L
+        return live.feeds.follow(reel.place.list).shown(false, maxOf(sure, refused, opened - RECENT))
+    }
+
+    override fun end(live: Live) { closed = true; pass?.end(); copying?.cancel(); for ((of, words) in drafts) words.close(live, !answers(live, of.first, of.second)) }
 
     override fun back(): Boolean = when {
-        typing -> { unfocus(); true }
+        typing -> { typing = false; true }
         bubble != null -> { bubble = null; true }
         else -> false
     }
 
-    /**
-     * Brings the website to [place], where it says that this story was seen. After a photo it plays on by itself and would
-     * report slides nobody has seen, so it leaves as soon as [done] returns, or a moment later in any case. Films are kept
-     * from it, so there it stands still and may [stay].
-     */
-    private fun visit(app: App, live: Live, place: Place, stay: Boolean, most: Long = 3_000, done: suspend () -> Unit) {
-        leaving?.cancel()
-        where = place
-        leaving = if (stay) null else live.actions.scope.launch {
-            while (live.web.path != place.path && where == place) delay(50)
-            withTimeoutOrNull(most) { done() }
-            if (where == place) leave(app)
+    /** The reader goes on with a story that stood still. */
+    private fun resume(app: App, live: Live, reel: Reel) { if (reel.stale) again(app, live, reel) else begin(live, reel) }
+
+    /** The reader wants to see [reel], by opening it, going to it or going on with it. */
+    private fun begin(live: Live, reel: Reel) { if (!closed) pass = live.web.open(reel.place.list) }
+
+    private fun visit(live: Live, work: suspend () -> Unit) {
+        leave()
+        visiting = live.actions.scope.launch { work() }
+    }
+
+    /** Gives up the visit on its way. A question without its answer is then open again. */
+    private fun leave() {
+        if (visiting?.isActive == true) { visiting?.cancel(); asked = null }
+        visiting = null
+    }
+
+    private fun slides(rows: List<Entry>, reel: Reel) = rows.filter { it.kind == "slide" }.map { Slide(it.data, reel.highlight) }.filter { !it.over }
+    private fun slides(live: Live, reel: Reel) = slides(rows(live, reel), reel)
+    private fun place(reel: Reel, slide: Slide?) = if (slide == null || reel.highlight) reel.place else Site.slide(reel.handle, reel.place.list.substringAfter(':'), slide.id, slide.end)
+
+    /** Whether slide [id] has a place to answer it. When Instagram took that away, the reader didn't leave the words written there. */
+    private fun answers(live: Live, reel: Reel, id: String): Boolean {
+        if (leaves[reel]?.allowed == false) return false
+        val slides = slides(live, reel)
+        val at = slides.indexOfFirst { it.id == id }
+        return at >= 0 && slides[at].reply && (at == 0 || !reel.highlight)
+    }
+
+    /** What can be done with slide [id], as Instagram describes it at that moment. The sheet goes with the slide. */
+    private fun options(app: App, live: Live, reel: Reel, id: String) {
+        fun now() = slides(live, reel).find { it.id == id }
+        app.show(by = leave(live, reel), still = { now() != null }) { now()?.let { Options(app, live, reel, it, place(reel, it), own(live, reel)) } }
+    }
+
+    /** Brings the website to [place] so that it says there that [slide] was seen, and away again once it has, or after a moment. It would go on by itself and report slides nobody has seen. */
+    private fun tell(app: App, live: Live, slide: Slide, place: Place) {
+        val pass = pass?.takeIf { it.grants(place) && it.once(slide.id) } ?: return
+        val since = System.currentTimeMillis()
+        val receipt = live.feeds.info("seen")
+        visit(live) {
+            val there = live.web.story(place, pass, true, 3_000) { snapshotFlow { receipt.value }.first { it != null && it.optString("id") == slide.id && it.optLong("at") >= since } }
+            if (!there && pass.grants(place) && app.net.on && !warned) { warned = true; app.warn("Instagram may not count what you see here as seen") }
         }
     }
 
-    private fun leave(app: App) { where = app.visits.stack.getOrNull(app.visits.stack.lastIndex - 1)?.place?.takeIf { !it.desk && !it.path.startsWith("/stories/") } ?: Site.home }
+    /**
+     * Brings the website to a story whose slides are not known, once for each time the reader opened it or asked again. Its pictures stay
+     * away meanwhile. An answer that came with another person's story is as good. It does not stay for an answer that never comes, since left alone it goes on into the next person's story.
+     */
+    private fun ask(live: Live, reel: Reel, listing: Listing, anew: Boolean = false) {
+        val pass = pass?.takeIf { it.grants(reel.place) } ?: return
+        reel.stale = false
+        listing.problem = ""
+        val since = System.currentTimeMillis()
+        reel.since = since
+        visit(live) {
+            fun enough() = listing.since(since) || !anew && slides(live, reel).isNotEmpty()
+            // An answer that is here already may still have to be read.
+            if (!anew && !listing.known) withTimeoutOrNull(200) { snapshotFlow { listing.known }.first { it } }
+            // The website asks nobody for a story it read itself. Only from its first page does it ask again.
+            if (!enough()) live.web.story(reel.place, pass, false, 8_000, anew || listing.known && listing.at > live.web.loaded, ::enough) { snapshotFlow { enough() }.first { it }; delay(300) }
+            if (pass.good && !enough() && listing.problem.isEmpty()) listing.problem = "failed"
+        }
+        asked = pass
+    }
 
-    private suspend fun next(app: App, reel: Reel, count: Int) {
+    /** The reader asked again, which is a new leave. */
+    private fun again(app: App, live: Live, reel: Reel) {
+        if (app.visits.top !== this) return
+        val listing = live.feeds.follow(reel.place.list)
+        begin(live, reel)
+        reel.tries++
+        ask(live, reel, listing, true)
+    }
+
+    /** Goes on after a slide. Only with [asked], a tap of the reader, does it leave one person's story for another's. Highlights are all of one person. */
+    private suspend fun next(app: App, live: Live, reel: Reel, count: Int, asked: Boolean) {
         val page = reels.indexOf(reel)
         when {
             reel.spot < count - 1 -> reel.spot++
-            page < reels.lastIndex -> pager.animateScrollToPage(page + 1)
-            app.visits.top === this -> app.back()
+            page < reels.lastIndex && (asked || reel.highlight) -> pager.animateScrollToPage(page + 1, animationSpec = Motion.page())
+            asked || reel.highlight || own(live, reel) -> if (app.visits.top === this) app.back()
+            else -> { rested = reel; viewer?.run { hold(true); hush() }; pass?.end() }
         }
+    }
+
+    private var viewer: Playback.Viewer? = null
+
+    private fun own(live: Live, reel: Reel) = reel.mine(rows(live, reel), live.account.self?.id)
+
+    /** Slide [id] as Instagram last described it, when it is the reader's own and may be used again. */
+    private fun mine(live: Live, reel: Reel, id: String, owner: String): Slide? {
+        val self = live.account.self?.id
+        val rows = rows(live, reel)
+        if (self != owner || !reel.mine(rows, self)) return null
+        return rows.find { it.kind == "slide" && it.key == id }?.let { Slide(it.data, reel.highlight) }?.takeIf { it.reusable && !it.film }
+    }
+
+    /** Copies a picture of the reader's own story, for the gallery or for a new post. Whose it is and the choice are looked at again once the copy is there. */
+    private fun reuse(app: App, live: Live, reel: Reel, slide: Slide, post: Boolean) {
+        app.hide()
+        val owner = live.account.self?.id ?: return
+        if (copying != null) return
+        if (mine(live, reel, slide.id, owner) == null) return app.warn("This picture can’t be used again.")
+        if (post) app.outbox.current?.let { last -> return app.warn("Decide about your last ${last.draft.name} first. It is at the top of Home.") }
+        val chosen: suspend () -> Boolean = {
+            // The website may just be moving, which ends the proof for a moment.
+            withTimeoutOrNull(20_000) { live.account.proof.first { it != 0L } } != null && app.visits.top === this && reels[pager.currentPage] === reel && !pager.isScrollInProgress && reel.now == slide.id && mine(live, reel, slide.id, owner)?.shot?.id == slide.shot.id
+        }
+        lateinit var job: Job
+        job = live.actions.scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try { if (post) app.repeatStory(slide.shot, chosen = chosen) else app.keepStory(slide.shot, chosen) }
+            catch (left: CancellationException) { throw left }
+            finally { if (copying === job) copying = null }
+        }
+        copying = job
+        job.start()
+    }
+
+    /** Who comes after [reel], or null when that is the last one. */
+    private fun after(reel: Reel) = reels.getOrNull(reels.indexOf(reel) + 1)
+
+    /** The story that can be opened from the end of [reel], and what its button says. The highlights of somebody who can't be seen say nothing more, and the name of anyone else who can't be seen isn't told. */
+    private fun follower(live: Live, reel: Reel): Pair<Reel, String>? {
+        val next = after(reel) ?: return null
+        val open = leave(live, next).allowed
+        return if (reel.highlight && !open) null else next to if (open) "Next: ${next.name}" else "Next story"
     }
 
     /** False when this is the first slide of all. */
@@ -175,24 +267,39 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
         val page = reels.indexOf(reel)
         return when {
             reel.spot > 0 -> { reel.spot--; true }
-            page > 0 -> { pager.animateScrollToPage(page - 1); true }
+            page > 0 -> { pager.animateScrollToPage(page - 1, animationSpec = Motion.page()); true }
             else -> false
         }
     }
 
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
-    override fun Draw(app: App, live: Live) = Night {
-        val focus = LocalFocusManager.current
+    override fun Draw(app: App, live: Live) {
+        val paper = colors
+        Night { Player(app, live, paper) }
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun Player(app: App, live: Live, paper: Palette) {
+        val back = colors.page
+        // Putting the keyboard away puts the reply away as well.
         val keys = WindowInsets.isImeVisible
-        SideEffect { unfocus = { focus.clearFocus() } }
-        LaunchedEffect(keys) { if (!keys) focus.clearFocus() }
-        LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { bubble = null; paused = false; focus.clearFocus(); typing = false } }
+        var had by remember { mutableStateOf(false) }
+        LaunchedEffect(keys) { if (keys) had = true else if (had) { had = false; typing = false } }
+        val viewer = rememberViewer(app.playback)
+        SideEffect { this.viewer = viewer }
+        LaunchedEffect(pager, viewer) { snapshotFlow { pager.settledPage }.collect { viewer.hush(); bubble = null; paused = false; typing = false; rested = null } }
         val front = LocalFront.current && app.fronted
-        LaunchedEffect(front) { if (!front) { delay(200); if (app.playback.owner === this@StoriesScreen) app.playback.stop() } }
-        DisposableEffect(this) { onDispose { if (app.playback.owner === this@StoriesScreen) app.playback.stop() } }
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 1f - (abs(pull.value) / size.height * 1.6f).coerceIn(0f, 1f)) }) {
-            CompositionLocalProvider(LocalOverscrollFactory provides null) {
+        LaunchedEffect(front, viewer) { if (!front) viewer.left() }
+        // Whatever the reader does instead of watching ends the sound. A finger that only holds the film does not.
+        val busy = paused || typing || bubble != null
+        LaunchedEffect(busy, viewer) { if (busy) viewer.hush() }
+        // Under another page nobody looks at the story, so a visit on its way is given up.
+        val top = LocalFront.current
+        LaunchedEffect(top) { if (!top) leave() }
+        Box(Modifier.fillMaxSize().drawBehind { drawRect(back, alpha = 1f - (abs(pull.value) / size.height * 1.6f).coerceIn(0f, 1f)) }) {
+            CompositionLocalProvider(LocalOverscrollFactory provides null, LocalViewer provides viewer) {
                 HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer {
                     translationY = pull.value
                     val scale = 1f - (pull.value / size.height * .3f).coerceIn(0f, .3f)
@@ -204,18 +311,22 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                         alpha = 1f - .5f * away
                         scaleX = 1f - .08f * away
                         scaleY = scaleX
-                    }) { Pages(app, live, reels[page], front, pager.settledPage == page) }
+                    }) { One(app, live, paper, reels[page], front, pager.settledPage == page) }
                 }
             }
         }
     }
 
     @Composable
-    private fun Pages(app: App, live: Live, reel: Reel, front: Boolean, active: Boolean) {
+    private fun One(app: App, live: Live, paper: Palette, reel: Reel, front: Boolean, active: Boolean) {
+        val leave = leave(live, reel)
+        if (!leave.allowed) return Shut(app, live, reel, leave.access, active)
         val listing = live.feeds.follow(reel.place.list)
-        val slides = remember(listing.rows) {
-            val now = System.currentTimeMillis() / 1000
-            listing.rows.filter { it.kind == "slide" }.map { Slide(it.data) }.filter { reel.highlight || it.until == 0L || it.until > now }.also { slides ->
+        val rows by remember(listing, leave) { derivedStateOf { rows(live, reel) } }
+        val slides = remember(rows) {
+            slides(rows, reel).also { slides ->
+                // A newer answer may have other slides before this one.
+                slides.indexOfFirst { it.id == reel.now }.let { if (it >= 0) reel.spot = it }
                 if (slides.isNotEmpty() && reel.spot < 0) reel.spot = if (reel.highlight) 0 else {
                     val seen = maxOf(reel.seen, live.feeds.looked.seen[reel.place.list.substringAfter(':')] ?: 0)
                     slides.indexOfFirst { it.at > seen }.coerceAtLeast(0)
@@ -224,129 +335,235 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
             }
         }
         val slide = slides.getOrNull(reel.spot.coerceIn(0, slides.lastIndex.coerceAtLeast(0)))
-        var late by remember { mutableStateOf(false) }
-        LaunchedEffect(active, front, slide == null, late) {
-            if (!active || !front || slide != null) return@LaunchedEffect
-            // The website is asked for the slides here, and starts to play once it has them. A slide drawn soon takes over.
-            visit(app, live, reel.place, false, 25_000) { snapshotFlow { listing.known }.first { it }; delay(1_000) }
-            if (!late) { delay(25_000); late = true }
+        SideEffect { reel.now = slide?.id }
+        val asking = asked != null && asked === pass
+        val ended = slide == null && (reel.place.over || listing.problem.isEmpty() && !(asking && !listing.since(reel.since)) && reel.gone(listing))
+        // The reader's leave ended while this story was in front, as when they left the applet. Only their tap goes on.
+        val stopped = pass?.let { !it.good && it.list == reel.place.list } == true
+        // The answer came, and then something other than the applet moved the website. What it said doesn't count any more.
+        val void = slide == null && !ended && asking && listing.problem.isEmpty() && listing.since(reel.since) && live.account.sure != 0L
+        LaunchedEffect(active, front, slide == null, pass, asked == null, void) {
+            if (!active || !front || closed) return@LaunchedEffect
+            // A story comes to the front because the reader opened it or went to it.
+            if (pass?.list != reel.place.list) begin(live, reel)
+            // What came with this person's answer about the next one is read by the time the reader goes there.
+            if (!reel.highlight) after(reel)?.let { live.feeds.follow(it.place.list) }
+            if (slide == null && !ended && asked !== pass) ask(live, reel, listing)
+            // Asking once more is enough. After that the reader says when.
+            else if (void) if (pass?.once("") == true) ask(live, reel, listing, true) else listing.problem = "failed"
         }
-        // Gone since the ring was drawn. The next person's story follows.
-        LaunchedEffect(active, front, listing.known, slide == null) {
-            if (!active || !front || !listing.known || slide != null || listing.problem.isNotEmpty()) return@LaunchedEffect
-            if (reel.handle != live.account.self?.handle) app.tell("${reel.name}’s story is no longer available")
-            delay(400)
-            next(app, reel, 0)
-        }
-        // The bar below keeps its place when the keyboard comes, and only then moves up by itself.
-        Box(Modifier.fillMaxSize()) {
-            BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = 64.dp), Alignment.TopCenter) {
-                val width = minOf(maxWidth, maxHeight * 9 / 16)
-                val shape = RoundedCornerShape(12.dp)
-                Box(Modifier.size(width, minOf(maxHeight, width * 16 / 9)).clip(shape).background(NIGHT)) {
-                    if (slide != null) Stage(app, live, reel, slides, slide, front && active)
-                    else {
-                        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                            if (listing.problem.isNotEmpty() || late) {
-                                Blank("This story didn’t load", problem(listing), action = "Try again") { listing.problem = ""; late = false; live.actions.scope.launch { live.web.again(reel.place) } }
-                                Pill("Open on Instagram", Modifier.align(Alignment.Start).padding(start = 24.dp), quiet = true, height = 44.dp) { app.reveal(reel.place, reel.name) }
-                            } else {
-                                Ringed(reel.face, 92.dp, !reel.highlight)
-                                Label(reel.name, Modifier.padding(top = 12.dp), 17, Color.White, FontWeight.SemiBold, 1)
-                                if (!app.net.on) Label("There’s no connection", Modifier.padding(top = 4.dp), 15, Color.White.copy(alpha = .7f))
-                            }
-                        }
-                        Head(app, live, reel, null, Modifier.align(Alignment.TopCenter))
+        // How long the answer takes only decides what is said here. It never moves the website.
+        var late by remember(reel.tries) { mutableStateOf(false) }
+        val waiting = active && front && slide == null && !ended
+        LaunchedEffect(waiting, reel.tries) { if (waiting) { delay(4_000); late = true } }
+        val resting = rested === reel
+        val self = live.account.self?.id
+        val own = remember(rows, self) { reel.mine(rows, self) }
+        val place = place(reel, slide)
+        // The address of a highlight opens its first slide. A later one has none, so an answer to it would end up at the first.
+        val reached = !reel.highlight || slide === slides.firstOrNull()
+        val last = remember { arrayOfNulls<Slide>(1) }
+        val stand = remember(slide?.id) { Under(last[0]) }
+        SideEffect { last[0] = slide.takeIf { !resting } }
+        // Its time runs also while the story stands still or its film waits.
+        LaunchedEffect(stand) { delay(STAND); stand.over = true }
+        val drawn = slide != null && slide.film && LocalViewer.current.slot(slide.clip)?.run { drawn || failed } == true
+        val under = stand.slide?.takeIf { one -> !stand.over && !drawn && slides.any { it.id == one.id } }
+        // Until then the buttons would be about a slide that nobody sees.
+        val early = under != null
+        // A finger that is down and a reply that is open go by this as it is when they are done.
+        val answers by rememberUpdatedState(slide != null && slide.reply && reached && !own && !resting && !early)
+        val write = { if (answers) { visit++; typing = true } }
+        LaunchedEffect(active, answers) { if (active && !answers) typing = false }
+        // The bar below keeps its place when the keyboard comes. The reply then rises over it.
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (resting) Rest(app, live, reel)
+                else if (slide != null) Stage(app, live, reel, slides, slide, under, { stand.over = true }, front && active && !stopped, stopped, place, own, reached, write)
+                else if (ended) Ended(app, live, reel)
+                else {
+                    if (stopped && listing.problem.isEmpty()) Button("Go on", Modifier.align(Alignment.Center), kind = Kind.GOLD, glyph = Icons.Play) { resume(app, live, reel) }
+                    else if (asking && listing.problem.isNotEmpty() || stopped) Blank("This story didn’t load", problem(listing), Modifier.align(Alignment.Center), action = AGAIN, broken = true, site = { app.reveal(reel.place, reel.name) }) { again(app, live, reel) }
+                    else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Ring(size = 34.dp, color = OnPlate)
+                        if (!app.net.on) Label("You’re offline", Modifier.padding(top = 12.dp), 14, colors.quiet)
+                        else if (late) Label("Still loading", Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.soft)
+                        if (late) Button(AGAIN, Modifier.padding(top = 10.dp), kind = Kind.LINE, glyph = Icons.Reload) { again(app, live, reel) }
                     }
+                    Head(app, live, reel, null, Modifier.align(Alignment.TopCenter))
                 }
             }
-            if (slide != null) Answer(app, live, reel, slide, active, Modifier.align(Alignment.BottomCenter))
+            if (slide != null && !resting) Box(Modifier.early(early)) {
+                if (own) OwnBar(app, reel, slide, place, leave) { options(app, live, reel, slide.id) }
+                else AnswerBar(app, live, reel, slide, place, leave, reached, write)
+            } else Spacer(Modifier.navigationBarsPadding().height(64.dp))
+        }
+        if (slide != null && active && answers) {
+            val key = "${reel.place.list}/${slide.id}"
+            val words = remember(key) { drafts.getOrPut(reel to slide.id) { Writing(key) } }
+            val owners = LocalOwners.current
+            Reply(paper, typing, visit, reel.name, words, { typing = false }, { KeptWords(live, key, words) }) { reaction ->
+                if (!typing || !answers || reaction == null && !words.free(owners)) return@Reply
+                typing = false
+                // What was typed has nothing to do with a reaction, so nobody is asked about it then.
+                if (reaction != null) app.finish(Effect.STORY_REPLY, place, reaction) else words.hand(app, this@StoriesScreen, Effect.STORY_REPLY, place, "reply")
+            }
         }
     }
 
+    /** What belongs to a slide that is not on screen yet can't be pressed. It only looks so when the wait is long enough to notice. */
     @Composable
-    private fun Stage(app: App, live: Live, reel: Reel, slides: List<Slide>, slide: Slide, active: Boolean) {
-        val playback = app.playback
+    private fun Modifier.early(on: Boolean): Modifier {
+        val part by animateFloatAsState(if (on) OFF else 1f, if (on) tween(200, 400) else Motion.quick())
+        return off(guard = false) { on }.graphicsLayer { alpha = part }
+    }
+
+    /** Instagram says now that the reader may not see this person. Nothing of the story is drawn, played or asked for, and what was typed under it is out of sight. */
+    @Composable
+    private fun Shut(app: App, live: Live, reel: Reel, access: Access, active: Boolean) {
+        val viewer = LocalViewer.current
+        SideEffect { reel.now = null }
+        LaunchedEffect(active) {
+            if (!active) return@LaunchedEffect
+            viewer.hush()
+            viewer.stop()
+            leave()
+            copying?.cancel()
+            // The ended leave of this story stays, so that it goes on only when the reader says so.
+            pass?.end()
+            if (pass?.list != reel.place.list) pass = null
+            typing = false
+            bubble = null
+        }
+        val (glyph, title, text) = closed(access)
+        Pause(app, live, reel, title, text, { Icon(glyph, colors.text, size = 34.dp) }) {
+            if (reel.handle.isNotEmpty() && !access.wrong) Button("See their profile", Modifier.padding(top = 10.dp), kind = if (follower(live, reel) == null) Kind.GOLD else Kind.LINE) { app.person(reel.handle) }
+        }
+    }
+
+    /** Shown for a story that is gone since its ring was drawn. */
+    @Composable
+    private fun Ended(app: App, live: Live, reel: Reel) = Pause(app, live, reel, "This story has ended", "Stories disappear after 24 hours.", { Icon(Icons.Clock, colors.text, size = 34.dp) }) {
+        if (reel.handle.isNotEmpty()) Button("See their profile", Modifier.padding(top = 10.dp), kind = if (follower(live, reel) == null) Kind.GOLD else Kind.LINE) { app.person(reel.handle) }
+    }
+
+    /** One person's story is over. Whose comes next is said before it is opened. */
+    @Composable
+    private fun Rest(app: App, live: Live, reel: Reel) = Pause(app, live, reel, "That’s all from ${reel.name}", if (after(reel) == null) "This was the last story in the row." else "The next story opens when you tap or swipe.", { Avatar(reel.face, 64.dp) }) {
+        Button("Watch again", Modifier.padding(top = 10.dp), kind = Kind.LINE) { reel.spot = 0; begin(live, reel); rested = null }
+        if (after(reel) == null) Button("Close", Modifier.padding(top = 10.dp), kind = Kind.GOLD) { app.back() }
+    }
+
+    @Composable
+    private fun Pause(app: App, live: Live, reel: Reel, title: String, text: String, lead: @Composable () -> Unit, more: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) {
+        val scope = rememberCoroutineScope()
+        Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            lead()
+            Label(title, Modifier.padding(top = 18.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite }, 21, colors.strong, FontWeight.Bold, align = androidx.compose.ui.text.style.TextAlign.Center)
+            Label(text, Modifier.padding(top = 10.dp, bottom = 16.dp), 15, colors.soft, align = androidx.compose.ui.text.style.TextAlign.Center)
+            follower(live, reel)?.let { (next, name) -> Button(name, Modifier.padding(top = 10.dp), kind = Kind.GOLD) { scope.launch { pager.animateScrollToPage(reels.indexOf(next), animationSpec = Motion.page()) } } }
+            more()
+        }
+        Tap(Icons.Close, "Close", Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp)) { app.back() }
+    }
+
+    @Composable
+    private fun Stage(app: App, live: Live, reel: Reel, slides: List<Slide>, slide: Slide, under: Slide?, shown: () -> Unit, active: Boolean, stopped: Boolean, place: Place, own: Boolean, reached: Boolean, write: () -> Unit) {
+        val viewer = LocalViewer.current
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
         val aloud = remember { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
         val shot = slide.shot
-        var again by remember(slide.id) { mutableIntStateOf(0) }
-        val clock = remember(slide.id) { mutableFloatStateOf(0f) }
-        var picture by remember(slide.id) { mutableStateOf<Boolean?>(null) }
+        val clip = slide.clip
+        // Instagram can put another film or picture in the place of this one. That begins anew.
+        val still = remember(shot.pics) { Images.name(shot.url(0)) }
+        var again by remember(slide.id, clip) { mutableIntStateOf(0) }
+        val clock = remember(slide.id, clip, still) { mutableFloatStateOf(0f) }
+        var picture by remember(slide.id, still) { mutableStateOf<Boolean?>(null) }
         /** The try whose film was started from its beginning. After a while away the film goes on where it was. */
-        val begun = remember(slide.id) { intArrayOf(-1) }
-        val film = if (slide.film) playback.slot(shot.id) else null
+        val begun = remember(slide.id, clip) { intArrayOf(-1) }
+        val film = if (slide.film) viewer.slot(clip) else null
         val ready = if (slide.film) film?.drawn == true && !film.waiting else picture == true
         val failed = if (slide.film) film?.failed == true else picture == false
-        val still = held || paused || erasing || typing || bubble != null || app.sheet != null || app.question != null || pull.value != 0f || pager.isScrollInProgress
-        val place = if (reel.highlight) reel.place else Site.slide(reel.handle, reel.place.list.substringAfter(':'), slide.id)
+        // The slide before this one makes way for the first frame of a film and not for its cover, or for a picture once it has faded in.
+        val there = if (slide.film) film?.drawn == true || film?.failed == true else picture != null
+        LaunchedEffect(slide.id, there) { if (there) { if (picture == true && !slide.film) delay(250); shown() } }
+        val stands = stopped || held || paused || typing || bubble != null || app.sheet != null || app.question != null || copying != null || moving || pager.isScrollInProgress
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val width = constraints.maxWidth
-            val url = shot.url(width)
-            LaunchedEffect(slide.id, active, again) {
+            val url = shot.url(app.wide(width))
+            val bare = remember(slide.id, again) { app.images.ready(url, width) == null }
+            LaunchedEffect(slide.id, clip, active, again, viewer) {
                 if (!active) return@LaunchedEffect
-                playback.owner = this@StoriesScreen
-                if (!slide.film) return@LaunchedEffect playback.hold(true)
-                if (begun[0] != again) { begun[0] = again; playback.rewind(shot.id) }
-                playback.play(shot.id, shot.video)
+                viewer.take()
+                if (!slide.film) return@LaunchedEffect viewer.run { hold(true); hush() }
+                if (begun[0] != again) { begun[0] = again; viewer.rewind(clip) }
+                viewer.play(clip, shot.video)
             }
-            LaunchedEffect(slide.id, active, still, again) { if (active) playback.hold(still || !slide.film) }
-            LaunchedEffect(slide.id, active, ready) {
+            LaunchedEffect(slide.id, clip, active, stands, again, viewer) { if (active) viewer.hold(stands || !slide.film) }
+            LaunchedEffect(slide.id, active, ready, pass) {
                 if (!active || !ready) return@LaunchedEffect
                 if (!reel.highlight) live.feeds.looked.see(reel.place.list.substringAfter(':'), slide.at)
                 // Only the first slide of a highlight has an address.
-                if (!reel.highlight || slide === slides.first()) {
-                    val since = System.currentTimeMillis()
-                    val receipt = live.feeds.info("seen")
-                    visit(app, live, place, slide.film) { snapshotFlow { receipt.value }.first { it != null && it.optString("id") == slide.id && it.optLong("at") >= since } }
-                }
+                if (!own && reached) tell(app, live, slide, place)
                 // Only what the same person shows next. The next person's story would count as seen.
-                slides.getOrNull(slides.indexOf(slide) + 1)?.let { next ->
-                    app.images.soon(next.shot.url(width), width)
-                    if (next.film) playback.prepare(next.shot.id, next.shot.video)
-                }
+                slides.getOrNull(slides.indexOf(slide) + 1)?.let { next -> if (next.film) viewer.prepare(next.clip, next.shot.video) }
             }
-            LaunchedEffect(slide.id, active, still || !ready, again) {
-                if (!active || still || !ready) return@LaunchedEffect
+            // A picture is small, so it does not wait until this film plays.
+            LaunchedEffect(slide.id, active, ready || picture != null) {
+                if (active && (ready || picture != null)) slides.getOrNull(slides.indexOf(slide) + 1)?.let { app.images.soon(it.shot.url(app.wide(width)), width) }
+            }
+            LaunchedEffect(slide.id, clip, still, active, stands || !ready, again) {
+                if (!active || stands || !ready) return@LaunchedEffect
                 var last = 0L
                 while (true) {
                     val done = withFrameNanos { now ->
                         // A frame that took long, as after the phone slept, does not use up the slide.
                         val step = if (last == 0L) 0f else ((now - last) / 1_000_000f).coerceAtMost(100f)
                         last = now
-                        if (slide.film) { clock.floatValue = playback.progress(shot.id); playback.ended(shot.id, Long.MAX_VALUE) }
+                        if (slide.film) { clock.floatValue = viewer.progress(clip); viewer.ended(clip, Long.MAX_VALUE) }
                         else { clock.floatValue = (clock.floatValue + step / PHOTO_MS).coerceAtMost(1f); clock.floatValue >= 1f }
                     }
-                    if (done) { if (!aloud) scope.launch { next(app, reel, slides.size) }; break }
+                    if (done) { if (!aloud) scope.launch { next(app, live, reel, slides.size, false) }; break }
                 }
             }
-            val forward = { scope.launch { next(app, reel, slides.size) }; Unit }
+            // The slide can be described anew while a finger is on it. What it does then goes by the slide as it is when the finger leaves.
+            val now by rememberUpdatedState(slide)
+            val below by rememberUpdatedState(under)
+            val many by rememberUpdatedState(slides.size)
+            val forward = { scope.launch { next(app, live, reel, many, true) }; Unit }
+            // Where an opened sticker leads is only offered while the slide has that sticker.
+            val gone = bubble.let { it != null && it.first !in slide.stickers }
+            SideEffect { if (active && gone) bubble = null }
             val back = { scope.launch { if (!previous(reel)) { clock.floatValue = 0f; again++ } }; Unit }
-            val frame = remember(slide.id, constraints) {
-                val scale = minOf(constraints.maxWidth / shot.width.coerceAtLeast(1).toFloat(), constraints.maxHeight / shot.height.coerceAtLeast(1).toFloat())
-                Size(shot.width * scale, shot.height * scale)
+            fun fill(shot: Shot): Size {
+                val wide = constraints.maxWidth / shot.width.coerceAtLeast(1).toFloat()
+                val high = constraints.maxHeight / shot.height.coerceAtLeast(1).toFloat()
+                // A picture that nearly has the shape of the screen fills it. Any other is shown whole.
+                val scale = if (maxOf(wide, high) / minOf(wide, high) < 1.16f) maxOf(wide, high) else minOf(wide, high)
+                return Size(shot.width * scale, shot.height * scale)
             }
-            Box(Modifier.fillMaxSize().pointerInput(slide.id) {
+            fun whole(frame: Size) = frame.width <= constraints.maxWidth + 1f && frame.height <= constraints.maxHeight + 1f
+            val frame by rememberUpdatedState(fill(shot))
+            Box(Modifier.fillMaxSize().clipToBounds().pointerInput(slide.id, stopped) {
                 var pressed = 0L
                 detectTapGestures(
                     onPress = {
                         pressed = System.nanoTime()
                         val hold = scope.launch { delay(200); held = true }
-                        tryAwaitRelease()
-                        hold.cancel()
-                        held = false
+                        try { tryAwaitRelease() } finally { hold.cancel(); held = false }
                     },
                     onLongPress = { },
                     onTap = { spot ->
                         when {
-                            typing -> unfocus()
+                            stopped -> resume(app, live, reel)
+                            typing -> typing = false
                             bubble != null -> bubble = null
                             System.nanoTime() - pressed > 220_000_000 -> Unit
                             else -> {
                                 val reach = with(density) { 22.dp.toPx() }
-                                val hit = slide.stickers.firstOrNull { it.placed && abs(spot.x - it.middle(size.width, size.height, frame).x) < maxOf(it.width * frame.width / 2, reach) &&
+                                val hit = if (below != null) null else now.stickers.firstOrNull { it.placed && abs(spot.x - it.middle(size.width, size.height, frame).x) < maxOf(it.width * frame.width / 2, reach) &&
                                     abs(spot.y - it.middle(size.width, size.height, frame).y) < maxOf(it.height * frame.height / 2, reach) }
                                 if (hit != null) bubble = hit to spot else if (spot.x < size.width / 4) back() else forward()
                             }
@@ -356,14 +573,14 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 val speed = VelocityTracker()
                 detectVerticalDragGestures(
                     onDragStart = { speed.resetTracking(); bubble = null },
-                    onDragCancel = { scope.launch { pull.animateTo(0f, Motion.quick()) } },
+                    onDragCancel = { scope.launch { pull.animateTo(0f, Motion.settle()) } },
                     onDragEnd = {
                         val quick = speed.calculateVelocity().y
                         when {
-                            pull.value > 110.dp.toPx() || quick > 1_000.dp.toPx() && pull.value > 0f -> app.back()
+                            pull.value > 110.dp.toPx() || quick > 1_000.dp.toPx() && pull.value > 0f -> { app.back(); scope.launch { pull.animateTo(0f, Motion.back()) } }
                             else -> {
-                                if (pull.value <= 0f && quick < -200.dp.toPx() && slide.reply) asks?.invoke()
-                                scope.launch { pull.animateTo(0f, Motion.quick()) }
+                                if (pull.value <= 0f && quick < -200.dp.toPx()) write()
+                                scope.launch { pull.animateTo(0f, Motion.settle(), quick) }
                             }
                         }
                     }) { change, by ->
@@ -372,187 +589,126 @@ class StoriesScreen(private val reels: List<Reel>, first: Int) : Screen {
                 }
             }.semantics {
                 contentDescription = "Story by ${reel.handle.ifEmpty { reel.name }}, ${slides.indexOf(slide) + 1} of ${slides.size}. ${shot.alt}"
-                onClick("Next") { forward(); true }
+                onClick(if (stopped) "Go on" else "Next") { if (stopped) resume(app, live, reel) else forward(); true }
                 customActions = listOf(CustomAccessibilityAction("Previous") { back(); true })
             }) {
-                Picture(url, width, Modifier.fillMaxSize(), fit = true, back = NIGHT, again = again) { picture = it }
-                if (film != null) Film(playback, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (film.drawn) 1f else 0f }, false)
-                if (typing) Spacer(Modifier.fillMaxSize().background(Color.Black.copy(.45f)))
+                // By its number a slide keeps its place here when it goes under the next one, and a film its last picture.
+                for (one in listOfNotNull(under, slide)) key(one.id) {
+                    val top = one === slide
+                    val fit = whole(if (top) frame else fill(one.shot))
+                    val film = if (one.film) viewer.slot(one.clip) else null
+                    Picture(one.shot.url(app.wide(width)), width, Modifier.fillMaxSize().graphicsLayer { alpha = if (top && one.film && under != null) 0f else 1f }, fit = fit, back = if (under != null && top) Color.Transparent else colors.page, again = if (top) again else 0) { if (top) picture = it }
+                    if (film != null) Film(viewer, one.clip, Modifier.fillMaxSize().graphicsLayer { alpha = if (film.drawn) 1f else 0f }, !fit, app.mediaSettings.captions)
+                }
+                Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.4f).background(Brush.verticalGradient(listOf(Color.Transparent, colors.page.copy(.55f)))))
             }
             val shown = remember { Animatable(1f) }
             LaunchedEffect(held) { shown.animateTo(if (held) 0f else 1f, Motion.quick()) }
-            if (failed) Pill("Try again", Modifier.align(Alignment.Center)) { picture = null; again++ }
-            else if (!ready && active) Late { Ring(Modifier.align(Alignment.Center), 36.dp) }
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
-                Head(app, live, reel, slide, Modifier.align(Alignment.TopCenter), slides, clock, place)
-                bubble?.let { (mark, spot) -> Go(mark, Modifier.layout { measurable, room ->
+            if (failed) Button("Try again", Modifier.align(Alignment.Center), small = true) { picture = null; again++ }
+            else if (stopped) Button("Go on", Modifier.align(Alignment.Center), kind = Kind.GOLD, glyph = Icons.Play) { resume(app, live, reel) }
+            else if (!ready && active) {
+                // Over nothing it turns from the start. A picture that is there already, or a film that stalls, is left alone for a moment.
+                if (bare && under == null && film?.drawn != true) Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) else Late { Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) }
+            }
+            // Out of sight there is nothing to press either.
+            val seen by remember { derivedStateOf { shown.value > 0f } }
+            if (seen) Box(Modifier.fillMaxSize().off(guard = false) { shown.targetValue == 0f }.graphicsLayer { alpha = shown.value }) {
+                Head(app, live, reel, slide, Modifier.align(Alignment.TopCenter), slides, clock, under != null)
+                bubble?.takeIf { !gone }?.let { (mark, spot) -> Pointer(mark, Modifier.layout { measurable, room ->
                     val pill = measurable.measure(room.copy(minWidth = 0, minHeight = 0))
                     val edge = 8.dp.roundToPx()
                     layout(room.maxWidth, room.maxHeight) {
                         pill.place((spot.x.roundToInt() - pill.width / 2).coerceIn(edge, maxOf(edge, room.maxWidth - pill.width - edge)), (spot.y.roundToInt() - pill.height - 16.dp.roundToPx()).coerceAtLeast(edge))
                     }
-                }) { bubble = null; app.go(mark) } }
+                }) { bubble = null; if (mark in now.stickers) app.go(mark) } }
             }
         }
     }
 
-    private var asks: (() -> Unit)? = null
-
     /** Progress, who it is and the buttons, over the top of the picture. */
     @Composable
-    private fun Head(app: App, live: Live, reel: Reel, slide: Slide?, modifier: Modifier, slides: List<Slide> = emptyList(), clock: FloatState? = null, place: Place = reel.place) {
+    private fun Head(app: App, live: Live, reel: Reel, slide: Slide?, modifier: Modifier, slides: List<Slide> = emptyList(), clock: FloatState? = null, early: Boolean = false) {
         val spot = slides.indexOf(slide)
         BoxWithConstraints(modifier.fillMaxWidth()) {
         // On a small phone, or one held sideways, what does not fit is among the options.
         val room = maxWidth
-        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.6f), Color.Black.copy(.45f), Color.Transparent))).padding(top = 8.dp, bottom = 20.dp)) {
+        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(colors.page.copy(.72f), colors.page.copy(.5f), Color.Transparent))).statusBarsPadding().padding(top = 8.dp, bottom = 32.dp)) {
             if (clock != null) Spacer(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(3.dp).drawBehind {
                 val gap = (if (slides.size > 30) 1 else 3).dp.toPx()
                 val part = (size.width - gap * (slides.size - 1)) / slides.size
                 val round = CornerRadius(size.height / 2)
                 for (index in slides.indices) {
                     val start = Offset(index * (part + gap), 0f)
-                    drawRoundRect(Color.White.copy(.35f), start, Size(part, size.height), round)
+                    drawRoundRect(OnPlate.copy(.35f), start, Size(part, size.height), round)
                     val done = if (index < spot) 1f else if (index == spot) clock.floatValue else 0f
-                    if (done > 0f) drawRoundRect(Color.White, start, Size(part * done, size.height), round)
+                    if (done > 0f) drawRoundRect(OnPlate, start, Size(part * done, size.height), round)
                 }
             })
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, reel.handle.isNotEmpty(), "Open profile", Role.Button) { app.person(reel.handle) }, verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(reel.face, 34.dp)
+                    Avatar(reel.face, 36.dp)
                     Column(Modifier.padding(start = 10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Label(reel.name, Modifier.weight(1f, false), 15, Color.White, FontWeight.SemiBold, 1)
-                            if (slide != null && slide.at > 0) Label(ago(slide.at * 1000), Modifier.padding(start = 8.dp), 13, Color.White.copy(.8f), lines = 1)
+                            Label(reel.handle.ifEmpty { reel.name }, Modifier.weight(1f, false), 14.5f, colors.strong, FontWeight.Bold, 1)
+                            if (slide != null && slide.at > 0) Label(ago(slide.at * 1000), Modifier.padding(start = 5.dp), 13.5f, colors.soft, lines = 1)
                         }
-                        val note = slide?.run { listOf(if (paid) "Paid partnership" else "", if (credit.isEmpty()) "" else "From @$credit", ai).filter(String::isNotEmpty).joinToString(" · ") }.orEmpty()
-                        if (note.isNotEmpty()) Label(note, size = 12, color = Color.White.copy(.85f), lines = 1)
-                        if (slide != null && slide.music.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Music, Color.White, size = 11.dp)
-                            Label(slide.music, Modifier.padding(start = 4.dp), 12, Color.White.copy(.85f), lines = 1)
-                        }
+                        val note = slide?.run { listOf(if (reel.highlight) "Highlight: ${reel.name}" else "", if (paid) "Paid partnership" else "", music, if (credit.isEmpty()) "" else "From $credit", ai, if (film && shot.seconds > 0) length(shot.seconds) else "").filter(String::isNotEmpty).joinToString(" · ") }.orEmpty()
+                        if (note.isNotEmpty()) Label(note, size = 12, color = colors.soft, lines = 1)
                     }
                 }
                 if (slide != null) {
-                    if (room >= 360.dp && slide.film && !slide.shot.silent) Tap(if (app.playback.muted) Icons.SoundOff else Icons.SoundOn, if (app.playback.muted) "Turn sound on" else "Turn sound off", tint = Color.White, size = 22.dp) { app.playback.sound() }
-                    if (room >= 300.dp) Tap(if (paused) Icons.Play else Icons.Pause, if (paused) "Play" else "Pause", tint = Color.White, size = 22.dp) { paused = !paused }
-                    Tap(Icons.Dots, "Story options", tint = Color.White, size = 22.dp) { app.show { Options(app, live, reel, slide, place) } }
+                    if (room >= 300.dp) Tap(if (paused) Icons.Play else Icons.Pause, if (paused) "Play" else "Pause") { paused = !paused }
+                    Tap(Icons.More, "Story options", Modifier.early(early)) { options(app, live, reel, slide.id) }
                 }
-                Tap(Icons.Close, "Close", tint = Color.White) { app.back() }
+                Tap(Icons.Close, "Close") { app.back() }
             }
+            if (slide != null && slide.film && !slide.shot.silent) SoundTap(LocalViewer.current, slide.clip, Modifier.align(Alignment.End).padding(end = 2.dp).early(early), { moving || pager.isScrollInProgress }) { paused = false; typing = false; bubble = null }
         }
         }
     }
 
     @Composable
-    private fun Options(app: App, live: Live, reel: Reel, slide: Slide, place: Place) {
-        for (person in slide.stickers.filter { it.kind == "person" }.map { it.to }.distinct().take(6)) SheetRow("Mentioned: @$person", Icons.Person) { app.person(person); app.hide() }
-        if (slide.film && !slide.shot.silent) SheetRow(if (app.playback.muted) "Turn sound on" else "Turn sound off", if (app.playback.muted) Icons.SoundOff else Icons.SoundOn) { app.hide(); app.playback.sound() }
-        SheetRow(if (paused) "Play" else "Pause", if (paused) Icons.Play else Icons.Pause) { app.hide(); paused = !paused }
-        if (reel.handle.isNotEmpty()) SheetRow("Go to profile", Icons.PersonFill) { app.hide(); app.person(reel.handle) }
-        if (!slide.noShare) SheetRow("Share", Icons.Share) { app.share(slide.id, reel, place) }
+    private fun Options(app: App, live: Live, reel: Reel, slide: Slide, place: Place, own: Boolean) {
+        for (mark in slide.stickers.distinctBy { it.kind to it.to }) SheetRow(mark.label, mark.glyph) { app.hide(); app.go(mark) }
+        if (own) {
+            if (!reel.highlight) SheetRow("Add to highlight", Icons.Star, note = OPENS) { app.reveal(place, "Your story", "Tap Highlight under this story, then choose where it goes.") }
+            if (!slide.film && slide.reusable) {
+                if (android.os.Build.VERSION.SDK_INT >= 29) SheetRow("Save picture", Icons.Download) { reuse(app, live, reel, slide, false) }
+                SheetRow("Share as a post", Icons.Create) { reuse(app, live, reel, slide, true) }
+            }
+            if (!slide.noShare) SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
+            if (!reel.highlight) SheetRow("Insights", Icons.Stats, note = OPENS) { app.reveal(Site.insights(slide.id), "Insights") }
+            SheetRow("Story settings", Icons.Settings, note = OPENS) { app.reveal(place, "Story settings", "Open the three dots on this story, then Story settings.") }
+            if (!reel.highlight) SheetRow("Turn off replies", Icons.Comment, note = OPENS) { app.reveal(place, "Turn off replies", "Open the three dots on this story, then Story settings. Replies are set there for all your stories.") }
+            if (reel.highlight) {
+                val menu = { title: String, choice: String -> app.reveal(place, title, "Open the three dots on this highlight, then choose $choice.") }
+                SheetRow("Edit highlight", Icons.Edit, note = OPENS) { menu("Edit highlight", "Edit highlight. Its name, cover and stories are there") }
+                SheetRow("Remove this ${if (slide.film) "video" else "picture"}", Icons.Close, note = OPENS) { menu("Remove from highlight", "Remove from highlight. The story stays in your archive") }
+                SheetRow("Delete highlight", Icons.Trash, colors.danger) {
+                    app.ask("Delete ${reel.name.ifEmpty { "this highlight" }}?", "The stories stay in your archive. You confirm it on Instagram.", "Delete") { menu("Delete highlight", "Delete highlight") }
+                }
+            }
+            if (!reel.highlight) SheetRow("Delete", Icons.Trash, colors.danger) {
+                app.ask("Delete this ${if (slide.film) "video" else "picture"}?", "It disappears for everyone now, and isn’t kept in your archive. You confirm it on Instagram.", "Delete") {
+                    app.finish(Effect.STORY, place, hint = "Open the three dots on this story, then choose Delete.") { reel.stale = true }
+                }
+            }
+            return
+        }
+        // The story says whose it is by number. The handle may be somebody else's by now.
+        val who = remember(reel) { val id = reel.place.list.substringAfter(':'); live.feeds.person(reel.handle)?.takeIf { it.id == id } ?: Author(id, reel.handle, reel.name, reel.face, false, null, 0, "", null) }
+        if (!reel.highlight) {
+            val bond = remember(who.id, live) { live.feeds.bond(who) }
+            // The row over Home only has people the reader follows, and only those can be muted.
+            if (bond.following || !bond.known) {
+                if (bond.mutedStories) SheetRow("Unmute ${who.handle}", Icons.SoundOn) { app.tie(live, who, Tie.STORIES, false) }
+                else SheetRow("Mute ${who.handle}", Icons.SoundOff) { app.mute(live, who, true) }
+            }
+        }
+        if (reel.handle.isNotEmpty()) SheetRow("Go to profile", Icons.PersonTab) { app.hide(); app.person(reel.handle) }
         SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
-        if (reel.handle == live.account.self?.handle) {
-            if (!reel.highlight) SheetRow("Insights on Instagram", Icons.Eye) { app.reveal(Site.insights(slide.id), "Insights") }
-            SheetRow("Open on Instagram", Icons.Globe) { app.reveal(place, "Your story") }
-            if (!reel.highlight) SheetRow("Delete story", Icons.Trash, colors.danger) {
-                app.ask("Delete this ${if (slide.film) "video" else "photo"} from your story?", "It is removed for everyone who could see it.", "Delete") { live.actions.scope.launch {
-                    erasing = true
-                    try { if (app.remove(live, "deleteStory", slide.id, JSONObject().put("id", slide.id), place) { app.reveal(place, "Your story") }) live.web.outdate(reel.place) }
-                    finally { erasing = false }
-                } }
-            }
-        }
-        else {
-            if (reel.highlight) SheetRow("Open on Instagram", Icons.Globe) { app.reveal(place, reel.name) }
-            if (!reel.highlight) {
-                // The story says whose it is by number. The handle may be somebody else's by now.
-                val who = remember(reel) { val id = reel.place.list.substringAfter(':'); live.feeds.person(reel.handle)?.takeIf { it.id == id } ?: Author(id, reel.handle, reel.name, reel.face, false, false, 0, "", null) }
-                val bond = remember(who.id, live) { live.feeds.bond(who) }
-                // The row over Home only has people the reader follows, and only those can be muted.
-                if (bond.following || !bond.known) SheetRow(if (bond.mutedStories) "Unmute their stories" else "Mute their stories", if (bond.mutedStories) Icons.SoundOn else Icons.Mute) {
-                    app.hide()
-                    val on = !bond.mutedStories
-                    live.actions.tie(who, Tie.STORIES, on)
-                    if (on) app.tell("${who.handle}’s stories are muted", "Undo") { live.actions.tie(who, Tie.STORIES, false) }
-                }
-                TieRows(app, live, who)
-            }
-            SheetRow("Report on Instagram", Icons.Flag, colors.danger) { app.reveal(place, reel.name) }
-        }
-    }
-
-    /** The row under the picture. Its field moves up with the keyboard while the picture stays. */
-    @Composable
-    private fun Answer(app: App, live: Live, reel: Reel, slide: Slide, active: Boolean, modifier: Modifier) {
-        val focus = remember { FocusRequester() }
-        if (active) SideEffect { asks = { focus.requestFocus() } }
-        val self = live.account.self
-        val own = reel.handle == self?.handle
-        val place = if (reel.highlight) reel.place else Site.slide(reel.handle, reel.place.list.substringAfter(':'), slide.id)
-        val field = remember(reel.place.list, slide.id) { drafts.getOrPut("${reel.place.list}/${slide.id}") { TextFieldState() } }
-        Column(modifier.fillMaxWidth().imePadding().navigationBarsPadding()) {
-            val written by remember(field) { derivedStateOf { field.text.isNotBlank() } }
-            if (typing && active && !written) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp), Arrangement.spacedBy(4.dp)) {
-                for (face in QUICK) Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Send", role = Role.Button) { unfocus(); answer(app, live, slide, place, face, null) }, Alignment.Center) { Label(face, size = 28) }
-            }
-            // What the slide leads to without saying where on the picture. It stays off the picture where there is room.
-            val lead = slide.stickers.firstOrNull { !it.placed && it.kind != "person" && it.kind != "place" }
-            val answers = slide.reply && !own
-            if (lead != null && answers && !typing) Go(lead, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp)) { app.go(lead) }
-            Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (answers) Row(Modifier.weight(1f).height(48.dp).border(1.dp, Color.White.copy(.45f), CircleShape).padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    key(field) { Typing(field, "Reply to ${reel.handle}…", Modifier.weight(1f).onFocusChanged { if (active) typing = it.isFocused }, action = ImeAction.Send, focus = focus) {
-                        if (written) { val text = field.text.trim().toString(); field.clearText(); unfocus(); answer(app, live, slide, place, text, field) }
-                    } }
-                    if (written) Box(Modifier.heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { val text = field.text.trim().toString(); field.clearText(); unfocus(); answer(app, live, slide, place, text, field) }
-                        .padding(horizontal = 12.dp), Alignment.Center) { Label("Send", size = 15, color = colors.action, weight = FontWeight.Bold) }
-                } else {
-                    if (own && !reel.highlight) Pill("Insights", Modifier.padding(start = 8.dp), quiet = true) { app.reveal(Site.insights(slide.id), "Insights") }
-                    if (lead != null) Go(lead, Modifier.padding(start = 8.dp)) { app.go(lead) }
-                    Spacer(Modifier.weight(1f))
-                }
-                if (!typing) {
-                    // A later slide of a highlight has no address, so its heart cannot be named.
-                    if (!own && !reel.highlight) {
-                        val liked = live.feeds.looked.hearts[slide.id] ?: slide.liked
-                        Tap(if (liked) Icons.HeartFill else Icons.Heart, if (liked) "Unlike story" else "Like story", tint = if (liked) colors.like else Color.White, size = 26.dp) { live.actions.heart(slide.id, !liked, place) }
-                    }
-                    if (!slide.noShare) Tap(Icons.Plane, "Share story", tint = Color.White, size = 26.dp) { app.share(slide.id, reel, place) }
-                }
-            }
-        }
-    }
-
-    private fun answer(app: App, live: Live, slide: Slide, place: Place, text: String, draft: TextFieldState?) {
-        val quick = draft == null
-        live.actions.scope.launch {
-            val args = JSONObject().put("id", slide.id).put("text", text)
-            if (quick) args.put("quick", true)
-            when (live.actions.write("replyStory", "reply ${slide.id}", args, place)) {
-                Outcome.DONE -> app.tell(if (quick) "Reaction sent" else "Reply sent", glyph = Icons.Check)
-                Outcome.FAILED -> { if (draft?.text?.isEmpty() == true) draft.setTextAndPlaceCursorAtEnd(text); app.tell("Couldn’t send your reply") }
-                else -> app.tell("Not confirmed by Instagram", "Check on Instagram") { app.reveal(Site.inbox, "Messages") }
-            }
-        }
+        if (reel.handle.isNotEmpty()) SheetRow("About this account", Icons.Info, note = OPENS) { app.reveal(Site.profile(reel.handle), "About this account", ABOUT) }
+        SheetRow("Answer polls and questions", Icons.Poll, note = OPENS) { app.reveal(place, reel.name, "Tap the poll or question on this story, then close to come back.") }
+        SheetRow("Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(place, "Report", "Open the three dots on this story, then Report. Instagram asks for the reason next.") }
     }
 }
-
-private val NIGHT = Color(0xFF161616)
-
-private fun Sticker.middle(width: Int, height: Int, frame: Size) = Offset((width - frame.width) / 2 + x * frame.width, (height - frame.height) / 2 + y * frame.height)
-
-private fun App.go(mark: Sticker) = when (mark.kind) {
-    "person" -> person(mark.to)
-    "place" -> location(mark.to, "")
-    "post", "reel" -> open(PostScreen(mark.to, null))
-    else -> link(mark.to)
-}
-
-@Composable
-private fun Go(mark: Sticker, modifier: Modifier, action: () -> Unit) =
-    Row(modifier.heightIn(min = 48.dp).clip(CircleShape).background(Color.White).clickable(role = Role.Button, onClick = action).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(mark.glyph, Color.Black, size = 18.dp)
-        Label(mark.label, Modifier.padding(start = 8.dp).weight(1f, false), 15, Color.Black, FontWeight.SemiBold, 1)
-        Icon(Icons.Right, Color.Black.copy(.6f), Modifier.padding(start = 6.dp), 16.dp)
-    }

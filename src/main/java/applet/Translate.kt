@@ -2,7 +2,6 @@ package applet
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,8 +47,8 @@ fun Actions.translate(id: String, version: Version = feeds.version(id), of: Stri
             val text = if (ask()) withTimeoutOrNull(3_000) { while (info.value == null || of != null && info.value?.optString("of") != of) delay(30); info.value?.optString("text") } else null
             feeds.drop(key)
             when {
-                text == null -> tell("Couldn’t translate this", null) {}
-                text.isBlank() -> { version.text = ""; tell("Instagram has no translation for this", null) {} }
+                text == null -> warn("Couldn’t translate this", null) {}
+                text.isBlank() -> { version.text = ""; warn("Instagram has no translation for this", null) {} }
                 else -> { version.text = text; version.shown = true }
             }
         } finally { version.busy = false }
@@ -61,5 +60,5 @@ fun Actions.translate(id: String, version: Version = feeds.version(id), of: Stri
 fun Translate(version: Version, modifier: Modifier = Modifier, action: () -> Unit) {
     // Instagram offers it for some words it then has no translation for.
     if (version.text != "") Label(if (version.busy) "Translating…" else if (version.shown) "See original" else "See translation",
-        modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = !version.busy, role = Role.Button, onClick = action).padding(vertical = 8.dp), 13, colors.quiet, FontWeight.SemiBold)
+        modifier.clip(Control).clickable(enabled = !version.busy, role = Role.Button, onClick = action).padding(vertical = 8.dp), 13, colors.link, FontWeight.Bold)
 }

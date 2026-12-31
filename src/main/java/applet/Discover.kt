@@ -1,170 +1,234 @@
 package applet
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
-/** Pictures to look around in, with the search on top. Typing turns the same page into the search. */
-@Stable
-class DiscoverScreen : Screen {
-    override val key = "discover"
-    private val scroll = LazyListState()
-    private val words = TextFieldState()
-    private var typing by mutableStateOf(false)
-    override val place get() = if (typing) Site.typing else Site.explore
+/** How tall a picture is in a grid that mixes photos and reels. */
+internal const val TILE = .84f
 
-    override fun back(): Boolean = typing.also { typing = false; words.clearText() }
+/** What Instagram proposes for [words]: people, tags and places. False when it did not answer. */
+internal suspend fun Live.propose(words: String): Boolean {
+    val list = feeds.follow("search:$words")
+    if (list.known && list.problem.isEmpty()) return true
+    list.known = false
+    list.problem = ""
+    val came = web.at(Site.typing) { actions.view("search", "more search:$words", JSONObject().put("query", words)) } == true
+    if (came) withTimeoutOrNull(4_000) { snapshotFlow { list.known || list.problem.isNotEmpty() }.first { it } }
+    return list.known && list.problem.isEmpty()
+}
+
+/** Pictures to look around in, with the search on top. Typing turns the same page into the search. Given [seed], it is the search alone, with those words in it. */
+@Stable
+class DiscoverScreen(private val seed: String? = null) : Screen {
+    override val key = if (seed == null) "discover" else "search"
+    private val scroll = postList()
+    private val words = TextFieldState(seed.orEmpty())
+    private var typing by mutableStateOf(seed != null)
+    /** How often the search was opened here. */
+    private var visit by mutableIntStateOf(0)
+    override val place get() = if (typing) Site.typing else Site.explore
+    override val inner get() = seed == null && typing
+
+    override fun back(): Boolean = inner.also { if (it) { typing = false; words.clearText() } }
     override suspend fun top(app: App) = glide(scroll)
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        val listing = live.feeds.follow(Site.explore.list)
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight + 4.dp
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
-        val padding = PaddingValues(top = top, bottom = bottom)
-        val pull = rememberPull(listing) { live.actions.refresh(listing, Site.explore) }
-        Box(Modifier.fillMaxSize()) {
+        Headed({ Field(app) }) { above ->
+            val padding = above.space(bottom)
             // The pictures stay below the search, so leaving it shows them where they were.
-            Box(if (typing) Modifier.clearAndSetSemantics { } else Modifier) {
-                Pulled(pull, top) {
-                    Stated(live, listing, Site.explore, Modifier.padding(padding), "Nothing to show yet" to "Follow a few accounts, then come back.", { Tiles() }) {
-                        Mosaic(app, live, listing, scroll, Site.explore, padding, "Discover", films = true)
+            if (seed == null) Box(Modifier.off(guard = false) { typing }) {
+                val listing = live.feeds.follow(Site.explore.list)
+                val pull = rememberPull(listing) { live.actions.refresh(listing, Site.explore) }
+                Pulled(pull, above) {
+                    Stated(live, listing, Site.explore, Modifier.padding(padding), "Nothing to show yet" to "Follow a few accounts, then come back.", { Tiles(ratio = TILE) },
+                        broken = "Explore didn’t load" to "Search still works.") {
+                        Mosaic(app, live, listing, scroll, Site.explore, padding, "Explore", TILE, films = true)
                     }
                 }
             }
-            if (typing) Box(Modifier.fillMaxSize().background(colors.page).padding(top = top).imePadding()) { Found(app, live, bottom) }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { Field(app) }
+            AnimatedVisibility(typing, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) {
+                Box(Modifier.fillMaxSize().off { !typing }.background(colors.page).padding(above.space()).imePadding()) { Found(app, live, bottom) }
+            }
         }
     }
 
+    /** The field makes room for the arrow and takes the keyboard. It stays where it was. */
     @Composable
     private fun Field(app: App) {
-        val focus = remember { FocusRequester() }
         val keys = LocalFocusManager.current
-        Row(Modifier.fillMaxWidth().height(BarHeight + 4.dp).padding(start = if (typing) 4.dp else 16.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (typing) Tap(Icons.Back, "Close search") { keys.clearFocus(); app.back() }
-            Row(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp)).background(colors.field)
-                .then(if (typing) Modifier else Modifier.clickable(role = Role.Button) { typing = true }).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!typing) { Icon(Icons.Search, colors.quiet, Modifier.padding(end = 10.dp), 20.dp); Label("Search", size = 16, color = colors.quiet); return@Row }
-                LaunchedEffect(Unit) { focus.requestFocus() }
-                Typing(words, "Search people, tags and places", Modifier.weight(1f), action = ImeAction.Search, focus = focus) {
-                    val text = words.text.trim().toString()
-                    if (text.isNotEmpty()) { keys.clearFocus(); app.search(text) }
-                }
-                if (words.text.isNotEmpty()) Tap(Icons.Close, "Clear", size = 18.dp, tint = colors.quiet) { words.clearText() }
+        val side = animateDpAsState(if (typing) 4.dp else 16.dp, Motion.quick(), label = "side")
+        Row(Modifier.fillMaxWidth().heightIn(min = BarHeight + 4.dp).layout { row, room ->
+            // Read while placing, so the field is not built again on every frame.
+            val start = side.value.roundToPx()
+            val placed = row.measure(room.offset(horizontal = -start))
+            layout(room.constrainWidth(placed.width + start), placed.height) { placed.placeRelative(start, 0) }
+        }.padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            AnimatedVisibility(typing, enter = fadeIn(Motion.quick()) + expandHorizontally(Motion.quick()), exit = fadeOut(Motion.quick()) + shrinkHorizontally(Motion.quick())) {
+                Box(Modifier.off { !typing }) { Tap(Icons.Back, "Close search") { keys.clearFocus(); app.back() } }
+            }
+            if (!typing) return@Row SearchLink("Search", Modifier.weight(1f)) { visit++; typing = true }
+            if (app.live?.web?.prepared != Site.typing)
+                return@Row SearchLink("Opening search…", Modifier.weight(1f), null)
+            Begin(words, visit = visit)
+            SearchField(words, "People, places, sounds or words", Modifier.weight(1f)) {
+                val text = words.text.trim().toString()
+                if (text.isNotEmpty()) { keys.clearFocus(); app.search(text) }
             }
         }
     }
 
     @Composable
-    private fun Found(app: App, live: Live, bottom: androidx.compose.ui.unit.Dp) {
-        var asked by remember { mutableStateOf("") }
+    private fun Found(app: App, live: Live, bottom: Dp) {
+        val text by remember { derivedStateOf { words.text.trim().toString().take(200) } }
+        // Only an answer for the current words may supply suggestions.
+        var shown by remember { mutableStateOf<Listing?>(null) }
+        var answered by remember { mutableStateOf("") }
         var failed by remember { mutableStateOf(false) }
         var again by remember { mutableIntStateOf(0) }
-        LaunchedEffect(live) {
-            snapshotFlow { words.text.trim().toString().take(200) to again }.collectLatest { (text) ->
+        var before by remember { mutableStateOf("") }
+        val front = LocalFront.current && live.web.prepared == Site.typing
+        LaunchedEffect(live, front) {
+            // The website belongs to the page in front.
+            if (!front) return@LaunchedEffect
+            snapshotFlow { text to again }.collectLatest { (now) ->
                 failed = false
-                if (text.isEmpty()) { asked = ""; return@collectLatest }
-                delay(300)
-                val before = asked
-                asked = text
-                val list = live.feeds.follow("search:$text")
-                if (list.known) return@collectLatest
-                val came = live.web.at(Site.typing) { live.actions.view("search", "more search:$text", JSONObject().put("query", text)) } == true
-                if (came) withTimeoutOrNull(4_000) { while (!list.known) delay(30) }
-                failed = !list.known
-                if (before.isNotEmpty() && before != text) live.feeds.forget("search:$before")
+                if (now.isEmpty()) { shown = null; answered = ""; return@collectLatest }
+                delay(250)
+                if (live.propose(now)) {
+                    shown = live.feeds.follow("search:$now")
+                    answered = now
+                    if (before.isNotEmpty() && before != now) live.feeds.forget("search:$before")
+                    before = now
+                } else { shown = null; answered = ""; failed = true }
             }
         }
         val recent = live.feeds.follow(Site.typing.list)
-        val shown = if (asked.isEmpty()) recent else live.feeds.follow("search:$asked")
-        // The last names stay until the new ones are in, so the list does not blink at every letter.
-        var kept by remember { mutableStateOf<List<Entry>>(emptyList()) }
-        LaunchedEffect(shown.rows, shown.known) { if (asked.isEmpty()) kept = emptyList() else if (shown.known) kept = shown.rows }
-        val rows = if (asked.isNotEmpty() && !shown.known) (if (failed) emptyList() else kept) else shown.rows
-        val gone = remember { mutableStateMapOf<String, Boolean>() }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
-            if (asked.isEmpty()) {
-                val left = recent.rows.filter { it.key !in gone }
-                if (left.isNotEmpty()) item { Label("Recent", Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics { heading() }, 17, colors.strong, FontWeight.Bold) }
-                items(left, { it.key }) { row -> row.person?.let { who ->
-                    PersonRow(app, live, who, "") { Tap(Icons.Close, "Remove ${who.handle}", size = 18.dp, tint = colors.quiet) { live.actions.forgetRecent(who) { gone[row.key] = true } } }
+        val late = late(recent)
+        val scroll = remember { LazyListState() }
+        LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = bottom)) {
+            if (text.isEmpty()) {
+                val people = recent.rows.filter { it.person != null }
+                val before = app.library.searched
+                if (people.isNotEmpty() || before.isNotEmpty()) item("recent") { Heading("Recent", moving(), "Clear all") { clear(app, live, people.isNotEmpty()) } }
+                items(people, { it.key }, { "person" }) { row -> row.person?.let { who -> Box(moving()) {
+                    PersonRow(app, live, who, if (live.feeds.bond(who).following) "Following" else "") { Tap(Icons.Close, "Remove ${who.handle}", tint = colors.quiet) { app.forgetRecent(live, "Remove ${who.handle} here, then close to come back.") } }
+                } } }
+                items(before, { "words $it" }) { one ->
+                    val tag = tagName(one)
+                    val count = tag?.let(app.library::postsFor) ?: 0L
+                    Plain(if (tag != null) Icons.Hash else Icons.Clock, one, postCount(count), moving(), plain = tag == null, end = {
+                        Tap(Icons.Close, "Remove $one", tint = colors.quiet) { app.library.unlook(one) }
+                    }) { app.search(one) }
+                }
+                if (people.isEmpty() && (late.value || recent.problem.isNotEmpty())) item("late") { Blank("Recent searches didn’t load", "You can still search.", action = AGAIN, small = true) {
+                    late.value = false; recent.problem = ""; recent.known = false
+                    live.actions.scope.launch { live.actions.again(Site.typing) }
                 } }
-                if (recent.known && left.isEmpty()) item { Blank("Search Instagram", "Find people, tags and places.") }
-                else if (!recent.known) item { Lines(count = 6, face = 48.dp) }
+                else if (!recent.known) item("bones") { Lines(count = 5, face = 46.dp) }
+                else if (people.isEmpty() && before.isEmpty()) item("none") { Blank("Nothing searched yet", "Look for people, places, sounds or a few words.", small = true) }
                 return@LazyColumn
             }
-            item("words") { Plain(Icons.Search, "Search for “$asked”", "") { app.search(asked) } }
-            items(rows, { it.key }) { row -> when (row.kind) {
-                "person" -> row.person?.let { PersonRow(app, live, it) { } }
-                "hashtag" -> Plain(null, "#" + row.data.optString("name"), short(row.data.optLong("posts")) + " posts") { app.search("#" + row.data.optString("name")) }
-                "place" -> Plain(Icons.Location, row.data.optString("name"), row.data.optString("note")) { app.location(row.data.optString("id"), row.data.optString("name")) }
-            } }
-            if (failed && !shown.known) item { Blank("Search didn’t answer", "Check the connection, then try again.", action = "Retry") { again++ } }
-            else if (!shown.known && rows.isEmpty()) item { Lines(count = 6, face = 48.dp) }
-        }
-    }
-
-    @Composable
-    private fun Plain(glyph: Glyph?, title: String, under: String, action: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action).heightIn(min = 64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(48.dp).background(colors.field, CircleShape), Alignment.Center) { if (glyph != null) Icon(glyph, colors.strong, size = 22.dp) else Label("#", size = 22, color = colors.strong, weight = FontWeight.Medium) }
-        Column(Modifier.padding(start = 12.dp)) {
-            Label(title, size = 16, color = colors.strong, weight = FontWeight.Medium, lines = 1)
-            if (under.isNotEmpty()) Label(under, size = 13, color = colors.quiet, lines = 1)
-        }
-    }
-}
-
-/** Takes a name off the recent searches. */
-fun Actions.forgetRecent(who: Author, gone: () -> Unit) {
-    scope.launch {
-        val result = write("forgetRecent", "recent ${who.id}", JSONObject().put("id", who.id).put("handle", who.handle), Site.typing)
-        if (result == Outcome.DONE) gone() else tell("Couldn’t remove ${who.handle}", null) {}
-    }
-}
-
-/** The posts for some words or a tag. */
-@Stable
-class ResultsScreen(private val words: String) : Screen {
-    override val place = Site.search(words)
-    override val key = place.list
-    private val scroll = LazyListState()
-
-    override suspend fun top(app: App) = glide(scroll)
-    override fun close(live: Live) = live.feeds.forget(place.list)
-
-    @Composable
-    override fun Draw(app: App, live: Live) {
-        val listing = live.feeds.follow(place.list)
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BarHeight
-        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
-        val padding = PaddingValues(top = top, bottom = bottom)
-        Box(Modifier.fillMaxSize()) {
-            Stated(live, listing, place, Modifier.padding(padding), "Nothing found" to "Try other words.", { Tiles(ratio = .8f) }) {
-                Mosaic(app, live, listing, scroll, place, padding, words, .8f)
+            item("words") { Plain(Icons.Search, text, "", plain = true, end = {}) { app.search(text) } }
+            val corrected = correction(text, app.library.searched)?.takeUnless { it.startsWith(text, true) }
+            if (corrected != null) item("correction") {
+                Plain(Icons.Search, corrected, "Did you mean", moving(), true, {
+                    Tap(Icons.ArrowUp, "Use $corrected", tint = colors.quiet) { words.setTextAndPlaceCursorAtEnd(corrected) }
+                }) { app.search(corrected) }
             }
-            Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { TopBar(app, words) }
+            // What was searched for before and starts the same way. The arrow puts it in the field to go on from.
+            items(app.library.searched.filter { it.startsWith(text, true) && !it.equals(text, true) }.take(3), { "words $it" }) { one ->
+                Plain(Icons.Clock, one, "", moving(), true, { Tap(Icons.ArrowUp, "Use $one", tint = colors.quiet) { words.setTextAndPlaceCursorAtEnd(one) } }) { app.search(one) }
+            }
+            val found = if (text == answered) shown?.rows.orEmpty() else emptyList()
+            items(found, { it.key }, { it.kind }) { row -> Proposed(app, live, row, moving()) }
+            if (failed) item("failed") { Blank("Search didn’t answer", "Check the connection, then try again.", action = AGAIN, small = true) { again++ } }
+            else if (found.isEmpty() && text != answered) item("bones") { Lines(count = 6, face = 46.dp) }
+        }
+    }
+
+    private fun clear(app: App, live: Live, people: Boolean) =
+        app.ask("Clear all recent searches?", "You won’t be able to get this list back. Words you searched for are cleared on this phone." + if (people) " People are cleared on Instagram’s own page, which opens next." else "", "Clear all", "Not now") {
+            app.library.unlook()
+            if (people) app.forgetRecent(live)
+        }
+}
+
+/** Someone, a tag or a place that Instagram proposes. */
+@Composable
+internal fun Proposed(app: App, live: Live, row: Entry, modifier: Modifier = Modifier, follow: Boolean = false) {
+    val name = row.data.optString("name")
+    when (row.kind) {
+        "person" -> row.person?.let { who ->
+            val count = row.data.optLong("followers", -1L)
+            val note = when {
+                count < 0 || who.note.contains("follower", true) -> who.note
+                else -> listOf(if (count == 1L) "1 follower" else "${short(count)} followers", who.note)
+                    .filter(String::isNotBlank).joinToString(" · ")
+            }
+            Box(modifier) { if (follow) PersonRow(app, live, who, note) else PersonRow(app, live, who, note) { } }
+        }
+        "hashtag" -> row.data.optLong("posts").let { posts -> Plain(Icons.Hash, "#$name", postCount(posts), modifier) { app.library.looked("#$name", posts); app.tag(name, posts) } }
+        "place" -> Plain(Icons.Location, name, row.data.optString("note"), modifier) { app.location(row.data.optString("id"), name) }
+    }
+}
+
+private fun postCount(posts: Long) = when {
+    posts == 1L -> "1 post"
+    posts > 1L -> "${short(posts)} posts"
+    else -> ""
+}
+
+/** Offer one recent phrase with a single typo, including an adjacent swap. Never submit it automatically. */
+internal fun correction(words: String, recent: List<String>): String? {
+    val query = words.lowercase()
+    if (query.length !in 4..200) return null
+    return recent.firstOrNull { phrase ->
+        val candidate = phrase.lowercase()
+        if (candidate == query || kotlin.math.abs(candidate.length - query.length) > 1) return@firstOrNull false
+        val at = query.commonPrefixWith(candidate).length
+        when {
+            candidate.length > query.length -> candidate.removeRange(at, at + 1) == query
+            candidate.length < query.length -> query.removeRange(at, at + 1) == candidate
+            query.regionMatches(at + 1, candidate, at + 1, query.length - at - 1) -> true
+            else -> at + 1 < query.length && query[at] == candidate[at + 1] && query[at + 1] == candidate[at] &&
+                query.regionMatches(at + 2, candidate, at + 2, query.length - at - 2)
         }
     }
 }
+
+/** A line of the search that is not a person. A [plain] one stands without the square around its sign. */
+@Composable
+private fun Plain(glyph: Glyph, title: String, under: String, modifier: Modifier = Modifier, plain: Boolean = false, end: @Composable RowScope.() -> Unit = {}, action: () -> Unit) =
+    ItemRow(title, modifier.clickable(role = Role.Button, onClick = action), under, lead = {
+        if (plain) Box(Modifier.size(46.dp, 38.dp), Alignment.Center) { Icon(glyph, colors.quiet, size = 22.dp) } else Sign(glyph)
+    }, end = end)
+
+/** People searched for are kept by Instagram, so they are taken off there. */
+private fun App.forgetRecent(live: Live, hint: String = Effect.RECENT.hint) =
+    finish(Effect.RECENT, Site.typing, hint = hint) { live.actions.renew(live.feeds.follow(Site.typing.list), Site.typing) }

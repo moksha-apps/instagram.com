@@ -1,21 +1,34 @@
 import type { Command, CommandContext, Step } from "@moksha/page";
-import { chatOf, isEmpty, ordered, others, outdated, ownNote, translated, type Chat, type Message } from "./direct.ts";
-import { locate } from "./dom.ts";
-import { already, begin, became, made, mark, pick, settled, type Call } from "./evidence.ts";
+import { chatOf, emptyAt, ordered, others, outdated, translated, type Chat, type Message } from "./direct.ts";
+import { keptNumber, locate, sole } from "./dom.ts";
+import { already, begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
-import { replies } from "./store.ts";
+import { info, replies } from "./store.ts";
 import { list, text, type Json } from "./values.ts";
 
 const ROW = '[role="group"]:has([role="article"][aria-roledescription="message"])';
-/** The cross on a file that waits beside the words. */
-export const REMOVE = '[role="button"][aria-label^="Remove attachment"],button[aria-label^="Remove attachment"],[role="button"]:has(svg[aria-label^="Remove attachment"])';
-/** The panel of stickers, GIFs and songs. */
-export const TRAY = "Choose a GIF or sticker";
-export const TRAY_TAB = '[role="dialog"] [role="tab"]';
-export const EDITOR = '[role="textbox"][data-lexical-editor="true"]';
+const EDITOR = '[role="textbox"][data-lexical-editor="true"]';
 const DIALOG = '[role="dialog"]';
 
 interface Said extends Call { chat: string; id: string }
+
+/** Only destination fields count. A person can type an ID into the message itself. */
+function addresses(variables: Json, thread: Chat | undefined, chat: string, person?: string): boolean {
+  const keys = [variables, variables.metadata, variables.input, variables.send_data].flatMap(part => {
+    if (!part) return [];
+    return [part.thread_fbid, part.thread_id, part.ig_thread_igid, part.thread_key]
+      .filter(key => key != null && key !== "" && String(key) !== "0");
+  });
+  if (thread) return keys.length > 0 && keys.every(key => chatOf(key) === thread);
+  if (!person) return false;
+  const recipients = [variables, variables.metadata, variables.input, variables.send_data].flatMap(part => {
+    if (!part) return [];
+    return [part.recipient_id, part.recipient_ids, part.recipient_fbid, part.recipient_eimu_id, part.recipient_igid]
+      .flat().filter(key => key != null && key !== "");
+  });
+  const matches = (key: unknown) => String(key) === chat || String(key) === person;
+  return (keys.length > 0 || recipients.length > 0) && keys.every(matches) && recipients.every(matches);
+}
 
 /** The chat whose address the page is at. */
 export function here(doc: Document, name: string): Chat {
@@ -26,30 +39,29 @@ export function here(doc: Document, name: string): Chat {
 
 /**
  * Whether the message box on the page is this chat’s. The address changes a moment before the page does, and until then the
- * box still belongs to the chat before. The bar above the box names the people in it. [who] is the handle of the one
- * a first message is for, before which Instagram has no chat to speak of.
+ * box still belongs to the chat before. The bar above the box names the people in it.
  */
-export function owns(doc: Document, name: string, who = ""): boolean {
+function owns(doc: Document, name: string): boolean {
   const chat = chatOf(name);
   const at = /^\/direct\/t\/(\d+)\//.exec(doc.location.pathname)?.[1];
-  if (chat ? chatOf(at) !== chat : !isEmpty(name) || at !== name || doc.querySelector(ROW)) return false;
+  if (!chat || chatOf(at) !== chat) return false;
   let bar = button(doc, "Conversation information");
-  if (!bar || !composer(doc)) return false;
+  if (!bar || !doc.querySelector(EDITOR)) return false;
   while (bar.parentElement && !bar.parentElement.querySelector(EDITOR) && !bar.parentElement.querySelector(ROW)) bar = bar.parentElement;
-  const users = list(chat?.head.users);
+  const users = list(chat.head.users);
   const links = [...bar.querySelectorAll("a[href]")].map(link => link.getAttribute("href")!.toLowerCase());
-  if (!chat || !chat.head.group && !alone(doc, chat)) {
-    const handle = chat ? text(users[0]?.handle, 60) : who;
-    return !!handle && links.includes(`/${handle.toLowerCase()}/`);
+  if (!chat.head.group && !alone(doc, chat)) {
+    const handle = text(users[0]?.handle, 60);
+    return users.length === 1 && !!handle && links.includes(`/${handle.toLowerCase()}/`);
   }
   // Only a chat with one other person has a link in its bar, to that person.
   if (links.some(link => /^\/[\w.]+\/$/.test(link)) || !named(doc, bar, chat)) return false;
-  // Two groups, or a group and a person, can be called the same. Only their messages tell them apart then, and without that nothing is sent.
+  // Two groups, or a group and a person, can be called the same. Only their messages tell them apart then.
   const alike = others(chat).filter(other => named(doc, bar!, other));
   if (!alike.length) return true;
-  const mine = standing(doc, chat);
-  // Photos without words look the same in any chat, so some of the words or numbers have to be there.
-  return !!mine && mine.rows.some((row, index) => numbered(row) || mine.known[mine.start + index]!.face) && !alike.some(other => places(doc, other).starts.length);
+  // Words can be the same in any chat, so the numbers of the messages decide.
+  const shown = [...doc.querySelectorAll(ROW)].map(numbered).filter(Boolean);
+  return shown.some(id => chat.messages.has(id)) && !shown.some(id => alike.some(other => other.messages.has(id)));
 }
 
 /** The reader's chat with themselves. */
@@ -79,28 +91,29 @@ function named(doc: Document, bar: Element, chat: Chat): boolean {
   return users.length > 0 && users.filter(user => says(user.nick) || says(user.name) || says(user.handle)).length >= Math.min(2, users.length);
 }
 
-/** The chat whose message box is on the page. Anything that is typed or sent needs this and not only the address. */
+/** The chat whose message box is on the page. Whatever opens a menu there needs this and not only the address. */
 export function open(doc: Document, name: string): Chat {
   const chat = here(doc, name);
   if (!owns(doc, name)) throw new Error("The page still shows another chat");
   return chat;
 }
 
-export const label = (element: Element) => element.getAttribute("aria-label") ?? element.querySelector("svg[aria-label]")?.getAttribute("aria-label") ?? "";
-export const button = (root: ParentNode, name: string | RegExp) => [...root.querySelectorAll('[role="button"],button')].find(element => {
+const label = (element: Element) => element.getAttribute("aria-label") ?? element.querySelector("svg[aria-label]")?.getAttribute("aria-label") ?? "";
+/** The one button of this [name]. With two of them nothing says which is meant, so there is none. */
+const button = (root: ParentNode, name: string | RegExp) => sole([...root.querySelectorAll('[role="button"],button')].filter(element => {
   const said = label(element) || (element.textContent?.trim() ?? "");
   return typeof name === "string" ? said === name : name.test(said);
-}) ?? null;
+}));
 
-export const plain = (words: string) => words.replace(/[\s\ufe0f]+/g, "");
+const plain = (words: string) => words.replace(/[\s\ufe0f]+/g, "");
 
 /** The details of a chat cover it. They have a Back of their own, over the chat's, which would leave the chat. */
 export function detailsBack(doc: Document) {
   if (!doc.querySelector('[role="switch"]')) return null;
-  return [...doc.querySelectorAll<HTMLElement>('[role="button"]:has([aria-label="Back"])')].find(element => {
+  return sole([...doc.querySelectorAll<HTMLElement>('[role="button"]:has([aria-label="Back"])')].filter(element => {
     const at = element.getBoundingClientRect();
     return at.width > 0 && element.contains(doc.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2));
-  }) ?? null;
+  }));
 }
 
 /** Opens the details of the chat. Those left open may belong to the chat before, so they are closed first. */
@@ -125,7 +138,16 @@ function called(message: Message): string {
 /** The message's own number, which the website leaves in its row. */
 const numbered = (row: Element) => row.querySelector('[id^="double_tappable_id.mid."]')?.id.slice("double_tappable_id.".length) ?? "";
 
-/** Whether a row on the page can be this message: by its number, or else the same side, the same sort, and its words. */
+/** The message that a menu, a question or a button on the page is about, going by what the website itself keeps for it. */
+const messageOf = (element: Element | null) => keptNumber(element, /^mid\./);
+
+/** The one row that carries this message's own number. Only the menu of this row may be opened. */
+function exactRow(doc: Document, id: string): Element | null {
+  const found = [...doc.querySelectorAll(ROW)].filter(row => (numbered(row) || messageOf(row.querySelector('[role="article"]'))) === id);
+  return id.startsWith("mid.") && found.length === 1 ? found[0]! : null;
+}
+
+/** Whether a row on the page can be this message, for finding the way through a long chat. By its number, or else the same side, the same sort, and its words. */
 function fits(row: Element, message: Message, me: string): boolean {
   const number = numbered(row);
   if (number && message.id.startsWith("mid.")) return number === message.id;
@@ -169,105 +191,120 @@ function rowOf(doc: Document, chat: Chat, id: string): Element | null {
   return found.rows[found.known.findIndex(message => message.id === id) - found.start] ?? null;
 }
 
-export function rowButton(doc: Document, chat: Chat, id: string, name: RegExp): Element {
-  const row = rowOf(doc, chat, id);
+function rowButton(doc: Document, id: string, name: RegExp): Element {
+  const row = exactRow(doc, id);
   const found = row && button(row, name);
   if (!found) throw new Error("The message is not on the page");
   return found;
 }
 
-export const composer = (doc: Document) => doc.querySelector<HTMLElement>(EDITOR);
-export const written = (doc: Document) => plain(composer(doc)?.innerText ?? "");
-export const press = (element: Element) => ({ op: "click" as const, target: locate(element) });
+const press = (element: Element) => ({ op: "click" as const, target: locate(element) });
 /** The buttons beside a message take no pointer until a mouse is over it, and there is none here. */
-export const pressBeside = (element: Element) => ({ ...press(element), force: true });
+const pressBeside = (element: Element) => ({ ...press(element), force: true });
 /** How long the website may take to show the next control of an action. */
 export const SOON = { timeoutMs: 4_000 };
-const option = (text: string) => ({ op: "click" as const, target: { css: `${DIALOG} [role="button"],${DIALOG} button`, text, exact: true }, ...SOON });
 /**
  * An item of a message's menu. Every second time the website opens such a menu without a size, though it works, so it is pressed unseen.
  * The title of its icon doubles its text, so it is found by name. */
-const item = (name: string) => ({ op: "click" as const, target: { within: { css: DIALOG }, role: "button", name }, force: true, ...SOON });
-/** What the website offers when a chat is muted, by seconds. */
-export const MUTES: Record<number, string> = { 3600: "For 1 hour", 28800: "For 8 hours", 86400: "For 24 hours", [-1]: "Until I change it" };
-export const SEND = { op: "click" as const, target: { role: "button", name: "Send" }, ...SOON };
-export const isSend = (element: Element | null) => !!element && (label(element) || element.textContent?.trim()) === "Send";
-/** The website's editors take typing only. What was there is selected first, so the words take its place. */
-const write = (css: string, text: string) => [{ op: "press" as const, target: { css }, key: "a", modifiers: ["Control" as const], ...SOON }, { op: "type" as const, target: { css }, text, ...SOON }];
-const says = (variables: Json, value: string) => JSON.stringify(variables).includes(JSON.stringify(value).slice(1, -1));
-
-/** Leaves the composer empty and answering nobody, whatever an action that broke off had left there. */
-export const reset = (doc: Document) => [button(doc, "Cancel reply"), button(doc, "Cancel edit"), ...doc.querySelectorAll(REMOVE), doc.querySelector(TRAY_TAB) && button(doc, TRAY)].filter(one => one !== null).map(press);
-
-/** The messages that are pinned after a change of that. */
-const pinned = ({ data }: Json) => { const now = data?.xig_direct_pin_message ?? data?.xig_direct_unpin_message; return now && Array.isArray(now.pinned_messages) ? list(now.pinned_messages).map(one => one.message_id) : null; };
-
-/** Presses "See more options" of one message, and then one of its choices. */
-function choice(word: string, question: RegExp, proof: (id: string) => (reply: Json) => boolean, confirm?: string): Command<Said> {
-  return ({ document }: CommandContext, args: Said) => {
-    const chat = open(document, args.chat);
-    const more = rowButton(document, chat, args.id, /^See more options for message/);
-    const steps = [pressBeside(more), item(word), ...(confirm ? [option(confirm)] : [])];
-    return {
-      steps,
-      guard: (_: Element | null, completed: number) => {
-        if (!owns(document, args.chat)) return false;
-        if (completed === 0) return rowOf(document, chat, args.id)?.contains(more) === true;
-        if (completed === steps.length - 1) begin({ ...pick(args), question, names: variables => says(variables, args.id), proof: proof(args.id) });
-        return true;
-      },
-      until: () => settled(args.submissionId),
-      deadlineMs: 14_000,
-    };
-  };
-}
-
+const item = (name: string) => ({ op: "click" as const, target: { within: { css: DIALOG }, role: "button", name, strict: true }, force: true, ...SOON });
 export const chat: Record<string, Command<any>> = {
-  sendMessage: ({ document }: CommandContext, args: Call & { chat: string; text: string; who?: string; reply?: string }) => {
-    const found = isEmpty(args.chat) ? null : open(document, args.chat);
-    if (!owns(document, args.chat, args.who)) throw new Error("The page still shows another chat");
-    const text = args.text.trim();
-    if (!composer(document)) throw new Error("Instagram shows no message box here");
-    const before = [...reset(document), ...(args.reply && found ? [pressBeside(rowButton(document, found, args.reply, /^Reply to message/))] : [])];
-    const steps = [...before, ...write(EDITOR, text), SEND];
+  setReaction: ({ document: doc }: CommandContext, args: Said & { emoji: string; on: boolean }) => {
+    const thread = open(doc, args.chat);
+    const row = exactRow(doc, args.id);
+    const face = plain(args.emoji);
+    const matches = (node: Element) => plain(node.textContent ?? "") === face;
+    if (!row || !thread.messages.has(args.id) || args.target !== `reaction ${args.chat} ${args.id}` ||
+        !["❤", "😂", "😮", "😢", "😡", "👍"].includes(face) || doc.querySelector(DIALOG))
+      throw new Error("No unique message");
+    const opener = args.on ? rowButton(doc, args.id, /^React to message/) :
+      sole([...row.querySelectorAll('[role="button"]')].filter(matches));
+    if (!opener) throw new Error("No reaction on this message");
+    const trigger = args.on ? args.emoji : "Select to remove";
+    let sent = false;
     return {
-      steps,
+      steps: [pressBeside(opener), { op: "click", target: { css: DIALOG + ' [role="button"]',
+        text: trigger, exact: args.on, strict: true }, ...SOON }],
+      guard: (el: Element | null, done: number) => {
+        if (sent || !el || !owns(doc, args.chat) || exactRow(doc, args.id) !== row) return false;
+        if (!done) return el === opener && row.contains(el) && !doc.querySelector(DIALOG);
+        const dialog = sole(doc.querySelectorAll(DIALOG));
+        if (!dialog?.contains(el) || (args.on ? !matches(el) : !plain(el.textContent ?? "").endsWith("Selecttoremove" + face))) return false;
+        const id = messageOf(el);
+        if (id && id !== args.id) return false;
+        sent = true;
+        begin({ ...pick(args), question: /^IGDirectReactionSendMutation$/,
+          names: v => v.input?.message_id === args.id && (v.input.reaction_status === "created") === args.on,
+          proof: r => Object.values(r.data ?? {}).some((v: any) => v?.success === true) });
+        return true;
+      },
+      until: () => settled(args.submissionId),
+      deadlineMs: 10_000,
+    };
+  },
+
+  /** Type into one empty editor. Recheck the conversation at every step,
+   * including after Instagram replaces controls to show Send. */
+  sendMessage: ({ document: doc }: CommandContext, args: Call & { chat: string; text: string; reply?: string; handle?: string; person?: string; tag?: string }) => {
+    const thread = chatOf(args.chat);
+    const text = args.text.trim();
+    const editor = () => sole(doc.querySelectorAll<HTMLElement>(EDITOR));
+    const destination = () => {
+      if (thread) {
+        if (chatOf(args.chat) !== thread || !owns(doc, args.chat) || thread.folder !== "inbox") return false;
+        if (!args.person) return true;
+        const users = list(thread.head.users);
+        const peer = users.length === 1 ? users[0] : null;
+        return !thread.head.group && peer?.id === args.person && peer.handle === args.handle;
+      }
+      if (!args.person || !args.handle || args.reply || !emptyAt(args.chat) ||
+          doc.location.pathname !== `/direct/t/${args.chat}/` || doc.querySelector(ROW)) return false;
+      // Before a first message there is no info button. The empty chat
+      // links to the peer both in its header and above the message box.
+      let pane: Element | null = editor()?.parentElement ?? null;
+      while (pane && !pane.querySelector('a[href] svg[aria-label="Back"]')) pane = pane.parentElement;
+      if (!pane || pane === doc.body || pane === doc.documentElement) return false;
+      const links = [...pane.querySelectorAll("a[href]")].map(link => link.getAttribute("href")!).filter(href => /^\/[\w.]+\/$/.test(href));
+      return links.length === 2 && links.every(href => href === `/${args.handle}/`);
+    };
+    const ready = () => destination() &&
+      !doc.querySelector('[role="dialog"],[aria-label="Remove attachment"],[aria-label="Cancel edit"]') &&
+      editor()?.isContentEditable && !editor()?.closest('[aria-disabled="true"],[aria-hidden="true"]');
+    const replying = () => !!button(doc, "Cancel reply");
+    const written = () => editor()?.innerText.trim().replace(/\r\n/g, "\n");
+    if (!text || args.target !== `message ${args.chat}` || !ready() || replying() || written() !== "" || button(doc, "Send"))
+      throw new Error("No empty message field in this chat");
+    const reply = args.reply && thread?.messages.has(args.reply) ? exactRow(doc, args.reply) : null;
+    const pressReply = reply && button(reply, /^Reply to message/);
+    if (args.reply && !pressReply) throw new Error("No exact message to answer");
+    const first = pressReply ? [pressBeside(pressReply)] : [];
+    let sent = false;
+    return {
+      steps: [...first, { op: "type", target: { css: EDITOR, strict: true }, text, ...SOON },
+        { op: "click", target: { css: '[role="button"],button', text: "Send", exact: true, strict: true }, ...SOON }],
       guard: (element: Element | null, completed: number) => {
-        if (!owns(document, args.chat, args.who)) return false;
-        if (completed < steps.length - 1) return true;
-        if (!isSend(element) || written(document) !== plain(text) || !!button(document, "Cancel reply") !== !!args.reply) return false;
-        begin({ ...pick(args), question: /^IGDirectTextSendMutation$/, proof: reply => !!reply.data?.xig_direct_text_send_with_slide_messaging_response?.message_id,
-          names: variables => plain(variables.text?.sensitive_string_value ?? "") === plain(text) && (!found || chatOf(variables.ig_thread_igid) === found) && (variables.reply_to_message_id ?? "") === (args.reply ?? "") });
+        if (sent || !ready() || !element) return false;
+        if (completed < first.length) return element === pressReply && !replying() && written() === "" &&
+          exactRow(doc, args.reply!) === reply;
+        if (replying() !== !!args.reply) return false;
+        if (completed === first.length) return element === editor() && written() === "";
+        if (written() !== text || element !== button(doc, "Send")) return false;
+        sent = true;
+        begin({ ...pick(args), question: /^IGDirectTextSendMutation$/,
+          names: v => addresses(v, thread, args.chat, args.person) &&
+            v.text?.sensitive_string_value === text && (v.reply_to_message_id ?? "") === (args.reply ?? ""),
+          proof: r => {
+            const message = r.data?.xig_direct_text_send_with_slide_messaging_response?.message_id;
+            if (typeof message !== "string" || !message || message.length > 200) return false;
+            // A receipt can precede the live row, especially for a new conversation.
+            if (args.tag) info(`sent:${args.chat}`, { tag: args.tag, message });
+            return true;
+          } });
         return true;
       },
       until: () => settled(args.submissionId),
       deadlineMs: 14_000,
     };
   },
-
-  editMessage: ({ document }: CommandContext, args: Said & { text: string }) => {
-    const found = open(document, args.chat);
-    const text = args.text.trim();
-    const steps = [...reset(document), pressBeside(rowButton(document, found, args.id, /^See more options for message/)), item("Edit"),
-      { op: "wait" as const, for: { target: { css: '[role="button"]:has([aria-label="Cancel edit"]),[role="button"][aria-label="Cancel edit"]' }, state: "visible" as const }, timeoutMs: 4_000 },
-      ...write(EDITOR, text), SEND];
-    return {
-      steps,
-      guard: (element: Element | null, completed: number) => {
-        if (!owns(document, args.chat)) return false;
-        if (completed < steps.length - 1) return true;
-        if (!isSend(element) || written(document) !== plain(text)) return false;
-        begin({ ...pick(args), question: /^IGDirectEditMessageMutation$/, names: variables => variables.target_message_id === args.id, proof: made(/edit_message/, value => value?.message_id === args.id) });
-        return true;
-      },
-      until: () => settled(args.submissionId),
-      deadlineMs: 14_000,
-    };
-  },
-
-  unsendMessage: choice("Unsend", /UnsendDialog\w*Mutation$/, () => made(/unsend_message$/, value => value === true), "Unsend"),
-  pinMessage: choice("Pin", /IGDPinMessage\w*Mutation$/, id => reply => pinned(reply)?.includes(id) === true),
-  unpinMessage: choice("Unpin", /IGDUnpinMessage\w*Mutation$/, id => reply => pinned(reply)?.includes(id) === false),
 
   /** Asks for the words in the reader's language. The website writes them under the message and leaves the message as it was. */
   translateMessage: ({ document }: CommandContext, args: Said) => {
@@ -277,41 +314,28 @@ export const chat: Record<string, Command<any>> = {
     if (outdated(found)) throw new Error("Only the words before have a translation here");
     const ready = () => translated(found);
     if (ready()) return already(args);
-    const chat = open(document, args.chat);
-    const more = rowButton(document, chat, args.id, /^See more options for message/);
+    open(document, args.chat);
+    if (document.querySelector(DIALOG)) throw new Error("Something else is open on the page");
+    const more = rowButton(document, args.id, /^See more options for message/);
     return {
       steps: [pressBeside(more), item("Translate")],
-      guard: (_: Element | null, completed: number) => {
-        if (!owns(document, args.chat) || completed === 0 && rowOf(document, chat, args.id)?.contains(more) !== true) return false;
-        return true;
-      },
+      guard: (element: Element | null, completed: number) => owns(document, args.chat) && (completed === 0 ? exactRow(document, args.id)?.contains(more) === true : messageOf(element) === args.id),
       // The website may still ask about the words before, and then its page has to be loaded anew.
       until: () => { if (!ready() && !outdated(found)) return false; mark(args, ready()); return true; },
       deadlineMs: 14_000,
     };
   },
 
-  /** Instagram offers six hearts and faces. Pressing the one that is there already takes it away. */
-  setReaction: ({ document }: CommandContext, args: Said & { emoji: string; on: boolean }) => {
-    const found = open(document, args.chat);
-    const react = rowButton(document, found, args.id, /^React to message/);
-    return {
-      steps: [pressBeside(react), { ...option(args.emoji), force: true }],
-      guard: (_: Element | null, completed: number) => {
-        if (!owns(document, args.chat)) return false;
-        if (completed === 0) return rowOf(document, found, args.id)?.contains(react) === true;
-        begin({ ...pick(args), question: /^IGDirectReactionSendMutation$/, names: ({ input }) => input?.message_id === args.id && (input.reaction_status === "created") === args.on, proof: became("success", true) });
-        return true;
-      },
-      until: () => settled(args.submissionId),
-      deadlineMs: 14_000,
-    };
-  },
-
-  /** Looks for someone to write to, on the page for a new chat. */
-  findPeople: (_: CommandContext, args: Call & { query: string }) => {
+  /** Only the Direct composer has queryBox and the New message heading. */
+  findPeople: ({ document: doc }: CommandContext, args: Call & { query: string }) => {
     const list = `recipients:${args.query}`;
-    return { steps: [{ op: "fill", target: { css: 'input[type="text"],input[type="search"],input:not([type])' }, value: args.query }], until: () => replies(list) > 0, deadlineMs: 10_000 };
+    const before = replies(list);
+    if (before > 0) return { satisfied: true };
+    const css = 'input[name="queryBox"][placeholder="Search..."]';
+    return { steps: [{ op: "fill", target: { css, strict: true }, value: args.query, ...SOON }],
+      guard: (el: Element | null) => !!el && args.target === `more ${list}` && doc.location.pathname === "/direct/new/" &&
+        sole(doc.querySelectorAll(css)) === el && !el.closest('[aria-hidden="true"],[disabled],[readonly]'),
+      until: () => replies(list) > before, deadlineMs: 8_000 };
   },
 
   /** Brings a message into the page, which keeps only a screen or two of them. */
@@ -362,82 +386,4 @@ export const chat: Record<string, Command<any>> = {
     };
   },
 
-  /** [seconds] is -1 until it is changed, and 0 takes the mute away. */
-  muteChat: ({ document }: CommandContext, args: Call & { chat: string; seconds: number }) => {
-    const found = open(document, args.chat);
-    const toggle = { css: '[role="switch"]' };
-    const time = MUTES[args.seconds];
-    const flip = { op: "click" as const, target: toggle, ...SOON };
-    const steps = [...details(document), flip, ...(time ? [option(time)] : [])];
-    return {
-      steps,
-      guard: (element: Element | null, completed: number) => {
-        if (!owns(document, args.chat)) return false;
-        // The switch only turns over, so it is pressed when it stands the other way and at no other time.
-        if (completed === steps.indexOf(flip)) {
-          const muted = element?.getAttribute("aria-checked") ?? (element instanceof HTMLInputElement ? `${element.checked}` : "");
-          if (muted !== (time ? "false" : "true")) return false;
-        }
-        if (completed === steps.length - 1) {
-          begin({ ...pick(args), question: /MuteToggle\w*Mutation$/, names: variables => chatOf(variables.thread_fbid) === found && Number(variables.mute_seconds) === args.seconds, proof: became("is_muted", args.seconds !== 0) });
-        }
-        return true;
-      },
-      // Closed any earlier, the details would drop the change.
-      until: () => { const done = settled(args.submissionId); if (done) detailsBack(document)?.click(); return done; },
-      deadlineMs: 14_000,
-    };
-  },
-
-  /** Shares a note, in place of the one there is. */
-  saveNote: ({ document }: CommandContext, args: Call & { text: string; close: boolean }) => {
-    const tile = noteTile(document);
-    if (!tile) throw new Error("The notes are not on the page");
-    const text = args.text.trim();
-    const box = '[role="textbox"][contenteditable="true"],textarea';
-    const steps = [press(tile), ...(ownNote() ? [{ op: "click" as const, target: { css: '[role="button"],button', text: "Leave a new note", exact: true }, ...SOON }] : []),
-      ...write(box, text),
-      ...(args.close ? [{ op: "click" as const, target: { css: '[role="button"]', text: "Shared with followers you follow back", exact: true }, ...SOON }, { op: "click" as const, target: { css: `${DIALOG} input[type="radio"][aria-label="1"]` }, ...SOON }] : []),
-      { op: "click" as const, target: { css: '[role="button"]', text: "Share", exact: true }, ...SOON }];
-    return {
-      steps,
-      guard: (_: Element | null, completed: number) => {
-        if (completed < steps.length - 1) return true;
-        const shown = document.querySelector<HTMLElement>(box);
-        if (plain(shown instanceof HTMLTextAreaElement ? shown.value : shown?.innerText ?? "") !== plain(text)) return false;
-        // Choosing an audience closes its dialog, and the button then names the choice.
-        if (args.close && ![...document.querySelectorAll('[role="button"]')].some(button => /close friends/i.test(button.textContent ?? ""))) return false;
-        begin({ ...pick(args), question: /CreateInboxTrayItem\w*Mutation$/, proof: reply => !!reply.data?.xdt_create_inbox_tray_item?.inbox_tray_item,
-          names: ({ input }) => plain(input?.additional_params?.note_create_params?.text ?? "") === plain(text) && Number(input?.audience) === (args.close ? 1 : 0) });
-        return true;
-      },
-      until: () => settled(args.submissionId),
-      deadlineMs: 14_000,
-    };
-  },
-
-  deleteNote: ({ document }: CommandContext, args: Call) => {
-    const note = ownNote();
-    const tile = note && noteTile(document);
-    if (!tile) throw new Error("The note is not on the page");
-    return {
-      steps: [press(tile), { op: "click", target: { css: '[role="button"],button', text: "Delete note", exact: true }, ...SOON }],
-      guard: (_: Element | null, completed: number) => {
-        // Instagram answers with nothing in place of the note.
-        if (completed) begin({ ...pick(args), question: /DeleteInboxTrayItem\w*Mutation$/, names: variables => variables.inbox_tray_item_id === note.key, proof: reply => reply.data?.xdt_delete_inbox_tray_item === null });
-        return true;
-      },
-      until: () => settled(args.submissionId),
-      deadlineMs: 14_000,
-    };
-  },
 };
-
-/** The viewer's own tile is the first above the list. It says so until it holds a note, and then shows the note and their name. */
-function noteTile(doc: Document): Element | null {
-  const words = plain(text(ownNote()?.text, 300));
-  return [...doc.querySelectorAll('li [role="button"]')].find(element => {
-    const shown = plain(element.textContent ?? "");
-    return words ? shown.startsWith(words) : shown.endsWith(plain("Your note"));
-  }) ?? null;
-}

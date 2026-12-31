@@ -1,5 +1,6 @@
 package applet
 
+import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
 import computer.nirvana.moksha.client.ClientFailure
@@ -7,13 +8,13 @@ import computer.nirvana.moksha.contracts.Bounds
 import computer.nirvana.moksha.contracts.Query
 import computer.nirvana.moksha.runtime.DesktopPage
 import computer.nirvana.moksha.runtime.SiteOptions
+import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.FeedState
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONObject
 
 /** The second website page, laid out for a desktop. It exists only while something needs it. */
 const val DESK = "desk"
@@ -26,6 +27,47 @@ const val DESK = "desk"
 class Desk(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val net: Net, private val floor: FrameLayout) {
     private val lane = Mutex()
     private var leaving: Job? = null
+    private var readers = 0
+
+    internal fun hold() {
+        readers++
+        leaving?.cancel()
+    }
+
+    internal fun release() {
+        readers--
+        if (readers == 0) idle(30_000)
+    }
+
+    private fun idle(wait: Long) {
+        leaving?.cancel()
+        if (readers == 0) leaving = scope.launch {
+            delay(wait)
+            lane.withLock { if (readers == 0) leave() }
+        }
+    }
+
+    /** Only verify. Do not replace the document supporting an active operation. */
+    internal suspend fun matchReader(): Boolean {
+        // The page kept closing its own answer. Whoever waits is told once, and may then ask for another round.
+        if (worn) { worn = false; return false }
+        if (open && watch?.isActive == true) return prove()
+        return lane.withLock {
+            if (!net.on || !enter()) return@withLock false
+            opened()
+            true
+        }
+    }
+
+    private var generation = 0L
+    /** Called as soon as the page's proof ends, while what depends on it can still be used. */
+    internal var ending: () -> Unit = {}
+    internal fun lost() {
+        generation++
+        if (proven.value != 0L) ending()
+        proven.value = 0
+    }
+    private var worn = false
     private var open = false
     private var used = false
     /** Where the page was left as it was found, so that it can be used there again without loading it. */
@@ -38,10 +80,6 @@ class Desk(private val session: Session, private val account: Account, private v
     private var watch: Job? = null
     /** Runs each time the page is open and proven, before anything is done on it. */
     var opened: suspend () -> Unit = {}
-    private val state = MutableStateFlow(JSONObject())
-    /** What the page last said about the post it is making. */
-    val upload: StateFlow<JSONObject> = state.asStateFlow()
-
     /**
      * Runs [work] with the page open at [place] and the same person signed in there. Null when it could not be opened.
      * What the last piece of work left on the page is gone after a reload. [keep] is for work that leaves nothing behind:
@@ -53,48 +91,71 @@ class Desk(private val session: Session, private val account: Account, private v
             val there = net.on && enter() && (!anew && (keep && at == place || !used && place == Site.editProfile) || fresh(place))
             at = null
             if (!there) return@withLock null
+            if (account.proof.value == 0L || account.covered) return@withLock null
             used = true
             stays = keep
             opened()
             work().also { if (stays) at = place }
         }
-        finally { leaving = scope.launch { delay(if (keep) 90_000 else 30_000); lane.withLock { leave() } } }
+        finally { idle(if (keep) 90_000 else 30_000) }
     }
 
-    /** Says inside [use] that the page is about to go somewhere else. */
-    fun moves() { stays = false }
+    private var dismissal: CompletableDeferred<Unit>? = null
+    val visiting get() = dismissal != null
+    fun returned() { dismissal?.complete(Unit) }
+
+    /** Keep the desktop page exclusive until the website sheet has closed. */
+    suspend fun visit(place: Place, sheet: WebsiteSheet, current: () -> Boolean): Boolean {
+        if (visiting || !place.desk) return false
+        val closed = CompletableDeferred<Unit>()
+        dismissal = closed
+        return try {
+            use(place, anew = true) {
+                if (!current() || !session.showWebsite(DESK, sheet)) return@use false
+                closed.await()
+                true
+            } == true
+        } catch (_: ClientFailure) {
+            false
+        } finally { dismissal = null }
+    }
 
     /** Loads the page again, so that nothing half done is left on it. */
     suspend fun fresh(place: Place = Site.editProfile): Boolean {
         val loaded = try { session.loadPath(DESK, place.path) } catch (_: ClientFailure) { false }
-        state.value = JSONObject()
         return loaded && prove()
     }
 
-    /** Follows the page's word on the post. The watch ends whenever the proof does, and is then taken again. */
+    /** Follows the page's word on whose it is. The watch ends whenever the proof does, and is then taken again. */
     private suspend fun follow() {
+        var short = 0
         while (true) {
             proven.value = ++proofs
+            val since = SystemClock.elapsedRealtime()
             try {
                 session.observeObjects(Query(DESK, "upload", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)).use { watch ->
-                    watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { now ->
-                        (now as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")?.let { state.value = it }
-                    }
+                    watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { }
                 }
             } catch (_: ClientFailure) { }
-            delay(400)
-            while (!prove()) delay(1_000)
+            lost()
+            // A watch that ends at once each time would prove and lose the page for ever.
+            short = if (SystemClock.elapsedRealtime() - since < 5_000) short + 1 else 0
+            if (short == 5) { worn = true; return }
+            delay(400L * (short + 1))
+            // Whoever needs the page next opens it again, so this does not ask forever.
+            var proved = false
+            for (wait in longArrayOf(0, 1_000, 3_000, 10_000, 30_000)) { delay(wait); if (prove()) { proved = true; break } }
+            if (!proved) return
         }
     }
 
     /** Another person, or nobody, is signed in. The page and all it said is given up at once. */
     fun retire() {
         watch?.cancel()
-        proven.value = 0
+        lost()
         at = null
         stays = false
         used = true
-        state.value = JSONObject()
         leaving?.cancel()
         leaving = scope.launch { lane.withLock { leave() } }
     }
@@ -102,12 +163,21 @@ class Desk(private val session: Session, private val account: Account, private v
     /** Proves that the page still belongs to the person the applet shows. The page says itself who that is. */
     suspend fun prove(patience: Long = 15_000): Boolean {
         val self = account.self?.id ?: return false
+        val token = account.verifiedScope ?: return false
         return withTimeoutOrNull(patience) {
             while (true) {
-                if (try { session.verifyAccount(DESK) } catch (_: ClientFailure) { false } && viewer() == self) break
+                if (account.self?.id != self || account.verifiedScope != token) return@withTimeoutOrNull false
+                val before = generation
+                val desktop = try {
+                    if (session.verifyAccount(DESK)) session.accountScope(DESK) else null
+                } catch (_: ClientFailure) { null }
+                if (desktop == token && matchingViewer(self, token, viewer(), desktop) && before == generation) break
                 delay(150)
             }
-            account.self?.id == self
+            val valid = account.self?.id == self && account.verifiedScope == token &&
+                account.proof.value != 0L && !account.covered
+            if (valid && proven.value == 0L && watch?.isActive == true) proven.value = ++proofs
+            valid
         } == true
     }
 
@@ -126,15 +196,18 @@ class Desk(private val session: Session, private val account: Account, private v
             session.mount(DESK, floor, View(floor.context), android.graphics.Color.BLACK, SiteOptions(desktop = DesktopPage())) { }
             open = true
         } catch (_: ClientFailure) { return false }
-        return prove().also { if (it) { if (watch?.isActive != true) watch = scope.launch { follow() } } else leave() }
+        return prove().also { matched ->
+            if (matched) {
+                if (watch?.isActive != true) watch = scope.launch(start = CoroutineStart.UNDISPATCHED) { follow() }
+            } else leave()
+        }
     }
 
     private suspend fun leave() {
         if (!open) return
         watch?.cancel()
-        proven.value = 0
+        lost()
         at = null
-        state.value = JSONObject()
         try { if (session.unmount(DESK)) { open = false; used = false; floor.removeAllViews() } } catch (_: ClientFailure) { }
     }
 }

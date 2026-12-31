@@ -7,8 +7,18 @@ import java.net.URLEncoder
 const val PRIMARY = "main"
 const val ORIGIN = "https://www.instagram.com"
 
-/** Somewhere the hidden website can be: an address, and the list or record it brings. [desk] is for what only the second page has. */
-data class Place(val path: String, val list: String = "", val desk: Boolean = false)
+/**
+ * Somewhere the hidden website can be: an address, and the list or record it brings. [desk] is for what only the second page has.
+ * [until] is the second in which a story's address ends, and 0 for everything that stays.
+ */
+data class Place(val path: String, val list: String = "", val desk: Boolean = false, val until: Long = 0) {
+    /** Private messages. Only a reader who is proven on both pages is taken there. */
+    val direct get() = path.startsWith("/direct/")
+    /** Being there tells somebody that their story was seen, so it takes an [Opening] to go. */
+    val story get() = path.startsWith("/stories/")
+    /** Past its time the address leads to somebody else's story. */
+    val over get() = until > 0 && until <= System.currentTimeMillis() / 1000
+}
 
 /** Addresses seen to work on the website. Nothing here is guessed. */
 object Site {
@@ -35,6 +45,7 @@ object Site {
     /** First parts of an address that are places of the website and never someone's name. */
     private val taken = setOf("p", "reel", "reels", "explore", "stories", "direct", "accounts", "notifications", "about", "legal", "developer", "web", "your_activity", "create", "tv", "ar", "api", "graphql", "archive", "emails", "qr")
 
+    fun isCode(text: String) = code.matches(text)
     fun isName(text: String) = name.matches(text)
 
     /** A post. [whole] is asked for when nothing of it has been read yet. */
@@ -45,6 +56,12 @@ object Site {
 
     /** A post with its comments, as a desktop gets it. */
     fun wide(shortcode: String): Place { require(code.matches(shortcode)); return Place("/p/$shortcode/", desk = true) }
+
+    /** One comment on a page of its own. Laid out for a desktop, the number of every comment shows there. */
+    fun comment(shortcode: String, comment: String, desk: Boolean = false): Place {
+        require(code.matches(shortcode) && number.matches(comment))
+        return Place("/p/$shortcode/c/$comment/", desk = desk)
+    }
 
     fun comments(shortcode: String, id: String): Place {
         require(code.matches(shortcode) && number.matches(id))
@@ -100,9 +117,9 @@ object Site {
     fun sound(id: String): Place { require(number.matches(id)); return Place("/reels/audio/$id/", "audio:$id") }
     fun hasSound(id: String) = number.matches(id)
 
-    fun story(handle: String, id: String): Place {
+    fun story(handle: String, id: String, until: Long = 0): Place {
         require(name.matches(handle) && number.matches(id))
-        return Place("/stories/$handle/", "story:$id")
+        return Place("/stories/$handle/", "story:$id", until = until)
     }
 
     /** How often one of the reader's own stories was seen. Instagram's website does not say by whom. */
@@ -112,9 +129,9 @@ object Site {
     }
 
     /** One slide of a story. Being there tells its owner that it was seen. */
-    fun slide(handle: String, id: String, slide: String): Place {
+    fun slide(handle: String, id: String, slide: String, until: Long = 0): Place {
         require(number.matches(slide))
-        return Place("/stories/$handle/$slide/", story(handle, id).list)
+        return Place("/stories/$handle/$slide/", story(handle, id).list, until = until)
     }
 
     fun highlight(id: String): Place {

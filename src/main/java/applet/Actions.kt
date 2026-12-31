@@ -1,7 +1,8 @@
 package applet
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import computer.nirvana.moksha.client.ClientFailure
@@ -14,9 +15,9 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import android.os.SystemClock
 import org.json.JSONObject
 
 object Json : Codec<JSONObject> {
@@ -24,27 +25,37 @@ object Json : Codec<JSONObject> {
     override fun decode(json: String) = JSONObject(json)
 }
 
+/** Freshness key shared with bookmarks changed on the website. */
+const val SAVED = "setSaved"
+
 /** [CHANGED] is a wish the reader took back before Instagram answered. */
 enum class Outcome { DONE, FAILED, UNSURE, CHANGED }
 
+/** One tap's leave for one press: good for this post, this person and this direction, and spent by the first command that takes it. */
+private class Permit(private val command: String, private val target: String, private val owner: String, args: JSONObject, private val current: () -> Boolean) {
+    private val request = args.toString()
+    private val until = android.os.SystemClock.elapsedRealtime() + 30_000
+    private var spent = false
+    fun take(name: String, item: String, args: JSONObject, now: String): Boolean {
+        if (spent || now != owner || name != command || target != item || args.toString() != request) return false
+        if (android.os.SystemClock.elapsedRealtime() > until || !current()) return false
+        spent = true
+        return true
+    }
+}
+
 /**
- * Everything that makes the website do something.
+ * Each change needs a fresh gesture. The journal keeps unresolved attempts across restarts.
  *
- * A toggle such as Like shows at once, then runs in the background. The website is asked first what the button says,
- * so a post that is already as wanted, or is not on the page, never becomes a write. A write whose answer was lost is
- * never sent again: the reader is told and can check on Instagram.
- *
- * Each part of the applet adds its own actions as extensions in its own file, over [write], [submit], [view] and [revision].
- * [submit] and [view] act on the page the website shows now, so call them inside [WebPage.at].
+ * Each part of the applet adds its own actions as extensions in its own file, over [view] and [revision]. These and [submit]
+ * act on the page the website shows now, so call them inside [WebPage.at].
  */
 class Actions(val session: Session, private val account: Account, private val net: Net, val web: WebPage, val desk: Desk, val feeds: Feeds,
-              private val journal: Journal, private val base: CoroutineScope, val tell: (String, String?, () -> Unit) -> Unit,
-              private val check: (Post) -> Unit) {
+              private val journal: Journal, private val base: CoroutineScope, val warn: (String, String?, () -> Unit) -> Unit,
+              private val check: (Attempt) -> Unit, private val finish: (Effect, Place) -> Unit) {
     /** Whose work a coroutine is. It is set at the gesture and never read again. */
     private class Bearer(val id: String) : AbstractCoroutineContextElement(Bearer) { companion object Key : CoroutineContext.Key<Bearer> }
     private var works: CoroutineScope? = null
-    /** Chats that something is being done to from the inbox. */
-    val talks = mutableStateMapOf<String, Alter>()
 
     /**
      * Where a gesture's work runs. It carries the person who made the gesture and ends with [stop], so work that waits
@@ -70,198 +81,298 @@ class Actions(val session: Session, private val account: Account, private val ne
      * the one this work was started for. What was chosen before may go on only then.
      */
     suspend fun same(): Boolean {
-        snapshotFlow { account.phase == Phase.READY && !account.covered }.first { it }
-        return owner() != null
+        // Nothing that was started long ago may go on by surprise.
+        val ready = withTimeoutOrNull(300_000) { snapshotFlow { account.phase == Phase.READY && !account.covered }.first { it } }
+        return ready != null && owner() != null
     }
 
-    private class Wish(var on: Boolean, var job: Job?) { val done = mutableListOf<Pair<Boolean, (Outcome) -> Unit>>() }
-    private val wishes = HashMap<String, Wish>()
+    fun like(post: Post, on: Boolean = !feeds.mark(post).liked) = toggle(post, on, Effect.LIKE) {}
 
-    fun like(post: Post, from: Place) {
-        val mark = feeds.mark(post)
-        toggle(post, "setLiked", "like", !mark.liked, from, "like") { on ->
-            if (mark.liked != on) { mark.liked = on; mark.likes = (mark.likes + if (on) 1 else -1).coerceAtLeast(0) }
-            if (on) mark.burst++
-        }
-    }
+    fun repost(post: Post, on: Boolean, done: (Outcome) -> Unit = {}) = toggle(post, on, Effect.REPOST, done)
 
-    fun repost(post: Post, from: Place) {
-        val mark = feeds.mark(post)
-        toggle(post, "setReposted", "repost", !mark.reposted, from, "repost") { on ->
-            if (mark.reposted != on) { mark.reposted = on; mark.reposts = (mark.reposts + if (on) 1 else -1).coerceAtLeast(0) }
-        }
-    }
+    fun save(post: Post, on: Boolean, done: (Outcome) -> Unit) = toggle(post, on, Effect.SAVE, done)
 
-    /** Whether Instagram has this post saved now, read from its own button. Null when that could not be read. */
-    suspend fun saved(post: Post, from: Place): Boolean? = shown(post, "save", from)?.also { feeds.mark(post).saved = it }
-
-    /** Where the post's buttons are, the nearest first. The second page is never used for them. */
-    private fun places(post: Post, from: Place) = listOf(from, Site.post(post.code)).distinct().filter { !it.desk }
-
-    /** What Instagram's own button says now, without pressing it. */
-    private suspend fun shown(post: Post, button: String, from: Place): Boolean? {
-        for (place in places(post, from)) {
-            val state = web.at(place) { find(button, post.code) } ?: 0
-            if (state > 0) return state == 2
-        }
-        return null
-    }
-
-    /** [done] runs with the result once Instagram has answered. */
-    fun save(post: Post, on: Boolean, from: Place, done: (Outcome) -> Unit) {
-        val mark = feeds.mark(post)
-        toggle(post, "setSaved", "save", on, from, if (on) "save" else "remove", done) { now ->
-            mark.saved = now
-            mark.decided = true
-        }
-    }
-
-    private fun toggle(post: Post, command: String, button: String, on: Boolean, from: Place, word: String, done: (Outcome) -> Unit = {}, show: (Boolean) -> Unit) {
-        val mark = feeds.mark(post)
-        wish("$command ${post.id}", on, { mark.busy = if (it) mark.busy + command else mark.busy - command; mark.recent.set(listOf(command), it) }, show, { press(post, command, button, it, from) }, done) { result, held ->
-            mark.recent.drop(listOf(command))
-            if (result == Outcome.FAILED) { show(held); tell("Couldn’t $word this post", null) {} }
-            else { shown(post, button, from)?.let(show); tell("Not confirmed by Instagram", "Check on Instagram") { check(post) } }
-        }
-    }
-
-    /**
-     * Shows [on] at once and then brings the website to it with [press]. [busy] is told while an answer is awaited.
-     * When it did not work out, [failed] gets the result and the last state Instagram confirmed.
-     */
-    fun wish(key: String, on: Boolean, busy: (Boolean) -> Unit, show: (Boolean) -> Unit, press: suspend (Boolean) -> Outcome,
-             done: (Outcome) -> Unit = {}, failed: suspend (Outcome, Boolean) -> Unit) {
-        show(on)
-        // A second tap while the first is on its way changes what is wanted. Taps back and forth cancel out.
-        wishes[key]?.let { it.on = on; it.done += on to done; return }
-        val wish = Wish(on, null)
-        wish.done += on to done
-        wishes[key] = wish
-        busy(true)
-        wish.job = scope.launch {
-            var held = !on
-            var result = Outcome.DONE
-            try {
-                while (wish.on != held) {
-                    val next = wish.on
-                    result = press(next)
-                    if (result != Outcome.DONE) break
-                    held = next
-                }
-            } finally {
-                wishes.remove(key)
-                busy(false)
-            }
-            if (result == Outcome.FAILED || result == Outcome.UNSURE) failed(result, held)
-            for ((wanted, answer) in wish.done) answer(if (wanted == wish.on) result else Outcome.CHANGED)
-        }
-    }
-
-    /** Waits until every change of this [kind] has its last answer. */
-    suspend fun settled(kind: String) {
-        while (true) (wishes.entries.firstOrNull { it.key.startsWith("$kind ") } ?: return).value.job?.join() ?: yield()
-    }
-
-    private suspend fun press(post: Post, command: String, button: String, on: Boolean, from: Place): Outcome {
-        for (place in places(post, from)) {
-            val result = web.at(place) {
-                val state = find(button, post.code)
-                when (state) {
-                    0 -> null
-                    if (on) 2 else 1 -> Outcome.DONE
-                    else -> submit(command, "$button ${post.code}", JSONObject().put("id", post.id).put("code", post.code).put("on", on))
-                }
-            }
-            if (result != null) return result
-        }
-        return Outcome.FAILED
-    }
-
-    /** 0 when the post is not on the page, 1 when its button is off, 2 when it is on. A page just opened draws it a moment later. */
-    suspend fun find(button: String, code: String): Int {
-        repeat(if (code in web.path) 60 else 2) {
-            val state = revision("look", "$button $code").toIntOrNull() ?: 0
-            if (state > 0) return state
+    private suspend fun state(target: String): Boolean? = withTimeoutOrNull(7_000) {
+        while (true) {
+            when (revision("look", target)) { "1" -> return@withTimeoutOrNull false; "2" -> return@withTimeoutOrNull true }
             delay(120)
         }
-        return 0
+        null
     }
 
-    /** One write that is not a button of a post, with the website brought to [place] first. */
-    suspend fun write(command: String, target: String, args: JSONObject, place: Place, refused: () -> Unit = {}): Outcome =
-        web.at(place) { submit(command, target, args, refused = refused) } ?: Outcome.FAILED
+    // The toolbar appears before the owner bubble. Its plain Repost label
+    // alone cannot confirm removal.
+    private suspend fun repostPresent(target: String): Boolean? = withTimeoutOrNull(4_000) {
+        while (revision("look", target) != "2") delay(150)
+        true
+    }
 
-    /** Publications begun since the applet started. What is left of others is from before. */
-    private val begun = mutableSetOf<String>()
+    private fun toggle(post: Post, on: Boolean, effect: Effect, done: (Outcome) -> Unit) {
+        val mark = feeds.mark(post)
+        val owner = account.self?.id ?: return
+        val save = effect == Effect.SAVE
+        val command = effect.commands.single()
+        val key = if (save) SAVED else command
+        val repost = effect == Effect.REPOST
+        val target = (if (save) "save " else if (repost) "repost " else "like ") + post.code
+        val waiting = unresolved.firstOrNull { it.command == command && it.target == target }
+        if (waiting != null) return check(waiting)
+        val before = if (save) mark.saved else if (repost) mark.reposted else mark.liked
+        if (key in mark.busy || on == before) return
+        val place = Site.post(post.code)
+        val args = JSONObject().put("id", post.id).put("code", post.code).put("on", on)
+        val leave = Permit(command, target, owner, args) { !account.covered }
+        val count = if (repost) mark.reposts else mark.likes
+        val decided = mark.decided
+        fun show(now: Boolean) {
+            if (repost) {
+                mark.reposted = now
+                mark.reposts = if (before == now) count else (count + if (now) 1 else -1).coerceAtLeast(0)
+            } else if (save) { mark.saved = now; mark.decided = true }
+            else {
+                mark.liked = now
+                mark.likes = if (before == now) count else (count + if (now) 1 else -1).coerceAtLeast(0)
+            }
+        }
+        mark.busy += key
+        mark.recent.set(listOf(key), true)
+        show(on)
+        if (effect == Effect.LIKE && on) mark.burst++
+        scope.launch {
+            var result = Outcome.UNSURE
+            try {
+                // A history entry can still hold the pre-like toolbar or a handler from its animation.
+                if (!save && !on) web.outdate(place)
+                result = web.at(place) {
+                    val state = if (repost && !on) repostPresent(target) else state(target)
+                    when (state) {
+                        null -> Outcome.FAILED
+                        on -> Outcome.DONE
+                        else -> submit(command, target, args, leave)
+                    }
+                } ?: Outcome.FAILED
+                if (result == Outcome.UNSURE && owner() == owner) {
+                    val pending = unresolved.singleOrNull { it.command == command && it.target == target }
+                    if (pending != null) {
+                        // A fresh read is safe here. Never send the change twice.
+                        val actual = inspect(pending, place)
+                        if (actual == on) {
+                            acknowledge(pending)
+                            result = Outcome.DONE
+                        }
+                    }
+                }
+            } finally {
+                mark.busy -= key
+                if (result == Outcome.DONE) mark.recent.set(listOf(key), false)
+                else {
+                    mark.recent.drop(listOf(key))
+                    show(before)
+                    if (save) mark.decided = decided
+                }
+            }
+            if (result == Outcome.FAILED) warn("Couldn’t change this post", "Open Instagram") {
+                if (proven(owner, PRIMARY)) finish(effect, place)
+            } else if (result != Outcome.DONE) {
+                web.outdate(place)
+                val pending = unresolved.firstOrNull { it.command == command && it.target == target }
+                warn("Instagram didn’t confirm the change", "Check") {
+                    if (pending != null) check(pending) else retidy()
+                }
+            }
+            done(result)
+        }
+    }
+
+    /** Read a new document. This proves only the current state, never which gesture changed it. */
+    internal suspend fun inspect(one: Attempt, place: Place): Boolean? {
+        if (!one.postToggle || one !in unresolved) return null
+        val owner = owner() ?: return null
+        web.outdate(place)
+        val on = web.at(place) {
+            if (one.command == "setReposted") repostPresent(one.target) else state(one.target)
+        } ?: return null
+        if (!proven(owner, PRIMARY) || one !in unresolved) return null
+        feeds.checkedPost(one.target.substringAfter(' '), one.command, on)
+        return on
+    }
+
+    /** Release only the exact submission the reader inspected. Never repeat it. */
+    internal fun acknowledge(one: Attempt) {
+        if (!one.postToggle && !one.reviewable) return
+        val identity = one.identity ?: return
+        scope.launch {
+            val owner = owner() ?: return@launch
+            tidying.withLock {
+                if (one !in unresolved || !proven(owner, PRIMARY)) return@withLock
+                val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) {
+                    return@withLock warn("Couldn’t check the change. Try again.", null) {}
+                }
+                if (!proven(owner, PRIMARY)) return@withLock
+                when (status) {
+                    null -> journal.close(owner, identity)
+                    "uncertain", "confirmed", "cancelled", "rejected" -> review(owner, identity, false)
+                    else -> return@withLock warn("Still waiting for Instagram", null) {}
+                }
+                if (one in unresolved) {
+                    if (status == null) unresolved.remove(one)
+                    else warn("Couldn’t clear the earlier reminder", "Retry clearing") { acknowledge(one) }
+                }
+            }
+        }
+    }
+
+    /** Bind the command before waiting for navigation. Never replay it if the page goes away. */
+    internal suspend fun change(
+        place: Place, effect: Effect, target: String, args: JSONObject, current: () -> Boolean,
+        prepare: suspend () -> Boolean = { true }
+    ): Outcome {
+        val owner = owner() ?: return Outcome.FAILED
+        val command = effect.commands.single()
+        val leave = Permit(command, target, owner, args, current)
+        return web.at(place) {
+            val ready = when (effect) {
+                Effect.MESSAGE -> target
+                Effect.SHARE -> "save ${args.getString("code")}"
+                Effect.FOLLOW -> "${if (args.getBoolean("on")) "profile" else "following"} ${args.getString("handle")} ${args.getString("id")}"
+                Effect.COMMENT -> "discussion ${args.getString("code")} ${args.getString("post")}"
+                else -> null
+            }
+            if (!current() || ready != null && state(ready) == null || !current()) return@at Outcome.FAILED
+            if (!prepare() || !current()) return@at Outcome.FAILED
+            submit(command, target, args, leave)
+        } ?: Outcome.FAILED
+    }
+
     /** What the website is doing for the applet right now. Anything else in the journal is left over. */
     private val running = mutableSetOf<String>()
+    val busy get() = running.isNotEmpty() || account.pressing > 0
     /** Leftovers are looked at by one piece of work at a time, so the reader hears of each once. */
     private val tidying = Mutex()
+    private val reviews = Mutex()
+    private val unresolved = mutableStateListOf<Attempt>()
+    /** The first change that Instagram never confirmed. The journal keeps each of them, so a restart brings them back. */
+    private val hidden = mutableStateListOf<String>()
+    val pending get() = unresolved.lastOrNull { it.id !in hidden }
+    internal fun earlier(effect: Effect, target: String) =
+        unresolved.firstOrNull { it.target == target && it.command in effect.commands && it.reviewable }
+    internal var checking by mutableStateOf(false)
+
+    /** Some notes about earlier changes can't be read. They are kept, and the others are still looked at. */
+    var damaged by mutableStateOf(false)
+        private set
+    /** The notes about earlier changes could not be opened, or what became of one could not be asked. There may be some. */
+    var unavailable by mutableStateOf(false)
+        private set
+    private var seen = false
+    /** Hides that warning until the applet starts again. */
+    fun warned() { seen = true; damaged = false }
+    private fun unreadable(found: Boolean) { if (found && !seen) damaged = true }
+
+    /** Looks at the notes once more. */
+    fun retidy() {
+        unavailable = false
+        scope.launch {
+            val owner = owner() ?: return@launch
+            recall(owner)
+            if (desk.proof.value != 0L) tidy(owner, DESK)
+        }
+    }
+
+    private fun doubt(one: Attempt) { if (unresolved.none { it.id == one.id }) unresolved += one }
+
+    /**
+     * The reader wants no more reminders of [one]. That is not an answer: it stays in the journal as not confirmed, and the
+     * same change is still not sent from here. The item's own page on Instagram stays open to them.
+     */
+    fun dismiss(one: Attempt) {
+        scope.launch {
+            val owner = owner() ?: return@launch
+            tidying.withLock {
+                if (one !in unresolved || !proven(owner, PRIMARY)) return@withLock
+                // Another note that reads the same can be about something else, so only this one goes.
+                if (!journal.hide(owner, one.id, one.identity == null)) return@withLock warn("Couldn’t hide this. Try again.", null) {}
+                unresolved.remove(one)
+            }
+        }
+    }
 
     init { desk.opened = { owner()?.let { tidy(it, DESK) } } }
 
-    /** Notes that a [name] is about to be made public. Null when that cannot be stored, and then nothing may be pressed. */
-    suspend fun pledge(name: String): String? {
-        val owner = owner() ?: return null
-        val id = UUID.randomUUID().toString().also { begun += it }
-        return id.takeIf { journal.pledge(owner, id, name) }
-    }
-
-    /** Instagram has said how it ended, or the reader was told that it did not. */
-    suspend fun redeem(ids: Collection<String>) { journal.redeem(owner() ?: return, ids) }
-
-    /** What was being made public when the applet was closed, and never got an answer. */
-    suspend fun pledges(): Map<String, String> = owner()?.let { journal.pledges(it) }.orEmpty().filterKeys { it !in begun }
-
     /**
-     * Sends one write once. Its identity is stored first, so a restart can still learn how it ended. [Outcome.UNSURE] also
+     * Sends one write once, and only one of an [Effect] that is on and that [leave] is good for. Its identity is stored first, so a restart can still learn how it ended. [Outcome.UNSURE] also
      * comes back, with nothing sent, when an older write for the same target ended unknown and the reader has not heard of it.
-     * After [Outcome.FAILED] nothing was sent either, unless [refused] was told that Instagram itself said no.
+     * After [Outcome.FAILED] nothing was sent either, and [refused] also stops retries for cancelled or rejected commands.
      */
-    suspend fun submit(command: String, target: String, args: JSONObject, context: String = PRIMARY, patience: Long = 0, refused: () -> Unit = {}): Outcome {
-        val end = SystemClock.elapsedRealtime() + patience
-        while (true) {
-            val outcome = attempt(command, target, args, context, refused)
-            // A page that was just moved draws its rows a moment later. Nothing was pressed, so it can be tried again.
-            if (outcome != null || (if (context == PRIMARY) !web.filling else SystemClock.elapsedRealtime() > end)) return outcome ?: Outcome.FAILED
-            delay(400)
+    private suspend fun submit(
+        command: String, target: String, args: JSONObject, leave: Permit, context: String = PRIMARY, refused: () -> Unit = {}
+    ): Outcome {
+        if (!allowed(command)) { refused(); return Outcome.FAILED }
+        val paired = requiresOwnerPair(command, context)
+        // Desktop commands already run inside Desk.use. A mobile send can outlive
+        // the share sheet or start on a story without a desktop page open.
+        val acquire = paired && context == PRIMARY
+        if (acquire) desk.hold()
+        try {
+            val proof = if (paired) {
+                val phone = account.proof.value
+                if (phone == 0L || owner() == null || account.covered || !net.on) return Outcome.FAILED
+                if (acquire && withTimeoutOrNull(18_000) { desk.matchReader() } != true) return Outcome.FAILED
+                OwnerProof(phone, desk.proof.value)
+            } else null
+            while (true) {
+                if (proof?.current(account.proof.value, desk.proof.value) == false) return Outcome.FAILED
+                val outcome = attempt(command, target, args, context, proof, leave, refused)
+                // Only missing evidence before dispatch can be checked again.
+                if (outcome != null || context != PRIMARY || !web.filling) return outcome ?: Outcome.FAILED
+                delay(400)
+            }
+        } finally {
+            if (acquire) desk.release()
         }
     }
 
-    /** Null when the page had nothing to press, so nothing happened. */
-    private suspend fun attempt(command: String, target: String, args: JSONObject, context: String, refused: () -> Unit): Outcome? {
+    /** Null only before creating a submission, while the page is loading. */
+    private suspend fun attempt(
+        command: String, target: String, args: JSONObject, context: String, proof: OwnerProof?,
+        leave: Permit, refused: () -> Unit
+    ): Outcome? {
         // Without a connection a press would only leave everyone guessing.
         if (!net.on) return Outcome.FAILED
         val owner = owner() ?: return Outcome.FAILED
-        val before = baseline(command, target, context).ifEmpty { return Outcome.FAILED }
+        val before = baseline(command, target, context).ifEmpty { return null }
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
         running += identity.submissionId
         try {
             if (!journal.open(owner, identity)) return Outcome.FAILED
-            if (owner() != owner) { withContext(NonCancellable) { journal.close(owner, identity) }; return Outcome.FAILED }
+            if (account.stopped || account.visiting || account.covered || owner() != owner || !proven(owner, context) || proof?.current(account.proof.value, desk.proof.value) == false || !leave.take(command, target, args, owner)) {
+                withContext(NonCancellable) { journal.close(owner, identity) }
+                return Outcome.FAILED
+            }
             args.put("owner", owner)
-            val outcome = when (cleanly(owner, identity) { answer(identity, args) }) {
+            val status = cleanly(owner, identity) { answer(identity, args) }
+            val outcome = when (status) {
                 "confirmed" -> Outcome.DONE
-                "cancelled" -> null
-                "rejected" -> { refused(); Outcome.FAILED }
+                "cancelled", "rejected" -> { refused(); Outcome.FAILED }
                 BLOCKED, FULL -> Outcome.FAILED
                 else -> Outcome.UNSURE
             }
-            // Whoever asked for it tells the reader now, so it is not news after a restart.
-            if (reviewed(identity)) journal.close(owner, identity) else if (outcome == Outcome.UNSURE) journal.mention(owner, identity)
+            if (outcome == Outcome.DONE) review(owner, identity, false)
+            // Moksha never took it, so there is nothing to remember.
+            else if (status == FULL) journal.close(owner, identity)
+            else reconcile(owner, Journal.Left(identity, false, false))
             return outcome
         } finally { running -= identity.submissionId }
     }
 
-    /** Runs [send], and once more when older leftovers held it back and could be cleared. A write held back sends nothing. */
+    /** A conflict may be an earlier delivery. Check it without issuing the input again. */
     private suspend fun cleanly(owner: String, identity: Submission, send: suspend () -> String): String {
         val status = send()
-        val clear = when (status) {
-            BLOCKED -> cleared(owner, identity) ?: return "uncertain"
-            FULL -> { tidy(owner, identity.context); true }
-            else -> return status
+        if (status == BLOCKED || status == FULL) {
+            tidy(owner, identity.context)
+            if (status == BLOCKED) return "uncertain"
         }
-        return if (clear) send() else status
+        return status
     }
 
     private suspend fun answer(identity: Submission, args: JSONObject): String =
@@ -274,51 +385,70 @@ class Actions(val session: Session, private val account: Account, private val ne
         else -> "uncertain"
     }
 
-    /**
-     * Clears what is left of older writes for the target of [next], such as one the applet was closed in the middle of.
-     * False when there was none. Null when one may have reached Instagram and the reader does not know yet: they have to look first.
-     */
-    private suspend fun cleared(owner: String, next: Submission): Boolean? = tidying.withLock {
-        val old = journal.left(owner).filter { with(it.identity) { context == next.context && command == next.command && target == next.target && submissionId !in running } }
-        var news = false
-        for (one in old) {
-            if (one.matters && !ended(one.identity)) { news = true; journal.mention(owner, one.identity) }
-            if (reviewed(one.identity)) journal.close(owner, one.identity, one.quiet)
+    private fun proven(owner: String, context: String) =
+        account.self?.id == owner && account.proof.value != 0L &&
+            (context == PRIMARY || context == DESK && desk.proof.value != 0L)
+
+    private suspend fun tidy(owner: String, context: String) = tidying.withLock {
+        if (!proven(owner, context)) return@withLock
+        val notes = journal.left(owner)
+        // A look that ended after somebody else came says nothing about them.
+        if (!proven(owner, context)) return@withLock
+        unreadable(notes.broken)
+        if (notes.unavailable) unavailable = true
+        for (one in notes.found) {
+            if (one.identity.context != context || one.identity.submissionId in running) continue
+            reconcile(owner, one)
         }
-        if (news) null else old.isNotEmpty()
     }
 
-    /** Whether Instagram is known to have answered [identity], or it never began. */
-    private suspend fun ended(identity: Submission): Boolean =
-        try { session.lookup(identity)?.status.let { it == null || it in ENDED } } catch (failure: ClientFailure) { failure.code == FailureCode.conflict }
-
-    /** Clears every leftover of one page, which has to be open and proven. The reader is told once of those that ended unknown. */
-    private suspend fun tidy(owner: String, context: String) {
-        var unknown = 0
-        tidying.withLock {
-            for (one in journal.left(owner)) {
-                val identity = one.identity
-                if (identity.context != context || identity.submissionId in running) continue
-                if (one.matters && !ended(identity) && journal.mention(owner, identity)) unknown++
-                if (reviewed(identity)) journal.close(owner, identity, one.quiet)
+    private suspend fun reconcile(owner: String, one: Journal.Left) {
+        val identity = one.identity
+        if (!proven(owner, identity.context)) return
+        if (one.reviewing) return finishReview(owner, identity, one.quiet)
+        val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) {
+            if (one.old && !one.quiet && !one.hidden && proven(owner, identity.context)) unavailable = true
+            return
+        }
+        if (!proven(owner, identity.context)) return
+        // Without its receipt nobody knows how a change ended, and an earlier build took a press on Share for a post that is out.
+        val step = when {
+            one.quiet -> receiptStep(status, true)
+            status == null || one.old && status == "confirmed" && identity.command in PUBLISHED -> ReceiptStep.ASK
+            else -> receiptStep(status, false)
+        }
+        when (step) {
+            ReceiptStep.REMOVE -> journal.close(owner, identity, one.quiet)
+            ReceiptStep.WAIT -> Unit
+            ReceiptStep.ASK -> {
+                val attempt = Attempt(identity.submissionId, identity.command, identity.target, identity)
+                // Hiding a banner never consumed its host receipt. Keep the
+                // exact destination available to the composer for review.
+                if (one.hidden && attempt.reviewable && attempt.id !in hidden) hidden += attempt.id
+                if (!one.hidden || attempt.reviewable) doubt(attempt)
             }
+            ReceiptStep.REVIEW -> review(owner, identity, one.quiet)
         }
-        if (unknown > 0) tell("Your last action was not confirmed by Instagram", null) {}
     }
 
-    /** Clears a finished write, which would otherwise hold back the next one for its target. While Instagram moves its page, the account has to be proven again first. */
-    private suspend fun reviewed(identity: Submission): Boolean {
-        repeat(10) {
-            // One that was refused before it began left nothing to clear.
-            if (runCatching { session.markReviewed(identity) }.isSuccess || runCatching { session.lookup(identity) }.let { it.isSuccess && it.getOrNull() == null }) return true
-            delay(100)
+    private suspend fun review(owner: String, identity: Submission, quiet: Boolean) {
+        if (proven(owner, identity.context) && journal.review(owner, identity, quiet)) {
+            finishReview(owner, identity, quiet)
         }
-        return false
+    }
+
+    private suspend fun finishReview(owner: String, identity: Submission, quiet: Boolean) {
+        reviews.withLock {
+            if (!proven(owner, identity.context)) return
+            try { session.markReviewed(identity) } catch (_: ClientFailure) { return }
+            journal.close(owner, identity, quiet)
+            if (!quiet && proven(owner, identity.context)) unresolved.removeAll { it.id == identity.submissionId }
+        }
     }
 
     /** Runs one [view], and gives it up when nobody waits for it any more. */
     private suspend fun read(identity: Submission, args: JSONObject): String {
-        val action = session.perform(identity, args, Json)
+        val action = try { session.perform(identity, args, Json) } catch (failure: ClientFailure) { return ending(identity, failure) }
         return try { action.await().status }
         catch (failure: ClientFailure) { ending(identity, failure) }
         catch (left: CancellationException) { withContext(NonCancellable) { withTimeoutOrNull(1_000) { runCatching { action.cancel(); action.await() } } }; throw left }
@@ -326,6 +456,17 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     /** Moves the website without changing anything there, so a lost answer needs no care. */
     suspend fun view(command: String, target: String, args: JSONObject, context: String = PRIMARY): Boolean {
+        if (!readable(command)) return false
+        return move(command, target, args, context) { true }
+    }
+
+    /** Only the two reversible steps of an enabled share may use its menu. */
+    internal suspend fun prepareShare(command: String, target: String, args: JSONObject, current: () -> Boolean): Boolean {
+        if (!allowed("share") || command != "findShareRecipient" && command != "selectShareRecipient") return false
+        return move(command, target, args, PRIMARY, current)
+    }
+
+    private suspend fun move(command: String, target: String, args: JSONObject, context: String, current: () -> Boolean): Boolean {
         val owner = owner() ?: return false
         val before = revision(command, target, context).ifEmpty { return false }
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
@@ -333,10 +474,13 @@ class Actions(val session: Session, private val account: Account, private val ne
         if (!journal.open(owner, identity, quiet = true)) { running -= identity.submissionId; return false }
         args.put("owner", owner)
         var status = "cancelled"
-        try { status = cleanly(owner, identity) { read(identity, args) } }
+        try {
+            if (owner() != owner || !proven(owner, context) || !current()) return false
+            status = cleanly(owner, identity) { read(identity, args) }
+        }
         finally {
             // Moksha keeps every result until it is cleared, and takes no more commands when too many are left.
-            val clearing = base.launch { try { if (reviewed(identity)) journal.close(owner, identity, quiet = true) } finally { running -= identity.submissionId } }
+            val clearing = base.launch { try { reconcile(owner, Journal.Left(identity, false, true)) } finally { running -= identity.submissionId } }
             if (status != "confirmed") withContext(NonCancellable) { clearing.join() }
         }
         return status == "confirmed"
@@ -366,13 +510,14 @@ class Actions(val session: Session, private val account: Account, private val ne
             try {
                 // A page that has only just arrived may miss the first scroll, so a silent miss is tried once more.
                 for (last in listOf(false, true)) {
+                    if (!place.desk && !web.showing(place)) break
                     val asked = args().put("list", listing.key)
                     val moved = (if (place.desk) desk.use(place, keep = true) { view("deskMore", "more ${listing.key}", asked, DESK) }
                         else web.here(place) { view(command, "more ${listing.key}", asked) }) == true
                     // The rows follow their count by a moment.
-                    withTimeoutOrNull(1_500) { while (listing.held == held && listing.more && listing.problem.isEmpty()) delay(30) }
+                    withTimeoutOrNull(1_500) { while (listing.held == held && listing.more && listing.problem.isEmpty() && (place.desk || web.showing(place))) delay(30) }
                     if (listing.held != held || !listing.more || listing.problem.isNotEmpty()) break
-                    if (!place.desk && web.wants.value.path != place.path) break
+                    if (!place.desk && !web.showing(place)) break
                     if (!place.desk) web.doubt()
                     if (last) listing.problem = if (moved) "stopped" else "failed"
                 }
@@ -390,7 +535,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         if (done) withTimeoutOrNull(10_000) { while (listing.asked) delay(30) }
         val came = !listing.asked
         listing.asked = false
-        if (!came) tell("Couldn’t refresh", null) {}
+        if (!came) warn("Couldn’t refresh", null) {}
         return came
     }
 
@@ -401,35 +546,38 @@ class Actions(val session: Session, private val account: Account, private val ne
         web.renew(place)
     }
 
-    /** After a restart: writes that never got an answer here are looked up once, and only an unknown one is mentioned. */
-    fun recover() {
-        val owner = account.self?.id ?: return
-        scope.launch {
-            tidy(owner, PRIMARY)
-            // The desktop page is closed now, so nobody can say how something sent from it ended. It is cleared when that page is next open.
-            val sent = journal.left(owner).filter { it.identity.context == DESK && it.matters && it.identity.submissionId !in running }
-            if (sent.count { journal.mention(owner, it.identity) } > 0) tell("Your last action was not confirmed by Instagram", null) {}
-        }
+    /** Watch every new proof, including one restored after a browser interruption. */
+    suspend fun recover() {
+        val owner = owner() ?: return
+        account.proof.filter { it != 0L }.collect { recall(owner) }
+    }
+
+    private suspend fun recall(owner: String) {
+        unavailable = false
+        tidy(owner, PRIMARY)
+        val pledges = journal.pledges(owner)
+        if (!proven(owner, PRIMARY)) return
+        unreadable(pledges.broken)
+        if (pledges.unavailable) unavailable = true
+        pledges.found.forEach { (id, word) -> doubt(Attempt(id, Attempt.PUBLICATION, word, null)) }
     }
 
     private companion object {
-        /** What the desktop page does that lasts. Its other commands only fill in a form, and a new post has its own note in the journal. */
-        val LASTING = setOf("deskChat", "deskFileSend", "deskTile", "postDone", "shelfDone", "shelfRename", "shelfDelete", "planSave", "planNow", "planDelete")
-        /** The reader has to hear of this one if it ended unknown. */
-        val Journal.Left.matters get() = !told && (identity.context != DESK || identity.command in LASTING)
-        val ENDED = setOf("confirmed", "rejected", "cancelled")
         /** An older command for the same target is in the way, and nothing was sent. */
         const val BLOCKED = "blocked"
         /** Moksha keeps no more results until some are cleared, and nothing was sent. */
         const val FULL = "full"
+        /** What an earlier build made public by pressing a button that named nothing. */
+        val PUBLISHED = setOf("storyShare", "deskShare", "storyAttach", "share", "replyStory", "sendMedia", "deskFileSend", "deskTile")
     }
 
     /** Somebody else, or nobody, is signed in. Nothing that was started may go on. */
     fun stop() {
         works?.cancel()
         works = null
-        wishes.clear()
-        // What was on its way is given up, so the next proof of the same person has to find it and warn.
-        begun.clear()
+        unresolved.clear()
+        hidden.clear()
+        damaged = false
+        unavailable = false
     }
 }

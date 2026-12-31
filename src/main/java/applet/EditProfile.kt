@@ -1,11 +1,12 @@
 package applet
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
@@ -26,235 +27,207 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 private const val BIO = 150
-private const val SENT = "picture sent"
-/** The files of the grey figures Instagram shows for a profile without a photo. */
-private val NOBODY = listOf("44884218_345707102882519", "464760996_1254146839119862")
-private const val CUSTOM = "Custom"
-private const val UNSAID = "Prefer not to say"
-private val GENDERS = listOf("Female", "Male", CUSTOM, UNSAID)
+private const val FACE_SHOTS = "face"
 
-/** What Instagram's form says, before the reader changes anything. */
-private class Form(json: JSONObject) {
-    val bio: String = json.optString("bio")
-    val ai = json.opt("ai") as? Boolean
-    val suggest = json.opt("suggest") as? Boolean
-    private val said: String = json.optString("gender")
-    val gender = if (said in GENDERS) said else CUSTOM
-    val custom = if (said in GENDERS) "" else said
+/** One part of the profile that is written here. [before] is what Instagram has, or null while that is not known. */
+@Stable
+private class Written(val title: String) {
+    val text = TextFieldState()
+    var before by mutableStateOf<String?>(null)
+        private set
+    val now get() = text.text.toString().trim()
+    val changed get() = before.let { it != null && it != now }
+
+    /** What Instagram has now. Words that were typed here and are not on Instagram yet stay. */
+    fun fill(next: String) {
+        val typed = changed
+        before = next.trim()
+        if (!typed) text.setTextAndPlaceCursorAtEnd(next.trim())
+    }
+
+    fun due() = if (now.isEmpty()) Due("Empty the ${title.lowercase()}", "") else Due(title, now, now)
 }
 
-/** The reader's own profile. The photo changes at once, and everything else when they press Save. */
+/** The reader's own profile. Its words and picture are prepared here, and Instagram's own pages change them. */
 @Stable
 class EditProfileScreen(private val app: App) : Screen {
     override val key = "edit profile"
     override val place = Site.editProfile
     override val bare = true
-    private var form by mutableStateOf<Form?>(null)
-    private val bio = TextFieldState()
-    private val custom = TextFieldState()
-    private var gender by mutableStateOf("")
-    private var ai by mutableStateOf(false)
-    private var suggest by mutableStateOf(false)
-    private var saving by mutableStateOf(false)
-    private var photo by mutableStateOf(false)
-    private var problem by mutableStateOf("")
-
-    /** Instagram counts an emoji by its parts, as the text field does. */
-    private val words get() = bio.text.toString().trim()
-    private val own get() = custom.text.toString().trim()
-    private val changed by derivedStateOf { form?.let { words != it.bio.trim() || ai != (it.ai ?: ai) || suggest != (it.suggest ?: suggest) || gender != it.gender || gender == CUSTOM && own != it.custom } == true }
+    private var form by mutableStateOf<JSONObject?>(null)
+    private val name = Written("Name")
+    private val bio = Written("Bio")
+    private val pronouns = Written("Pronouns")
+    private val changed by derivedStateOf { name.changed || bio.changed || pronouns.changed }
+    override val inner get() = changed
 
     override fun back(): Boolean {
-        if (saving || !changed) return false
-        app.ask("Discard your changes?", "Your profile stays as it was.", "Discard") { app.visits.pop() }
+        if (!changed) return false
+        app.ask("Discard what you wrote?", "Your profile stays as it is on Instagram.", "Discard", no = "Keep editing") { if (app.visits.top === this) app.visits.pop() }
         return true
     }
 
-    private fun fill(next: Form) {
-        form = next
-        bio.setTextAndPlaceCursorAtEnd(next.bio)
-        custom.setTextAndPlaceCursorAtEnd(next.custom)
-        gender = next.gender; ai = next.ai == true; suggest = next.suggest == true
+    private suspend fun read(live: Live) {
+        live.account.self?.let { live.web.outdate(Site.profile(it.handle)) }
+        live.feeds.info("form:edit").value = null
+        live.actions.again(place)
     }
 
-    private fun save(live: Live) {
-        val before = form ?: return
-        val args = JSONObject()
-        if (words != before.bio.trim()) args.put("bio", words)
-        if (before.ai != null && ai != before.ai) args.put("ai", ai)
-        if (before.suggest != null && suggest != before.suggest) args.put("suggest", suggest)
-        if (gender != before.gender || gender == CUSTOM && own != before.custom) { args.put("gender", gender); if (gender == CUSTOM) args.put("custom", own) }
-        saving = true
-        problem = ""
-        live.actions.scope.launch {
-            val result = try { live.actions.write("profileSave", "profile", args, place) } finally { saving = false }
-            // The form on the website may hold half of the changes, so it is read anew before the next one.
-            if (result != Outcome.DONE) live.web.outdate(place)
-            when (result) {
-                Outcome.DONE -> { stale(live); leave(); app.tell("Your profile is saved", glyph = Icons.Check) }
-                Outcome.FAILED -> { problem = "Your changes aren’t saved."; if (app.visits.top !== this@EditProfileScreen) app.tell("Your profile isn’t saved", "Open") { app.open(this@EditProfileScreen) } }
-                else -> { stale(live); live.feeds.info("form:edit").value = null; leave(); app.tell("Instagram didn’t confirm your changes", "Check on Instagram") { app.reveal(place, "Edit profile") } }
-            }
+    /** Instagram keeps the bio on one page and the names on another, so each has its own way there. */
+    private fun next(live: Live) {
+        val names = listOf(name, pronouns).filter { it.changed }.map { it.due() }
+        val words = listOf(bio).filter { it.changed }.map { it.due() }
+        fun first() = app.hand(Effect.PROFILE, Site.settings, "Your changes", names, "Open Accounts Center, choose this profile and make your changes there.") { read(live) }
+        fun second() = app.hand(Effect.PROFILE, place, "Your changes", words, if (bio.now.isEmpty()) "Empty the bio here and save it." else "Paste your bio here and save it.") { read(live) }
+        if (words.isEmpty()) first() else if (names.isEmpty()) second() else app.show {
+            SheetTitle("Two pages to visit")
+            Note("Instagram changes these on different pages. What you wrote stays here in between.")
+            SheetRow(names.joinToString(" and ") { it.title }, Icons.Person) { first() }
+            SheetRow("Bio", Icons.Text) { second() }
         }
     }
 
-    /** The profile is shown with what was just saved the next time it is opened. */
-    private fun stale(live: Live) { live.account.self?.let { live.web.outdate(Site.profile(it.handle)) } }
-
-    private fun leave() { if (app.visits.top === this) app.visits.pop() }
-
-    private fun change(live: Live) {
+    private fun picture(live: Live, folder: File?, choose: suspend () -> android.net.Uri?) {
         app.hide()
         live.actions.scope.launch {
-            val uri = app.picker.photo() ?: return@launch
-            val item = readItem(app.context, uri)?.takeIf { !it.film } ?: return@launch app.tell("This file can’t be opened. Use a JPEG, PNG, HEIC, AVIF or WebP photo.")
-            if (live.actions.same()) app.open(CropScreen(item) { send(live, item) })
+            val uri = choose() ?: return@launch
+            val item = readItem(app.context, uri, if (folder == null) null else false)?.takeIf { !it.film } ?: return@launch app.warn("This file can’t be opened. Use a JPEG, PNG, HEIC, AVIF or WebP photo.")
+            if (live.actions.same()) app.open(FaceScreen(app, item, uri.takeIf { folder != null }?.path?.let(::File)))
         }
     }
 
-    private fun send(live: Live, item: Item) {
-        photo = true
-        live.actions.scope.launch {
-            val export = Export(app.context)
-            val room = export.room()
-            val lent = Lent(live.session)
-            val result = try {
-                val file = export.photo(item, 1f, 0, Export.POST, room)
-                live.web.compose(place) {
-                    val handle = lent.give(PRIMARY, listOf(file)).single()
-                    val since = System.currentTimeMillis()
-                    // Instagram crops at an address of its own, so this step never hears how it ended. The next one finds out.
-                    if (live.actions.submit("profilePhoto", "picture", JSONObject().put("files", org.json.JSONArray().put(handle))) == Outcome.FAILED || !live.account.prove()) return@compose Outcome.FAILED
-                    val saved = live.actions.submit("profilePhotoSave", "picture", JSONObject())
-                    if (saved == Outcome.DONE || saved == Outcome.FAILED) return@compose saved
-                    // It also leaves that address once it has the picture, which can come before the answer.
-                    when (withTimeoutOrNull(40_000) { snapshotFlow { live.feeds.info(SENT).value }.first { it != null && it.optLong("at") >= since } }?.optBoolean("ok")) {
-                        true -> Outcome.DONE
-                        false -> Outcome.FAILED
-                        null -> saved
-                    }
-                } ?: Outcome.FAILED
-            } catch (gone: CancellationException) { throw gone } catch (_: Exception) { Outcome.FAILED } catch (_: OutOfMemoryError) { Outcome.FAILED }
-            finally { photo = false; lent.back(); room.deleteRecursively() }
-            told(live, result, "Your profile photo is changed", "Couldn’t change your photo")
+    @Composable
+    private fun PhotoSheet(live: Live, change: (String) -> Unit) {
+        SheetTitle("Profile picture")
+        Note("You cut it to shape and save it here, then choose it in Instagram’s app.")
+        SheetRow("Choose a picture", Icons.Photo) { picture(live, null) { app.picker.photo() } }
+        val folder = app.shots(FACE_SHOTS)
+        if (folder != null) {
+            if (app.picker.camera) SheetRow("Take a picture", Icons.Camera) { picture(live, folder) { app.picker.take(folder)?.let(android.net.Uri::fromFile) } }
+            // The applet was closed before that picture was saved or discarded.
+            val last by produceState<File?>(null, folder) { value = taken(folder).lastOrNull() }
+            last?.let { file -> SheetRow("Your last camera picture", Icons.Clock, note = "Not used yet") { picture(live, folder) { android.net.Uri.fromFile(file) } } }
         }
-    }
-
-    private fun remove(live: Live) {
-        app.hide()
-        app.ask("Remove your profile photo?", "Your profile then has no picture.", "Remove") {
-            photo = true
-            live.actions.scope.launch {
-                val result = try { live.actions.write("profilePhotoGone", "picture", JSONObject(), place) } finally { photo = false }
-                live.actions.again(place)
-                told(live, result, "Your profile photo is removed", "Couldn’t remove your photo")
-            }
-        }
-    }
-
-    private fun told(live: Live, result: Outcome, done: String, failed: String) {
-        when (result) {
-            Outcome.DONE -> { stale(live); app.tell(done, glyph = Icons.Check) }
-            Outcome.FAILED -> app.tell(failed)
-            else -> { stale(live); app.tell("Instagram didn’t confirm the photo", "Check on Instagram") { app.reveal(place, "Edit profile") } }
-        }
+        SheetRow("Remove current picture", Icons.Trash, colors.danger, note = OPENS) { app.hide(); change("Tap your picture here to remove it, then close to come back.") }
     }
 
     @Composable
     override fun Draw(app: App, live: Live) {
         val info = live.feeds.info("form:edit")
-        LaunchedEffect(info.value) { info.value?.let { if (form == null || !changed && !saving) fill(Form(it)) } }
+        LaunchedEffect(info.value) { info.value?.let { form = it; bio.fill(it.optString("bio")) } }
         val late = late(info)
         val self = live.account.self
-        val size = words.length
+        LaunchedEffect(self?.name) { self?.let { name.fill(it.name) } }
+        val said = live.feeds.info("profile:${self?.handle.orEmpty().lowercase()}").value
+        LaunchedEffect(said) { said?.let { if (it.has("pronouns")) pronouns.fill(it.optString("pronouns")) } }
+        fun there(hint: String) = app.finish(Effect.PROFILE, place, hint = hint) { read(live) }
+        fun change(what: String) = there("Change $what here, then close to come back.")
         Page(app, "Edit profile", {
-            if (saving) Ring(Modifier.padding(end = 24.dp), 22.dp)
-            else Pill("Save", Modifier.padding(end = 8.dp), enabled = changed && !photo && size <= BIO && (gender != CUSTOM || own.isNotEmpty())) { save(live) }
-        }) {
+            Button("Continue", Modifier.padding(end = 8.dp), enabled = changed && !(bio.changed && bio.now.codePointCount(0, bio.now.length) > BIO), small = true) { next(live) }
+        }, close = true) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(80.dp).clip(CircleShape).clickable(enabled = !photo, role = Role.Button, onClickLabel = "Change photo") { app.show { PhotoSheet(live) } }) {
-                        Avatar(self?.avatar.orEmpty(), 80.dp)
-                        if (photo) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .5f)), Alignment.Center) { Ring(size = 28.dp) }
-                    }
-                    Column(Modifier.padding(start = 16.dp).weight(1f)) {
-                        Label(self?.name?.ifEmpty { self.handle }.orEmpty(), size = 17, color = colors.strong, weight = FontWeight.Bold, lines = 1)
-                        Label(self?.handle.orEmpty(), size = 15, color = colors.quiet, lines = 1)
-                    }
-                    Pill("Change photo", quiet = true, enabled = !photo) { app.show { PhotoSheet(live) } }
-                }
-                if (problem.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Label(problem, Modifier.weight(1f), 15, colors.danger)
-                    Pill("Try again", quiet = true, enabled = !saving) { save(live) }
+                Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { app.show { PhotoSheet(live, ::there) } }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(80.dp).clip(CircleShape)) { Avatar(self?.avatar.orEmpty(), 80.dp) }
+                    Label("Change picture", Modifier.heightIn(min = 44.dp).wrapContentHeight(), 14.5f, colors.action, FontWeight.Bold)
                 }
                 val form = form
                 if (form == null) {
-                    if (late.value) Blank("This didn’t load", "Instagram didn’t say what your profile has.", action = "Try again") { late.value = false; app.scope.launch { live.actions.again(place) } }
-                    else Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { Ring() }
+                    if (late.value) Blank("This didn’t load", "Instagram didn’t say what your profile has.", action = AGAIN, site = { app.reveal(place, "Edit profile") }) { late.value = false; app.scope.launch { live.actions.again(place) } }
+                    else Placeholders(Modifier.padding(16.dp)) { fill -> repeat(4) { Spacer(Modifier.padding(bottom = 8.dp).size(72.dp, 12.dp).background(fill, Control)); Spacer(Modifier.padding(bottom = 18.dp).fillMaxWidth().height(46.dp).background(fill, Control)) } }
                     return@Column
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    Label("Bio", Modifier.weight(1f), 14, colors.quiet, FontWeight.Bold)
-                    Label("${BIO - size}", size = 13, color = if (size > BIO) colors.danger else colors.quiet)
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Field(name.text, "Name", hint = "Your name")
+                    Elsewhere("Username", self?.handle.orEmpty()) { app.reveal(Site.settings, "Username", "Open Edit profile or Accounts Center. If the name is taken, Instagram offers others.") }
+                    Field(bio.text, "Bio", hint = "Say something about yourself", most = BIO, lines = 6)
+                    if (pronouns.before != null) Field(pronouns.text, "Pronouns", hint = "Optional")
+                    else Elsewhere("Pronouns", "See on Instagram") { app.reveal(Site.settings, "Pronouns", "Open Edit profile to set them. Some countries don’t have this.") }
+                    Elsewhere("Links", said?.optJSONArray("links")?.optJSONObject(0)?.optString("url")?.let(::plain).orEmpty()) { app.reveal(Site.settings, "Links", "Open Edit profile. If links can’t be changed here, Instagram’s app does it.") }
+                    Elsewhere("Gender", form.optString("gender")) { change("your gender") }
+                    (form.opt("suggest") as? Boolean)?.let { Elsewhere("Account suggestions", if (it) "On" else "Off") { change("account suggestions") } }
+                    (form.opt("ai") as? Boolean)?.let { Elsewhere("AI label", if (it) "On" else "Off") { change("the AI label") } }
+                    Label("What you write here is saved on Instagram’s own pages. Continue shows you the way.", Modifier.padding(bottom = 24.dp), 13, colors.quiet)
                 }
-                Field(bio, "Say something about yourself", 6)
-                Step("Name, username, links and pronouns", "", Icons.Globe) { app.reveal(Site.settings, "Meta Account") }
-                Label("Instagram changes these in your Meta Account or in its own app.", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), 13, colors.quiet)
-                Divider()
-                Label("Gender", Modifier.padding(start = 16.dp, top = 16.dp), 14, colors.quiet, FontWeight.Bold)
-                for (one in GENDERS) Option(one, gender == one, !saving) { gender = one }
-                if (gender == CUSTOM) Field(custom, "Your gender", 1)
-                Label("This isn’t part of your public profile.", Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp), 13, colors.quiet)
-                Divider()
-                if (form.suggest != null) Toggle("Suggest similar accounts", "People see accounts like yours on your profile, and yours can be suggested on others", suggest, !saving) { suggest = it }
-                if (form.ai != null) Toggle("AI-generated profile", "For a profile that features a person made with AI", ai, !saving) { ai = it }
-                Spacer(Modifier.height(24.dp))
             }
         }
     }
 
+    /** Something Instagram only changes on its own page. */
     @Composable
-    private fun Field(text: TextFieldState, hint: String, lines: Int) =
-        Typing(text, hint, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).heightIn(min = if (lines > 1) 96.dp else 48.dp).padding(12.dp), lines = lines, enabled = !saving, top = lines > 1)
-
-    @Composable
-    private fun PhotoSheet(live: Live) {
-        SheetRow("Choose a photo", Icons.Photo) { change(live) }
-        if (NOBODY.none { it in live.account.self?.avatar.orEmpty() }) SheetRow("Remove current photo", Icons.Trash, colors.danger) { remove(live) }
+    private fun Elsewhere(name: String, value: String, open: () -> Unit) = Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).clickable(onClickLabel = OPENS, role = Role.Button, onClick = open)) {
+        Label(name, Modifier.padding(bottom = 6.dp), 13, colors.strong, FontWeight.Bold)
+        Row(Modifier.fillMaxWidth().border(1.dp, colors.edge, Control).heightIn(min = 46.dp).padding(horizontal = 13.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Label(value.ifEmpty { if (name == "Links") "Add a link" else "Optional" }, Modifier.weight(1f), 15, if (value.isEmpty()) colors.quiet else colors.text, lines = 1)
+            Icon(Icons.Right, colors.quiet, size = 18.dp)
+        }
     }
 }
 
-/** Chooses the part of a photo that shows on the profile. */
+/** Chooses the part of a photo that shows on the profile, and saves that part to the gallery. [shot] is a picture the camera just took. */
 @Stable
-private class CropScreen(private val item: Item, private val use: () -> Unit) : Screen {
-    override val key = "crop"
+private class FaceScreen(private val app: App, private val item: Item, private val shot: File?) : Screen {
+    override val key = "face"
     override val place = null
     override val bare = true
+    private var saving by mutableStateOf(false)
+
+    override fun back(): Boolean {
+        if (shot == null || saving) return saving
+        app.ask("Discard this picture?", "It was taken with the camera and isn’t in your gallery.", "Discard", no = "Keep editing") { app.picker.drop(shot); leave() }
+        return true
+    }
+
+    private fun leave() { if (app.visits.top === this) app.visits.pop() }
+
+    private fun save(live: Live) {
+        if (saving) return
+        saving = true
+        live.actions.scope.launch {
+            var room: File? = null
+            var kept = false
+            try {
+                room = app.picker.folder()
+                val file = Export(app.context).photo(item, 1f, 0, Export.POST, room)
+                if (live.actions.same() && app.visits.top === this@FaceScreen) {
+                    val saved = app.context.keepAll(listOf(file))
+                    kept = saved.whole
+                    if (!kept) app.tell(saved)
+                }
+            } catch (gone: CancellationException) { throw gone }
+            catch (_: Exception) { app.warn("Couldn’t make this picture. Try another one.") }
+            catch (_: OutOfMemoryError) { app.warn("This picture is too large. Try another one.") }
+            finally { saving = false; room?.let(app.picker::drop) }
+            if (!kept) return@launch
+            shot?.let(app.picker::drop)
+            leave()
+            app.ask("Saved to your photos", "To use it, open Instagram’s app, go to your profile and choose Edit profile, then Edit picture. Check that it is signed in as ${live.account.self?.handle ?: "this account"}.", "OK", no = "", danger = false) { }
+        }
+    }
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, "Profile photo", { Pill("Use", Modifier.padding(end = 8.dp)) { app.visits.pop(); use() } }) {
+    override fun Draw(app: App, live: Live) = Page(app, "Profile picture", { if (saving) Ring(Modifier.padding(end = 24.dp), 22.dp) }, close = true) {
         LaunchedEffect(item) {
             if (item.still == null) item.still = withContext(Dispatchers.IO) { try { photo(app.context.contentResolver, item.uri, 1_440).first } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null } }
         }
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-            Spacer(Modifier.fillMaxWidth().aspectRatio(1f).clipToBounds().framing(item, 1f, 1f) { }.semantics { contentDescription = "Preview" }.drawBehind {
+            Spacer(Modifier.fillMaxWidth().aspectRatio(1f).clipToBounds().then(if (saving) Modifier else Modifier.framing(item, 1f, 1f) { }).semantics { contentDescription = "Preview" }.drawBehind {
                 drawIntoCanvas { paint(it.nativeCanvas, item.still ?: item.thumb, item, 1f, size.width, 0) }
                 // What the round picture leaves out is darker.
                 drawPath(Path().apply { fillType = PathFillType.EvenOdd; addRect(size.toRect()); addOval(size.toRect()) }, Color.Black.copy(alpha = .55f))
             })
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.Center, Alignment.CenterVertically) {
-            Tap(Icons.Turn, "Rotate") { item.turn(); item.move(1f, 0f, 0f, 1f, 1f) }
-            Label("Move and pinch the photo to fit", Modifier.padding(start = 8.dp), 14, colors.quiet)
+            Tap(Icons.Turn, "Rotate") { if (!saving) { item.turn(); item.move(1f, 0f, 0f, 1f, 1f) } }
+            Label("Move and pinch the photo to fit", Modifier.padding(start = 8.dp).weight(1f, false), 14, colors.quiet)
         }
+        Foot { Button("Save to gallery", Modifier.fillMaxWidth(), enabled = !saving, wide = true) { save(live) } }
     }
 }

@@ -77,13 +77,37 @@
     }
   },
   "commands": {
-    "setLiked": {
+    "sendMessage": {
+      "context": "main",
+      "actionClass": "once",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "findShareRecipient": {
       "context": "main",
       "actionClass": "toggle",
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
-    "setSaved": {
+    "selectShareRecipient": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "share": {
+      "context": "main",
+      "actionClass": "once",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "setReaction": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "setPostSaved": {
       "context": "main",
       "actionClass": "toggle",
       "accountReader": "account",
@@ -95,31 +119,13 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
-    "look": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "buttonEvidence"
-    },
-    "loadMore": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "viewEvidence"
-    },
-    "setFollowed": {
+    "setLiked": {
       "context": "main",
       "actionClass": "toggle",
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
-    "openTie": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "setTie": {
+    "followProfile": {
       "context": "main",
       "actionClass": "toggle",
       "accountReader": "account",
@@ -127,7 +133,7 @@
     },
     "addComment": {
       "context": "main",
-      "actionClass": "toggle",
+      "actionClass": "once",
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
@@ -137,71 +143,17 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
-    "deleteComment": {
+    "look": {
       "context": "main",
       "actionClass": "toggle",
       "accountReader": "account",
-      "evidenceReader": "writeEvidence"
+      "evidenceReader": "pageEvidence"
     },
-    "seekPost": {
+    "loadMore": {
       "context": "main",
       "actionClass": "toggle",
       "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "hidePost": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "hideWhy": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "showPost": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "setAudioSaved": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "setPinned": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskSay": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskHeart": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskPin": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskGone": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
+      "evidenceReader": "viewEvidence"
     },
     "deskReplies": {
       "context": "desk",
@@ -227,84 +179,6 @@
       "accountReader": "account",
       "evidenceReader": "viewEvidence"
     },
-    "forgetRecent": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "setStoryLiked": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "replyStory": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "openShare": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "findShare": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "closeShare": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "share": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "sendMessage": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "editMessage": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "unsendMessage": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "pinMessage": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "unpinMessage": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "setReaction": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
     "showMessage": {
       "context": "main",
       "actionClass": "toggle",
@@ -316,12 +190,6 @@
       "actionClass": "toggle",
       "accountReader": "account",
       "evidenceReader": "viewEvidence"
-    },
-    "muteChat": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
     },
     "translateMessage": {
       "context": "main",
@@ -335,343 +203,13 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
-    "setNickname": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "setNicknameEditors": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskFind": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskChat": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "saveNote": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deleteNote": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
     "findPeople": {
       "context": "main",
       "actionClass": "toggle",
       "accountReader": "account",
       "evidenceReader": "viewEvidence"
     },
-    "deskOpen": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskAttach": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskCrop": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskCover": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskNext": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskCaption": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskPlaces": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskPlace": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskMate": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskInvite": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskInvited": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskTag": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskAlt": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskSwitches": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskName": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskNamed": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskDay": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskClock": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskShare": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "storyAttach": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "storyShare": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "ownQuiet": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "ownClosed": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "ownDelete": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deleteStory": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskUnplace": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "postEdit": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "postDone": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "shelfPick": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "shelfNew": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "shelfTick": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "shelfDone": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "shelfRename": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "shelfDelete": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "planOpen": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "planSave": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "planNow": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "planDelete": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
     "deskMore": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "viewEvidence"
-    },
-    "setting": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "profileSave": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "profilePhoto": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "profilePhotoSave": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "profilePhotoGone": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "attachMedia": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "sendMedia": {
-      "context": "main",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskFile": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskFileSend": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskTile": {
-      "context": "desk",
-      "actionClass": "toggle",
-      "accountReader": "account",
-      "evidenceReader": "writeEvidence"
-    },
-    "deskTiles": {
       "context": "desk",
       "actionClass": "toggle",
       "accountReader": "account",

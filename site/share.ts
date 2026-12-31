@@ -1,129 +1,153 @@
-import type { Command, CommandContext } from "@moksha/page";
-import { control, locate } from "./dom.ts";
+import type { Command } from "@moksha/page";
+import { bookmark, keptNumber, locate, mentions, sole } from "./dom.ts";
 import { begin, made, mark, pick, settled, type Call } from "./evidence.ts";
-import { person } from "./media.ts";
-import { accept, info, isListed, replies, type Row } from "./store.ts";
-import { id, list, text, type Json } from "./values.ts";
 
-const SHEET = '[role="dialog"][aria-label="Share"]';
-// A story has a sheet of its own. It shows whom one chose as a button before the search field, and always has the message field.
-const FIND = `${SHEET} input:is([placeholder="Search"],[name="queryBox"])`;
-const WORDS = `${SHEET} input[placeholder^="Write a message"]`;
-const OPTION = `${SHEET} [role="option"]`;
-const TICK = `${SHEET} svg[aria-label="Checkmark filled icon"],${SHEET} div:has(~ [name="queryBox"]) [role="button"]`;
-const CLOSE = `${SHEET} [role="button"]:is([aria-label="Close"],:has(svg[aria-label="Close"]))`;
-
-const sheet = (doc: Document) => doc.querySelector(SHEET);
-const ticks = (doc: Document) => doc.querySelectorAll(TICK).length;
-/** The row of someone, told by the username under the name. A name above a username can be somebody else's username. */
-function option(doc: Document, handle: string): Element | undefined {
-  const found = [...doc.querySelectorAll(OPTION)].filter(row => {
-    const words = [...row.querySelectorAll("span")].filter(part => !part.childElementCount).map(part => part.textContent?.trim()).filter(Boolean);
-    return words.lastIndexOf(handle) > 0 || words.length === 1 && words[0] === handle;
-  });
-  return found.length === 1 ? found[0] : undefined;
+// Match the account number too. A username from an older inbox can
+// belong to a different person when the share dialog searches for it.
+interface Choice {
+  handle: string;
+  person: string;
+  post: Element;
+  dialog: Element;
+  matched: boolean;
+  selected: string;
+}
+let lookup: Choice | undefined;
+export function shareResults(query: string, people: { id: string; handle: string }[]) {
+  if (!lookup || query !== lookup.handle) return;
+  const rows = people.filter(who => who.handle === query);
+  lookup.matched = rows.length === 1 && rows[0]?.id === lookup.person;
 }
 
-/** The post, or the slide of a story, the open sheet belongs to. */
-let opened = "";
+const SHEET = '[role="dialog"][aria-label="Share"]';
+const SEARCH = SHEET + ' input[placeholder="Search"]';
+const MESSAGE = SHEET + ' input[placeholder^="Write a message"]';
+const TICK = 'svg[aria-label="Checkmark filled icon"]';
 
-const rows = (users: Json[]): Row[] => users.flatMap(user => {
-  const who = user.is_meta_ai_bot === true ? null : person(user);
-  return who ? [{ key: String(who.id), kind: "person", data: { ...who, fbid: id(user.interop_messaging_user_fbid) } }] : [];
-});
+interface Share extends Call { code: string; media: string; handle: string; person: string; text: string }
 
-/** The people Instagram offers first, and those it finds for some words. */
-export const shareAnswers = {
-  get_paginated_share_sheet_ranked_items: (value: Json) => accept("recipients", { rows: rows(list(value.ranked_items)), append: false, more: false }),
-  xfb_combinedIGSearchQuery: (value: Json, asked: { variables: Json }) =>
-    accept(`recipients:${text(asked.variables.search_text, 100)}`, { rows: rows(list(value.search_messenger_contact_v2)), append: false, more: false }),
+const sheet = (doc: Document) => sole(doc.querySelectorAll(SHEET));
+const input = (doc: Document, css: string) => sole(doc.querySelectorAll<HTMLInputElement>(css));
+const article = (doc: Document, code: string) => bookmark(doc, code)?.element.closest("article");
+
+function current(doc: Document, args: Share, choice?: Choice): choice is Choice {
+  return !!choice && lookup === choice && choice.person === args.person && choice.handle === args.handle &&
+    choice.post === article(doc, args.code) && sheet(doc) === choice.dialog && !choice.dialog.closest('[aria-hidden="true"]');
+}
+
+/** A suggested person can appear before the search response verifies the ID.
+ * Finish the search separately so selection waits for both sources. */
+export const findShareRecipient: Command<Share> = ({ document: doc }, args) => {
+  const { code, handle, person } = args;
+  const post = article(doc, code);
+  const toolbar = bookmark(doc, code)?.element.closest("section");
+  const opener = toolbar && sole(toolbar.querySelectorAll('svg[aria-label="Share"]'))?.closest('button,[role="button"]');
+  if (!post || !opener || doc.querySelector(SHEET) || args.target !== `find ${code} ${person}` ||
+      !/^[\w.]{1,30}$/.test(handle) || !/^\d+$/.test(person)) throw new Error("No matching post to share");
+  const search = { css: SEARCH, strict: true };
+  let choice: Choice | undefined;
+  return {
+    steps: [
+      { op: "click", target: locate(opener) },
+      { op: "click", target: search, timeoutMs: 4000 },
+      { op: "fill", target: search, value: handle },
+    ],
+    guard: (el: Element | null, done: number) => {
+      if (!el || article(doc, code) !== post) return false;
+      if (!done) return el === opener && !sheet(doc) && post.contains(el);
+      const dialog = sheet(doc);
+      const field = input(doc, SEARCH);
+      if (!dialog || !dialog.contains(el) || dialog.querySelector(TICK) || el !== field || field.value) return false;
+      if (done === 1) lookup = choice = { handle, person, post, dialog, matched: false, selected: "" };
+      return current(doc, args, choice);
+    },
+    until: () => {
+      if (!current(doc, args, choice) || !choice.matched || input(doc, SEARCH)?.value !== handle) return false;
+      mark(args);
+      return true;
+    },
+    deadlineMs: 10_000,
+  };
 };
 
-export const share: Record<string, Command<any>> = {
-  /** Opens Instagram's share sheet over the page, with nobody chosen. One left over from before is closed first. */
-  openShare: ({ document }: CommandContext, args: Call & { code: string }) => {
-    const there = sheet(document);
-    const ready = () => !!document.querySelector(FIND) && replies("recipients") > 0;
-    const until = () => ready() && (mark(args), true);
-    // The host confirms only what did something, so a sheet that is ready gets a press in its search.
-    if (there && opened === args.code && !ticks(document) && ready()) return { steps: [{ op: "click", target: { css: FIND } }], until, deadlineMs: 5_000 };
-    const found = control(document, args.code, "share");
-    if (!found) throw new Error("What is shared is not on the page");
-    const press = { op: "click" as const, target: locate(found.element) };
-    opened = args.code;
-    return {
-      steps: there ? [{ op: "click", target: { css: CLOSE } }, { op: "wait", for: { target: { css: SHEET }, state: "detached" }, timeoutMs: 3_000 }, press] : [press],
-      guard: (element: Element) => !!sheet(document) || control(document, args.code, "share")?.element === element,
-      until,
-      deadlineMs: 12_000,
-    };
-  },
+function selected(doc: Document, args: Share, choice?: Choice): boolean {
+  if (!current(doc, args, choice) || !choice.matched || !choice.selected) return false;
+  const ticks = choice.dialog.querySelectorAll(TICK);
+  const chip = ticks[0]?.closest<HTMLElement>('[role="button"]');
+  return ticks.length === 1 && chip?.innerText.trim() === choice.selected && !!input(doc, MESSAGE);
+}
 
-  /** Lists the people found for some words. With [handle], it waits for that person's own row. */
-  findShare: (_: CommandContext, args: Call & { query: string; handle?: string }) => {
-    let since = 0;
-    return {
-      steps: [{ op: "fill", target: { css: FIND }, value: args.query }],
-      until: (doc: Document) => {
-        if (!replies(`recipients:${args.query}`) || args.handle && !option(doc, args.handle)) return false;
-        // The rows change a moment after the answer.
-        since ||= Date.now();
-        return Date.now() - since > 400 && (mark(args), true);
-      },
-      deadlineMs: 10_000,
-    };
-  },
+/** Selecting a row does not submit the share. Bind the selected chip to this
+ * exact dialog and person before giving the site any message text. */
+export const selectShareRecipient: Command<Share> = ({ document: doc }, args) => {
+  const choice = lookup;
+  const { code, person, handle } = args;
+  if (args.target !== `select ${code} ${person}` || !current(doc, args, choice) || !choice.matched)
+    throw new Error("Recipient search changed");
+  return {
+    steps: [{ op: "click", target: { css: SHEET + ' [role="option"] span:not(:has(*))', text: handle, exact: true, strict: true }, timeoutMs: 5000 }],
+    guard: (el: Element | null) => {
+      if (!el || !current(doc, args, choice) || !choice.matched || choice.dialog.querySelector(TICK) ||
+          input(doc, SEARCH)?.value !== handle) return false;
+      const rows = [...choice.dialog.querySelectorAll<HTMLElement>('[role="option"]')];
+      const row = sole(rows.filter(option => {
+        const lines = option.innerText.trim().split("\n");
+        return lines[1]?.trim() === handle || lines.length === 1 && lines[0] === handle &&
+          keptNumber(option, /^\d+$/, 4) === person;
+      }));
+      if (!row?.contains(el) || row.getAttribute("aria-selected") !== "false" ||
+          rows.some(r => r.getAttribute("aria-selected") === "true")) return false;
+      choice.selected = row.innerText.trim().split("\n")[0]!.trim();
+      return !!choice.selected;
+    },
+    until: () => {
+      if (!selected(doc, args, choice)) return false;
+      mark(args);
+      return true;
+    },
+    deadlineMs: 8_000,
+  };
+};
 
-  closeShare: ({ document }: CommandContext, args: Call) => {
-    if (!sheet(document)) return { satisfied: true };
-    return { steps: [{ op: "click", target: { css: CLOSE } }], until: (doc: Document) => !sheet(doc) && (mark(args), true), deadlineMs: 5_000 };
-  },
-
-  /** Sends what the open sheet belongs to to one person, whose row is listed there now, with a few words when given. */
-  share: ({ document }: CommandContext, args: Call & { ask: string; id: string; fbid: string; handle: string; code: string; text: string }) => {
-    // The rows on the page are those found for the handle, and that answer has to give it to this person.
-    const theirs = () => isListed(`recipients:${args.handle}`, args.handle, args.id) ? option(document, args.handle) : undefined;
-    const row = theirs();
-    if (!row || opened !== args.code || ticks(document)) throw new Error("The person is not in the share sheet");
-    const words = args.text.trim();
-    // The words go as a message of their own, after the post or the story.
-    const told: { post?: boolean; words?: boolean } = {};
-    let answer: keyof typeof told = "post";
-    // Choosing someone swaps the rows for faces, and only then draws the tick and the message field.
-    const chosen = 2;
-    const last = words ? 3 : 2;
-    return {
-      steps: [
-        { op: "click", target: locate(row) },
-        { op: "wait", for: { target: { css: TICK }, state: "attached" }, timeoutMs: 4_000 },
-        ...(words ? [{ op: "fill" as const, target: { css: WORDS }, value: words }] : []),
-        { op: "click", target: { css: `${SHEET} [role="button"]`, text: "Send", exact: true } },
-      ],
-      guard: (element: Element | null, completed: number) => {
-        if (completed === 0) return !!element && theirs() === element;
-        if (completed < chosen) return true;
-        if (ticks(document) !== 1) return false;
-        if (completed < last) return true;
-        if (words && document.querySelector<HTMLInputElement>(WORDS)?.value !== words) return false;
-        begin({
-          ...pick(args), question: /^IGDirect(\w*Share|TextSend)Mutation$/,
-          names: (variables, response) => {
-            answer = /TextSendMutation/.test(response.requestBody ?? "") ? "words" : "post";
-            const sent = JSON.stringify(variables);
-            return sent.includes(args.id) || !!args.fbid && sent.includes(args.fbid);
-          },
-          proof: made(/share|text_send/, value => !!value?.message_id),
-          // One of the two may be refused while the other arrives, and only the one that failed may be sent again.
-          part: accepted => {
-            told[answer] = accepted;
-            info("shared", { ask: args.ask, ...told, at: Date.now() });
-            return told.post === undefined || words && told.words === undefined ? undefined : told.post && told.words !== false;
-          },
-        });
-        return true;
-      },
-      until: () => settled(args.submissionId),
-      deadlineMs: 14_000,
-    };
-  },
+export const share: Command<Share> = ({ document: doc }, args) => {
+  const { code, person, media, text } = args;
+  const choice = lookup;
+  if (!choice || !selected(doc, args, choice) || args.target !== `share ${code} ${person}` || !/^\d+$/.test(media))
+    throw new Error("No verified share recipient");
+  let sent = false;
+  const confirmed: { post?: boolean; text?: boolean } = {};
+  let part: keyof typeof confirmed = "post";
+  return {
+    steps: [
+      ...(text ? [{ op: "fill" as const, target: { css: MESSAGE, strict: true }, value: text, timeoutMs: 3000 }] : []),
+      { op: "click", target: { css: SHEET + ' [role="button"]', text: "Send", exact: true, strict: true }, timeoutMs: 3000 },
+    ],
+    guard: (el: Element | null, done: number) => {
+      if (sent || !el || !selected(doc, args, choice) || !choice.dialog.contains(el)) return false;
+      const message = input(doc, MESSAGE);
+      if (!message) return false;
+      if (text && done === 0) return el === message && !message.value;
+      if (el.textContent?.trim() !== "Send" || message.value !== text) return false;
+      sent = true;
+      lookup = undefined;
+      begin({ ...pick(args), question: /^IGDirect(\w*Share|TextSend)Mutation$/,
+        names: ({ text: note, ...destination }) => {
+          part = note?.sensitive_string_value === text && text ? "text" : "post";
+          return mentions(destination, person) && (part === "text" || mentions(destination, media));
+        },
+        proof: made(/share|text_send/, value => !!value?.message_id),
+        part: accepted => {
+          confirmed[part] = accepted;
+          if (confirmed.post === undefined || text && confirmed.text === undefined) return undefined;
+          // A split result needs inspection. Treating it as a failure
+          // would invite sending the successful half a second time.
+          if (text && confirmed.post !== confirmed.text) return undefined;
+          return confirmed.post;
+        },
+      });
+      return true;
+    },
+    until: () => settled(args.submissionId),
+    deadlineMs: 16_000,
+  };
 };

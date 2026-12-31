@@ -1,29 +1,29 @@
 package applet
 
+import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import kotlinx.coroutines.launch
 
-/** One of the three lists behind the title. */
-private class Shelf(val label: String, val note: String, val glyph: Glyph, val place: Place) { val scroll = LazyListState() }
+/** One of the lists behind the title. */
+private class Shelf(val title: String, val label: String, val glyph: Glyph, val place: Place) { val scroll by lazy(LazyThreadSafetyMode.NONE) { postList() } }
 
 /** A long way up is jumped, so it always takes the same short time. */
 suspend fun glide(scroll: LazyListState) {
@@ -31,94 +31,101 @@ suspend fun glide(scroll: LazyListState) {
     scroll.animateScrollToItem(0)
 }
 
+/** Shows the posts that were waiting, and goes up to them. */
+private suspend fun toNew(live: Live, place: Place, scroll: LazyListState) {
+    val listing = live.feeds.follow(place.list)
+    if (listing.waiting.isNotEmpty()) live.feeds.show(listing)
+    glide(scroll)
+}
+
 @Stable
 class HomeScreen : Screen {
     override val key = "home"
     private val shelves = listOf(
-        Shelf("Home", "What Instagram picks for you", Icons.Home, Site.home),
-        Shelf("Following", "Newest first, from people you follow", Icons.People, Site.following),
-        Shelf("Favorites", "Newest first, from your favorites", Icons.Star, Site.favorites),
+        Shelf("Instagram", "For you", Icons.Home, Site.home),
+        Shelf("Following", "Following", Icons.People, Site.following),
     )
     private var chosen by mutableIntStateOf(0)
     private val shelf get() = shelves[chosen]
     private val stories = LazyListState()
     override val place get() = shelf.place
+    override val inner get() = chosen != 0
 
     override fun back(): Boolean = (chosen != 0).also { chosen = 0 }
 
-    override suspend fun top(app: App) {
-        val live = app.live ?: return
-        val listing = live.feeds.follow(place.list)
-        if (listing.waiting.isNotEmpty()) live.feeds.show(listing)
-        glide(shelf.scroll)
-    }
+    override suspend fun top(app: App) { toNew(app.live ?: return, place, shelf.scroll) }
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight
         val shelf = shelf
         val listing = live.feeds.follow(shelf.place.list)
-        val padding = PaddingValues(top = status + BarHeight, bottom = bottom)
         val late = late(listing)
         val pull = rememberPull(live to shelf) { live.actions.refresh(listing, shelf.place) }
-        Box(Modifier.fillMaxSize()) {
-            key(shelf) {
-                Pulled(pull, status + BarHeight) {
-                    when {
-                        listing.rows.isNotEmpty() -> Timeline(app, live, listing, shelf.scroll, shelf.place, padding) {
-                            if (shelf === shelves[0]) item("tray", "tray") { Tray(app, live) }
+        val seen = remember(shelf) { Animatable(if (shelf === shelves[0]) 1f else 0f) }
+        LaunchedEffect(shelf) { seen.animateTo(1f, Motion.tab()) }
+        if (!app.alerts.offered && listing.rows.isNotEmpty()) OfferAlerts(app)
+        // Under the clock the bar gives way to plain paper, so nothing is written over the time.
+        Headed({
+            Bar(app, live)
+            AnimatedVisibility(!app.net.on, enter = Motion.open, exit = Motion.shut) { Banner(stale(listing), Icons.Offline) }
+            Unread(app)
+            Departing(app)
+            // The measured header reserves room for Check, even with large text.
+            val pending = live.actions.pending
+            when {
+                pending != null -> Doubt(app, pending, Modifier)
+                live.actions.unavailable -> Unopened(live, Modifier)
+                live.actions.damaged -> Damaged(live, Modifier)
+            }
+        }, Modifier.graphicsLayer { translationY = -app.bars.level * app.bars.travel }) { above ->
+            val padding = above.space(bottom)
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = seen.value }) {
+                key(shelf) {
+                    Pulled(pull, above) {
+                        when {
+                            listing.rows.isNotEmpty() -> Timeline(app, live, listing, shelf.scroll, shelf.place, padding, gone = { app.bars.level * app.bars.travel }) {
+                                if (shelf === shelves[0]) {
+                                    item("tray", "tray") { Tray(app, live) }
+                                }
+                            }
+                            listing.problem.isNotEmpty() || late.value -> Failed(app, listing, shelf.place, Modifier.padding(padding)) { late.value = false; pull.run() }
+                            !listing.known -> Column(Modifier.padding(padding)) { if (shelf === shelves[0]) Tray(app, live); Bones() }
+                            else -> Blank("Nothing here yet", "Follow a few people and their posts show up here.", Modifier.padding(padding), "Find people") { app.suggestions() }
                         }
-                        listing.problem.isNotEmpty() || late.value -> Blank("Couldn’t load your posts", problem(listing), Modifier.padding(padding), "Try again") { late.value = false; pull.run() }
-                        !listing.known -> Column(Modifier.padding(padding)) { if (shelf === shelves[0]) TrayBones(); Bones() }
-                        shelf === shelves[2] -> Blank("No favorites yet", "Add people to your favorites to see their newest posts here.", Modifier.padding(padding), "Choose favorites") { favorites(app, live) }
-                        else -> Blank("Nothing here yet", "Follow a few people to fill this page.", Modifier.padding(padding), "Find people") { app.suggestions() }
                     }
                 }
             }
-            Bar(app, live)
-            Waiting(app, live, status)
+            Waiting(app, live, shelf.place, shelf.scroll, above)
         }
     }
 
     @Composable
-    private fun Bar(app: App, live: Live) = Box(Modifier.fillMaxWidth().graphicsLayer { translationY = -app.bars.level * BarHeight.toPx() }.background(colors.page).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(BarHeight).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Choose a list", role = Role.DropdownList) { app.show { Choose(app, live) } }.heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Label(shelf.label, Modifier.semantics { heading() }, 24, colors.strong, FontWeight.Bold, 1, height = 30f)
-                Icon(Icons.Down, colors.quiet, Modifier.padding(start = 4.dp, top = 2.dp), 18.dp)
-            }
-            Spacer(Modifier.weight(1f))
-            Tap(Icons.Create, "Create") { app.create() }
-            Box(contentAlignment = Alignment.Center) {
-                val count = live.account.self?.activity ?: 0
-                Tap(Icons.Heart, if (count > 0) "Activity, $count new" else "Activity") { app.activity() }
-                Badge(count, Modifier.offset(10.dp, (-9).dp).clearAndSetSemantics { })
+    private fun Bar(app: App, live: Live) = Row(Modifier.fillMaxWidth().onSizeChanged { app.bars.travel = it.height.toFloat() }.line().heightIn(min = BarHeight).padding(end = 6.dp).off(guard = false) { app.bars.gone }.graphicsLayer { alpha = (1f - app.bars.level * Bars.FADE).coerceAtLeast(0f) }, verticalAlignment = Alignment.CenterVertically) {
+        val spot = remember { Spot() }
+        Row(Modifier.weight(1f).padding(start = 8.dp)) {
+            Row(Modifier.spot(spot).clip(Control).clickable(onClickLabel = "Choose a feed", role = Role.DropdownList) { app.menu(spot) { Feeds(app, live) } }.heightIn(min = 48.dp).padding(horizontal = 8.dp),
+                Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+                AnimatedContent(shelf.title, Modifier.weight(1f, false), { Motion.swap() }, label = "feed") { Label(it, Modifier.semantics { heading() }, 24, colors.strong, FontWeight.Bold, 1, height = 28f, tracking = (-.02).em) }
+                Icon(Icons.Down, colors.quiet, size = 18.dp)
             }
         }
+        Tap(Icons.Plus, "New") { app.create() }
+        val count = live.account.self?.activity ?: 0
+        Box(contentAlignment = Alignment.Center) {
+            Tap(Icons.Heart, if (count > 0) "Notifications, $count new" else "Notifications") { app.activity() }
+            Badge(count, Modifier.offset(11.dp, (-10).dp).clearAndSetSemantics { })
+        }
+        val avatar = live.account.self?.avatar.orEmpty()
+        val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        Box(Modifier.size(48.dp).clickable(source, null, role = Role.Button, onClickLabel = "Switch account") { app.accountsMenu() }.give(source)
+            .semantics { contentDescription = "Accounts" }, Alignment.Center) { if (avatar.isEmpty()) Icon(Icons.Person, colors.strong) else Avatar(avatar, 30.dp) }
     }
 
     @Composable
-    private fun Choose(app: App, live: Live) {
-        Shelves(app)
-        SheetRow("Choose favorites", Icons.Star) { favorites(app, live) }
-    }
-
-    private fun favorites(app: App, live: Live) {
-        app.open(FavoritesScreen(live.account.self ?: return, shelves[2].place))
-    }
-
-    @Composable
-    private fun Shelves(app: App) = shelves.forEachIndexed { index, shelf ->
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).selectable(index == chosen, role = Role.RadioButton) { chosen = index; app.bars.show(); app.hide() }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(shelf.glyph, if (index == chosen) colors.action else colors.strong)
-            Column(Modifier.padding(start = 16.dp).weight(1f)) {
-                Label(shelf.label, size = 17, color = colors.strong, weight = FontWeight.SemiBold)
-                Label(shelf.note, size = 13, color = colors.quiet)
-            }
-            if (index == chosen) Icon(Icons.Check, colors.action)
-        }
+    private fun Feeds(app: App, live: Live) {
+        shelves.forEachIndexed { index, shelf -> MenuRow(app, shelf.label, shelf.glyph, index == chosen) { chosen = index; app.bars.show() } }
+        MenuRow(app, "Favorites", Icons.Star) { app.open(FavoritePostsScreen()) }
     }
 
     @Composable
@@ -126,65 +133,113 @@ class HomeScreen : Screen {
         val tray = live.feeds.follow("tray")
         val self = live.account.self
         if (tray.rows.isEmpty() && !tray.known) return TrayBones()
-        LazyRow(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), stories, PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            val own = tray.rows.find { it.key == self?.id }
-            item("own") {
-                Box {
-                    Story("Your story", self?.avatar.orEmpty(), own != null && fresh(live, own)) { if (own != null) app.story(tray, own) else app.make(Make.STORY) }
-                    if (own == null) Icon(Icons.Plus, colors.onAction, Modifier.align(Alignment.TopCenter).offset(24.dp, 52.dp).background(colors.page, CircleShape).padding(2.dp).background(colors.action, CircleShape).padding(4.dp), 14.dp)
-                }
-            }
-            items(tray.rows.filter { it !== own }, { it.key }) { row -> row.person?.let { who -> Story(who.handle, who.avatar, fresh(live, row), row.data.optBoolean("close")) { app.story(tray, row) } } }
+        LazyRow(Modifier.fillMaxWidth().line().padding(top = 4.dp, bottom = 8.dp), stories, PaddingValues(horizontal = 11.dp)) {
+            val own = tray.rows.find { it.key == self?.id && !it.past }
+            item("own") { Story(app, "own", "Your story", self?.avatar.orEmpty(), own != null && fresh(live, own), add = own == null) { if (own != null) app.story(tray, own) else app.make(Make.STORY) } }
+            items(tray.rows.filter { it.key != self?.id && !it.past }, { it.key }) { row -> row.person?.let { who -> Story(app, row.key, who.handle, who.avatar, fresh(live, row), row.data.optBoolean("close")) { app.story(tray, row) } } }
         }
     }
 
     private fun fresh(live: Live, row: Entry) = row.data.optLong("latest") > maxOf(row.data.optLong("seen"), live.feeds.looked.seen[row.key] ?: 0)
 
     @Composable
-    private fun Story(name: String, face: String, fresh: Boolean, close: Boolean = false, open: () -> Unit) =
-        Column(Modifier.width(80.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open story", role = Role.Button, onClick = open)
-            .semantics(mergeDescendants = true) { stateDescription = if (fresh) "New story" else "Seen" }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box {
-                Ringed(face, 72.dp, fresh)
-                if (close) Icon(Icons.StarFill, colors.onMark, Modifier.align(Alignment.BottomEnd).background(colors.mark, CircleShape).padding(4.dp), 12.dp, "Close friends")
+    private fun Story(app: App, id: String, name: String, face: String, fresh: Boolean, close: Boolean = false, add: Boolean = false, open: () -> Unit) {
+        val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        Column(Modifier.width(78.dp).clickable(source, null, onClickLabel = if (add) "Add to your story" else "Open story", role = Role.Button, onClick = open)
+            .semantics(mergeDescendants = true) { if (!add) stateDescription = if (fresh) "New story" else "Seen" }, horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.give(source, .06f)) {
+                Ringed(face, 68.dp, fresh, Modifier.origin(app, "story:$id"))
+                if (add) Mark(Icons.Plus, colors.action, colors.onAction)
+                else if (close) Mark(Icons.StarFill, colors.mark, colors.onMark, "Close friends")
             }
-            Label(name, Modifier.padding(top = 4.dp).fillMaxWidth(), 12, if (fresh) colors.strong else colors.quiet, lines = 1, align = TextAlign.Center)
-        }
-
-    /** New posts wait behind this pill, so the page never moves by itself. */
-    @Composable
-    private fun BoxScope.Waiting(app: App, live: Live, status: Dp) {
-        val shelf = shelf
-        val listing = live.feeds.follow(shelf.place.list)
-        val shown = remember { Animatable(0f) }
-        val visible = listing.waiting.isNotEmpty()
-        LaunchedEffect(visible) { shown.animateTo(if (visible) 1f else 0f, Motion.rise()) }
-        if (shown.value == 0f && !visible) return
-        val scope = rememberCoroutineScope()
-        val faces = remember(listing.waiting) { listing.waiting.mapNotNull { it.post?.author?.avatar }.distinct().take(3) }
-        Row(Modifier.align(Alignment.TopCenter).padding(top = status + 8.dp).graphicsLayer {
-            // At the top of the page it waits below the stories instead of covering them.
-            val stories = shelf.scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "tray" }?.let { maxOf(0, it.offset + it.size) } ?: 0
-            translationY = stories + (1f - app.bars.level) * BarHeight.toPx() - (1f - shown.value) * 80.dp.toPx()
-            alpha = shown.value
-        }.shadow(6.dp, CircleShape).clip(CircleShape).background(colors.action).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Show new posts", role = Role.Button) {
-            scope.launch { live.feeds.show(listing); app.bars.show(); glide(shelf.scroll) }
-        }.heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) { for (face in faces) Avatar(face, 26.dp, Modifier.border(1.5.dp, colors.action, CircleShape)) }
-            Label("New posts", Modifier.padding(start = 8.dp), 14, colors.onAction, FontWeight.SemiBold, 1)
-            Icon(Icons.ArrowUp, colors.onAction, Modifier.padding(start = 6.dp), 16.dp)
+            Tight(1.2f) { Label(name, Modifier.padding(top = 4.dp).width(70.dp), 12.5f, if (fresh || add) colors.strong else colors.quiet, lines = 1, align = TextAlign.Center, height = 17f) }
         }
     }
+
+    /** The small square at the lower edge of a face. */
+    @Composable
+    private fun BoxScope.Mark(glyph: Glyph, fill: androidx.compose.ui.graphics.Color, ink: androidx.compose.ui.graphics.Color, label: String? = null) =
+        Icon(glyph, ink, Modifier.align(Alignment.BottomEnd).background(colors.page, Control).padding(2.dp).background(fill, Control).padding(2.dp), 14.dp, label)
+}
+
+/** The posts of the people the reader picked, newest first. */
+@Stable
+class FavoritePostsScreen : Screen {
+    override val key = "favorite posts"
+    override val place = Site.favorites
+    private val scroll = postList()
+
+    override suspend fun top(app: App) { toNew(app.live ?: return, place, scroll) }
+
+    @Composable
+    override fun Draw(app: App, live: Live) {
+        val listing = live.feeds.follow(place.list)
+        val late = late(listing)
+        val pull = rememberPull(live) { live.actions.refresh(listing, place) }
+        val choose = { live.account.self?.let { app.open(ChosenScreen(it, Tie.FAVORITE, place)) }; Unit }
+        val padding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
+        Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding()) {
+            TopBar(app, "Favorites") { Tap(Icons.Edit, "Choose favorites", action = choose) }
+            Box(Modifier.weight(1f).clipToBounds()) {
+                Pulled(pull) {
+                    when {
+                        listing.rows.isNotEmpty() -> Timeline(app, live, listing, scroll, place, padding) { item("why") { Context(Icons.Star, "From your favorites") } }
+                        listing.problem.isNotEmpty() || late.value -> Failed(app, listing, place, Modifier.padding(padding)) { late.value = false; pull.run() }
+                        !listing.known -> Bones(Modifier.padding(padding))
+                        else -> Blank("No favorites yet", "Add people whose posts you never want to miss. They aren’t told.", Modifier.padding(padding), "Choose people", run = choose)
+                    }
+                }
+                Waiting(app, live, place, scroll)
+            }
+        }
+    }
+}
+
+/** New posts wait behind this button, so the page never moves by itself. */
+@Composable
+private fun BoxScope.Waiting(app: App, live: Live, place: Place, scroll: LazyListState, above: Above? = null) {
+    val listing = live.feeds.follow(place.list)
+    val shown = remember { Animatable(0f) }
+    val visible = listing.waiting.isNotEmpty()
+    val away = LocalAway.current
+    LaunchedEffect(visible) { if (away.value) shown.snapTo(if (visible) 1f else 0f) else if (visible || shown.value > 0f) shown.animateTo(if (visible) 1f else 0f, if (visible) Motion.rise() else Motion.fall()) }
+    if (shown.value == 0f && !visible) return
+    val scope = rememberCoroutineScope()
+    Button("New posts", Modifier.align(Alignment.TopCenter).then(if (above == null) Modifier else Modifier.padding(above.space())).padding(top = 4.dp).graphicsLayer {
+        translationY = -(1f - shown.value) * 40.dp.toPx() - (if (above == null) 0f else app.bars.level * app.bars.travel)
+        alpha = shown.value
+    }, glyph = Icons.ArrowUp, small = true) { scope.launch { app.bars.show(); toNew(live, place, scroll) } }
 }
 
 /** What to say when a list could not be read. */
 fun problem(listing: Listing) = when (listing.problem) {
     "limit" -> "Instagram is limiting how much you can read for now. Try again later."
-    "changed" -> "Instagram answered in a way this app does not understand."
+    "changed" -> "This version can’t read them yet. An update usually follows within a day."
     else -> "Check the connection, then try again."
 }
 
+/** A feed that did not arrive, and the page it should have come from. */
 @Composable
-fun TrayBones() = Row(Modifier.fillMaxWidth().height(116.dp).horizontalScroll(rememberScrollState(), false).padding(start = 16.dp, top = 8.dp).clearAndSetSemantics { }, Arrangement.spacedBy(12.dp)) {
-    repeat(6) { Spacer(Modifier.size(72.dp).background(colors.field, CircleShape)) }
+private fun Failed(app: App, listing: Listing, place: Place, modifier: Modifier, again: () -> Unit) = Blank(
+    when { listing.problem == "changed" -> "Instagram changed its pages"; !app.net.on -> "You’re offline"; else -> "Your feed didn’t load" },
+    problem(listing), modifier, AGAIN, site = { app.reveal(place, "Instagram") }, run = again)
+
+private fun stale(listing: Listing): String {
+    val past = if (listing.at > 0) ago(listing.at) else ""
+    return when { past.isEmpty() -> "You’re offline."; past == "now" -> "You’re offline. Showing the posts from a moment ago."; else -> "You’re offline. Showing posts from ${spoken(past)} ago." }
+}
+
+/** "20m" as it is said. */
+private fun spoken(past: String): String {
+    val unit = when (past.last()) { 'm' -> "minute"; 'h' -> "hour"; 'd' -> "day"; else -> return past }
+    val count = past.dropLast(1).toIntOrNull() ?: return past
+    return "$count $unit" + if (count == 1) "" else "s"
+}
+
+@Composable
+fun TrayBones() {
+    val fill = colors.fog
+    Spacer(Modifier.fillMaxWidth().line().height(TRAY.dp).drawBehind {
+        drawIntoCanvas { drawStoryPlaces(it.nativeCanvas, size.width, density, fill.argb()) }
+    })
 }

@@ -3,6 +3,7 @@ package applet
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.*
@@ -16,12 +17,18 @@ class Net(context: Context) {
     private val manager = context.getSystemService(ConnectivityManager::class.java)
     var on by mutableStateOf(manager.activeNetwork != null)
         private set
+    var wifi by mutableStateOf(manager.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
+        private set
+
     /** Goes up each time the connection is back, for whatever could not be fetched meanwhile. */
     var round by mutableIntStateOf(0)
         private set
     private val watch = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { if (!on) { on = true; round++ } }
-        override fun onLost(network: Network) { on = false }
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            wifi = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        }
+        override fun onLost(network: Network) { wifi = false; on = false }
     }
 
     init { manager.registerDefaultNetworkCallback(watch, Handler(Looper.getMainLooper())) }

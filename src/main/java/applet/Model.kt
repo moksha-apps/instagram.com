@@ -19,9 +19,9 @@ import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** [story] is when their newest story was posted, or 0. [note] is why Instagram shows them. */
+/** [locked] is null while Instagram has not said whether the account is private. [story] is when their newest story was posted, or 0. [note] is why Instagram shows them. */
 @Immutable
-class Author(val id: String, val handle: String, val name: String, val avatar: String, val verified: Boolean, val locked: Boolean, val story: Long, val note: String, val bond: JSONObject?)
+class Author(val id: String, val handle: String, val name: String, val avatar: String, val verified: Boolean, val locked: Boolean?, val story: Long, val note: String, val bond: JSONObject?)
 
 /**
  * What the reader changed just now, by name. A list or page asked for before Instagram knew of the change can still arrive
@@ -43,7 +43,15 @@ class Recent {
 /** What the reader and another person are to each other. Every button for that person shows this one. */
 @Stable
 class Bond {
-    var known by mutableStateOf(false)
+    var sendingFollow by mutableStateOf(false)
+    /** What Instagram has said something about, by name. Anything else is unknown, and shows as off here without being a no. */
+    private var told by mutableStateOf(emptySet<String>())
+    fun knows(fact: String) = fact in told
+    fun learn(vararg facts: String) { if (!told.containsAll(facts.asList())) told = told + facts }
+    /** Whether it is known if the reader follows them. */
+    val known get() = knows("following")
+    /** Instagram said that the reader doesn't follow them. */
+    val denied get() = !following && (known || requested)
     var following by mutableStateOf(false)
     var requested by mutableStateOf(false)
     var follower by mutableStateOf(false)
@@ -54,35 +62,74 @@ class Bond {
     var blocking by mutableStateOf(false)
     var muted by mutableStateOf(false)
     var mutedStories by mutableStateOf(false)
-    val recent = Recent()
+    /** Whether their account is private, or null while Instagram has not said so together with the time. */
+    var locked by mutableStateOf<Boolean?>(null)
+    /** When the website asked for the answer that each fact here is from, or 0 for an answer without a time. */
+    private val dates = HashMap<String, Long>()
+    /**
+     * When Instagram last said something that takes a story away: the reader blocked them, or their account isn't known to be public and the reader
+     * doesn't follow them. The first time that is said counts as much as a change. Nothing of a story from before that is shown again.
+     */
+    internal var refused by mutableLongStateOf(0L)
+        private set
+    /** When a button first waited for the answer, or 0. */
+    var awaited = 0L
 
-    /** Takes what Instagram said. It says only some of it in each place, and the rest stays as it was. */
+    /**
+     * Takes what Instagram said. It says only some of it in each place, and the rest stays as it was. Answers come in any order, so for each
+     * fact the one asked for last counts. Of two asked for at once the [strict] one does, which shows the reader less.
+     */
     fun take(json: JSONObject) {
         val asked = json.optLong("at")
-        fun told(name: String, set: (Boolean) -> Unit) { if (json.has(name) && !recent.beats(name, asked)) set(json.optInt(name) == 1 || json.optBoolean(name)) }
-        told("following") { following = it; known = true }
-        told("requested") { requested = it }; told("follower") { follower = it }; told("asks") { asks = it }
-        told("favorite") { favorite = it }; told("close") { close = it }; told("restricted") { restricted = it }; told("blocking") { blocking = it }
-        told("muted") { muted = it }; told("mutedStories") { mutedStories = it }
+        val refusing = denied
+        val closed = locked == true
+        fun told(name: String, strict: Boolean? = null, set: (Boolean) -> Unit) {
+            if (!json.has(name)) return
+            val on = json.optInt(name) == 1 || json.optBoolean(name)
+            // A clock that was set back ends an older time.
+            val last = dates[name]?.takeIf { it <= System.currentTimeMillis() }
+            if (last != null && (asked < last || asked == last && strict == !on)) return
+            dates[name] = asked
+            set(on)
+            learn(name)
+        }
+        told("following", false) { following = it }; told("requested", true) { requested = it }
+        told("blocking", true) { blocking = it }; told("private", true) { locked = it }
+        told("follower") { follower = it }; told("asks") { asks = it }; told("favorite") { favorite = it }; told("close") { close = it }
+        told("restricted") { restricted = it }; told("muted") { muted = it }; told("mutedStories") { mutedStories = it }
+        // Nobody is followed and asked at once. The later of the two answers ended the other.
+        if (following && requested) {
+            val request = dates["requested"] ?: 0L
+            val follow = dates["following"] ?: 0L
+            if (request >= follow) { following = false; dates["following"] = request } else { requested = false; dates["requested"] = follow }
+        }
+        fun new(fact: String) = json.has(fact) && dates[fact] == asked
+        val told = new("private") || new("following") || new("requested")
+        // That an account is private is said with every row, so on its own only the first time counts.
+        if (new("blocking") && blocking || locked == true && !following && (denied && told || !closed) || locked != false && denied && !refusing)
+            refused = maxOf(refused, if (asked > 0) asked else System.currentTimeMillis(), if (denied) dates["following"] ?: 0L else 0L)
     }
+
+    /** Whether [who] has a private account. A row or a profile read before may say otherwise than what Instagram said since. */
+    fun locks(who: Author?) = locked ?: who?.locked
 }
 
 /** Text with links in it. */
 @Immutable
 class Words(val text: String, val spans: List<Span>) {
     private var styled: AnnotatedString? = null
-    private var styledFor = Color.Unspecified
+    private var styledFor: Pair<Color, Color>? = null
 
     /** The text with its links coloured. Kept, because a list asks for it again on every return to a row. */
-    fun styled(link: Color): AnnotatedString {
-        styled?.takeIf { styledFor == link }?.let { return it }
+    fun styled(link: Color, quiet: Color): AnnotatedString {
+        styled?.takeIf { styledFor == link to quiet }?.let { return it }
         return buildAnnotatedString {
             append(text)
-            for (span in spans) addStyle(if (span.kind == "author") SpanStyle(fontWeight = FontWeight.SemiBold) else SpanStyle(link), span.start, span.end)
-        }.also { styled = it; styledFor = link }
+            for (span in spans) addStyle(when (span.kind) { "author" -> SpanStyle(fontWeight = FontWeight.Bold); "time" -> SpanStyle(quiet); else -> SpanStyle(link) }, span.start, span.end)
+        }.also { styled = it; styledFor = link to quiet }
     }
 
-    fun linkAt(offset: Int) = spans.find { offset >= it.start && offset < it.end }
+    fun linkAt(offset: Int) = spans.find { it.to.isNotEmpty() && offset >= it.start && offset < it.end }
 
     companion object {
         private val marks = Regex("""(?<![\w@#/.])([@#])([\p{L}\p{N}_][\p{L}\p{N}_.]*)|https?://[^\s]+""")
@@ -113,7 +160,7 @@ class Tagged(val handle: String, val x: Float, val y: Float)
 
 /** One picture or video of a post. */
 @Immutable
-data class Shot(val id: String, val width: Int, val height: Int, val alt: String, val pics: List<Pic>, val video: String, val seconds: Double, val silent: Boolean, val tags: List<Tagged>) {
+data class Shot(val id: String, val width: Int, val height: Int, val alt: String, val pics: List<Pic>, val video: String, val seconds: Double, val silent: Boolean, val tags: List<Tagged>, val qualities: List<Pic> = emptyList()) {
     /** Some lists leave out the size of the original, while every picture made from it still has the same shape. */
     val ratio get() = if (width > 0 && height > 0) width.toFloat() / height
         else pics.firstOrNull { it.width > 0 && it.height > 0 }?.let { it.width.toFloat() / it.height } ?: 1f
@@ -125,7 +172,10 @@ data class Shot(val id: String, val width: Int, val height: Int, val alt: String
 class Offer(val id: String, val title: String, val label: String, val link: String, val action: String)
 
 @Immutable
-class Sound(val id: String, val title: String, val by: String, val cover: String)
+class Sound(val id: String, val title: String, val by: String, val cover: String) {
+    /** The title, then who made it. */
+    val line get() = listOf(title, by).filter(String::isNotEmpty).joinToString(" · ")
+}
 
 private val spaces = Regex("\\s+")
 
@@ -134,7 +184,7 @@ private val spaces = Regex("\\s+")
 data class Post(val id: String, val code: String, val kind: String, val author: Author, val at: Long, val caption: String, val shots: List<Shot>, val likes: Long, val comments: Long, val reposts: Long,
            val shares: Long, val plays: Long, val liked: Boolean, val saved: Boolean, val reposted: Boolean, val hidden: Boolean, val noComments: Boolean, val noShare: Boolean, val paid: Boolean,
            val ai: String, val pinned: Boolean, val suggested: Boolean, val edited: Boolean, val tall: Boolean, val place: String, val placeId: String, val sound: Sound?, val with: List<Author>, val invited: List<Author>,
-           val known: List<String>, val likers: List<String>, val start: Int, val offer: Offer?, val scant: Boolean = false, val captionId: String = "", val foreign: Boolean = false, val asked: Long = 0) {
+           val known: List<String>, val likers: List<String>, val start: Int, val offer: Offer?, val scant: Boolean = false, val captionId: String = "", val foreign: Boolean = false, val asked: Long = 0, val followedLikers: List<String> = emptyList(), val viewerLimited: Boolean = false, val reusable: Boolean = false) {
     val words: Words by lazy(LazyThreadSafetyMode.NONE) { Words.of(caption, author.handle) }
     /** The caption on one line, so two lines of a list show as many of its words as fit. */
     val brief: Words by lazy(LazyThreadSafetyMode.NONE) { Words.of(caption.take(300).replace(spaces, " "), author.handle) }
@@ -151,6 +201,9 @@ data class Post(val id: String, val code: String, val kind: String, val author: 
 class Mark {
     var liked by mutableStateOf(false)
     var likes by mutableLongStateOf(0L)
+    // A different list may omit the restriction on a partial copy of this post.
+    var restricted by mutableStateOf(false)
+        private set
     var saved by mutableStateOf(false)
     /** Whether the reader saved it or took it out since the applet started. */
     var decided = false
@@ -166,7 +219,11 @@ class Mark {
     /** Null while the post is in the feed. Empty once the reader does not want it, and then why. */
     var out by mutableStateOf<String?>(null)
 
+    /** Instagram says so now, on the post's own page or in its answer to the reader. */
+    fun saved(on: Boolean) { saved = on; decided = true; recent.set(listOf(SAVED), false) }
+
     fun take(post: Post) {
+        if (post.hidden) restricted = true
         comments = maxOf(comments, post.comments)
         if (post.scant) {
             likes = maxOf(likes, post.likes)
@@ -175,7 +232,7 @@ class Mark {
             return
         }
         if (!recent.beats("setLiked", post.asked)) { liked = post.liked; likes = post.likes }
-        if (!recent.beats("setSaved", post.asked)) saved = post.saved
+        if (!recent.beats(SAVED, post.asked)) saved = post.saved
         if (!recent.beats("setReposted", post.asked)) { reposted = post.reposted; reposts = post.reposts }
     }
 }
@@ -212,21 +269,27 @@ object Read {
             id = json.getString("id"), code = json.optString("code"), kind = json.optString("kind"), author = author(json.getJSONObject("user")), at = json.optLong("at") * 1000,
             caption = json.optString("caption"), shots = shots, likes = json.optLong("likes"), comments = json.optLong("comments"), reposts = json.optLong("reposts"), shares = json.optLong("shares"),
             plays = json.optLong("plays"), liked = json.optBoolean("liked"), saved = json.optBoolean("saved"), reposted = json.optBoolean("reposted"), hidden = json.optBoolean("hidden"),
-            noComments = json.optBoolean("noComments"), noShare = json.optBoolean("noShare"), paid = json.optBoolean("paid"), ai = json.optString("ai"), pinned = json.optBoolean("pinned"),
+            noComments = json.optBoolean("noComments"), viewerLimited = json.optBoolean("viewerLimited"), noShare = json.optBoolean("noShare"), reusable = json.optBoolean("reusable"), paid = json.optBoolean("paid"), ai = json.optString("ai"), pinned = json.optBoolean("pinned"),
             suggested = json.optBoolean("suggested"), edited = json.optBoolean("edited"), tall = json.optBoolean("tall"),
             place = place?.optString("name").orEmpty(), placeId = place?.optString("id").orEmpty(),
             sound = sound?.let { Sound(it.optString("id"), it.optString("title"), it.optString("by"), it.optString("cover")) },
             with = json.optJSONArray("with").items(::author), invited = json.optJSONArray("invited").items(::author), known = json.optJSONArray("known").strings(), likers = json.optJSONArray("likers").strings(),
             start = shots.indexOfFirst { it.id == json.optString("start") }.coerceAtLeast(0),
             offer = offer?.let { Offer(it.optString("id"), it.optString("title"), it.optString("label"), it.optString("link"), it.optString("action")) }, scant = json.optBoolean("scant"),
+            followedLikers = json.optJSONArray("followedLikers").strings().filter(Site::isName),
             captionId = json.optString("captionId"), foreign = json.optBoolean("foreign"), asked = json.optLong("asked"))
     }
 
     fun shot(json: JSONObject) = Shot(json.optString("id"), json.optInt("w"), json.optInt("h"), json.optString("alt"), json.optJSONArray("images").items { Pic(it.getString("u"), it.optInt("w"), it.optInt("h")) },
         json.optJSONObject("video")?.optString("u").orEmpty(), json.optDouble("seconds", .0), json.optBoolean("silent"),
-        json.optJSONArray("tags").items { Tagged(it.getString("handle"), it.optDouble("x").toFloat(), it.optDouble("y").toFloat()) })
+        json.optJSONArray("tags").items { Tagged(it.getString("handle"), it.optDouble("x").toFloat(), it.optDouble("y").toFloat()) },
+        json.optJSONObject("video")?.let { video ->
+            val other = video.optJSONArray("other").items { Pic(it.optString("u"), it.optInt("w"), it.optInt("h")) }
+            if (other.isEmpty()) emptyList() else (other + Pic(video.optString("u"), video.optInt("w"), video.optInt("h")))
+                .filter { it.width > 0 && it.url.isNotBlank() }
+        }.orEmpty())
 
-    fun author(json: JSONObject) = Author(json.getString("id"), json.optString("handle"), json.optString("name"), json.optString("pic"), json.optBoolean("verified"), json.optBoolean("private"),
+    fun author(json: JSONObject) = Author(json.getString("id"), json.optString("handle"), json.optString("name"), json.optString("pic"), json.optBoolean("verified"), json.optBoolean("private").takeIf { json.has("private") },
         json.optLong("story"), json.optString("note"), json.optJSONObject("bond"))
 }
 

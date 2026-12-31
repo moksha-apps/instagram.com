@@ -1,6 +1,3 @@
-import type { Command, CommandContext } from "@moksha/page";
-import { locate, storyHeart } from "./dom.ts";
-import { begin, became, pick, settled, type Call } from "./evidence.ts";
 import { item, person } from "./media.ts";
 import { accept, type Row } from "./store.ts";
 import { id, list, media, number, outside, slim, text, type Json } from "./values.ts";
@@ -44,7 +41,8 @@ function slide(source: Json): Row | null {
   const music = list(source.story_music_stickers).map(sticker => sticker.music_asset_info).find(Boolean);
   return { key: pk, kind: "slide", data: slim({
     id: pk, at: number(source.taken_at), until: number(source.expiring_at), shot: shown, marks: marks(source), liked: source.has_liked === true,
-    reply: source.can_reply === true, noShare: source.can_reshare === false || source.ig_media_sharing_disabled === true, paid: source.is_paid_partnership === true,
+    reply: source.can_reply === true, noShare: source.can_reshare === false || source.ig_media_sharing_disabled === true, reusable: source.can_reshare === true && source.ig_media_sharing_disabled !== true,
+    paid: source.is_paid_partnership === true,
     ai: text(source.ai_label_info?.attribution_label_text, 80), credit: text(source.reshared_story_media_author?.username, 40),
     music: music && slim({ title: text(music.title, 100), by: text(music.display_artist, 100) }),
   }) };
@@ -67,75 +65,3 @@ export function readStories(reels: Json[], variables: Json) {
 }
 
 export const failedStory = (variables: Json) => { const [first] = storiesAsked(variables); return first ? listOf(first) : ""; };
-
-const OPTIONS = '[role="dialog"][aria-label="Story options"]';
-const FIELD = 'textarea[placeholder]:not([placeholder=""])';
-/** The website can keep the hidden buttons of a story it showed before, ahead of those of the one on screen. */
-const drawn = <T extends Element>(doc: Document, css: string) => [...doc.querySelectorAll<T & HTMLElement>(css)].find(one => one.getBoundingClientRect().width > 0) ?? null;
-const at = (doc: Document, slide: string) => new RegExp(`^/stories/[\\w.]+/${slide}/`).test(doc.location.pathname);
-
-export const stories: Record<string, Command<any>> = {
-  setStoryLiked: ({ document }: CommandContext, args: Call & { id: string; on: boolean }) => {
-    const found = storyHeart(document, args.id);
-    if (!found) throw new Error("The story is not on the page");
-    if (found.on === args.on) return { satisfied: true };
-    return {
-      steps: [{ op: "click", target: locate(found.element) }],
-      guard: (element: Element | null) => {
-        const now = storyHeart(document, args.id);
-        if (!element || now?.element !== element || now.on === args.on) return false;
-        begin({ ...pick(args), question: args.on ? /StoriesV\d+Like\w*LikeMutation$/ : /StoriesV\d+Like\w*UnlikeMutation$/, names: variables => JSON.stringify(variables).includes(args.id), proof: became("status", true) });
-        return true;
-      },
-      until: () => settled(args.submissionId),
-      deadlineMs: 14_000,
-    };
-  },
-
-  /** The website asks once more, and only that second press deletes. It then goes to another slide, which may end this command unheard. */
-  deleteStory: ({ document }: CommandContext, args: Call & { id: string }) => {
-    if (!at(document, args.id)) throw new Error("The story is not on the page");
-    const menu = drawn(document, '[role="button"][aria-label="Menu"], [role="button"]:has([aria-label="Menu"])');
-    if (!menu) throw new Error("The story is not drawn yet");
-    // One that is open already may have been opened for another slide.
-    if (document.querySelector('[role="dialog"]')) throw new Error("Another dialog is open");
-    return {
-      steps: [
-        { op: "click", target: locate(menu) },
-        { op: "click", target: { css: `${OPTIONS} [role="button"]`, text: "Delete", exact: true }, timeoutMs: 6_000 },
-        { op: "click", target: { css: '[role="dialog"] button', text: "Delete", exact: true }, timeoutMs: 6_000 },
-      ],
-      guard: (element: Element | null) => {
-        if (!at(document, args.id)) return false;
-        if (element?.tagName === "BUTTON" && element.textContent?.trim() === "Delete") begin({
-          ...pick(args), question: /StoriesV\d+DeleteMediaMutation$/, names: variables => variables.mediaId === args.id, proof: reply => reply.data?.xdt_api__v1__create__delete?.did_delete === true,
-        });
-        return true;
-      },
-      until: () => settled(args.submissionId),
-      deadlineMs: 14_000,
-    };
-  },
-
-  /** Sends words, or with `quick` one of Instagram's own reactions, to whoever posted the slide. */
-  replyStory: ({ document }: CommandContext, args: Call & { id: string; text: string; quick?: boolean }) => {
-    if (!at(document, args.id)) throw new Error("The story is not on the page");
-    const field = drawn<HTMLTextAreaElement>(document, FIELD);
-    if (!field) throw new Error("The story is not drawn yet");
-    return {
-      steps: args.quick
-        ? [{ op: "focus", target: locate(field) }, { op: "click", target: { css: '[role="button"]', text: args.text, exact: true } }]
-        : [{ op: "fill", target: locate(field), value: args.text }, { op: "click", target: { css: '[role="button"]', text: "Send", exact: true } }],
-      guard: (_: Element | null, completed: number) => {
-        if (!at(document, args.id)) return false;
-        if (completed === 0) return true;
-        if (!args.quick && drawn<HTMLTextAreaElement>(document, FIELD)?.value !== args.text) return false;
-        begin({ ...pick(args), question: /StoryShareReplyMutation$/, names: variables => { const sent = JSON.stringify(variables); return sent.includes(args.id) && sent.includes(JSON.stringify(args.text.trim()).slice(1, -1)); },
-          proof: reply => !!reply.data?.direct_story_share_reply_with_slide_message_response?.message_id });
-        return true;
-      },
-      until: () => settled(args.submissionId),
-      deadlineMs: 14_000,
-    };
-  },
-};

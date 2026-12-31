@@ -2,7 +2,10 @@ package applet
 
 import android.view.TextureView
 import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -13,33 +16,41 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import kotlinx.coroutines.delay
 
-/** A video of the reader's own, playing only the part that will be shared and cut the way it will be cut. A tap stops it. */
+/** A video of the reader's own, playing only the part that will be shared and cut the way it will be cut. A tap stops it.
+ * It plays without sound until the reader turns that on, which says nothing about whether the shared video has sound. */
 @OptIn(UnstableApi::class)
 @Composable
 fun BoxScope.Scene(app: App, item: Item, ratio: Float, still: Boolean) {
     var broken by remember { mutableStateOf(false) }
     var drawn by remember { mutableStateOf(false) }
     var stopped by remember { mutableStateOf(false) }
+    /** The video has a sound track. */
+    var voiced by remember { mutableStateOf(false) }
+    val viewer = rememberViewer(app.playback)
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
-    val front = LocalFront.current && app.sheet == null
+    val front = LocalFront.current && app.fronted && app.sheet == null && app.question == null
     val awake by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    DisposableEffect(item) {
-        val made = app.playback.local(item.uri) { broken = true }
-        made.addListener(object : Player.Listener { override fun onRenderedFirstFrame() { drawn = true } })
+    DisposableEffect(item, viewer) {
+        val made = viewer.local(item.uri, { broken = true }) { stopped = true }
+        made.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() { drawn = true }
+            override fun onTracksChanged(tracks: Tracks) { voiced = tracks.containsType(C.TRACK_TYPE_AUDIO) }
+        })
         player = made
-        onDispose { player = null; made.release() }
+        onDispose { player = null; viewer.drop(made) }
     }
     val now = player
     val point = if (item.scrub >= 0) item.scrub else if (still) (if (item.cover >= 0) item.cover else item.from) else -1
@@ -48,10 +59,13 @@ fun BoxScope.Scene(app: App, item: Item, ratio: Float, still: Boolean) {
         now.setSeekParameters(if (item.scrub >= 0) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT)
         now.seekTo(point)
     }
-    LaunchedEffect(now, item.sound) { now?.volume = if (item.sound) 1f else 0f }
+    LaunchedEffect(front, viewer) { if (front) viewer.take() }
+    // What the reader asked to hear is forgotten as soon as the video stands still, is covered or loses its sound.
+    val quiet = !front || stopped || point >= 0 || !item.sound
+    LaunchedEffect(quiet, viewer) { if (quiet) viewer.hush() }
     LaunchedEffect(now, stopped, front, awake, point >= 0) {
         if (now == null) return@LaunchedEffect
-        now.playWhenReady = !stopped && front && point < 0 && awake.isAtLeast(Lifecycle.State.STARTED)
+        now.playWhenReady = !stopped && front && point < 0 && awake.isAtLeast(Lifecycle.State.RESUMED)
         if (now.playWhenReady) while (true) {
             if (now.currentPosition >= item.until || now.currentPosition < item.from - 250) { now.setSeekParameters(SeekParameters.EXACT); now.seekTo(item.from); delay(300) }
             delay(40)
@@ -77,4 +91,6 @@ fun BoxScope.Scene(app: App, item: Item, ratio: Float, still: Boolean) {
         if (broken) Label("This video can’t be shown here, but it can still be shared.", Modifier.align(Alignment.Center).padding(24.dp), 15, Color.White)
         else if (stopped) Icon(Icons.Play, Color.White, Modifier.align(Alignment.Center), 56.dp)
     }
+    val run = viewer.own
+    if (item.sound && voiced && !still && !broken && run != null) SoundPlate(viewer, run, Modifier.align(Alignment.BottomEnd)) { if (front) { viewer.take(); stopped = false } }
 }

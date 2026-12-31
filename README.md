@@ -1,25 +1,49 @@
 # Instagram for Android
 
-An independent, unofficial Instagram applet built with [Moksha](https://github.com/nirvanacp/moksha). Kotlin and Jetpack Compose draw the screens. Instagram's website handles sign-in and account changes inside the applet.
+Finish the post you're reading without losing your place. When more posts arrive, tap **New posts** to return to the top. To see posts from people you follow, tap the **Home** heading and choose **Following** or **Favorites**.
 
-Browse Home, stories and reels. Search profiles, save posts to collections, read notifications and join conversations. Create posts and stories with edited photos or videos. Chats support attachments and voice messages.
+This independent, unofficial Android applet uses [Moksha](https://github.com/nirvanacp/moksha). Sign in on Instagram's website inside the applet. Instagram handles security checks and account changes.
 
-In Settings, open Appearance to follow the phone or choose Light, Dark or `moksha-light-theme`.
+<p>
+  <a href="docs/screenshots/welcome.png"><img src="docs/screenshots/welcome.png" width="260" alt="Welcome screen with a flower above the Instagram sign-in button and shortcuts for accounts, appearance and settings"></a>
+  <a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="260" alt="Searchable Settings screen with links to saved places, collections, planned posts and Instagram account tools"></a>
+</p>
+
+*Welcome and Settings in the Moksha theme. Android Layoutlib rendered the applet's screens with sample data. Neither image shows a live account.*
+
+## What happens when you tap
+
+- **Read a post.** Swipe across an album. Tap a picture to open the post and tap again for full screen. Double tapping a feed picture points to the heart. Use the heart or bookmark to open Instagram and check the current state before changing it. Hold the bookmark for collection instructions.
+- **Search.** Typing can send words to Instagram for suggestions. Recent people come from Instagram. Recent search words, last-known tag counts and followed or hidden tags stay on this phone. If a suggested correction looks right, tap its arrow to edit or its words to search. Opening a story can register a view.
+- **Message people.** Send text in an inbox chat, swipe to reply or hold for quick reactions. Tap the chat title to search loaded messages or find shared media. Share a post with one person from the share sheet. Check the chat before repeating an uncertain send.
+- **Prepare a post.** Open New and choose Post. Pick files through Android and tap their thumbnails to change the numbered selection. Tap Next to edit. Back out to the first editor and choose Save draft to keep it. Reopen Drafts to continue. Sharing prepares files for Instagram's Android app. Check the account, caption and audience there. A gallery copy requires a separate choice.
+- **Manage storage.** Open Settings, then Storage on this phone. Choose a combined budget for cached pictures and video, or clear them without touching your drafts.
+- **Adjust reading and playback.** Search Settings for Hidden words, Text size or Accessibility. Filter comments and requests, choose when videos play and reduce motion. Turn captions on or off here or in Reel options. Videos need an embedded text track. Alerts are banners for the open account while the applet is in front.
+
+Tap the heart or double tap a post to like it. Tap the bookmark to save it. You can also post a comment, like a numbered comment or follow a verified profile here. If Instagram cannot identify the target, the applet offers a separate step on the website. Check an uncertain result before trying again.
+
+Instagram handles collection choices, multi-person sharing, attachments and logout. Log out of each account separately on the website. Some actions copy words before the page opens. If the page fails, check the clipboard. Interrupted editors can offer unsent words in memory. They disappear on process exit. Save media drafts explicitly for later.
+
+The applet hides private content during an account check. Messages and drafts require matching mobile and desktop accounts. Appearance applies across accounts. Choose the default Moksha theme, Classic Light or Classic Dark on Welcome or in Settings.
+
+Read [how the screens work](SPEC.md) and [what remains open](TODO.md).
 
 ## Find the code
 
-- [MainActivity.kt](src/main/java/applet/MainActivity.kt) opens the session and [Shell.kt](src/main/java/applet/Shell.kt) hosts the screens.
-- [page.ts](page.ts) starts the [site adapter](site/). It reads the phone site and coordinates uploads.
-- [moksha.json](moksha.json) declares the origin, browser contexts, feeds, commands and capabilities.
-- [Site observations](docs/site.md) describe mobile and desktop controls, account checks and upload limits. [Verification](docs/verification.md) separates emulator observations from remaining checks.
+Kotlin draws the first Home screen with Android views while the session opens. Jetpack Compose draws the interactive feed and the other screens. The applet bundles [Zen Maru Gothic](src/main/assets/licenses/zenmarugothic-OFL.txt) and [IBM Plex Mono](src/main/assets/licenses/ibmplexmono-OFL.txt) under the SIL Open Font License.
 
-The applet opens the mobile page first. It opens a second desktop context on demand for controls such as scheduling and collections. `WebPage` serializes navigation and actions. It finishes the active action before visiting the newest requested destination. The account journal keeps uncertain submissions across interruptions.
+- [MainActivity.kt](src/main/java/applet/MainActivity.kt) opens the session and [Shell.kt](src/main/java/applet/Shell.kt) hosts the screens.
+- [page.ts](page.ts) starts the [site adapter](site/). It reads mobile and desktop pages. [Parcel.kt](src/main/java/applet/Parcel.kt) prepares files for the Android handoff.
+- [moksha.json](moksha.json) declares the origin, browser contexts, feeds, commands and capabilities.
+- [Site observations](docs/site.md) describe account checks, controls and browser limits. [Verification](docs/verification.md) separates phone, emulator and host observations.
+
+The mobile page opens first. The desktop context starts on demand for paired account checks and desktop pages. [WebPage.kt](src/main/java/applet/WebPage.kt) coordinates site visits. [Effects.kt](src/main/java/applet/Effects.kt) lists the account actions the applet can perform.
 
 ## Check and build
 
 The Kotlin feeds require a Moksha checkout that includes `Session.observeObjects` from commit `3d0645c3`.
 
-Start at this repository's root. Use a prepared Moksha checkout with the desktop page and file grant APIs, JDK 17 and Android SDK 37. Set `ANDROID_HOME` to the SDK directory and replace the checkout path below.
+Start at this repository's root. Use a prepared Moksha checkout with desktop page support, JDK 17 and Android SDK 37. Set `ANDROID_HOME` to the SDK directory and replace the checkout path below.
 
 ```sh
 export MOKSHA_HOME=/absolute/path/to/moksha
@@ -31,7 +55,7 @@ node "$cli" applet build .
 
 The check validates the manifest and page module. With `MOKSHA_HOME` set, `npm run check` and `npm run build` also work from this directory. The Dev APK is in `build/outputs/apk/standalone/developer/`.
 
-Read [the project instructions](AGENTS.md) and [intended behavior](SPEC.md) before changing the applet.
+Read [the project instructions](AGENTS.md) and [current behavior](SPEC.md) before changing the applet.
 
 ## Run a Dev build
 

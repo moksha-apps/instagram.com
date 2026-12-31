@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
@@ -15,6 +16,7 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.sync.Semaphore
@@ -29,15 +31,32 @@ class Listing(val key: String) {
     var waiting by mutableStateOf<List<Entry>>(emptyList())
     /** The first answer has arrived, so an empty list is really empty. */
     var known by mutableStateOf(false)
+    /** When Instagram last answered, in milliseconds. */
+    var at by mutableLongStateOf(0L)
     var more by mutableStateOf(true)
     var loading by mutableStateOf(false)
+    internal var needsRefresh by mutableStateOf(false)
     /** "", "limit", "changed", "failed" or "stopped". */
     var problem by mutableStateOf("")
+    /** The website started over and failed, so the rows are from before. */
+    var stale by mutableStateOf(false)
+    /** The reader went on past the new posts. */
+    var older by mutableStateOf(false)
     /** The reader pulled to refresh, so new posts may go straight to the top. */
     internal var asked = false
-    internal var run = ""
+    /** The website's name for its present reading of this list. It begins with when that reading began. */
+    internal var run by mutableStateOf("")
+    /** These rows, or their absence, are what Instagram answered after [moment], in milliseconds. */
+    fun since(moment: Long) = run.began() >= moment
     internal var held by mutableStateOf(0)
+    /** When Instagram began the last answer with each of these rows, in milliseconds. */
+    internal var dates by mutableStateOf<Map<String, Long>>(emptyMap())
+    /** What may be shown: every row once it is [sure] that the reader may see them, and until then only what Instagram sent after [moment]. */
+    fun shown(sure: Boolean, moment: Long) = if (sure) rows else rows.filter { (dates[it.key] ?: 0L) >= moment }
 }
+
+/** When a reading of a list began, which its name says. */
+private fun String.began() = substringBefore('-').toLongOrNull(36) ?: 0L
 
 /** One record the website keeps, such as a profile header. Null until it has been read. */
 @Stable
@@ -47,17 +66,21 @@ class Info(val key: String) { var value by mutableStateOf<JSONObject?>(null) }
 class Feeds(private val session: Session, private val account: Account, private val desk: StateFlow<Long>, private val scope: CoroutineScope) {
     private val listings = HashMap<String, Listing>()
     private val watches = HashMap<String, Job>()
+    private val holders = HashMap<String, HashSet<Screen>>()
+    /** The pages that are built now, and those of them that were closed and are on their way out. */
+    private val built = HashSet<Screen>()
+    private val closing = HashSet<Screen>()
     private val lives = HashMap<String, Listing>()
     private val infos = HashMap<String, Info>()
     private val marks = HashMap<String, Mark>()
     private val posts = HashMap<String, Post>()
-    private val changes = androidx.compose.runtime.mutableStateMapOf<String, Post>()
     /** The whole of posts that a list only sent in part. */
     private val wholes = androidx.compose.runtime.mutableStateMapOf<String, Post>()
     /** Counts [clear], so that what was asked for one person is never kept for the next. */
     private var age = 0
     private val gone = HashSet<String>()
     private val bonds = HashMap<String, Bond>()
+    val knownFavorites get() = bonds.values.count { it.favorite }
     private val people = HashMap<String, Author>()
     private val reading = Semaphore(2)
     val looked = Looked()
@@ -67,46 +90,113 @@ class Feeds(private val session: Session, private val account: Account, private 
     private val versions = HashMap<String, Version>()
     /** Words written in a chat and not sent, by the chat. */
     val drafts = HashMap<String, androidx.compose.foundation.text.input.TextFieldState>()
+    /** What [Writing] keeps, by the post or story it is about. The newest is first. */
+    internal val kept = androidx.compose.runtime.mutableStateMapOf<String, List<Unsent>>()
+    /** Files chosen for a chat and not sent yet. */
+    internal val staged = HashMap<String, androidx.compose.runtime.snapshots.SnapshotStateList<Staged>>()
+    /** Files of a chat that went to Instagram's app, by chat, until the reader says what became of them. */
+    internal val packets = androidx.compose.runtime.mutableStateMapOf<String, Packet>()
 
     /** New Home posts are waiting, for the dot on the Home tab. */
     val waiting: Boolean get() = home.any { it.waiting.isNotEmpty() }
     private val home = androidx.compose.runtime.mutableStateListOf<Listing>()
 
-    fun mark(post: Post): Mark = marks.getOrPut(post.id) { Mark().apply { take(post) } }
+    fun mark(post: Post): Mark { info(CHANGES); return marks.getOrPut(post.id) { Mark().apply { take(post) } } }
+
+    /** The reader changed something on Instagram's own page, and Instagram confirmed it for this very post or person. */
+    private fun changed(one: JSONObject) {
+        val id = one.optString("id")
+        val on = one.optBoolean("on")
+        when (one.optString("kind")) {
+            "follow" -> one.optBoolean("asked").let { asked ->
+                bonds.getOrPut(id) { Bond() }.take(JSONObject().put("at", one.optLong("at")).put("following", on && !asked).put("requested", on && asked))
+            }
+            "like" -> marks[id]?.apply { if (liked != on) { liked = on; likes = (likes + if (on) 1 else -1).coerceAtLeast(0) }; recent.set(listOf("setLiked"), false) }
+            "repost" -> marks[id]?.apply { if (reposted != on) { reposted = on; reposts = (reposts + if (on) 1 else -1).coerceAtLeast(0) }; recent.set(listOf("setReposted"), false) }
+            "save" -> marks[id]?.saved(on)
+        }
+    }
+
+    /** A fresh toolbar read updates the existing card without replaying an earlier website response. */
+    internal fun checkedPost(code: String, command: String, on: Boolean) {
+        val post = posts.values.singleOrNull { it.code == code } ?: return
+        val mark = mark(post)
+        if (command == "setReposted") {
+            if (mark.reposted != on) mark.reposts = (mark.reposts + if (on) 1 else -1).coerceAtLeast(0)
+            mark.reposted = on
+            mark.recent.set(listOf(command), false)
+        } else if (command == "setPostSaved") mark.saved(on)
+        else {
+            if (mark.liked != on) mark.likes = (mark.likes + if (on) 1 else -1).coerceAtLeast(0)
+            mark.liked = on
+            mark.recent.set(listOf("setLiked"), false)
+        }
+    }
+
+    // A sheet can close before Instagram replaces its cached first page.
+    // Keep only confirmed additions for that exact reading and account.
+    private class Sent(val key: String, val run: String, val row: Entry)
+    private val sent = androidx.compose.runtime.mutableStateListOf<Sent>()
+    /** A repeated search in one document may show cached rows without an ID response. */
+    internal var lastShareLookup: Pair<String, Long>? = null
+
+    internal fun posted(listing: Listing, row: Entry) {
+        sent.removeAll { it.row.key == row.key || it.key == listing.key && it.run != listing.run }
+        sent.add(0, Sent(listing.key, listing.run, row))
+        if (sent.size > 40) sent.removeAt(sent.lastIndex)
+    }
+
+    internal fun posted(listing: Listing): List<Entry> {
+        if (!listing.known || listing.stale || listing.problem.isNotEmpty()) return emptyList()
+        return sent.mapNotNull { if (it.key == listing.key && it.run == listing.run) it.row else null }
+    }
 
     /** A post read since the applet started, whichever list it came from. */
     fun post(id: String): Post? = posts[id]
 
-    /** [post] with what the reader changed in it since it was read. */
-    fun now(post: Post): Post = changes[post.id] ?: post.takeIf { !it.scant } ?: wholes[post.id] ?: post
+    /**
+     * A scant [post] with the rest of it, once that was read. When Instagram changed the post since, its new words and pictures
+     * are shown, and it stays scant until its own page was read again.
+     */
+    fun now(post: Post): Post {
+        val whole = (if (post.scant) wholes[post.id] else null) ?: return post
+        val same = whole.caption == post.caption && whole.shots.map(Shot::id) == post.shots.map(Shot::id)
+        return if (same || whole.asked >= post.asked) whole else post.copy(at = whole.at)
+    }
 
-    /** Waits for the rest of a scant [post], which its own page brings. */
+    /** Waits for the rest of a scant [post], which its own page brings. What an earlier visit left there is only good until the page answers. */
     suspend fun fill(post: Post) {
         val age = age
         val key = "whole:${post.code}"
-        val full = Read.post(snapshotFlow { info(key).value }.filterNotNull().first())
-        if (age != this.age) return
-        drop(key)
-        posts[post.id] = full
-        wholes[post.id] = full
-        mark(full).take(full)
+        fun keep(full: Post) {
+            if (age != this.age) return
+            posts[post.id] = full
+            wholes[post.id] = full
+            mark(full).take(full)
+        }
+        val first = Read.post(snapshotFlow { info(key).value }.filterNotNull().first())
+        keep(first)
+        if (first.asked < post.asked) withTimeoutOrNull(10_000) {
+            snapshotFlow { info(key).value }.filterNotNull().map(Read::post).first { it.asked >= post.asked }
+        }?.let(::keep)
+        if (age == this.age) drop(key)
     }
     fun version(id: String): Version = versions.getOrPut(id) { Version() }
-    fun change(post: Post) { changes[post.id] = post }
-
-    /** Takes a deleted post or collection out of every list. */
-    fun erase(id: String) {
-        gone += id
-        for (listing in listings.values) if (listing.rows.any { it.post?.id == id || it.key == id }) listing.rows = listing.rows.filter { it.post?.id != id && it.key != id }
-        forget("shelf:$id")
-    }
 
     /** The collections this post is known to be in. */
     fun shelved(id: String): List<Listing> = listings.values.filter { listing -> listing.key.startsWith("shelf:") && listing.rows.any { it.post?.id == id } }
 
+    /** A collection visit may change several folders. Recheck each when opened. */
+    fun collectionsChanged() {
+        for ((key, listing) in listings) {
+            if (key == SHELVES || key.startsWith("shelf:")) listing.needsRefresh = true
+        }
+    }
+
     /** What every button for this person shows. */
     fun bond(author: Author): Bond {
         info("bonds")
+        info(CHANGES)
         return bonds.getOrPut(author.id) { Bond().apply { author.bond?.let(::take) } }
     }
 
@@ -118,17 +208,81 @@ class Feeds(private val session: Session, private val account: Account, private 
         author.bond?.let { bond(author).take(it) }
     }
 
+    // Keep one closed discussion for a quick return. It has no active watch
+    // and can never cross a proof change or replace a newer website reading.
+    private var discussion: Listing? = null
+    private var discussionProof = 0L
+    private var discussionUntil = 0L
+
+    fun closeDiscussion(key: String) {
+        val list = listings[key]
+        forget(key)
+        discussion = list?.takeIf { it.known && !it.stale && !it.loading && !it.asked && it.problem.isEmpty() }
+        discussionProof = account.proof.value
+        discussionUntil = android.os.SystemClock.elapsedRealtime() + 30_000
+    }
+
     fun follow(key: String): Listing = listings.getOrPut(key) {
-        Listing(key).also { listing -> if (key.startsWith("home:")) home.add(listing); watches[key] = scope.launch { watch(listing) } }
+        val recent = discussion?.takeIf {
+            it.key == key && discussionProof != 0L && discussionProof == account.proof.value &&
+                android.os.SystemClock.elapsedRealtime() < discussionUntil
+        }
+        if (recent != null) discussion = null
+        (recent ?: Listing(key)).also { listing -> if (key.startsWith("home:")) home.add(listing); watches[key] = scope.launch { watch(listing) } }
     }
 
     /** Whether [key] has had its first answer. A list nobody follows counts as answered. */
     fun known(key: String): Boolean = if (key.startsWith("info ")) infos[key.drop(5)]?.let { it.value != null } ?: true else listings[key]?.known ?: true
 
+    /** The list [key] has rows, and Instagram answered with them after [moment]. */
+    fun since(key: String, moment: Long) = listings[key]?.run { rows.isNotEmpty() && since(moment) } == true
+
+    /** A confirmed empty final page is reusable too. A pending or failed read is not. */
+    fun holds(key: String): Boolean = listings[key]?.run {
+        known && !stale && !asked && !needsRefresh && problem.isEmpty() && (rows.isNotEmpty() || !more)
+    } == true && vouched(key)
+
+    /** What somebody shows on their profile is only good together with the record of that profile, and only if it says that the reader may see it. */
+    private fun vouched(key: String): Boolean {
+        if (key.substringBefore(':') !in PROFILE) return true
+        val handle = key.substringAfter(':')
+        val who = infos["profile:${handle.lowercase()}"]?.value?.optJSONObject("who")?.let(Read::author) ?: return false
+        return who.handle.equals(handle, true) && sight(handle) == Sight.OPEN
+    }
+
+    /** Whether this reader may see what [handle] posts, from everything Instagram has said by now. */
+    internal fun sight(handle: String, known: Author? = null): Sight {
+        val who = named(handle)
+        val self = account.self
+        return sight(who, self != null && (who?.let { it.id == self.id } ?: self.handle.equals(handle, true)), tie(handle, known))
+    }
+
+    /** What is known between this reader and [handle], once anything said who that is, or for the one already [known]. */
+    internal fun tie(handle: String, known: Author? = null) = (named(handle) ?: known ?: person(handle))?.let(::bond)
+
+    internal fun named(handle: String) = info("profile:${handle.lowercase()}").value?.optJSONObject("who")?.let(Read::author)
+
     fun forget(key: String) {
         watches.remove(key)?.cancel()
         listings.remove(key)
     }
+
+    /** Several pages can show the list [key], or the record behind "info [key]". It is followed until the last of them has let it go, or has [left]. */
+    fun hold(key: String, page: Screen) { holders.getOrPut(key) { HashSet() }.add(page) }
+
+    fun release(key: String, page: Screen) {
+        val left = holders[key]
+        left?.remove(page)
+        if (!left.isNullOrEmpty()) return
+        holders.remove(key)
+        if (key.startsWith("info ")) drop(key.drop(5)) else forget(key)
+    }
+
+    /** [page] is closed and lets go of all it held. While it is still built that waits, since reading any of it would follow it again. */
+    fun left(page: Screen) { if (page in built) closing.add(page) else for (key in holders.keys.filter { page in holders.getValue(it) }) release(key, page) }
+
+    /** Whether [page] is built, also on its way out. */
+    fun build(page: Screen, now: Boolean) { if (now) built.add(page) else { built.remove(page); if (closing.remove(page)) left(page) } }
 
     /** A record published with `info(key, …)` on the page. Followed until [drop]. */
     fun info(key: String): Info = infos.getOrPut(key) { Info(key).also { info -> watches["info $key"] = scope.launch { watch(info) } } }
@@ -153,8 +307,11 @@ class Feeds(private val session: Session, private val account: Account, private 
         watches.values.forEach { it.cancel() }
         watches.clear()
         listings.clear()
+        discussion = null
+        holders.clear()
         lives.clear()
         drafts.clear()
+        kept.clear()
         lines.clear()
         versions.clear()
         infos.clear()
@@ -163,10 +320,13 @@ class Feeds(private val session: Session, private val account: Account, private 
         bonds.clear()
         people.clear()
         posts.clear()
-        changes.clear()
+        sent.clear()
+        lastShareLookup = null
         wholes.clear()
         gone.clear()
         looked.clear()
+        staged.clear()
+        packets.clear()
     }
 
     fun show(listing: Listing) {
@@ -192,6 +352,7 @@ class Feeds(private val session: Session, private val account: Account, private 
                             held = next.associateByTo(HashMap()) { it.second.key }
                             listing.rows = next.map { it.second }
                             listing.known = true
+                            listing.at = System.currentTimeMillis()
                         }
                     }
                 } catch (_: ClientFailure) { }
@@ -205,11 +366,16 @@ class Feeds(private val session: Session, private val account: Account, private 
     private suspend fun watch(info: Info) = reopen("info", info.key) { value ->
         // Each new proof brings the same record again, and what the reader changed since then is newer.
         val last = info.value
-        if (last?.toString() != value.toString()) {
+        // Some of these grow with everyone seen, so they are not compared between two frames.
+        if (withContext(Dispatchers.Default) { last?.toString() != value.toString() }) {
             value.optJSONObject("who")?.let { who -> meet(Read.author(who)) }
             if (info.key == "bonds") value.optJSONObject("people")?.let { found ->
                 val old = last?.optJSONObject("people")
                 for (id in found.keys()) if (old?.optJSONObject(id)?.toString() != found.getJSONObject(id).toString()) bonds.getOrPut(id) { Bond() }.take(found.getJSONObject(id))
+            }
+            if (info.key == CHANGES) value.optJSONObject("all")?.let { found ->
+                val old = last?.optJSONObject("all")
+                for (key in found.keys()) if (old?.optJSONObject(key)?.toString() != found.getJSONObject(key).toString()) changed(found.getJSONObject(key))
             }
             info.value = value
         }
@@ -244,32 +410,60 @@ class Feeds(private val session: Session, private val account: Account, private 
         val held = if (fresh) 0 else listing.held
         val below = (held until batches).flatMap { read("${listing.key}/$run/$it") ?: return false }
         val steady = listing.rows.isNotEmpty() && listing.key.startsWith("home:") && !listing.asked
+        val whole = !meta.optBoolean("more") && meta.optString("problem").isEmpty()
+        // A list that is empty and has nothing more to come is an answer too.
+        val empty = meta.optInt("replies") > 0 && whole && below.isEmpty()
+        // The website started over and has no answer yet, or only a failure. What is on screen stays until there is one.
+        if (fresh && below.isEmpty() && !empty && listing.rows.isNotEmpty()) {
+            listing.problem = meta.optString("problem")
+            listing.stale = listing.problem.isNotEmpty()
+            return true
+        }
+        val brought = below.associateBy { it.key }
         when {
+            fresh && empty -> { listing.rows = emptyList(); listing.waiting = emptyList() }
             // The website started this list again by itself. The reader keeps their place and the new posts wait.
             fresh && steady -> {
                 val known = listing.rows.mapTo(HashSet()) { it.key }
-                listing.waiting = join(below.filter { it.key !in known && it.post?.suggested != true && it.kind == "post" }, listing.waiting)
+                // A re-ranked or extended page can contain unseen older posts.
+                // Only announce newer items ahead of the first familiar post.
+                val newest = listing.rows.maxOfOrNull { it.post?.takeUnless { post -> post.suggested }?.at ?: 0L } ?: 0L
+                val arrivals = below.takeWhile { it.key !in known }.filter { row ->
+                    row.kind == "post" && row.post?.let { !it.suggested && it.at > newest } == true
+                }
+                listing.waiting = join(arrivals, listing.waiting)
+                val queued = listing.waiting.mapTo(HashSet()) { it.key }
+                listing.rows = join(listing.rows, below.filterNot { it.key in queued })
             }
             // The website asked again from the start, often only because it moved there and back. Rows already read stay.
             fresh && !listing.asked && endless(listing.key) -> listing.rows = join(listing.rows, below)
-            fresh && !listing.asked && paged(listing.key) -> listing.rows = join(below, listing.rows)
+            fresh && !listing.asked && !whole -> listing.rows = join(below, listing.rows)
             fresh -> { listing.rows = below; listing.waiting = emptyList() }
             below.isNotEmpty() -> listing.rows = join(listing.rows, below)
         }
-        // A list that is empty and has nothing more to come is an answer too.
-        val empty = meta.optInt("replies") > 0 && !meta.optBoolean("more") && meta.optString("problem").isEmpty()
-        if (fresh && (below.isNotEmpty() || empty)) listing.asked = false
+        if (below.isNotEmpty()) {
+            listing.rows = listing.rows.newest(brought)
+            listing.waiting = listing.waiting.newest(brought)
+            val now = run.began()
+            val old = listing.dates
+            listing.dates = (listing.rows + listing.waiting).associate { it.key to if (it.key in brought) now else old[it.key] ?: 0L }
+        }
+        if (fresh && (below.isNotEmpty() || empty)) {
+            listing.asked = false
+            listing.needsRefresh = false
+        }
+        listing.stale = false
         listing.run = run
         listing.held = batches
         listing.more = meta.optBoolean("more")
         listing.problem = meta.optString("problem")
+        if (listing.problem.isEmpty()) listing.at = System.currentTimeMillis()
         listing.known = batches > 0 || meta.optInt("replies") > 0
         return true
     }
 
     /** Lists that are different on every visit, so new rows go to the end. */
     private fun endless(key: String) = key == "clips" || key == "explore"
-    private fun paged(key: String) = key.substringBefore(':') in setOf("posts", "reels", "tagged", "reposts", "saved", "comments", "thread", "followers", "following", "results", "shelf", "hearts", "audio", "place")
     /** Lists that only the second page brings. */
     private fun second(key: String) = key.substringBefore('/').let { it == "shelves" || it == "planned" || it.startsWith("shelf:") || it.startsWith("tiles:") }
 
@@ -282,7 +476,8 @@ class Feeds(private val session: Session, private val account: Account, private 
         } ?: return null
         for (row in rows) row.post?.let { post ->
             val known = posts[post.id]
-            if (post.scant && known?.scant == false) wholes[post.id] = known else posts[post.id] = post
+            if (post.scant && known?.scant == false) { if ((wholes[post.id]?.asked ?: -1L) < known.asked) wholes[post.id] = known }
+            else { posts[post.id] = post; if (!post.scant && wholes[post.id]?.let { it.asked <= post.asked } == true) wholes[post.id] = post }
             mark(post).take(post)
             meet(post.author)
             post.with.forEach(::meet)
@@ -299,5 +494,8 @@ class Feeds(private val session: Session, private val account: Account, private 
         return first + second.filter { keys.add(it.key) }
     }
 
-    private companion object { val WAITS = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L) }
+    /** The same places in the list, each with what the website just [brought] for it. */
+    private fun List<Entry>.newest(brought: Map<String, Entry>) = if (none { row -> brought[row.key].let { it != null && it !== row } }) this else map { brought[it.key] ?: it }
+
+    private companion object { const val CHANGES = "changes"; val PROFILE = setOf("posts", "reels", "tagged", "reposts"); val WAITS = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L) }
 }

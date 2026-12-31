@@ -1,12 +1,12 @@
 import { feed, readBatch, type PageRuntime } from "@moksha/page";
-import { whenComposing } from "./compose.ts";
 import { isDesk, startDesk } from "./desk.ts";
 import { startDirect } from "./direct.ts";
 import { viewer } from "./identity.ts";
 import { images, readDocument, startNetwork } from "./network.ts";
 import { publishSelf } from "./self.ts";
 import { readSettings } from "./settings.ts";
-import { connect } from "./store.ts";
+import { connect, info } from "./store.ts";
+import { commentTools } from "./comment-tools.ts";
 
 export const feeds = {
   /** Whether someone is signed in, without saying who. */
@@ -23,7 +23,7 @@ export const feeds = {
   /** The same as `timeline` and `batch`, for the desktop page. */
   deskTimeline: feed({ shape: "value", keyed: true }),
   deskBatch: feed({ keyed: true }),
-  /** How far a post is on its way to Instagram. */
+  /** Whose the desktop page is. The applet holds it against its own person. */
   upload: feed({ shape: "value" }),
 };
 
@@ -37,26 +37,42 @@ function quiet() {
   document.adoptedStyleSheets.push(style);
 }
 
+/** The one address whose pictures may load, and until when. A new document starts without. */
+let allowed = { path: "", until: 0 };
+let gate = () => {};
+
+/**
+ * Instagram counts a slide as seen when its picture loads. So pictures load at the address of the slide that the reader has in front of
+ * them and nowhere else: neither on the slide that Instagram goes on to, nor at a story whose slides are only being asked for.
+ */
+export function pictures({ path, ms }: { path: string; ms: number }) {
+  if (path && !/^\/stories\/[\w.]+\/\d+\/$/.test(path) || !(ms >= 0 && ms <= 60_000)) throw new Error("Not a slide");
+  allowed = { path, until: path ? Date.now() + ms : 0 };
+  gate();
+  if (path) setTimeout(() => gate(), ms);
+  return true;
+}
+
 /** Runs once per document. Instagram keeps the document on its own moves, so this lasts for the visit. */
 export function start(page: PageRuntime) {
   if (page.location.origin !== "https://www.instagram.com") return;
   if (isDesk()) return startDesk(page);
   connect(page);
   let open = false;
-  let composing = false;
   let still = false;
   images(page, open);
-  whenComposing((on = true) => { composing = on; images(page, open = on); });
   page.net.holdMedia(true);
   startNetwork(page);
   startDirect(page);
 
+  gate = () => {
+    const now = !!allowed.path && page.location.pathname === allowed.path && Date.now() < allowed.until;
+    if (now !== open) images(page, open = now);
+  };
+
   let phase = "";
   const look = () => {
-    // Instagram counts a slide as seen when its picture loads. The page is at a slide's own address only while that
-    // slide is on screen, so pictures are let through there and nowhere else.
-    const story = composing || /^\/stories\/[\w.]+\/\d+\//.test(page.location.pathname);
-    if (story !== open) images(page, open = story);
+    gate();
     const current = viewer(page.document);
     const next = current ? "ready" : current === false ? "signin" : "pending";
     if (next !== phase) page.feed("session").set({ phase: phase = next });
@@ -65,6 +81,7 @@ export function start(page: PageRuntime) {
     publishSelf(page);
     readDocument(page);
     readSettings(page.document);
+    info("commentTools", commentTools(page.document) ?? { code: "" });
   };
   const batch = readBatch(look, 120, 400);
   const observer = new MutationObserver(() => batch.schedule());

@@ -1,139 +1,215 @@
 package applet
 
+import android.content.BroadcastReceiver
 import android.content.Context
-import android.media.MediaRecorder
-import android.net.Uri
-import android.os.Build
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.annotation.OptIn
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.unit.dp
-import java.io.File
-import kotlin.math.sqrt
-import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+
+/** One film or recording in one player, from when it is loaded until it is replaced, stopped or tried again. Sound is given to this and never to a player. */
+class Run internal constructor(internal val player: ExoPlayer) {
+    /** Where the button is that turns its sound off. */
+    internal var button: () -> Rect by mutableStateOf({ Rect.Zero })
+}
 
 /**
- * Records one voice message with the phone's microphone, which listens only between [begin] and [end].
- * The recording stays on the phone until it is sent, and [drop] deletes it.
+ * The only place where sound begins. One [Run] at a time has it, because the reader pressed a button for that one.
+ * The next one stays silent until the player before it has confirmed its silence and the phone has its sound back.
  */
 @Stable
-class Recorder(private val context: Context) {
-    private var machine: MediaRecorder? = null
-    private var room: File? = null
-    private var from = 0L
-    var on by mutableStateOf(false)
+@OptIn(UnstableApi::class)
+internal class Voice(private val context: Context, private val scope: CoroutineScope) {
+    private val audio = context.getSystemService(AudioManager::class.java)
+    /** What can be heard now. */
+    var heard by mutableStateOf<Run?>(null)
         private set
-    var ms by mutableLongStateOf(0L)
+    /** What the reader asked to hear, also while that is being arranged. */
+    var asked by mutableStateOf<Run?>(null)
         private set
-    /** One level for every tenth of a second, up to 100. */
-    val levels = mutableStateListOf<Int>()
-    /** What was recorded, once it ended. */
-    var spoken by mutableStateOf<Spoken?>(null)
-        private set
-    val active get() = on || spoken != null
+    /** Which press [asked] came from. Each has its own number, also when it is for the same film again. */
+    private var request = 0
+    /** Where a message lies over the page, or null without one. Nothing under it can be pressed. */
+    var over by mutableStateOf<Rect?>(null)
+    private var asking: Job? = null
+    private var ended: (Boolean) -> Unit = {}
+    private var focus: AudioFocusRequest? = null
+    /** Players that had sound and have not confirmed yet that they are silent. */
+    private val loud = ArrayList<ExoPlayer>()
+    /** A player didn't answer when it was put away. It may still be heard, so nothing else gets sound until the applet starts again. */
+    private var stuck = false
+    /** Tells the reader that what they pressed can't be heard now, with true when that is because of a player that is [stuck]. */
+    var refused: (Boolean) -> Unit = {}
 
-    fun begin(): Boolean {
-        drop()
-        val place = Export(context).room()
-        val next = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
-        return try {
-            next.setAudioSource(MediaRecorder.AudioSource.MIC)
-            next.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            next.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            next.setAudioChannels(1)
-            next.setAudioSamplingRate(44_100)
-            next.setAudioEncodingBitRate(64_000)
-            next.setMaxDuration(LONGEST.toInt())
-            next.setOnInfoListener { _, what, _ -> if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) end() }
-            next.setOutputFile(File(place, "voice.m4a").path)
-            next.prepare()
-            next.start()
-            machine = next
-            room = place
-            from = SystemClock.elapsedRealtime()
-            on = true
-            true
-        } catch (_: Exception) { next.release(); place.deleteRecursively(); false }
+    /** The headphones were pulled out. What is heard then is taken away, and what is still on its way comes without sound. */
+    private val ear = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = end(taken = heard != null)
     }
 
-    /** Follows the microphone until the recording ends, by itself after a minute. */
-    suspend fun listen() {
-        while (on) {
-            delay(100)
-            val now = machine ?: return
-            ms = SystemClock.elapsedRealtime() - from
-            levels += (sqrt(now.maxAmplitude / 32_767f) * 100).toInt().coerceIn(4, 100)
-            if (ms >= LONGEST) end()
+    /** What the phone can play on now: its speaker, headphones and the like, by number. */
+    fun outputs(): Set<Int> = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty().mapTo(HashSet()) { it.id }
+
+    /**
+     * Lets [run] be heard once everything else is silent, it is loaded, and [ready] says that the reader can stop it again. [start] lets
+     * it play when it doesn't yet. All of that has [LIMIT] from the press. What isn't heard by then is given up, so sound never comes when
+     * the press is long forgotten, and so is one that began on headphones that are gone by then. [ended] is called when the sound goes again, with true when the phone took it, for another app or
+     * because the headphones were pulled out.
+     */
+    fun give(run: Run, ready: () -> Boolean, start: () -> Unit = {}, ended: (Boolean) -> Unit) {
+        val due = SystemClock.elapsedRealtime() + LIMIT
+        end()
+        asked = run
+        request++
+        this.ended = ended
+        val on = outputs()
+        context.registerReceiver(ear, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        asking = scope.launch {
+            // The clock of a timeout stands still while the phone sleeps, so the time is asked for as well.
+            val may = { ready() && SystemClock.elapsedRealtime() < due && outputs().containsAll(on) }
+            val player = run.player
+            val done = withTimeoutOrNull(LIMIT) {
+                if (!hushed()) return@withTimeoutOrNull false
+                // Nothing is asked of other apps before there is something to hear, and its button stands still where it can be pressed.
+                player.until { playbackState == Player.STATE_READY }
+                snapshotFlow(ready).first { it }
+                if (!may() || !take(run)) return@withTimeoutOrNull false
+                start()
+                player.until { isPlaying }
+                true
+            }
+            if (done != true || !may()) {
+                end()
+                return@launch refused(stuck)
+            }
+            loud += player
+            player.volume = 1f
+            heard = run
         }
     }
 
-    fun end() {
-        val now = machine ?: return
-        machine = null
-        on = false
-        ms = SystemClock.elapsedRealtime() - from
-        // A recording that is stopped at once holds nothing, and the phone then throws.
-        val whole = runCatching { now.stop() }.isSuccess && ms >= SHORTEST
-        now.release()
-        val file = room?.let { File(it, "voice.m4a") }
-        if (!whole || file == null) return drop()
-        val step = maxOf(1f, levels.size / 40f)
-        spoken = Spoken(Uri.fromFile(file).toString(), ms, List(minOf(40, levels.size)) { at -> levels.subList((at * step).toInt(), ((at + 1) * step).toInt().coerceIn((at * step).toInt() + 1, levels.size)).maxOrNull() ?: 4 })
+    /** Waits until [test] holds. */
+    private suspend fun ExoPlayer.until(test: ExoPlayer.() -> Boolean) {
+        if (test()) return
+        val done = CompletableDeferred<Unit>()
+        val listener = object : Player.Listener { override fun onEvents(player: Player, events: Player.Events) { if (test()) done.complete(Unit) } }
+        addListener(listener)
+        try { done.await() } finally { removeListener(listener) }
     }
 
-    fun drop() {
-        machine?.let { runCatching { it.stop() }; it.release() }
-        room?.deleteRecursively()
-        clear()
+    /** Whether a message at [place] would cover the button of what is heard or on its way. */
+    fun needs(place: Rect) = asked?.button?.invoke()?.overlaps(place) == true
+
+    /** The request that [run] is heard by or waits with, or 0 when it has none. */
+    fun request(run: Run?) = if (run != null && run === asked) request else 0
+
+    /** Takes the sound away at once, from [run] only when it is given. */
+    fun end(run: Run? = null, taken: Boolean = false) {
+        val last = asked ?: return
+        if (run != null && run !== last) return
+        asking?.cancel()
+        asking = null
+        asked = null
+        heard = null
+        context.unregisterReceiver(ear)
+        last.player.volume = 0f
+        back()
+        val tell = ended
+        ended = {}
+        tell(taken)
     }
 
-    /** Hands the recording over, for whoever sends it to delete. */
-    fun take(): Pair<Spoken, File>? {
-        val what = spoken ?: return null
-        val where = room ?: return null
-        clear()
-        return what to where
+    /** Releases [player]. One that doesn't answer may still be heard, so then nothing else gets sound any more. */
+    fun release(player: ExoPlayer) {
+        asked?.takeIf { it.player === player }?.let(::end)
+        var silent = true
+        player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) { if (error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) silent = false }
+        })
+        player.release()
+        if (silent) loud -= player else if (player in loud) stuck = true
     }
 
-    private fun clear() { machine = null; room = null; on = false; ms = 0; levels.clear(); spoken = null }
+    /** Waits until every player that had sound says that it is silent. The answer comes from the thread that plays, after the change before it. */
+    private suspend fun hushed(): Boolean {
+        for (player in loud.toList()) {
+            val done = CompletableDeferred<Unit>()
+            player.createMessage { _, _ -> done.complete(Unit) }.send()
+            withTimeoutOrNull(1_000) { done.await() } ?: return false
+            loud -= player
+        }
+        return back()
+    }
+
+    private fun take(run: Run): Boolean {
+        // The answer to an earlier press on the same film must not end this one, so it goes by the request and not by the film.
+        var mine: AudioFocusRequest? = null
+        val wanted = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE).build())
+            .setOnAudioFocusChangeListener({ change -> if (change < 0 && focus === mine) end(run, taken = true) }, Handler(Looper.getMainLooper())).build()
+        mine = wanted
+        if (audio.requestAudioFocus(wanted) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
+        focus = wanted
+        return true
+    }
+
+    /** Gives the phone its sound back. False when the phone didn't take it. */
+    private fun back(): Boolean {
+        val held = focus ?: return true
+        if (audio.abandonAudioFocusRequest(held) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
+        focus = null
+        return true
+    }
 
     private companion object {
-        const val LONGEST = 60_000L
-        const val SHORTEST = 700L
+        /** From the press to the first sound. */
+        const val LIMIT = 5_000L
     }
 }
 
-/** Takes the place of the message box while something is recorded, and until it is sent or thrown away. */
-@Composable
-fun VoiceBar(speaker: Speaker, recorder: Recorder, send: () -> Unit) = Row(Modifier.padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-    Tap(Icons.Trash, "Throw the recording away", tint = colors.danger) { speaker.stop(); recorder.drop() }
-    Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(colors.field).height(44.dp), Alignment.CenterStart) {
-        val spoken = recorder.spoken
-        if (spoken != null) SpokenRow(speaker, spoken.url, spoken, colors.strong)
-        else Row(Modifier.padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.size(8.dp).background(colors.danger, CircleShape))
-            Label(length(recorder.ms / 1_000.0), Modifier.padding(start = 8.dp, end = 12.dp).widthIn(min = 32.dp), 14, colors.strong)
-            val ink = colors.action
-            Canvas(Modifier.weight(1f).height(28.dp)) {
-                val step = 5.dp.toPx()
-                val seen = recorder.levels.takeLast((size.width / step).toInt())
-                seen.forEachIndexed { at, level ->
-                    val high = (size.height * level / 100f).coerceAtLeast(3.dp.toPx())
-                    drawRoundRect(ink, Offset(at * step, (size.height - high) / 2), Size(step * .6f, high), CornerRadius(step))
-                }
-            }
-        }
-    }
-    if (recorder.on) Tap(Icons.Pause, "Stop recording", tint = colors.strong) { recorder.end() }
-    Tap(Icons.ArrowUp, "Send voice message", tint = colors.action) { recorder.end(); if (recorder.spoken != null) send() }
+/**
+ * What a touch on a sound button is for: to end the request that was there when the finger went down, or to ask for sound. The sound can
+ * come, go or be given up before the finger leaves, and a press never turns into the other one. [going] is the request there is now, or 0.
+ */
+@Stable
+internal class Meant {
+    var going: () -> Int = { 0 }
+    private var at: Int? = null
+
+    /** The request to end, or 0 to ask for sound. */
+    fun take() = at ?: going()
+    fun down() { at = going() }
+    fun up() { at = null }
 }
+
+/** Put on a sound button, outside of what answers the press. */
+@Composable
+internal fun rememberMeant(going: () -> Int) = remember { Meant() }.also { it.going = going }
+
+/** Notes for [meant] when a finger goes down. What answers that calls [Meant.take]. Keys and a screen reader give [act] the request of their own press, whatever a finger does meanwhile. */
+internal fun Modifier.meant(meant: Meant, on: Boolean = true, act: (Int) -> Unit) = pointerInput(meant) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        meant.down()
+        // The press has been answered when the last pass comes.
+        try { do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed }) } finally { meant.up() }
+    }
+}.then(if (on) Modifier.semantics { onClick { act(meant.going()); true } }.keyed({ meant.going() }, act = act) else Modifier)

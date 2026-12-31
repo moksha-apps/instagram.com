@@ -1,6 +1,5 @@
 import type { NetResponse } from "@moksha/page";
-import { tieNow } from "./bonds.ts";
-import { BUTTONS, control, followButton, isHolder, storyHeart, type Button } from "./dom.ts";
+import { discussing, follow, postControl } from "./dom.ts";
 import { replies } from "./store.ts";
 import type { Json } from "./values.ts";
 
@@ -11,7 +10,7 @@ export interface Attempt {
   attemptId: string;
   /** The question that makes the change, by name, and whether its variables are the ones asked for. */
   question: RegExp;
-  names: (variables: Json, response: NetResponse) => boolean;
+  names: (variables: Json, response: NetResponse, reply: Json | null) => boolean;
   /** Whether the answer says that this very change was made. See `became` and `made`. */
   proof: (reply: Json) => boolean;
   /** For a press that makes several changes: told how each went, and says how all of them did once the last is known. */
@@ -50,8 +49,6 @@ export const names = (id: string) => (value: any) => {
   const all: Json[] = Array.isArray(value) ? value : [value];
   return all.length > 0 && all.every(one => String(one?.media_id ?? one?.media?.id ?? one?.id ?? "").split("_")[0] === id);
 };
-/** For a part that holds nothing but the name Instagram gives to an answer that went well. */
-export const typed = (name: string) => (value: any) => value?.__typename === name;
 /** Whether an answer says anywhere that something went wrong, whatever else it holds. */
 export const denies = (value: unknown): boolean => value !== null && typeof value === "object" && Object.entries(value).some(([name, part]) =>
   part === false && /^(success|ok|did_\w+)$/.test(name) || name === "status" && part === "fail" || name === "__typename" && /error|fail/i.test(String(part))
@@ -85,8 +82,8 @@ export const refusal = (response: NetResponse, reply: Json | null) =>
 /** Records an answer only when it names the same thing and was sent after the press. Returns whether it proves that the change was made. */
 export function settle(name: string, variables: Json, response: NetResponse, reply: Json | null): boolean {
   const attempt = active;
-  if (!attempt || !attempt.question.test(name || response.url) || !attempt.names(variables, response)) return false;
-  if (response.sentAt !== undefined && response.sentAt < attempt.startedAt - 50) return false;
+  if (!attempt || !attempt.question.test(name || response.url) || !attempt.names(variables, response, reply)) return false;
+  if (response.sentAt === undefined || response.sentAt < attempt.startedAt) return false;
   const refused = refusal(response, reply);
   const proven = !refused && !failed(reply) && response.status === 200 && !!reply && !denies(reply) && attempt.proof(reply);
   if (!proven && !refused) return false;
@@ -119,25 +116,23 @@ export function viewEvidence(_: Document, args: unknown) {
 }
 
 /**
- * What one button says now, for a target like `like <code>`, `story <slide id>` or `follow <handle>`. The revision is 0 when it is not on the
- * page, 1 when the button is off and 2 when it is on. Kotlin asks before a write, so a post that is already as wanted
- * never becomes a write.
+ * What the page shows now. `document` tells which document this is, since the one before a reload can still answer for a moment.
+ * A heart or bookmark reads 0 when unknown, 1 when off and 2 when on. Discussion and profile checks return 1 when ready.
  */
-export function buttonEvidence(doc: Document, args: unknown) {
+export function pageEvidence(doc: Document, args: unknown) {
   const { target, submissionId, attemptId } = (args ?? {}) as Json;
   if (typeof target !== "string") return null;
-  // Which document this is. The one before a reload can still answer for a moment.
-  if (target === "document") return { target, submissionId, attemptId, revision: String(Math.round(performance.timeOrigin)), accepted: true };
-  const [button = "", name = ""] = target.split(" ");
-  // What is set for a person, as `tie:<kind>:<id> <handle>`, and whether they are followed, as `follow:<id> <handle>`.
-  const [tie, kind = "", id = ""] = button.split(":");
-  const follow = tie === "follow";
-  if (tie === "tie") {
-    const on = /^[\w.]{1,40}$/.test(name) ? tieNow(doc, kind, id, name) : null;
-    return { target, submissionId, attemptId, revision: on === null ? "0" : on ? "2" : "1", accepted: on !== null };
-  }
-  if (!follow && button !== "story" && !Object.hasOwn(BUTTONS, button) || !/^[\w.-]{1,40}$/.test(name)) return null;
-  const found = follow ? isHolder(name, kind) ? followButton(doc, name) : null : button === "story" ? storyHeart(doc, name) : control(doc, name, button as Button);
-  const revision = found ? (found.on ? 2 : 1) : 0;
-  return { target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 };
+  const said = (revision: number) => ({ target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 });
+  if (target === "document") return said(Math.round(performance.timeOrigin));
+  const chat = /^message (\d{1,40})$/.exec(target);
+  if (chat) return said(doc.location.pathname.startsWith("/direct/t/") &&
+    doc.querySelectorAll('[role="textbox"][data-lexical-editor="true"]').length === 1 ? 1 : 0);
+  const profile = /^(?:profile|following) ([\w.]{1,30}) (\d{1,30})$/.exec(target);
+  if (profile) return said(follow(doc, profile[1]!, profile[2]!, target.startsWith("profile ")) ? 1 : 0);
+  const post = /^discussion ([\w-]{1,40}) (\d{1,30})$/.exec(target);
+  if (post) return said(discussing(doc, post[1]!, post[2]!) && doc.querySelector("form textarea") ? 1 : 0);
+  const [, kind, code] = /^(like|save|repost) ([\w-]{1,40})$/.exec(target) ?? [];
+  if (!code || !kind) return null;
+  const found = postControl(doc, code, kind);
+  return said(found ? found.on ? 2 : 1 : 0);
 }

@@ -8,10 +8,12 @@ plugins {
 android {
     namespace = "applet.android"
     compileSdk = 37
+    testBuildType = "developer"
     defaultConfig {
         applicationId = "app.moksha.a055878d4c9c9aa326800"
         versionCode = 1
         versionName = "0.1.0"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         minSdk = 26
         targetSdk = 37
         manifestPlaceholders["labelSuffix"] = ""
@@ -21,8 +23,9 @@ android {
         create("standalone") { dimension = "runtime" }
         create("lite") { dimension = "runtime"; applicationIdSuffix = ".lite" }
     }
-    sourceSets.maybeCreate("liteDeveloper").assets.srcDir("build/generated/moksha/liteDeveloperAssets")
-    sourceSets.maybeCreate("liteRelease").assets.srcDir("build/generated/moksha/liteReleaseAssets")
+    for (variant in listOf("standaloneDeveloper", "standaloneRelease", "liteDeveloper", "liteRelease")) {
+        sourceSets.maybeCreate(variant).assets.srcDir("build/generated/moksha/${variant}Assets")
+    }
     buildTypes {
         create("developer") {
             initWith(getByName("debug"))
@@ -42,6 +45,7 @@ android {
 androidComponents.beforeVariants { it.enable = it.buildType in setOf("developer", "release") }
 
 dependencies {
+    testImplementation(libs.junit)
     implementation("computer.nirvana.moksha:diagnostics:0.12.0")
     add("standaloneRuntimeOnly", "computer.nirvana.moksha:provider-embedded:0.12.0")
     add("liteRuntimeOnly", "computer.nirvana.moksha:provider-shared:0.12.0")

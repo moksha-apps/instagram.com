@@ -1,8 +1,10 @@
+import { commentAccess } from "./comment-tools.ts";
 import { cookieOwner } from "./identity.ts";
 import { https, id, list, media, number, slim, text, type Json } from "./values.ts";
 
 /** When the answer that is being read was asked for, in milliseconds. It goes with everything the reader can change, so that what they changed since is known to be newer. */
 let asked = 0;
+export const askedAt = () => asked;
 export function dated(at: number | undefined, read: () => void) {
   const before = asked;
   asked = Math.round(at ?? 0);
@@ -17,16 +19,18 @@ export function person(user: Json | null | undefined): Json | null {
   return {
     ...slim({
       id: pk, handle: text(user.username, 40), name: text(user.full_name, 80), pic: media(user.hd_profile_pic_url_info?.url) || media(user.profile_pic_url),
-      verified: user.is_verified === true, private: user.is_private === true, story: number(user.latest_reel_media),
+      verified: user.is_verified === true, story: number(user.latest_reel_media),
     }),
-    ...(bond && typeof bond === "object" ? { bond: relation(bond) } : {}),
+    // Not every answer says whether the account is private, and silence is not a no.
+    ...(typeof user.is_private === "boolean" ? { private: user.is_private } : {}),
+    ...(bond && typeof bond === "object" || typeof user.is_private === "boolean" ? { bond: relation(bond ?? {}, user.is_private) } : {}),
   };
 }
 
-/** Instagram says only some of these in each place, so one that is missing is not a no. */
-export const relation = (bond: Json): Json => ({ at: asked, ...Object.fromEntries(Object.entries({
+/** Instagram says only some of these in each place, so one that is missing is not a no. Whether the account is private is dated here as well. */
+export const relation = (bond: Json, lock?: unknown): Json => ({ at: asked, ...Object.fromEntries(Object.entries({
   following: bond.following, requested: bond.outgoing_request, follower: bond.followed_by, asks: bond.incoming_request, favorite: bond.is_feed_favorite,
-  close: bond.is_bestie, restricted: bond.is_restricted, blocking: bond.blocking, muted: bond.muting, mutedStories: bond.is_muting_reel,
+  close: bond.is_bestie, restricted: bond.is_restricted, blocking: bond.blocking, muted: bond.muting, mutedStories: bond.is_muting_reel, private: lock,
 }).filter(([, value]) => typeof value === "boolean").map(([key, value]) => [key, value ? 1 : 0])) });
 
 const picture = (item: Json): Json | null => {
@@ -34,20 +38,32 @@ const picture = (item: Json): Json | null => {
   return url ? { u: url, w: number(item.width), h: number(item.height) } : null;
 };
 
+/** The smallest size that still fills a phone's screen well enough, for a slow or paid connection. A square cut of a tall picture is no size of it. */
+function light(sizes: Json[]): Json | undefined {
+  const widest = sizes[0];
+  return sizes.findLast(one => one.w >= 640 && Math.abs(one.w * widest!.h - widest!.w * one.h) <= widest!.w * one.h * 0.02);
+}
+
+/** The [most] widest sizes, and always a light one, so that a change of connection can change which is loaded. */
 function pictures(source: Json, most: number): Json[] {
-  return list(source.image_versions2?.candidates).map(picture).filter(item => item !== null).sort((a, b) => b.w - a.w).slice(0, most);
+  const all = list(source.image_versions2?.candidates).map(picture).filter(item => item !== null).sort((a, b) => b.w - a.w);
+  const small = light(all);
+  return all.filter((one, at) => at < most || one === small);
 }
 
 /** The progressive file nearest 720 wide. Instagram lists the same clip a few times. */
 function clip(source: Json): Json | null {
   const files = list(source.video_versions).map(picture).filter(item => item !== null).sort((a, b) => b.w - a.w);
-  return files.find(file => file.w <= 720) ?? files.at(-1) ?? null;
+  const chosen = files.find(file => file.w <= 720) ?? files.at(-1);
+  if (!chosen || files.length < 2) return chosen ?? null;
+  const other = [files[0]!, files[files.length - 1]!].filter(file => file.w > 0 && file.w !== chosen.w);
+  return other.length ? { ...chosen, other } : chosen;
 }
 
 const tags = (source: Json) => list(source.usertags?.in).slice(0, 20)
   .map(tag => ({ handle: text(tag.user?.username, 40), x: number(tag.position?.[0]), y: number(tag.position?.[1]) })).filter(tag => tag.handle);
 
-/** One picture or film, with at most [most] sizes of the picture. */
+/** One picture or film, with the [most] widest sizes of the picture and a light one. */
 export function item(source: Json, most: number): Json {
   return slim({
     id: id(source.pk) || text(source.id, 40).split("_")[0], w: number(source.original_width), h: number(source.original_height), alt: text(source.accessibility_caption, 400),
@@ -78,11 +94,13 @@ export function post(source: Json | null | undefined): Json | null {
       liked: source.has_liked === true, saved: source.has_viewer_saved === true, reposted: reposters.includes(cookieOwner(document)),
       likes: number(source.like_count), comments: number(source.comment_count), reposts: number(source.media_repost_count), shares: number(source.reshare_count),
       plays: number(source.play_count) || number(source.view_count), hidden: source.like_and_view_counts_disabled === true,
-      noComments: source.comments_disabled === true || source.commenting_disabled_for_viewer === true, noShare: source.can_viewer_reshare === false,
+      ...commentAccess(source), noShare: source.can_viewer_reshare === false, reusable: source.can_viewer_reshare === true,
       paid: source.is_paid_partnership === true, ai: text(source.ai_label_info?.attribution_label_text, 80), pinned: list(source.timeline_pinned_user_ids).length > 0 || source.timeline_pinned_user_ids?.length > 0,
       place: source.location?.pk ? { id: id(source.location.pk), name: text(source.location.name, 100) } : null, sound: sound(source),
       with: list(source.coauthor_producers).slice(0, 5).map(person).filter(Boolean),
       invited: list(source.invited_coauthor_producers).slice(0, 5).map(person).filter(Boolean),
+      followedLikers: list(source.top_likers).filter(liker => liker.friendship_status?.following === true)
+        .map(liker => text(liker.username, 30)).filter(Boolean).slice(0, 3),
       known: list(source.social_context).slice(0, 3).map(context => text(context.context ?? context.text ?? context.username, 80)).filter(Boolean),
       likers: list(source.top_likers).slice(0, 2).map(liker => text(liker.username ?? liker, 40)).filter(Boolean),
       start: text(source.main_feed_carousel_starting_media_id, 60).split("_")[0],
@@ -102,7 +120,11 @@ const encoder = new TextEncoder();
 function fitted(value: Json): Json {
   const large = () => encoder.encode(JSON.stringify(value)).length > ROW_MAX;
   if (!large()) return value;
-  for (const part of value.items) part.images = part.images?.slice(0, 1);
+  for (const part of value.items) {
+    if (part.video) delete part.video.other;
+    const small = part.images && light(part.images);
+    part.images = part.images?.filter((one: Json, at: number) => at === 0 || one === small);
+  }
   const rest: Json[] = [];
   while (large() && value.items.length > 1) rest.unshift(value.items.pop());
   return rest.length ? { ...value, rest } : value;

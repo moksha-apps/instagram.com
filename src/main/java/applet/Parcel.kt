@@ -1,251 +1,250 @@
 package applet
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Intent
 import androidx.compose.runtime.*
-import computer.nirvana.moksha.runtime.FileGrant
-import computer.nirvana.moksha.sdk.Session
 import java.io.File
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import org.json.JSONArray
-import org.json.JSONObject
 
-/** Files the website may read for one piece of work. Only so many can be out at once, so [back] always follows, even when the work was given up. */
-class Lent(private val session: Session) {
-    private val grants = mutableListOf<FileGrant>()
-    suspend fun give(context: String, files: List<File>): List<String> = session.offerFiles(context, files).also { grants += it }.map { it.handle }
-    suspend fun back() = withContext(NonCancellable) { for (one in grants) runCatching { session.release(one) }; grants.clear() }
-}
-
-enum class Stage { PREPARING, READY, SHARING, DONE, FAILED, UNSURE }
+/** Instagram's own app. Its page can't open the phone's files inside the applet, so finished pictures and videos go there. */
+internal const val INSTAGRAM = "com.instagram.android"
 
 /**
- * One post on its way to Instagram.
+ * Offers finished [files] to Instagram's app, where the reader shares them. Each is a file of [Picker.folder]. False when the
+ * phone has no such app, or it takes nothing. They go nowhere else then: only the reader puts anything in the gallery.
+ */
+internal fun App.give(files: List<File>): Boolean {
+    val uris = ArrayList(files.map(picker::address))
+    if (uris.isEmpty()) return false
+    val films = files.count { it.extension == "mp4" }
+    val type = if (films == 0) "image/jpeg" else if (films == files.size) "video/mp4" else "*/*"
+    val send = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).setType(type).setPackage(INSTAGRAM)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (uris.size == 1) send.putExtra(Intent.EXTRA_STREAM, uris[0]) else send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+    send.clipData = ClipData.newRawUri("", uris[0]).also { clip -> uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) } }
+    return try { context.startActivity(send); true } catch (_: ActivityNotFoundException) { false } catch (_: SecurityException) { false }
+}
+
+/** Both pages prove again that they belong to the person of [scope]. Null when either does not, or when they take too long to say. */
+internal suspend fun Live.pair(scope: String?): OwnerProof? = withTimeoutOrNull(PROOF) {
+    if (scope == null || !actions.same() || !desk.matchReader()) null
+    else OwnerProof(account.proof.value, desk.proof.value).takeIf { holds(it, scope) }
+}
+/** How long the reader waits for both pages to say whose they are, before they can try again. */
+private const val PROOF = 30_000L
+
+/** Whether [proof] still stands at this very moment. */
+internal fun Live.holds(proof: OwnerProof, scope: String?) =
+    proof.current(account.proof.value, desk.proof.value) && account.verifiedScope == scope && !account.covered
+
+internal fun items(count: Int) = if (count == 1) "1 item" else "$count items"
+internal const val REFUSED = "Instagram’s app isn’t on this phone, or it didn’t take the files. They’re still here."
+
+/** Puts [files] in the gallery because the reader asked for it, and says what became of them. */
+internal suspend fun App.toGallery(files: List<File>) = tell(context.keepAll(files))
+internal fun App.tell(kept: Placed) = if (kept.whole) tell(kept.said, glyph = Icons.Check) else warn(kept.said)
+
+enum class Stage { STORING, PREPARING, READY, GIVEN, FAILED }
+
+private class Stop(why: String) : Exception(why)
+
+/**
+ * One post, reel or story on its way to Instagram.
  *
- * It starts as soon as the reader is done with the pictures: the files are made and put into Instagram's own composer
- * while the caption is still being written. Nothing is public until [share]. The final press is made once and never repeated.
+ * The draft is stored and read back first. Files are made from that stored copy, and Instagram's own app gets them when the reader
+ * asks for it. The copy stays until the reader says that it was shared, or throws it away.
  */
 @Stable
-class Parcel(private val app: App, private val live: Live, val draft: Draft) {
-    var stage by mutableStateOf(Stage.PREPARING)
+class Parcel internal constructor(private val app: App, private val live: Live, draft: Draft) {
+    var draft by mutableStateOf(draft)
+        private set
+    var stage by mutableStateOf(Stage.STORING)
         private set
     /** From 0 to 1, for as long as there is something to count. */
     var progress by mutableFloatStateOf(0f)
         private set
-    /** Why it failed, in words. */
+    /** Why it failed, or what else has to be known, in words. */
     var problem by mutableStateOf("")
         private set
-    /** The reader pressed Share, and the post may still be waiting for its files. */
-    var asked by mutableStateOf(false)
+    /** Instagram's app was not there, or took nothing. */
+    var refused by mutableStateOf(false)
         private set
-    private val word = CompletableDeferred<Unit>()
-    private val turn = Mutex()
-    private val composer = Composer(live)
-    private var job: Job? = null
-    private val export = Export(app.context)
-    private var lent = Lent(live.session)
-    /** The note of a press whose end is not known yet. Whatever breaks off while it is set may have happened after the post went out. */
-    private var pressed = ""
-    /** Instagram offers to write down what is said in this reel. */
-    val speech get() = live.desk.upload.value.optBoolean("speech")
-    val busy get() = asked && (stage == Stage.PREPARING || stage == Stage.READY || stage == Stage.SHARING)
-
-    /** Finished files, kept so that another try does not make them again. */
+    /** The chosen cover of a video. Instagram's app takes the video alone, so the reader can save this and pick it there. */
+    var cover: File? = null
+        private set
+    /** Whose this is. */
+    internal val scope = live.account.verifiedScope
+    internal var folder: File? = null
+        private set
     private var room: File? = null
-    private var made: List<File>? = null
+    private var made = emptyList<File>()
+    private var job: Job? = null
+
+    /** True once the draft is stored whole, and only then may its editor close. */
+    internal suspend fun store(): Boolean {
+        draft = live.drafts.save(draft) ?: return false
+        folder = draft.saved
+        live.drafts.reserved = folder
+        return true
+    }
 
     /** Also starts over after a failure. */
     fun start() {
+        if (job?.isActive == true || folder == null) return
         problem = ""
+        refused = false
         progress = 0f
         stage = Stage.PREPARING
-        val lent = Lent(live.session).also { this.lent = it }
         job = live.actions.scope.launch {
             try {
-                val room = room ?: export.room().also { room = it }
-                if (draft.make == Make.STORY) story(room) else post(room)
+                tidy()
+                val room = app.picker.folder().also { room = it }
+                made = files(room)
+                stage = Stage.READY
+                if (app.fronted) app.tell("Your ${draft.name} is ready", "Open Instagram") { app.outbox.give() }
             } catch (gone: CancellationException) { throw gone }
-            catch (stop: Stop) { broke(stop.message.orEmpty()) }
-            catch (_: Exception) { broke("Couldn’t prepare the files") }
-            catch (_: OutOfMemoryError) { broke("There was not enough memory for these files") }
-            finally { lent.back(); if (stage != Stage.FAILED) tidy() }
+            catch (stop: Stop) { fail(stop.message.orEmpty()) }
+            catch (_: Exception) { fail("Couldn’t prepare the files") }
+            catch (_: OutOfMemoryError) { fail("There was not enough memory for these files") }
         }
     }
 
-    fun share() { asked = true; word.complete(Unit) }
+    /** The files as they are now. What the reader agreed to is this very list, and a list made since is another one. */
+    internal val ready get() = made.takeIf { it.isNotEmpty() && (stage == Stage.READY || stage == Stage.GIVEN) }
+
+    /** Hands [files] over. It can be done again, since only the reader shares them. */
+    internal suspend fun give(files: List<File>) {
+        val folder = folder ?: return
+        val proof = live.pair(scope)
+        if (proof == null || ready !== files) return app.warn("Couldn’t check whose draft this is. Try again.")
+        // From here on it may be public, which a restart has to know. An earlier handoff that nobody answered for stays noted.
+        val before = draft.unsure
+        if (!live.drafts.mark(folder, true)) return app.warn("Couldn’t note this on the phone. Check the storage.")
+        var went = false
+        try {
+            currentCoroutineContext().ensureActive()
+            // Nothing waits between this look and the handoff.
+            if (!live.holds(proof, scope) || !app.fronted || ready !== files) return app.warn("Something changed before it was handed over. Try again.")
+            went = app.give(files)
+            refused = !went
+            if (went) { app.carry(draft.words.text.trim().toString()); draft.unsure = true; stage = Stage.GIVEN }
+        } finally { if (!went && !before) live.drafts.mark(folder, false) }
+    }
 
     fun cancel() { job?.cancel(); tidy() }
 
-    private fun tidy() { room?.deleteRecursively(); room = null; made = null }
+    private fun fail(why: String) { problem = why; stage = Stage.FAILED; tidy() }
 
-    private suspend fun broke(why: String) { if (pressed.isEmpty()) fail(why) else unsure() }
-
-    private fun fail(why: String) { problem = if (app.net.on) why else "There’s no connection"; stage = Stage.FAILED; if (asked) app.outbox.ended(this) }
+    private fun tidy() { room?.let(app.picker::drop); room = null; made = emptyList(); cover = null }
 
     private suspend fun files(room: File): List<File> {
-        made?.let { return it }
+        val export = Export(app.context)
         val items = draft.items.toList()
         val ratio = draft.ratio
         val rate = Export.rate(items)
-        return items.mapIndexed { index, item ->
+        val files = items.mapIndexed { index, item ->
             val name = if (items.size == 1) if (item.film) "the video" else "the photo" else "number ${index + 1}"
             try {
                 (if (item.film) export.film(item, ratio, rate, room) { progress = (index + it) / items.size }
-                else export.photo(item, ratio, draft.back, if (draft.make == Make.STORY) Export.STORY else Export.POST, room)).also { progress = (index + 1f) / items.size }
+                else if (draft.make == Make.STORY) export.photo(item, ratio, draft.back, Export.STORY, room, item.art)
+                else export.photo(item, ratio, draft.back, Export.POST, room)).also { progress = (index + 1f) / items.size }
             } catch (gone: CancellationException) { throw gone } catch (_: Exception) { throw Stop("Couldn’t prepare $name") }
-        }.also { made = it }
-    }
-
-    private suspend fun post(room: File) = coroutineScope {
-        val making = async { files(room) }
-        live.desk.use {
-            val made = making.await()
-            if (!(open(made, room) || live.desk.fresh() && open(made, room))) throw Stop("Instagram didn’t take the files")
-            stage = Stage.READY
-            word.await()
-            turn.withLock { details(); send() }
-        } ?: throw Stop("Couldn’t open Instagram’s composer")
-    }
-
-    private suspend fun open(files: List<File>, room: File): Boolean {
-        if (!composer.step("deskOpen", place = "open")) return false
-        if (!composer.step("deskAttach", JSONObject().put("files", JSONArray(lent.give(DESK, files))), "crop") || !composer.step("deskCrop", place = "edit")) return false
-        val film = draft.items.singleOrNull()?.takeIf { it.film && it.cover >= 0 }
-        if (film != null && !composer.step("deskCover", JSONObject().put("file", lent.give(DESK, listOf(export.cover(film, draft.ratio, room))).single()))) return false
-        return composer.step("deskNext", place = "last")
-    }
-
-    /** Places near [words], from Instagram. Null when it did not answer. */
-    suspend fun places(words: String): List<Venue>? = turn.withLock {
-        if (snapshotFlow { stage }.first { it != Stage.PREPARING } != Stage.READY) null else composer.places(words)
-    }
-
-    /** Everything the reader wrote goes in now. When one part cannot be set, nothing is shared without it. */
-    private suspend fun details() {
-        stage = Stage.SHARING
-        progress = 0f
-        val reel = draft.reel
-        draft.place?.let { composer.place(it) }
-        composer.invite(draft.mates)
-        // A reel names people without a point on the picture.
-        if (reel) draft.items[0].people.forEachIndexed { index, one ->
-            if (!composer.step("deskName", composer.name(one.who).put("first", index == 0)) || !composer.step("deskNamed", composer.name(one.who))) throw Stop("Couldn’t tag ${one.who.handle}")
-        } else draft.items.forEachIndexed { index, item ->
-            for (one in item.people) {
-                if (!composer.step("deskTag", composer.name(one.who).put("photo", index).put("x", one.x.toDouble()).put("y", one.y.toDouble())) || !composer.step("deskNamed", composer.name(one.who))) throw Stop("Couldn’t tag ${one.who.handle}")
-            }
         }
-        composer.describe(draft.items.map { it.alt.text.trim().toString().take(1_000).ifEmpty { null } })
-        composer.switch("", listOfNotNull("Add AI label".takeIf { draft.ai }))
-        composer.switch("Advanced settings", listOfNotNull("Hide like and view counts on this post".takeIf { draft.quiet }, "Turn off commenting".takeIf { draft.closed }))
-        if (reel && speech) composer.switch("Accessibility", listOfNotNull("Auto-generated captions".takeIf { draft.captions }))
-        draft.at?.let { composer.switch("", listOf("Schedule content")); composer.time(it) }
-        val words = draft.words.text.trim().toString()
-        if (words.isNotEmpty()) composer.write(words)
+        if (withContext(Dispatchers.IO) { files.any { it.length() !in 1L..MAX_UPLOAD_BYTES } })
+            throw Stop("Each edited file must be between 1 byte and 100 MB. Try trimming the video.")
+        cover = items.singleOrNull()?.takeIf { it.film && (it.cover >= 0 || it.poster != null) }?.let { export.cover(it, ratio, room) }
+        return files
     }
-
-    private suspend fun send() {
-        if (!live.desk.prove()) throw Stop("Couldn’t reach your account")
-        pressed = live.actions.pledge(if (draft.at == null) draft.name else "$PLANNED ${draft.name}") ?: throw Stop("Couldn’t share the post")
-        if (live.actions.submit("deskShare", "desk", JSONObject().put("later", draft.at != null), DESK) == Outcome.FAILED) { redeem(); throw Stop("Couldn’t share the post") }
-        val total = draft.items.sumOf { if (it.film) 2 else 1 }.toFloat()
-        val watch = live.actions.scope.launch { live.desk.upload.map { it.optInt("sent") }.distinctUntilChanged().collect { progress = (it / total).coerceIn(0f, .95f) } }
-        val wait = if (draft.items.any { it.film }) 600_000L else 180_000L
-        val end = try { withTimeoutOrNull(wait) { live.desk.upload.first { it.optString("stage") in setOf("done", "failed") } } } finally { watch.cancel() }
-        when (end?.optString("stage")) {
-            "done" -> { redeem(); finish(end.optString("code")) }
-            // Only a refusal is a certain end. The website also says that it failed when the answer to a post that went out was lost.
-            else -> if (end?.optBoolean("refused") == true) { redeem(); throw Stop("Instagram refused the post") } else unsure()
-        }
-    }
-
-    private suspend fun story(room: File) {
-        val file = files(room).single()
-        stage = Stage.READY
-        word.await()
-        stage = Stage.SHARING
-        val sent = live.web.compose {
-            live.feeds.drop(SENT)
-            val self = live.account.self?.id
-            val since = System.currentTimeMillis()
-            val handle = lent.give(PRIMARY, listOf(file)).single()
-            // Instagram moves to an address of its own here, so this step never hears how it ended. The next one finds out.
-            if (live.actions.submit("storyAttach", "story $self", JSONObject().put("files", JSONArray(listOf(handle)))) == Outcome.FAILED || !live.account.prove()) return@compose false
-            pressed = live.actions.pledge(draft.name) ?: return@compose false
-            if (live.actions.submit("storyShare", "story $self", JSONObject().put("ai", draft.ai)) == Outcome.FAILED) { redeem(); return@compose false }
-            withTimeoutOrNull(60_000) { snapshotFlow { live.feeds.info(SENT).value }.first { it != null && it.optLong("at") >= since } }?.optBoolean("ok")
-        }
-        if (sent == null && pressed.isNotEmpty()) return unsure()
-        redeem()
-        if (sent == true) finish("") else throw Stop("Couldn’t share the story")
-    }
-
-    /** The note of it goes only once the reader has seen the warning. Until then the next start repeats the warning, never the press. */
-    private suspend fun unsure() {
-        val note = pressed
-        pressed = ""
-        stage = Stage.UNSURE
-        val seen = app.fronted
-        app.outbox.ended(this)
-        if (seen) live.actions.redeem(listOf(note))
-    }
-
-    /** How the press ended is known, so nothing has to be said about it after a restart. */
-    private suspend fun redeem() { if (pressed.isNotEmpty()) live.actions.redeem(listOf(pressed)); pressed = "" }
-
-    private fun finish(code: String) {
-        progress = 1f
-        stage = Stage.DONE
-        if (draft.at == null) live.account.self?.let {
-            val mine = Site.profile(it.handle)
-            live.web.outdate(mine)
-            // It may have been shared from there, and nothing else would load that page again while it is shown.
-            if (live.web.wants.value.path == mine.path) live.actions.scope.launch { live.actions.refresh(live.feeds.follow(mine.list), mine) }
-        }
-        app.outbox.ended(this, code)
-    }
-
-    private companion object { const val SENT = "story sent" }
 }
 
-/** Starts the name of a post that waits for its time, wherever it may not have arrived. */
-const val PLANNED = "planned"
-
-/** Says that a post may or may not have arrived, and leads to where the reader can see it. */
-fun App.doubt(name: String, whence: String) {
-    val later = name.startsWith(PLANNED)
-    tell("Instagram didn’t confirm your $name$whence. Look at your ${if (later) "planned posts" else "profile"} before you share it again.", if (later) "View" else "View profile") { if (later) planned() else choose(Tab.ME) }
-}
-
-/** The one post that is being made or sent. */
+/** The one post that is being made or handed over. Another is refused until the reader has decided about it. */
 @Stable
 class Outbox(private val app: App) {
     var current by mutableStateOf<Parcel?>(null)
         private set
+    /** One thing is done to it at a time. */
+    var busy by mutableStateOf(false)
+        private set
 
-    fun begin(live: Live, draft: Draft): Parcel = Parcel(app, live, draft).also { current?.cancel(); current = it; it.start() }
-
-    /** Gives up what is not shared yet. */
-    fun drop() { current?.takeIf { !it.busy }?.let { it.cancel(); current = null } }
-
-    /** Opens the editor again with everything that was chosen and written. */
-    fun reopen() { val draft = current?.draft ?: return; clear(); app.open(EditScreen(app, draft)) }
-
-    fun clear() { current?.cancel(); current = null }
-
-    fun ended(which: Parcel, code: String = "") {
-        if (current !== which) return
-        // One that failed stays in sight until the reader decides about it.
-        if (which.stage == Stage.FAILED) return
-        current = null
-        val draft = which.draft
-        val name = draft.name
-        when (which.stage) {
-            Stage.DONE -> if (draft.at != null) app.tell("Your $name is planned for ${app.moment(draft.at!!)}", "View", Icons.Clock) { app.planned() } else if (code.isEmpty()) app.tell("Your $name is shared", glyph = Icons.Check) else app.tell("Your $name is shared", "View", Icons.Check) { app.open(PostScreen(code, null)) }
-            else -> app.doubt(if (draft.at == null) name else "$PLANNED $name", "")
+    /**
+     * Stores [draft] and starts on its files. [stored] runs once the copy is safe, and [failed] when there is none. Until then
+     * its editor stays open and takes no changes, so nothing is written that the copy does not have.
+     */
+    fun begin(live: Live, draft: Draft, failed: () -> Unit, stored: () -> Unit) {
+        current?.let { failed(); return app.warn("Decide about your last ${it.draft.name} first. It is at the top of Home.") }
+        val next = Parcel(app, live, draft).also { current = it }
+        live.actions.scope.launch {
+            var safe = false
+            try { safe = next.store() } finally { if (!safe) { if (current === next) current = null; failed() } }
+            if (!safe) return@launch app.warn("Couldn’t keep a copy on this phone, so nothing was started. Check the storage.")
+            if (current !== next) return@launch
+            stored()
+            draft.shot?.let(app.picker::drop)
+            next.start()
         }
     }
+
+    /**
+     * Both pages have to be the reader's before anything is done with what they made. When that can't be shown, [stopped] says
+     * which thing did not happen, and [again] is how it can still happen. One that gives something away or drops it asks anew.
+     */
+    private fun act(stopped: String, again: (() -> Unit)? = null, work: suspend (Parcel, Live) -> Unit) {
+        val now = current ?: return
+        val live = app.live ?: return
+        if (busy) return
+        busy = true
+        live.actions.scope.launch {
+            try {
+                if (live.pair(now.scope) != null) { if (current === now) work(now, live) }
+                else app.warn("Couldn’t check whose draft this is. $stopped", AGAIN) { if (current === now) again?.invoke() ?: act(stopped, again, work) }
+            } finally { busy = false }
+        }
+    }
+
+    /** Says first whose it is and where it goes. */
+    fun give() {
+        val now = current ?: return
+        val files = now.ready ?: return
+        app.show(paired = true) { GiveSheet(app, now, files) }
+    }
+
+    internal fun give(which: Parcel, files: List<File>): Unit = act("It wasn’t handed to Instagram’s app.", ::give) { now, _ -> if (now === which) now.give(files) }
+
+    internal fun save(which: Parcel, files: List<File>) = act("${items(files.size).replaceFirstChar(Char::uppercase)} not saved to the gallery.") { now, _ -> if (now === which) app.toGallery(files) }
+
+    /** The reader saw it on Instagram, so the copy has done its work. */
+    fun shared(): Unit = act("The draft wasn’t removed.", { current?.let { app.ask("Remove this ${it.draft.name} from the phone?", "Do this only if you see it on Instagram. The pictures, your edits and what you wrote are only kept here.", "Remove", no = "Keep it", paired = true) { shared() } } }) { now, live ->
+        val gone = now.folder?.let { live.drafts.remove(it) } != false
+        end(now)
+        if (gone) app.tell("Draft removed", glyph = Icons.Check) else app.warn("Couldn’t remove the draft. It is still in Drafts.")
+        live.account.self?.let { live.web.outdate(Site.profile(it.handle)) }
+    }
+
+    /** It is an ordinary draft again. Only when the reader said that it was not shared, [sure], does the doubt about that go. */
+    fun keep(sure: Boolean = false, stopped: String = "It wasn’t moved to Drafts.", then: (Draft) -> Unit = { app.tell("It is in your drafts", glyph = Icons.Check) }) = act(stopped) { now, live ->
+        if (sure) {
+            now.folder?.let { if (!live.drafts.mark(it, false)) return@act app.warn("Couldn’t change the draft. Check the storage.") }
+            now.draft.unsure = false
+        }
+        end(now)
+        then(now.draft)
+    }
+
+    /** Opens the editor again with everything that was chosen and written. */
+    fun reopen() = keep(stopped = "The editor wasn’t opened.") { app.edit(it) }
+
+    /** Asks first, also when it is tried again. */
+    fun discard() { current?.let { app.ask("Delete this ${it.draft.name}?", "Its pictures, your edits and what you wrote are only kept here.", "Delete", no = "Keep it", paired = true) { remove() } } }
+
+    private fun remove(): Unit = act("It wasn’t deleted.", ::discard) { now, live ->
+        if (now.folder?.let { live.drafts.remove(it) } == false) return@act app.warn("Couldn’t delete the draft")
+        end(now)
+        app.tell("Draft deleted")
+    }
+
+    private fun end(which: Parcel) { which.cancel(); app.live?.drafts?.reserved = null; if (current === which) current = null }
+
+    /** Another person is signed in, or nobody. The stored copy stays with its owner. */
+    fun clear() { current?.let(::end); busy = false }
 }

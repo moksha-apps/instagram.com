@@ -1,26 +1,20 @@
 package applet
 
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -28,36 +22,15 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
-import org.json.JSONObject
 
-private enum class Part(val label: String, val glyph: Glyph, val path: String, val ratio: Float) {
-    POSTS("Posts", Icons.Grid, "", .8f),
-    REELS("Reels", Icons.Reels, "reels", .5625f),
-    REPOSTS("Reposts", Icons.Repost, "reposts", .8f),
-    TAGGED("Tagged", Icons.Tag, "tagged", .8f),
-    SAVED("Saved", Icons.Bookmark, "saved", .8f)
-}
-
-private class Address(val title: String, val url: String)
-
-/** What a profile says at its top. */
-@Immutable
-private class Profile(json: JSONObject) {
-    val who = Read.author(json.getJSONObject("who"))
-    val bio = Words.of(json.optString("bio"))
-    val category: String = json.optString("category")
-    val pronouns: String = json.optString("pronouns")
-    val posts = json.optLong("posts")
-    val followers = json.optLong("followers")
-    val following = json.optLong("following")
-    val links = json.optJSONArray("links").items { Address(it.optString("title"), it.optString("url")) }
-    val mutual = json.optLong("mutual")
-    val known = json.optJSONArray("known").strings().filter(String::isNotEmpty)
-    val faces = json.optJSONArray("faces").strings().filter(String::isNotEmpty)
+private enum class Part(val label: String, val glyph: Glyph, val path: String, val ratio: Float, val badge: Glyph?) {
+    POSTS("Posts", Icons.Grid, "", 1f, null),
+    REELS("Reels", Icons.Reels, "reels", .62f, null),
+    REPOSTS("Reposts", Icons.Repost, "reposts", 1f, Icons.Repost),
+    TAGGED("Tagged", Icons.PersonTab, "tagged", 1f, Icons.Person)
 }
 
 /** How far the header has gone up. 0 is open, and at [range] only the bar and the tabs are left. */
@@ -86,6 +59,101 @@ private class FoldScroll(private val fold: Fold) : NestedScrollConnection {
     }
 }
 
+/** Whether this reader may see somebody's posts. [SHUT]: the reader blocked the account, or it is private and Instagram said that they don't follow it. [UNSURE]: Instagram has not said. */
+internal enum class Sight { OPEN, SHUT, UNSURE }
+
+/**
+ * Decides for [who], as their own profile says it, or null while that wasn't read. A no counts from wherever Instagram said it. That the reader follows
+ * them opens nothing before the profile was read. Unless it is [Sight.OPEN], posts read before stay away until Instagram shows them again.
+ */
+internal fun sight(who: Author?, own: Boolean, bond: Bond?): Sight {
+    val locked = if (bond == null) who?.locked else bond.locks(who)
+    return when {
+        !own && bond?.blocking == true -> Sight.SHUT
+        own || who != null && (bond?.following == true || locked == false) -> Sight.OPEN
+        // Saying nothing about following is no refusal.
+        locked == true && bond?.denied == true -> Sight.SHUT
+        else -> Sight.UNSURE
+    }
+}
+
+/**
+ * What the reader may see of the posts under the name [handle] now. The profile and every page opened from it ask the same one, and it
+ * decides anew whenever Instagram says something, also while the page that made it is not drawn. [opened] is when the reader came,
+ * and what Instagram sent from then on may be shown before that is sure.
+ * [whose] is who the name was when the reader asked, for what is only about that person.
+ */
+@Stable
+class Access internal constructor(private val feeds: Feeds, internal val handle: String, private val opened: Long, private val whose: (() -> Author?)? = null) {
+    /** The name turned out to be somebody else's, so nothing under it belongs here. */
+    internal val wrong by derivedStateOf { whose?.invoke()?.let { one -> feeds.named(handle)?.let { !same(it, one) } } == true }
+    internal val sight by derivedStateOf { if (wrong) Sight.SHUT else feeds.sight(handle, whose?.invoke()) }
+    val shut get() = sight == Sight.SHUT
+    val bond get() = feeds.tie(handle, whose?.invoke())
+
+    /** Until it is sure that the reader may see them, only what came since they opened the page. */
+    internal fun of(listing: Listing) = if (shut) emptyList() else listing.shown(sight == Sight.OPEN, opened)
+}
+
+/**
+ * The leave to see one post, for whatever was opened from it: a page, a sheet, a menu or a closer look. It is decided anew whenever
+ * [access] is, and lasts while the reader may see all of the person's posts, or this [post] is among the ones they may see in [lists].
+ * A story is in no list. Its leave lasts until Instagram says that the reader may not see that person, and until it is sure, only the
+ * slides that Instagram sent in this visit are shown. What else has to be [among] what the reader may see says so itself.
+ */
+@Stable
+class Grant internal constructor(internal val access: Access, private val among: (() -> Boolean)? = null) {
+    internal constructor(access: Access, post: String, lists: () -> List<Listing>) : this(access, { lists().any { list -> access.of(list).any { it.post?.id == post } } })
+    val allowed by derivedStateOf { access.sight == Sight.OPEN || !access.shut && among?.invoke() != false }
+    internal val stands = { allowed }
+}
+
+/** The rows the reader may see now. Those of a list that belongs to nobody in particular are all theirs to see. */
+internal fun Access?.rows(listing: Listing) = if (this == null) listing.rows else of(listing)
+
+/** Why nothing is shown of somebody whose posts the reader may not see: a sign, a title and a line under it. */
+internal fun closed(bond: Bond?, handle: String) = when {
+    bond?.blocking == true -> Triple(Icons.Block, "You blocked this account", "They can’t see your posts or write to you.")
+    bond?.requested == true -> Triple(Icons.Clock, "Waiting for $handle", "You’ll see their posts here once they accept.")
+    else -> Triple(Icons.Lock, "This account is private", "Follow to ask to see their posts.")
+}
+
+internal fun closed(access: Access) = when {
+    access.wrong -> Triple(Icons.Lock, "This can’t be shown", "Instagram answered with another account.")
+    // Nobody said that it is private, only not that the reader may see it.
+    !access.shut -> Triple(Icons.Lock, "This can’t be shown now", "Instagram hasn’t said whether you can see it.")
+    else -> closed(access.bond, access.handle)
+}
+
+/** The number decides who it is. A name can go to somebody else, so it counts only where one of them has no number. */
+internal fun same(one: Author, other: Author) = if (one.id.isNotEmpty() && other.id.isNotEmpty()) one.id == other.id else one.handle.isNotEmpty() && one.handle.equals(other.handle, true)
+
+/** Takes the place of posts that were open when it turned out that the reader may not see them. */
+@Composable
+internal fun Closed(access: Access, modifier: Modifier = Modifier) = closed(access).let { (_, title, detail) -> Blank(title, detail, modifier) }
+
+/** Takes the place of a page whose post the reader may not see any more. The page keeps what was typed there. */
+@Composable
+internal fun ClosedPage(app: App, page: Screen) = Themed(if (page.dark) colors.night else colors) {
+    // A page that lets the one below through covers it here.
+    Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding()) {
+        TopBar(app, "", close = page.rises)
+        page.grant?.let { Closed(it.access) }
+    }
+}
+
+/** Rows that are kept back until Instagram answers for [place] get one more visit by themselves, since the website may have drawn them from memory. */
+@Composable
+internal fun Asked(live: Live, place: Place?, kept: Boolean) {
+    val front = LocalFront.current
+    val missing by rememberUpdatedState(kept && front)
+    LaunchedEffect(live, place, kept, front, live.account.covered) {
+        if (place == null || !missing || live.account.covered) return@LaunchedEffect
+        delay(10_000)
+        live.web.retryMissing(place) { missing }
+    }
+}
+
 /** Anyone's profile. Without a [given] name it is the reader's own, as the first page of its tab. */
 @Stable
 class ProfileScreen(private val given: String = "") : Screen {
@@ -93,10 +161,13 @@ class ProfileScreen(private val given: String = "") : Screen {
     private val name get() = handle.lowercase()
     override val key = "profile:${given.lowercase()}"
     override val tall = true
-    private var parts by mutableStateOf(Part.entries - Part.SAVED)
+    private val parts = Part.entries
     private val pager = PagerState { parts.size }
     private val lists = Part.entries.associateWith { LazyListState() }
     private val fold = Fold()
+    private val opened = System.currentTimeMillis()
+    private var pass: (Post) -> Grant? = { null }
+    override fun grants(post: Post) = pass(post)
     override val place get() = if (handle.isEmpty()) null else place(parts[pager.settledPage.coerceAtMost(parts.lastIndex)])
 
     private fun place(part: Part) = Site.profile(handle, part.path)
@@ -107,11 +178,8 @@ class ProfileScreen(private val given: String = "") : Screen {
         androidx.compose.animation.core.animate(fold.shift, 0f, animationSpec = Motion.page()) { now, _ -> fold.shift = now }
     }
 
-    override fun close(live: Live) {
-        for (part in parts) live.feeds.forget(place(part).list)
-        for (list in listOf("highlights", "similar")) live.feeds.forget("$list:$name")
-        live.feeds.drop("profile:$name")
-    }
+    /** All that is read here. The page holds it until it is gone. */
+    private fun reads() = parts.map { place(it).list } + listOf("highlights:$name", "similar:$name", "info profile:$name")
 
     @Composable
     override fun Draw(app: App, live: Live) {
@@ -119,25 +187,34 @@ class ProfileScreen(private val given: String = "") : Screen {
         // The reader may have taken another name since.
         if (given.isEmpty()) LaunchedEffect(self?.handle) {
             val now = self?.handle.orEmpty()
-            if (now.isNotEmpty() && now != handle) { if (handle.isNotEmpty()) close(live); handle = now }
+            if (now.isNotEmpty() && now != handle) { if (handle.isNotEmpty()) for (key in reads()) live.feeds.release(key, this@ProfileScreen); handle = now }
         }
         if (handle.isEmpty()) return
         val scope = rememberCoroutineScope()
         val info = live.feeds.info("profile:$name")
         val profile = remember(info.value) { info.value?.let(::Profile) }
         val own = self != null && (profile?.who?.let { it.id == self.id } ?: self.handle.equals(handle, true))
-        LaunchedEffect(own) { parts = if (own) Part.entries else Part.entries - Part.SAVED }
-        val who = profile?.who ?: remember(live) { live.feeds.person(handle) } ?: self?.takeIf { own }?.let { Author(it.id, it.handle, it.name, it.avatar, false, false, 0, "", null) }
+        val who = profile?.who ?: remember(live) { live.feeds.person(handle) } ?: self?.takeIf { own }?.let { Author(it.id, it.handle, it.name, it.avatar, false, null, 0, "", null) }
         val bond = who?.let { remember(it.id, live) { live.feeds.bond(it) } }
-        val first = live.feeds.follow(place(Part.POSTS).list)
+        live.feeds.follow(place(Part.POSTS).list)
+        SideEffect { for (key in reads()) live.feeds.hold(key, this) }
         var late by remember { mutableStateOf(false) }
-        LaunchedEffect(profile == null, late) { if (profile == null && !late) { delay(20_000); late = true } }
-        val missing = profile == null && late && first.rows.isEmpty()
-        val shut = profile?.who?.locked == true && !own && bond?.following != true
+        val front = LocalFront.current
+        // The header and each of the lists come by themselves. One list this visit brought is enough to keep the page, whichever is chosen.
+        val chosen = parts[pager.settledPage]
+        live.feeds.follow(place(chosen).list)
+        LaunchedEffect(profile == null, front, late, chosen) { if (!front) late = false else if (profile == null && !late) { delay(20_000); late = true } }
+        val missing = profile == null && late && parts.none { live.feeds.since(place(it).list, if (own) 0 else opened) }
+        val again = { late = false; scope.launch { live.web.again(place(chosen)) }; Unit }
+        val access = remember(live, handle) { Access(live.feeds, handle, opened) }
+        SideEffect { pass = { post -> Grant(access, post.id) { parts.map { live.feeds.follow(place(it).list) } } } }
+        val sight = access.sight
+        val shut = sight == Sight.SHUT
         val blocked = bond?.blocking == true
-        val open = !missing && !shut && !blocked
+        val open = !missing && !shut
         val link = remember { FoldScroll(fold) }
-        val pull = remember(live) { Pull(scope) { place?.let { live.actions.refresh(live.feeds.follow(it.list), it) } } }
+        var over by remember { mutableIntStateOf(0) }
+        val pull = rememberPull(live) { place?.let { live.actions.refresh(live.feeds.follow(it.list), it) } }
         // A list can only be further down while the header is closed.
         LaunchedEffect(open) {
             snapshotFlow { fold.shift < fold.range }.collect { opened -> for (part in parts) if (opened && !(open && part == parts[pager.currentPage])) lists.getValue(part).requestScrollToItem(0) }
@@ -146,20 +223,26 @@ class ProfileScreen(private val given: String = "") : Screen {
         Layout({
             Box {
                 when {
-                    missing -> Blank("This profile didn’t load", if (own) "Check the connection and try again." else "The name may have changed, or the account may be gone.", action = "Try again") { late = false; scope.launch { live.web.again(place(Part.POSTS)) } }
-                    blocked -> Blank("You blocked $handle", "They can’t find your profile, posts or stories. You don’t see theirs.", action = "Unblock") { who?.let { app.unblock(live, it) } }
-                    shut -> Blank("This account is private", "Follow it to see its photos and videos.")
-                    else -> HorizontalPager(pager, Modifier.fillMaxSize(), key = { parts[it].name }) { page -> Shelf(app, live, parts[page], own) }
+                    missing && (!app.net.on || parts.any { live.feeds.since(place(it).list, 0) }) -> Blank("This profile didn’t load", if (app.net.on) "Instagram hasn’t shown it again yet." else "Check the connection and try again.", action = AGAIN, site = { app.reveal(place(chosen), handle) }, run = again)
+                    missing -> Blank("This page isn’t available", "The link may be wrong, or the account was removed.", action = "Search", site = { app.reveal(place(Part.POSTS), handle) }) { app.seek() }
+                    shut -> closed(bond, handle).let { (glyph, title, detail) -> Closed(glyph, title, detail) }
+                    else -> HorizontalPager(pager, Modifier.fillMaxSize(), verticalAlignment = Alignment.Top, key = { parts[it].name }) { page -> Shelf(app, live, access, parts[page], own, sight == Sight.UNSURE, page == pager.settledPage) }
                 }
             }
-            Head(app, live, who, bond, profile, own, Modifier.then(drag))
-            if (open) Tabs(scope, drag) else Spacer(Modifier)
-            Strip(app, live, who, own)
+            if (missing) Spacer(Modifier) else ProfileHead(app, live, access, who, bond, profile, own, open, drag)
+            if (open) Tabs(parts.map { it.label }, pager.currentPage, Modifier.background(colors.page).line(top = true).then(drag), fit = true, glyphs = parts.map { it.glyph }, at = { pager.currentPage + pager.currentPageOffsetFraction }) { to ->
+                if (to == pager.currentPage) scope.launch { top(app) } else scope.launch { pager.animateScrollToPage(to, animationSpec = Motion.page()) }
+            } else Spacer(Modifier)
+            Column(Modifier.background(colors.page).statusBarsPadding()) {
+                Strip(app, live, if (missing) null else who, own, missing)
+                if (who != null && !blocked) AnimatedVisibility(bond?.restricted == true, enter = Motion.open, exit = Motion.shut) { Banner("You restricted this account.", Icons.Info, action = "Undo") { app.tie(live, who, Tie.RESTRICT, false) } }
+            }
         }, Modifier.fillMaxSize().nestedScroll(pull).nestedScroll(link)) { found, limits ->
             val wide = Constraints.fixedWidth(limits.maxWidth)
             val head = found[1].measure(wide)
             val tabs = found[2].measure(wide)
             val strip = found[3].measure(wide)
+            over = strip.height
             fold.resize(head.height.toFloat())
             val body = found[0].measure(Constraints.fixed(limits.maxWidth, (limits.maxHeight - strip.height - tabs.height).coerceAtLeast(0)))
             layout(limits.maxWidth, limits.maxHeight) {
@@ -171,161 +254,66 @@ class ProfileScreen(private val given: String = "") : Screen {
             }
         }
         val pulled by remember(pull) { derivedStateOf { pull.offset > 1f } }
-        if (pulled) Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = BarHeight + 4.dp).graphicsLayer { alpha = (pull.offset / 60.dp.toPx()).coerceIn(0f, 1f) }, Alignment.TopCenter) { Ring(Modifier.background(colors.page, CircleShape).padding(6.dp)) }
+        if (pulled) Box(Modifier.fillMaxWidth().offset { IntOffset(0, over + 4.dp.roundToPx()) }.graphicsLayer { alpha = (pull.offset / 60.dp.toPx()).coerceIn(0f, 1f) }, Alignment.TopCenter) { Ring(Modifier.background(colors.page, CircleShape).padding(6.dp)) }
     }
 
     @Composable
-    private fun Shelf(app: App, live: Live, part: Part, own: Boolean) {
+    private fun Shelf(app: App, live: Live, access: Access, part: Part, own: Boolean, unsure: Boolean, shown: Boolean) {
         val place = remember(part, handle) { place(part) }
         val listing = live.feeds.follow(place.list)
         val padding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight)
-        val empty = when (part) {
-            Part.POSTS -> "No posts yet" to if (own) "Your photos and videos will show here." else ""
-            Part.REELS -> "No reels yet" to ""
-            Part.REPOSTS -> "No reposts yet" to if (own) "Posts you repost will show here." else ""
-            Part.TAGGED -> "No tagged posts" to if (own) "Posts that others tag you in will show here." else ""
-            Part.SAVED -> "Nothing saved yet" to "Tap the bookmark on a post to keep it here. Only you can see it."
+        val kept = unsure && listing.rows.isNotEmpty() && !listing.since(opened)
+        Asked(live, place, kept && shown)
+        if (kept) return Kept(app, live, place, part)
+        // Without knowing whether the account is private, an empty list may only mean that this reader can't see it.
+        val empty = if (unsure) "Nothing to see here" to "There may be none, or $handle shows them to followers only." else when (part) {
+            Part.POSTS -> if (own) "Share your first picture" to "Pictures and reels you post show up here." else "No posts yet" to "When $handle posts, it shows up here."
+            Part.REELS -> "No reels yet" to if (own) "Reels you post show up here." else "When $handle posts a reel, it shows up here."
+            Part.REPOSTS -> "No reposts yet" to if (own) "Posts you repost show up here." else "Posts $handle reposts show up here."
+            Part.TAGGED -> "No tagged posts" to if (own) "Posts that others tag you in show up here." else "Posts that others tag $handle in show up here."
         }
-        // Someone with an empty list may still have collections.
-        val none = if (part == Part.SAVED) "Collections" else ""
-        Stated(live, listing, place, Modifier.verticalScroll(rememberScrollState()), empty, { Tiles(ratio = part.ratio) }, none, { app.shelves() }) {
-            Mosaic(app, live, listing, lists.getValue(part), place, padding, if (part == Part.SAVED || part == Part.REPOSTS) part.label else handle, part.ratio, part == Part.REELS, part == Part.POSTS) { if (part == Part.SAVED) item("shelves", "shelves") { ShelvesRow(app) } }
+        if (listing.known && listing.rows.isEmpty() && listing.problem.isEmpty()) return Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(horizontal = 24.dp, vertical = 40.dp), Arrangement.spacedBy(8.dp)) {
+            Label(empty.first, Modifier.semantics { heading() }, 21, colors.strong, FontWeight.Bold)
+            Label(empty.second, size = 15, color = colors.quiet)
+            if (own && part == Part.POSTS) Button("New post", Modifier.padding(top = 10.dp), glyph = Icons.Plus) { app.make(Make.POST) }
+        }
+        Stated(live, listing, place, Modifier.verticalScroll(rememberScrollState()), empty, { Tiles(ratio = part.ratio) }) {
+            Mosaic(app, live, listing, lists.getValue(part), place, padding, if (part == Part.REPOSTS) part.label else handle, part.ratio, part == Part.REELS, part == Part.POSTS, badge = part.badge, access = access)
         }
     }
 
+    /** Posts read before are here, but not whether this reader may still see them. */
     @Composable
-    private fun Strip(app: App, live: Live, who: Author?, own: Boolean) = Row(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    private fun Kept(app: App, live: Live, place: Place, part: Part) {
+        var late by remember(place) { mutableStateOf(false) }
+        val front = LocalFront.current
+        LaunchedEffect(place, front, late) { if (!front) late = false else if (!late) { delay(25_000); late = true } }
+        val modifier = Modifier.verticalScroll(rememberScrollState())
+        if (late) Blank("This didn’t load", "Instagram hasn’t said whether you can see these posts.", modifier, AGAIN, site = { app.reveal(place, handle) }) { late = false; live.actions.scope.launch { live.web.again(place) } }
+        else Box(modifier) { Tiles(ratio = part.ratio) }
+    }
+
+    /** Why there is nothing to see here, under a header that still shows who it is. */
+    @Composable
+    private fun Closed(glyph: Glyph, title: String, detail: String) = Column(Modifier.fillMaxSize().background(colors.page).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 26.dp), Arrangement.spacedBy(6.dp)) {
+        Icon(glyph, colors.action, Modifier.padding(bottom = 10.dp), 28.dp)
+        Label(title, Modifier.semantics { heading() }, 19, colors.strong, FontWeight.Bold)
+        Label(detail, size = 15, color = colors.quiet)
+    }
+
+    @Composable
+    private fun Strip(app: App, live: Live, who: Author?, own: Boolean, missing: Boolean) = Row(Modifier.fillMaxWidth().heightIn(min = BarHeight).line().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (given.isNotEmpty()) Tap(Icons.Back, "Back") { app.back() } else Spacer(Modifier.width(12.dp))
-        Row(Modifier.weight(1f).padding(horizontal = if (given.isNotEmpty()) 8.dp else 0.dp).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
-            if (who?.locked == true) Icon(Icons.Lock, colors.strong, Modifier.padding(end = 6.dp), 17.dp, "Private")
-            Label(who?.handle ?: handle, Modifier.weight(1f, false), if (given.isEmpty()) 24 else 20, colors.strong, FontWeight.Bold, 1)
-            if (who?.verified == true) Icon(Icons.Seal, colors.action, Modifier.padding(start = 6.dp), 18.dp, "Verified")
+        Row(Modifier.weight(1f).then(if (own) Modifier.clickable(role = Role.Button, onClickLabel = "Switch account") { app.accountsMenu() } else Modifier).heightIn(min = 44.dp).padding(horizontal = if (given.isNotEmpty()) 8.dp else 0.dp).semantics(mergeDescendants = true) { heading() }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            if (own) who?.let { live.feeds.bond(it).locks(it) }?.let { Icon(if (it) Icons.Lock else Icons.Globe, colors.quiet, size = 16.dp, label = if (it) "Private" else "Public") }
+            Label(if (missing) "Profile" else who?.handle ?: handle, Modifier.weight(1f, false), if (own) 19 else 18, colors.strong, FontWeight.Bold, 1)
+            if (who?.verified == true) Icon(Icons.Seal, colors.action, size = 17.dp, label = "Verified")
+            if (own) Icon(Icons.Down, colors.strong, size = 18.dp)
         }
-        if (own) { Tap(Icons.Create, "Create") { app.create() }; Tap(Icons.Settings, "Settings") { app.show { MineSheet(app) } } }
-        else Tap(Icons.Dots, "More") { app.show { MoreSheet(app, live, who) } }
-    }
-
-    @Composable
-    private fun MineSheet(app: App) {
-        SheetRow("Settings", Icons.Settings) { app.settings() }
-        SheetRow("Appearance", Icons.Eye) { app.show { LookSheet(app) } }
-        SheetRow("Activity", Icons.Heart) { app.activity() }
-        SheetRow("Planned posts", Icons.Clock) { app.planned() }
-        SheetRow("Find people", Icons.PersonAdd) { app.suggestions() }
-    }
-
-    @Composable
-    private fun MoreSheet(app: App, live: Live, who: Author?) {
-        SheetRow("Share profile", Icons.Share) { app.send(place(Part.POSTS)) }
-        SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place(Part.POSTS)), "Link copied") }
-        if (who != null) TieRows(app, live, who)
-        SheetRow("Report on Instagram", Icons.Flag, colors.danger) { app.reveal(place(Part.POSTS), handle) }
-    }
-
-    @Composable
-    private fun Head(app: App, live: Live, who: Author?, bond: Bond?, profile: Profile?, own: Boolean, drag: Modifier) {
-        var alike by remember { mutableStateOf(false) }
-        val similar = live.feeds.follow("similar:$name")
-        val shelf = live.feeds.follow("highlights:$name")
-        Column(Modifier.fillMaxWidth().background(colors.page).then(drag).padding(top = 4.dp, bottom = 8.dp)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                val told = (who?.story ?: 0) > 0
-                Box(Modifier.clip(CircleShape).clickable(enabled = who != null, onClickLabel = if (told) "Open story" else null) { if (told) who?.let { app.stories(it) } }) {
-                    if (told) Ringed(who?.avatar.orEmpty(), 92.dp, (who?.story ?: 0) > (live.feeds.looked.seen[who?.id] ?: 0)) else Avatar(who?.avatar.orEmpty(), 84.dp)
-                }
-                Row(Modifier.weight(1f).padding(start = 12.dp)) {
-                    val id = profile?.who?.id.orEmpty()
-                    val shown = own || profile?.who?.locked != true || bond?.following == true
-                    Fact(profile?.posts, "posts")
-                    Fact(profile?.followers, "followers", if (shown && id.isNotEmpty()) ({ app.follows(handle, id, "followers") }) else null)
-                    Fact(profile?.following, "following", if (shown && id.isNotEmpty()) ({ app.follows(handle, id, "following") }) else null)
-                }
-            }
-            val title = who?.name.orEmpty()
-            Row(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (title.isNotEmpty()) Label(title, Modifier.weight(1f, false), 17, colors.strong, FontWeight.SemiBold, height = 23f)
-                if (!profile?.pronouns.isNullOrEmpty()) Label(profile?.pronouns.orEmpty(), Modifier.padding(start = 8.dp), 13, colors.quiet)
-            }
-            if (profile == null) Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-                for (width in listOf(240.dp, 180.dp)) Spacer(Modifier.size(width, 12.dp).background(colors.field, RoundedCornerShape(4.dp)))
-            } else {
-                if (profile.category.isNotEmpty()) Label(profile.category, Modifier.padding(horizontal = 16.dp), 14, colors.quiet, height = 20f)
-                if (profile.bio.text.isNotEmpty()) Linked(profile.bio, 15, 21f, Modifier.padding(horizontal = 16.dp).padding(top = 2.dp)) { app.link(it) }
-                if (profile.links.isNotEmpty()) Row(Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { if (profile.links.size == 1) app.link(profile.links[0].url) else app.show { LinksSheet(app, profile) } }
-                    .heightIn(min = 40.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Link, colors.link, size = 16.dp)
-                    Label(plain(profile.links[0].url), Modifier.padding(start = 6.dp).weight(1f, false), 15, colors.link, FontWeight.Medium, 1)
-                    if (profile.links.size > 1) Label(" and ${profile.links.size - 1} more", size = 15, color = colors.link)
-                }
-                if (profile.known.isNotEmpty() && !own) Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.padding(end = 8.dp), Arrangement.spacedBy((-8).dp)) { for (face in profile.faces) Avatar(face, 24.dp, Modifier.border(1.5.dp, colors.page, CircleShape)) }
-                    val rest = profile.mutual - profile.known.size
-                    Linked(remember(profile) { Words.of("Followed by " + profile.known.joinToString { "@$it" } + if (rest > 0) " and $rest more" else "") }, 13, 18f) { app.link(it) }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                if (own) {
-                    Pill("Edit profile", Modifier.weight(1f), quiet = true, wide = true) { app.editProfile() }
-                    Pill("Share profile", Modifier.weight(1f), quiet = true, wide = true) { app.send(place(Part.POSTS)) }
-                } else if (who != null && profile != null) {
-                    FollowButton(app, live, who, Modifier.weight(1f), true)
-                    if (!live.feeds.bond(who).blocking) Pill("Message", Modifier.weight(1f), quiet = true, wide = true) { app.message(who) }
-                    if (similar.rows.isNotEmpty()) Tap(if (alike) Icons.PersonFill else Icons.PersonAdd, if (alike) "Hide similar accounts" else "Show similar accounts") { alike = !alike }
-                } else Spacer(Modifier.height(48.dp))
-            }
-            Column(Modifier.animateContentSize(Motion.quick())) {
-                if (alike) {
-                    Label("Similar accounts", Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() }, 15, colors.strong, FontWeight.SemiBold)
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(similar.rows, { it.key }) { row -> row.person?.let { PersonCard(app, live, it) } } }
-                }
-            }
-            if (shelf.rows.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                items(shelf.rows, { it.key }) { row ->
-                    Column(Modifier.width(78.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open highlight") { app.highlight(shelf, row, handle) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Ringed(row.data.optString("cover"), 66.dp, false)
-                        Label(row.data.optString("title"), Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp).fillMaxWidth(), 12, colors.text, lines = 1, align = TextAlign.Center)
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
-    private fun LinksSheet(app: App, profile: Profile) {
-        SheetTitle("Links")
-        for (link in profile.links) Row(Modifier.fillMaxWidth().clickable { app.hide(); app.link(link.url) }.heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Link, colors.strong)
-            Column(Modifier.padding(start = 16.dp)) {
-                if (link.title.isNotEmpty()) Label(link.title, size = 16, color = colors.strong, weight = FontWeight.Medium, lines = 1)
-                Label(plain(link.url), size = 14, color = colors.quiet, lines = 1)
-            }
-        }
-    }
-
-    @Composable
-    private fun RowScope.Fact(count: Long?, label: String, open: (() -> Unit)? = null) =
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(open != null, role = Role.Button) { open?.invoke() }.heightIn(min = 48.dp).semantics(mergeDescendants = true) { }, Arrangement.Center, Alignment.CenterHorizontally) {
-            Label(count?.let(::short) ?: "–", size = 18, color = colors.strong, weight = FontWeight.Bold, lines = 1, height = 24f)
-            Label(label, size = 13, color = colors.quiet, lines = 1, height = 18f)
-        }
-
-    @Composable
-    private fun Tabs(scope: CoroutineScope, drag: Modifier) {
-        val line = colors.action
-        val edge = colors.divider
-        Row(Modifier.fillMaxWidth().background(colors.page).then(drag).height(48.dp).selectableGroup().drawBehind {
-            drawRect(edge, Offset(0f, size.height - 1f), Size(size.width, 1f))
-            val width = size.width / parts.size
-            val thick = 2.5.dp.toPx()
-            drawRoundRect(line, Offset((pager.currentPage + pager.currentPageOffsetFraction) * width + width * .25f, size.height - thick), Size(width * .5f, thick), androidx.compose.ui.geometry.CornerRadius(thick))
-        }) {
-            parts.forEachIndexed { index, part ->
-                val chosen = pager.currentPage == index
-                Box(Modifier.weight(1f).fillMaxHeight().clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { scope.launch { pager.animateScrollToPage(index) } }
-                    .clearAndSetSemantics { contentDescription = part.label; selected = chosen; role = Role.Tab; onClick { scope.launch { pager.animateScrollToPage(index) }; true } }, Alignment.Center) {
-                    Icon(part.glyph, if (chosen) colors.action else colors.quiet, size = 24.dp)
-                }
-            }
+        if (own) { Tap(Icons.Plus, "New") { app.create() }; Tap(Icons.Menu, "Menu") { app.show { MineSheet(app, who) } } }
+        else if (!missing) {
+            if (who != null && live.feeds.bond(who).let { it.known && !it.blocking }) Tap(Icons.Bell, "Notifications from ${who.handle}") { app.bell(live, who) }
+            Tap(Icons.Dots, "More") { app.show { ProfileSheet(app, live, handle, who) } }
         }
     }
 }

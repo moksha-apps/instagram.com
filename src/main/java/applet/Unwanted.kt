@@ -1,62 +1,97 @@
 package applet
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
-import org.json.JSONObject
 
-/** Hidden only in the applet, as Instagram could not be told: it no longer lists the post, or there is no connection. */
-private const val HERE = "here"
+/** A post the reader did not want, with just enough to recognise it and take that back. */
+@Immutable
+internal data class Aside(val id: String, val code: String, val handle: String, val cover: String) {
+    constructor(post: Post) : this(post.id, post.code, post.author.handle, post.small)
 
-/** What stands in the feed for a suggested post the reader did not want. */
+    fun encode() = "$id\n$code\n$handle\n$cover"
+
+    companion object {
+        fun decode(value: String): Aside? = value.split('\n', limit = 4).takeIf { it.size == 4 && it[0].isNotEmpty() }?.let { Aside(it[0], it[1], it[2], it[3]) }
+    }
+}
+
+/** What stands in the feed for a post the reader did not want. It is gone here at once. Instagram hears of it only from the reader. */
 @Composable
-fun Unwanted(live: Live, post: Post, from: Place) = Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(colors.card).padding(vertical = 12.dp)) {
-    val why = live.feeds.mark(post).out.orEmpty()
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Label(when (why) { "author" -> "No more suggestions from ${post.author.handle}"; "snooze" -> "Suggested posts are off for 30 days"; else -> "Post hidden" }, size = 17, color = colors.strong, weight = FontWeight.SemiBold)
-            Label(when (why) { "" -> "You will see fewer posts like it. Tell Instagram why if you like."; HERE -> "Only in this app. Instagram couldn’t be told."; else -> "Thanks. Instagram will take it into account." }, Modifier.padding(top = 2.dp), 14, colors.quiet)
+fun Unwanted(app: App, live: Live, post: Post) = Column(Modifier.fillMaxWidth().line().padding(horizontal = 16.dp, vertical = 14.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+    Label("Post hidden", size = 15, color = colors.strong, weight = FontWeight.Bold)
+    Label("Only in this app. Instagram doesn’t know yet.", Modifier.padding(top = 2.dp), 13.5f, colors.quiet)
+    FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) {
+        Button("Undo", kind = Kind.LINE, small = true) { app.unwanted(live, post, false) }
+        Button("Tell Instagram", kind = Kind.LINE, small = true) { app.finish(Effect.HIDE, Site.post(post.code)) }
+    }
+    if (post.author.id.isNotEmpty() && post.author.id != live.account.self?.id) Word("Hide all from this account", modifier = Modifier.offset(x = (-10).dp)) { app.away(live, post.author, true) }
+}
+
+/** Hides [post] on this phone, or shows it again. */
+internal fun App.unwanted(live: Live, post: Post, on: Boolean) {
+    live.feeds.mark(post).out = if (on) "" else null
+    live.account.verifiedScope?.let { library.aside(it, Aside(post), on) }
+}
+
+/** Keeps every post of [who] out of Home and Discover on this phone, or lets them back in. */
+internal fun App.away(live: Live, who: Author, on: Boolean) {
+    hide()
+    val owner = live.account.verifiedScope ?: return
+    if (!fronted) return
+    if (library.away(owner, who, on)) undo(if (on) "Posts from ${who.handle} won’t show on Home or Discover" else "Posts from ${who.handle} show again") {
+        if (fronted && live.account.verifiedScope == owner) library.away(owner, who, !on)
+    }
+}
+
+/** Whether [post] was hidden before and has no row of its own that says so. */
+internal fun App.gone(live: Live, post: Post) = post.author.id in library.away || post.id in library.asides && live.feeds.mark(post).out == null
+
+/** Everything the reader hid on this phone, to take back. */
+internal class AsideScreen : Screen {
+    override val key = "aside"
+    private val scroll = LazyGridState()
+    override suspend fun top(app: App) = scroll.animateScrollToItem(0)
+
+    @Composable
+    override fun Draw(app: App, live: Live) = Page(app, "Not interested") {
+        val owner = live.account.verifiedScope ?: return@Page
+        val posts = app.library.aside
+        val people = app.library.away
+        Unread(app)
+        if (posts.isEmpty() && people.isEmpty()) return@Page if (!app.store.sound) Unit else Blank("Nothing hidden", "Choose Not interested in the menu of a post, and it is kept here so you can take it back.")
+        LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f), scroll, PaddingValues(bottom = DockHeight + 24.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (people.isNotEmpty()) {
+                item("people", { GridItemSpan(maxLineSpan) }) { Section("Accounts") }
+                items(people.entries.sortedBy { it.value }, { "person ${it.key}" }, { GridItemSpan(maxLineSpan) }) { (id, handle) ->
+                    ItemRow(handle.ifEmpty { "Account" }, moving(Modifier).clickable(role = Role.Button, onClickLabel = "Open profile") { app.person(handle) }, "Hidden from Home and Discover") {
+                        Word("Show") { app.away(live, Author(id, handle, "", "", false, null, 0, "", null), false) }
+                    }
+                }
+            }
+            if (posts.isNotEmpty()) {
+                item("posts", { GridItemSpan(maxLineSpan) }) { Column { if (people.isNotEmpty()) Section("Posts"); Note("Tap a post to take back “Not interested”. This is only on this phone.") } }
+                items(posts, { "post ${it.id}" }, contentType = { "post" }) { one ->
+                    Column(moving(Modifier).clickable(role = Role.Button, onClickLabel = "Take back") {
+                        if (!app.fronted) return@clickable
+                        if (!app.library.aside(owner, one, false)) return@clickable
+                        live.feeds.post(one.id)?.let { live.feeds.mark(it).out = null }
+                        app.undo("The post can show again") { if (app.fronted && live.account.verifiedScope == owner) app.library.aside(owner, one, true) }
+                    }.semantics(mergeDescendants = true) { contentDescription = "Post by ${one.handle}" }) {
+                        Picture(one.cover, 320, Modifier.fillMaxWidth().aspectRatio(1f))
+                        Label(one.handle, Modifier.padding(horizontal = 6.dp, vertical = 5.dp).clearAndSetSemantics { }, 12.5f, colors.quiet, lines = 1)
+                    }
+                }
+            }
         }
-        Pill("Undo", Modifier.padding(horizontal = 12.dp), quiet = true) { live.actions.unwanted(post, false, from) }
-    }
-    if (why.isEmpty()) for ((key, text) in listOf("author" to "Don’t suggest posts from ${post.author.handle}", "snooze" to "Snooze all suggested posts for 30 days", "uneasy" to "This post made me uncomfortable"))
-        Box(Modifier.fillMaxWidth().clickable(role = Role.Button) { live.actions.unwanted(post, key, from) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), Alignment.CenterStart) { Label(text, size = 15, color = colors.text) }
-}
-
-private fun args(post: Post) = JSONObject().put("id", post.id).put("code", post.code).put("handle", post.author.handle)
-
-/** The website may be scrolled far from the post, so it is brought there first. */
-private suspend fun Actions.near(post: Post, command: String, args: JSONObject, from: Place): Outcome = web.at(from) {
-    if (submit("seekPost", "seek ${post.id}", args(post)) == Outcome.DONE) submit(command, "hide ${post.id}", args) else Outcome.FAILED
-} ?: Outcome.FAILED
-
-fun Actions.unwanted(post: Post, on: Boolean, from: Place) {
-    val mark = feeds.mark(post)
-    val before = mark.out
-    if (!on && before == HERE) { mark.out = null; return }
-    wish("hide ${post.id}", on, {}, { mark.out = if (it) "" else null }, { near(post, if (it) "hidePost" else "showPost", args(post), from) }) { result, held ->
-        // The reader wants it gone, whether Instagram hears of it or not.
-        if (on && result == Outcome.FAILED) { mark.out = HERE; return@wish }
-        mark.out = if (held) before.orEmpty() else null
-        tell(if (result == Outcome.UNSURE) "Not confirmed by Instagram" else "Couldn’t bring the post back", null) {}
-    }
-}
-
-fun Actions.unwanted(post: Post, why: String, from: Place) {
-    val mark = feeds.mark(post)
-    mark.out = why
-    scope.launch {
-        val result = near(post, "hideWhy", args(post).put("why", why), from)
-        if (result == Outcome.DONE) return@launch
-        // Undo may have been pressed in the meantime.
-        if (mark.out == why) mark.out = ""
-        tell(if (result == Outcome.UNSURE) "Not confirmed by Instagram" else "Couldn’t send the reason", null) {}
     }
 }

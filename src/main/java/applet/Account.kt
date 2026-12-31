@@ -1,7 +1,9 @@
 package applet
 
+import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
@@ -15,8 +17,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
+/** [messages] is how many chats are unread, and only says that there are some while they are not [counted]. */
 @Immutable
-data class Self(val id: String, val handle: String, val name: String, val avatar: String, val activity: Int, val messages: Int)
+data class Self(val id: String, val handle: String, val name: String, val avatar: String, val activity: Int, val messages: Int, val counted: Boolean)
 
 enum class Phase { STARTING, SIGN_IN, READY, STUCK }
 
@@ -36,14 +39,26 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         private set
     private val current = MutableStateFlow(0L)
     val proof: StateFlow<Long> = current.asStateFlow()
+    var verifiedScope: String? = null
+        private set
     private var count = 0L
     private val proving = Mutex()
     private var profile: Job? = null
     /** Counts what may have changed the person. A proof that was begun before the last of these is worth nothing. */
     private var epoch = 0L
 
+    /**
+     * Since when, in milliseconds, nothing but a move that the applet asked for has ended the proof, or 0 while that isn't so. Such a move ends it as
+     * well, and the same person is proven again behind it. When the website moves by itself, this starts over. Lives as long as the process.
+     */
+    var sure by mutableLongStateOf(0L)
+        private set
+
     /** The applet itself is moving the page. A lost proof is expected and is taken again at the end of the move. */
     var moving = 0
+
+    /** A move of the applet has arrived, and the website may still correct its address once. That belongs to the same move. */
+    var settling = false
 
     /** Works that press something on the page, which may move it as well. */
     var pressing = 0
@@ -53,6 +68,15 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
 
     /** The applet is not on screen. Nothing is proven until it is, because that would uncover it for nobody. */
     var stopped = false
+
+    /** Called just before what is shown gets covered, while it can still be used. */
+    var hiding: () -> Unit = {}
+
+    private fun hide() {
+        if (covered) return
+        hiding()
+        covered = true
+    }
 
     fun start() {
         // This watch says nothing about the person. While it is open the host also reports moves the website makes.
@@ -64,7 +88,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                         watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collectLatest { state ->
                             if (state !is FeedState.Rows) return@collectLatest
                             when (state.items.singleOrNull()?.value?.optJSONObject("value")?.optString("phase")) {
-                                "ready" -> { if (phase == Phase.SIGN_IN) signedIn(); prove() }
+                                "ready" -> { if (phase == Phase.SIGN_IN || phase == Phase.STUCK) signedIn(); first() }
                                 "signin" -> { forget(); belongs(null); phase = Phase.SIGN_IN }
                             }
                         }
@@ -82,79 +106,120 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     }
 
     fun cover() {
+        sure = 0
+        shade()
+    }
+
+    private fun shade() {
         epoch++
-        covered = true
+        hide()
         current.value = 0
+    }
+
+    // A reload can keep answering at the old URL. Never publish a transient
+    // proof to the UI or reopen all its private feeds for that document.
+    private var outgoing = ""
+    suspend fun document() = try { session.actionRevision(PRIMARY, "look", "document") } catch (_: ClientFailure) { "" }
+
+    fun replacing(before: String) {
+        outgoing = before
+        doubt()
     }
 
     /** The next proof has to be a fresh one. */
-    fun doubt() { epoch++; current.value = 0 }
+    fun doubt() {
+        epoch++
+        if (moving == 0 && !settling) sure = 0
+        current.value = 0
+        if (phase == Phase.READY) hide()
+    }
 
     fun lost() {
-        epoch++
-        current.value = 0
-        if (visiting || phase != Phase.READY) return
-        if (moving == 0) scope.launch { prove() }
-        // The website moved by itself, so somebody else may be signed in. Nothing private is shown until that is known.
-        if (moving == 0 && pressing == 0) { covered = true; return }
-        // The applet moved it. A quick answer is not worth a flicker, but the wait has an end.
-        if (grace?.isActive != true) grace = scope.launch {
-            delay(if (moving > 0) 10_000 else 1_500)
-            if (current.value == 0L && !visiting && phase == Phase.READY && net.on) covered = true
-        }
+        if (phase != Phase.READY) { doubt(); return }
+        if (moving == 0 && !settling) sure = 0
+        shade()
+        if (!visiting && moving == 0) scope.launch { prove() }
     }
-    private var grace: Job? = null
+
+    /** A busy phone can miss the first check while it is still starting. The same check then begins again at once, long before the page is loaded again. */
+    private suspend fun first() { if (!prove() && phase == Phase.STARTING && !visiting && !stopped) prove() }
 
     /** Proves the account again and returns whether it is still the same person. */
     suspend fun prove(): Boolean = proving.withLock {
         if (current.value != 0L) return true
         // A person who was proven before is worth a longer wait than an error page over what they were reading.
-        val found = withTimeoutOrNull(if (self == null) 8_000 else 20_000) {
+        val verified = withTimeoutOrNull(if (self == null) 8_000 else 20_000) {
+            var round = 0
             while (!visiting && !stopped) {
                 val began = epoch
-                val proven = try { session.verifyAccount(PRIMARY) } catch (_: ClientFailure) { false }
-                val person = if (proven) read() else null
-                if (person != null && began == epoch) return@withTimeoutOrNull person
-                delay(120)
+                // This is the whole check, and it also names the account. Without proof it answers nothing.
+                val token = try { session.accountScope(PRIMARY) } catch (_: ClientFailure) { null }
+                val ready = token != null && (outgoing.isEmpty() || document().let { it.isNotEmpty() && it != outgoing })
+                val person = if (ready && began == epoch) read() else null
+                if (person != null && token != null && began == epoch) {
+                    return@withTimeoutOrNull person to token
+                }
+                // A page that only just moved mostly answers a moment later.
+                delay(if (round++ < 5) 40 else 120)
             }
             null
         }
-        if (found == null) {
+        if (verified == null) {
             if (phase == Phase.READY && !visiting && !stopped) {
-                // The applet's own move broke off with the connection. Nobody can sign in without one, so what is shown may stay.
-                if (!net.on && !covered) return false
                 // A busy phone gets a second chance, but nothing private stays on screen meanwhile.
-                if (covered) phase = Phase.STUCK else { covered = true; scope.launch { delay(1_000); prove() } }
+                if (covered) phase = Phase.STUCK else { hide(); scope.launch { delay(1_000); prove() } }
             }
             return false
         }
+        val (found, token) = verified
         val before = self
         if (before != null && before.id != found.id) forget()
-        if (before?.id != found.id) belongs(found.id)
+        outgoing = ""
+        verifiedScope = token
+        if (before?.id != found.id) {
+            belongs(verifiedScope)
+            scope.launch {
+                withTimeoutOrNull(2_000) { try { session.flushProfile() } catch (_: ClientFailure) { false } }
+            }
+        }
         self = found
         phase = Phase.READY
-        grace?.cancel()
         covered = false
+        settling = false
+        if (sure == 0L) sure = System.currentTimeMillis()
         current.value = ++count
         before == null || before.id == found.id
     }
+
+    /** How long a line has to hold before the next break counts as the first one. */
+    private val STEADY = 30_000L
 
     /** Reads the profile line once, then keeps it current until the proof ends. */
     private suspend fun read(): Self? {
         profile?.cancel()
         val first = CompletableDeferred<Self?>()
+        val began = epoch
         profile = scope.launch {
-            try {
-                session.observe(Query(PRIMARY, "self", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)) { self(JSONObject(it)) }.use { watch ->
-                    watch.states.collect { state ->
-                        when (state) {
-                            is FeedState.Rows -> state.items.singleOrNull()?.value?.let { if (!first.complete(it) && it.id == self?.id) self = it }
-                            is FeedState.Failed, FeedState.Closed -> first.complete(null)
-                            FeedState.Loading -> Unit
+            var wait = 400L
+            while (true) {
+                var since = 0L
+                try {
+                    session.observeObjects(Query(PRIMARY, "self", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)).use { watch ->
+                        watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { state ->
+                            val found = (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.let(::self) ?: return@collect
+                            if (since == 0L) since = SystemClock.elapsedRealtime()
+                            if (!first.complete(found) && began == epoch && found.id == self?.id) self = found
                         }
                     }
-                }
-            } catch (_: ClientFailure) { first.complete(null) }
+                } catch (_: ClientFailure) { }
+                // One that ends before it said anything is no proof. One that ends later is opened again, or the numbers would stand still.
+                if (first.complete(null) || first.await() == null || began != epoch || session.failure.value != null) return@launch
+                // One row and then the end is no sound line yet. Only one that held for a while begins with a short wait again.
+                if (since != 0L && SystemClock.elapsedRealtime() - since >= STEADY) wait = 400
+                delay(wait)
+                if (began != epoch || session.failure.value != null) return@launch
+                wait = (wait * 2).coerceAtMost(30_000)
+            }
         }
         return withTimeoutOrNull(2_000) { first.await() }
     }
@@ -163,7 +228,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         val value = record.optJSONObject("value") ?: return null
         val id = value.optString("id")
         if (id.isEmpty()) return null
-        return Self(id, value.optString("handle"), value.optString("name").ifEmpty { value.optString("handle") }, value.optString("avatar"), value.optInt("activity"), value.optInt("messages"))
+        return Self(id, value.optString("handle"), value.optString("name").ifEmpty { value.optString("handle") }, value.optString("avatar"), value.optInt("activity"), value.optInt("messages"), value.optBoolean("counted"))
     }
 
     /** The connection is back. [reload] brings the website to life when it broke off meanwhile. */
@@ -181,16 +246,20 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         scope.launch {
             // The page itself may never have loaded, and then asking it again would never help.
             val loaded = try { session.loadPath(PRIMARY, "/") } catch (_: ClientFailure) { false }
-            if (!prove() && (!loaded || phase == Phase.STARTING)) phase = Phase.STUCK
+            if (!prove() && phase != Phase.SIGN_IN && (!loaded || phase == Phase.STARTING)) phase = Phase.STUCK
         }
     }
 
     /** Someone else is signed in, or nobody. Nothing of the last person may stay. */
     private fun forget() {
         epoch++
+        sure = 0
         current.value = 0
         profile?.cancel()
         if (self != null) changed()
         self = null
+        outgoing = ""
+        verifiedScope = null
+        covered = false
     }
 }

@@ -1,11 +1,13 @@
-import type { Command, CommandContext, Step } from "@moksha/page";
+import { formAction, type Command, type CommandContext } from "@moksha/page";
 import { isDesk } from "./desk.ts";
-import { holder, locate } from "./dom.ts";
-import { begin, made, mark, pick, settled, typed, type Call } from "./evidence.ts";
-import { knows, replies } from "./store.ts";
-import type { Json } from "./values.ts";
+import { commentRow, discussing, holder, locate, mentions, sole } from "./dom.ts";
+import { already, begin, made, mark, pick, settled, type Call } from "./evidence.ts";
+import { info, knows, replies } from "./store.ts";
+import { replyId } from "./values.ts";
 
-/** A comment shows its number only once somebody liked it. Its writer, its second and its words tell it apart before that. */
+/**
+ * A write needs the comment’s own numbered link, see `commentRow`. Unfolding and translating only read, and may find a comment by its writer, its second and its words.
+ */
 interface Named { id: string; handle: string; at: number; text: string }
 
 const ROW = '[data-polaris-long-press="true"]';
@@ -26,17 +28,10 @@ function holds(row: Element, text: string): boolean {
   });
 }
 
-/**
- * The one row of this comment, by its number, or else by its writer, its second and its words together. Null as well when
- * more than one could be it, so that nothing is done to another. A comment without words, such as a GIF, needs its number.
- */
+/** The row to read from: the one with this number, or the only one with this writer, second and words. Never enough to change one. */
 function row(doc: Document, { id, handle, at, text }: Named): Element | null {
-  if (isDesk()) {
-    // Laid out for a desktop, the time of every comment links to its number.
-    let found: Element | null = doc.querySelector(`a[href$="/c/${id}/"]`);
-    while (found && !found.querySelector('svg[aria-label="Like"],svg[aria-label="Unlike"]')) found = found.parentElement;
-    return found;
-  }
+  const exact = commentRow(doc, id);
+  if (exact || isDesk()) return exact;
   const found = [...doc.querySelectorAll(ROW)].filter(element => {
     const written = Date.parse(element.querySelector("time")?.getAttribute("datetime") ?? "") / 1000;
     const links = [...element.querySelectorAll("a")].map(link => link.pathname);
@@ -49,29 +44,13 @@ function row(doc: Document, { id, handle, at, text }: Named): Element | null {
 }
 
 const said = (element: Element) => element.textContent?.trim() ?? "";
-const words = (root: ParentNode, text: string) => [...root.querySelectorAll(BUTTON)].find(element => said(element) === text) ?? null;
-
-/** What opens the options of a comment: a long press, or on a desktop its three dots, which show under the pointer. */
-function opening(found: Element): Step[] {
-  if (!isDesk()) return [{ op: "longPress", target: locate(found), ms: 900 }];
-  const dots = found.querySelector('svg[aria-label="Comment Options"]')?.closest(BUTTON);
-  if (!dots) throw new Error("The comment has no options");
-  return [{ op: "hover", target: locate(found) }, { op: "click", target: locate(dots) }];
-}
-
-function heart(doc: Document, named: Named): { element: Element; on: boolean } | null {
-  const holder = row(doc, named);
-  const drawing = holder?.querySelector('svg[aria-label="Like"],svg[aria-label="Unlike"]');
-  const element = drawing?.closest(BUTTON);
-  return element && element !== holder ? { element, on: drawing!.getAttribute("aria-label") === "Unlike" } : null;
-}
 
 /** The button under a comment that opens its replies, or more of them. */
 function opener(doc: Document, named: Named): Element | null {
   let at: Element | null = row(doc, named);
   for (let up = 0; at && up < 3; up++, at = at.parentElement) {
     const next = at.nextElementSibling;
-    const found = next && [...next.querySelectorAll(BUTTON), next].find(element => /^View .*repl/i.test(said(element)) && element.matches(BUTTON));
+    const found = next && sole([...next.querySelectorAll(BUTTON), next].filter(element => /^View .*repl/i.test(said(element)) && element.matches(BUTTON)));
     if (found) return found;
   }
   return null;
@@ -82,46 +61,77 @@ const TRANSLATE = "See translation";
 const ORIGINAL = "See original";
 
 /** What holds the words to translate: one comment, or the caption's article. Comments never count as part of the caption. */
-function foreign(doc: Document, code: string, comment?: Named): ((text: string) => HTMLElement | undefined) | null {
+function foreign(doc: Document, code: string, comment?: Named): ((text: string) => HTMLElement | null) | null {
   const root = comment ? row(doc, comment) : holder(doc, code) ?? (doc.location.pathname.includes(`/${code}/comments/`) ? doc.body : null);
-  return root && (text => [...root.querySelectorAll<HTMLElement>(BUTTON)].find(button => said(button) === text && (!!comment || !button.closest(ROW))));
+  return root && (text => sole([...root.querySelectorAll<HTMLElement>(BUTTON)].filter(button => said(button) === text && (!!comment || !button.closest(ROW)))));
 }
 
-const field = (doc: Document) => doc.querySelector<HTMLTextAreaElement>("form textarea");
+const page = (doc: Document, code: string) => /^[\w-]{1,40}$/.test(code) && doc.location.pathname === `/p/${code}/comments/`;
+const field = (doc: Document) => sole(doc.querySelectorAll<HTMLTextAreaElement>("form textarea"));
+const answering = (box: HTMLTextAreaElement) => /Replying to @?([\w.]+)/i.exec(box.form?.parentElement?.innerText ?? "")?.[1] ?? "";
+const button = (root: Element | null, text: string) => root && sole([...root.querySelectorAll(BUTTON)].filter(one => said(one) === text && !one.closest(':disabled,[aria-disabled="true"]')));
 
-/** Whether the comment box answers one comment, and whose. */
-const answers = (doc: Document) => /Replying to ([\w.]+)/.exec(field(doc)?.closest("form")?.parentElement?.innerText ?? "")?.[1] ?? "";
-
-/**
- * Whether these are the words, the post and the comment that were asked for.
- *
- * Instagram sends the number of an answered comment as a JavaScript number, which rounds its last digits. When rounding
- * changes it, Instagram does not find that comment and keeps the reply as an ordinary comment.
- */
-function written(variables: Json, { text, post, to }: { text: string; post: string; to?: Named & { thread: string } }): boolean {
-  const sent = JSON.stringify(variables);
-  return sent.includes(JSON.stringify(text.trim()).slice(1, -1)) && sent.includes(post) && (!to || [to.id, to.thread].some(id => sent.includes(id) || sent.includes(String(Number(id)))));
+function heart(doc: Document, code: string, id: string, thread: string) {
+  if (!page(doc, code)) return null;
+  const row = commentRow(doc, id, { code, thread });
+  const drawing = row?.querySelector('svg[aria-label="Like"],svg[aria-label="Unlike"]');
+  const element = drawing?.closest(BUTTON);
+  return element && row?.contains(element) && element !== row && !element.closest(':disabled,[aria-disabled="true"]')
+    ? { element, on: drawing!.getAttribute("aria-label") === "Unlike" } : null;
 }
+
+// A reply may omit the parent in its response. In that case only a named
+// parent field on the matching request can establish the thread.
+function parentOf(value: unknown): string[] {
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, part]) =>
+    /^(parent_comment_id|replied_to_comment_id|parentCommentId)$/.test(key) && part != null
+      ? [String(part)] : parentOf(part));
+}
+
+interface Comment extends Call { token: string; owner: string; post: string; code: string; text: string; to?: Named & { thread: string } }
 
 export const comments: Record<string, Command<any>> = {
-  /** Writes a comment. The words are read back from Instagram's own box just before Post is pressed. */
-  addComment: ({ document }: CommandContext, args: Call & { text: string; post: string; to?: Named & { thread: string } }) => {
+  /** Re-read the entire draft and reply banner just before Post. Never overwrite someone else's draft. */
+  addComment: ({ document }: CommandContext, args: Comment) => {
+    const { code, text, to } = args;
     const box = field(document);
-    if (!box) throw new Error("The comment box is not on the page");
-    const { to } = args;
-    const answer = () => { const found = to && row(document, to); return found ? words(found, "Reply") : null; };
+    const available = (box: HTMLTextAreaElement) => discussing(document, code, args.post) && !!box.form && !box.disabled && !box.readOnly &&
+      !box.closest('[aria-disabled="true"]') && [box.placeholder, box.getAttribute("aria-label")].some(label => /^Add a comment(?:…|\.\.\.)?$/i.test(label?.trim() ?? ""));
+    if (args.target !== `comment ${code}` || !box || !available(box) || !text.trim() || box.value || answering(box)) throw new Error("No empty comment field");
+    const answer = () => to && button(commentRow(document, to.id, { code, thread: to.thread }), "Reply");
     const reply = answer();
-    if (to && !reply) throw new Error("The comment is not on the page");
-    if (!to && answers(document)) throw new Error("The comment box still answers someone");
-    const first = reply ? [{ op: "click" as const, target: locate(reply) }] : [];
+    if (to && (!reply || !replyId(to.id) || !replyId(to.thread || to.id))) throw new Error("No exact reply target");
+    const first = reply ? [{ op: "click", target: locate(reply) }] : [];
+    const onTarget = (input: HTMLTextAreaElement) => available(input) && answering(input) === (to?.handle ?? "") &&
+      (!to || !!commentRow(document, to.id, { code, thread: to.thread }));
+    const post = formAction(document, "Post", text, () => field(document), input =>
+      input instanceof HTMLTextAreaElement && onTarget(input));
     return {
-      steps: [...first, { op: "fill", target: { css: "form textarea" }, value: args.text }, { op: "click", target: { css: 'form [role="button"],form button', text: "Post", exact: true } }],
+      steps: [...first, { op: "fill", target: { css: "form textarea", strict: true }, value: text, timeoutMs: 3000 }, post.step],
       guard: (element: Element | null, completed: number) => {
-        if (completed < first.length) return !!element && answer() === element;
-        // A desktop does not say whom the box answers. It puts the name in the box, which the words then replace.
-        if (completed < first.length + 1) return !to || !isDesk() || !!field(document)?.value.startsWith(`@${to.handle}`);
-        if (field(document)?.value !== args.text || !isDesk() && answers(document) !== (to?.handle ?? "")) return false;
-        begin({ ...pick(args), question: /PostCommentInput\w*Mutation$/, names: variables => written(variables, args), proof: reply => !!reply.data?.xig_comment_create?.comment?.pk });
+        const current = field(document);
+        if (!element || !current || !available(current)) return false;
+        if (completed < first.length) return !current.value && !answering(current) && element === reply && answer() === element;
+        if (completed === first.length) return element === current && onTarget(current) &&
+          (!current.value || !!to && current.value.trim() === `@${to.handle}`);
+        if (!post.accepts(element)) return false;
+        const expected = to?.thread || to?.id || "";
+        let parents: string[] = [];
+        begin({ ...pick(args), question: /PostCommentInput\w*Mutation$/, names: variables => {
+          parents = parentOf(variables);
+          return mentions(variables, args.post) && (!to || mentions(variables, expected)) &&
+            parents.every(parent => parent === expected) && JSON.stringify(variables).includes(JSON.stringify(text.trim()));
+        }, proof: reply => {
+          const created = reply.data?.xig_comment_create?.comment;
+          if (!created?.pk || created.text !== text.trim() || String(created.user?.pk ?? created.user?.id) !== args.owner) return false;
+          const raw = created.parent_comment_id ?? created.replied_to_comment_id;
+          if (typeof raw === "number" && !Number.isSafeInteger(raw)) return false;
+          if (String(raw ?? parents[0] ?? "") !== expected || !/^\d+$/.test(String(created.pk))) return false;
+          info("postedComment", { token: args.token, id: String(created.pk), owner: args.owner, parent: expected,
+            precise: replyId(String(created.pk)), at: Number(created.created_at) || Math.floor(Date.now() / 1000) });
+          return true;
+        } });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -129,57 +139,19 @@ export const comments: Record<string, Command<any>> = {
     };
   },
 
-  setCommentLiked: ({ document }: CommandContext, args: Call & Named & { on: boolean }) => {
-    const found = heart(document, args);
-    if (!found) throw new Error("The comment is not on the page");
-    if (found.on === args.on) return { satisfied: true };
+  setCommentLiked: ({ document }: CommandContext, args: Call & { id: string; code: string; thread: string; on: boolean }) => {
+    const found = heart(document, args.code, args.id, args.thread);
+    if (!found || args.target !== `heart ${args.code} ${args.id}`) throw new Error("No exact comment heart");
+    if (found.on === args.on) return already(args);
+    let spent = false;
     return {
       steps: [{ op: "click", target: locate(found.element) }],
       guard: (element: Element | null) => {
-        const now = heart(document, args);
-        if (!element || now?.element !== element || now.on === args.on) return false;
-        begin({ ...pick(args), question: args.on ? /CommentLikeMutation$/ : /CommentUnlikeMutation$/, names: variables => JSON.stringify(variables).includes(args.id), proof: made(args.on ? /comment_like$/ : /comment_unlike$/, typed(`XIGComment${args.on ? "Like" : "Unlike"}MutationResponse`)) });
-        return true;
-      },
-      until: () => settled(args.submissionId),
-      deadlineMs: 14_000,
-    };
-  },
-
-  /** Instagram offers Delete after a long press, only where the reader may use it. */
-  deleteComment: ({ document }: CommandContext, args: Call & Named) => {
-    const found = row(document, args);
-    if (!found) throw new Error("The comment is not on the page");
-    // A dialog that was open before belongs to something else.
-    if (document.querySelector('[role="dialog"] button')) throw new Error("Another dialog is open");
-    const open = opening(found);
-    return {
-      steps: [...open, { op: "click", target: { css: '[role="dialog"] button', text: "Delete", exact: true } }],
-      guard: (element: Element | null, completed: number) => {
-        if (completed < open.length) return element !== null && !!row(document, args)?.contains(element);
-        begin({ ...pick(args), question: /DeleteCommentMutation$/, names: variables => JSON.stringify(variables).includes(args.id), proof: made(/comment_delete$/, typed("XIGCommentDeleteMutationSuccessResponse")) });
-        return true;
-      },
-      until: () => settled(args.submissionId),
-      deadlineMs: 14_000,
-    };
-  },
-
-  /** Keeps a comment above the others, or lets it go. Only offered on the reader's own post. */
-  setPinned: ({ document }: CommandContext, args: Call & Named & { on: boolean }) => {
-    const found = row(document, args);
-    if (!found) throw new Error("The comment is not on the page");
-    if (document.querySelector('[role="dialog"] button')) throw new Error("Another dialog is open");
-    const press = (text: string) => ({ op: "click" as const, target: { css: '[role="dialog"] button', text, exact: true } });
-    // Only letting go is asked about once more.
-    const presses = args.on ? [press("Pin comment")] : [press("Unpin comment"), press("Unpin")];
-    const open = opening(found);
-    return {
-      steps: [...open, ...presses],
-      guard: (element: Element | null, completed: number) => {
-        if (completed < open.length) return element !== null && !!row(document, args)?.contains(element);
-        if (completed < open.length + presses.length - 1) return true;
-        begin({ ...pick(args), question: args.on ? /CommentPin\w*PinMutation$/ : /CommentPin\w*UnpinMutation$/, names: variables => JSON.stringify(variables).includes(args.id), proof: made(args.on ? /comment_pin$/ : /comment_unpin$/, typed(`XIGComment${args.on ? "Pin" : "Unpin"}MutationResponse`)) });
+        const now = heart(document, args.code, args.id, args.thread);
+        if (spent || element !== found.element || now?.element !== element || now.on === args.on) return false;
+        spent = true;
+        begin({ ...pick(args), question: args.on ? /CommentLikeMutation$/ : /CommentUnlikeMutation$/, names: variables => mentions(variables, args.id),
+          proof: made(args.on ? /comment_like$/ : /comment_unlike$/, part => part?.__typename === `XIGComment${args.on ? "Like" : "Unlike"}MutationResponse`) });
         return true;
       },
       until: () => settled(args.submissionId),
@@ -223,11 +195,7 @@ export const comments: Record<string, Command<any>> = {
   },
 };
 
-/** The same on the second page. The phone layout leaves out a comment that is pinned on the reader's own post. */
+/** The same on the second page, where every comment shows its number. The phone layout also leaves out one that is pinned on the reader's own post. */
 export const deskComments: Record<string, Command<any>> = {
-  deskSay: comments.addComment!,
-  deskHeart: comments.setCommentLiked!,
-  deskPin: comments.setPinned!,
   deskReplies: comments.openReplies!,
-  deskGone: comments.deleteComment!,
 };
