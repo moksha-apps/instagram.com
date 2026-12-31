@@ -133,3 +133,7 @@ The Settings row reports cached media. Storage adds the sizes of prepared copies
 Restrict full-size pictures to Wi-Fi or clear cached media without deleting drafts or sign-in. The applet measures how much space it freed. Review removal prompts before clearing prepared copies or unsent pictures.
 
 A handoff can copy words before a page opens. If opening fails, the clipboard may already contain them. Some interrupted comment, share and story editors keep unsent words in memory under the original target. After matching checks, review the preview, use it in an empty field or throw it away. This recovery cannot survive process death. Explicitly saved media drafts have separate persistent storage. A warning about an older uncertain change is a reason to inspect Instagram. Acknowledging it never repeats the change.
+
+## Unconfirmed changes
+
+Home groups earlier unconfirmed changes into one dismissible eight-second notice. Check now or open Settings → Unconfirmed changes later. Closing the notice never sends, confirms or retries a change. When you start writing in the same discussion, Check remains available before another submission.

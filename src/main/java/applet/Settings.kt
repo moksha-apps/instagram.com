@@ -52,6 +52,7 @@ private val GROUPS = listOf(
         Way("Places and tags", Icons.Location, "saved locations bookmarks hidden hashtags following") { app -> app.show { LibrarySheet(app) } },
         site("Subscriptions", Icons.Seal, "/accounts/subscriptions/", "creators", "Here are the creators you pay each month.")),
     "Notifications and app" to listOf(
+        Way("Unconfirmed changes", Icons.Clock, "check earlier comments reminders messages review") { it.unconfirmed() },
         local("Notifications", Icons.Bell, "alerts banners comments likes messages mentions followers pause quiet sleep mode push email") { app, owner -> AlertPage(app, owner) },
         Way("Appearance", Icons.Moon, "theme dark light moksha colours colors", now = { it.appearance.look.label }) { app -> app.show { LookSheet(app) } },
         way(Topic.ARCHIVE), way(Topic.ACCESS),

@@ -129,8 +129,8 @@ internal fun CommentsScreen.CommentBar(app: App, live: Live, send: () -> Unit) {
                         Label(text, Modifier.weight(1f).padding(start = 10.dp), 14, colors.quiet, lines = 2)
                     }
                 }
-            } else if (check) {
-                Label("An earlier comment is unconfirmed. Check this discussion before posting again.",
+            } else if (check && field.text.isNotBlank()) {
+                Label("Check the earlier comment before sending another.",
                     Modifier.padding(horizontal = 16.dp, vertical = 6.dp), 13, colors.quiet)
             } else if (refused()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {

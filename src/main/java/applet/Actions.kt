@@ -251,9 +251,23 @@ class Actions(val session: Session, private val account: Account, private val ne
     private val tidying = Mutex()
     private val reviews = Mutex()
     private val unresolved = mutableStateListOf<Attempt>()
-    /** The first change that Instagram never confirmed. The journal keeps each of them, so a restart brings them back. */
     private val hidden = mutableStateListOf<String>()
+    internal val outstanding get() = unresolved.toList()
+    internal val reminders get() = unresolved.filterNot { it.id in hidden }
     val pending get() = unresolved.lastOrNull { it.id !in hidden }
+
+    /** Silence a batch of Home notices without acknowledging a single submission. */
+    internal fun notified(batch: List<Attempt>) {
+        val fresh = batch.filter { it in unresolved && it.id !in hidden }
+        if (fresh.isEmpty()) return
+        hidden.addAll(fresh.map { it.id })
+        scope.launch {
+            val reader = owner() ?: return@launch
+            tidying.withLock {
+                if (proven(reader, PRIMARY)) journal.notified(reader, fresh.filter { it in unresolved })
+            }
+        }
+    }
     internal fun earlier(effect: Effect, target: String) =
         unresolved.firstOrNull { it.target == target && it.command in effect.commands && it.reviewable }
     internal var checking by mutableStateOf(false)
@@ -424,7 +438,7 @@ class Actions(val session: Session, private val account: Account, private val ne
                 val attempt = Attempt(identity.submissionId, identity.command, identity.target, identity)
                 // Hiding a banner never consumed its host receipt. Keep the
                 // exact destination available to the composer for review.
-                if (one.hidden && attempt.reviewable && attempt.id !in hidden) hidden += attempt.id
+                if ((one.hidden || one.notified) && attempt.id !in hidden) hidden += attempt.id
                 if (!one.hidden || attempt.reviewable) doubt(attempt)
             }
             ReceiptStep.REVIEW -> review(owner, identity, one.quiet)
