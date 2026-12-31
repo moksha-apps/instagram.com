@@ -55,6 +55,11 @@ export function info(key: string, { rest, ...value }: Json) {
 /** Whether this record was published on this page before. */
 export const knows = (key: string) => told.has(key);
 
+/** A single private desktop result. A name alone cannot identify the folder just created. */
+export function createdCollection(tag: string, id: string) {
+  if (!first && tag) page?.feed("deskTimeline", "createdCollection").set({ tag, id });
+}
+
 export const replies = (key: string) => lists.get(key)?.replies ?? 0;
 export const hasMore = (key: string) => lists.get(key)?.more ?? true;
 

@@ -2,6 +2,7 @@ import { type Command, type Step } from "@moksha/page";
 import { keptNumber, locate, sole } from "./dom.ts";
 import { begin, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
+import { createdCollection } from "./store.ts";
 import { id, type Json } from "./values.ts";
 
 interface Edit extends Call {
@@ -9,6 +10,7 @@ interface Edit extends Call {
   folder: string;
   name: string;
   posts: string[];
+  tag?: string;
 }
 
 const dialog = '[role="dialog"]';
@@ -56,7 +58,7 @@ function tiles(doc: Document) {
 }
 
 let prepared: { choice: string; box: Element } | undefined;
-const key = (edit: Edit) => JSON.stringify([edit.mode, edit.folder, edit.name, edit.posts]);
+const key = (edit: Edit) => JSON.stringify([edit.mode, edit.folder, edit.name, edit.posts, edit.tag]);
 
 /** Open only the chooser or editor. No final button is part of this command. */
 export const prepareCollection: Command<Edit> = ({ document: doc }, edit) => {
@@ -95,7 +97,7 @@ function includes(value: unknown, needle: string): boolean {
   return value === needle || typeof value === "string" && /^\d+_\d+$/.test(value) && value.split("_")[0] === needle;
 }
 
-function receipt(edit: Edit) {
+export function collectionReceipt(edit: Edit) {
   const pending = new Set(edit.posts);
   let adding = "";
   begin({
@@ -114,9 +116,14 @@ function receipt(edit: Edit) {
       const result = edit.mode === "new" ? data?.xig_media_collection_create :
         edit.mode === "add" ? data?.xig_media_collection_add_media : data?.xig_media_collection_edit;
       const collection = result?.collection;
-      const pk = id(collection?.collection_id ?? collection?.id);
+      const returned = collection?.collection_id ?? collection?.id;
+      if (typeof returned === "number" && !Number.isSafeInteger(returned)) return false;
+      const pk = id(returned);
       if (!pk || edit.folder && pk !== edit.folder) return false;
-      return edit.mode === "add" || (collection.collection_name ?? collection.name) === edit.name;
+      if (edit.mode === "add") return true;
+      if ((collection.collection_name ?? collection.name) !== edit.name) return false;
+      if (edit.mode === "new" && edit.tag) createdCollection(edit.tag, pk);
+      return true;
     },
     part: accepted => {
       if (edit.mode !== "add") return accepted;
@@ -137,16 +144,18 @@ export const editCollection: Command<Edit> = ({ document: doc }, edit) => {
   const steps: Step[] = targets.map(el => ({ op: "click", target: locate(el!) }));
   if (edit.mode === "rename") steps.push({ op: "fill", target: { css: rename, strict: true }, value: edit.name });
   steps.push(click(buttons, edit.mode === "delete" ? "Delete" : "Done"));
+  let submitted = false;
   return {
     steps,
     guard: (el: Element | null, done: number) => {
-      if (!el || !current() || !state.box.contains(el)) return false;
+      if (submitted || !el || !current() || !state.box.contains(el)) return false;
       if (done < targets.length) return el === targets[done] && mediaId(el) === edit.posts[done] && !el.querySelector(check);
       if (done !== steps.length - 1) return edit.mode === "rename" && el.matches(rename);
       if (edit.mode === "rename" && sole(doc.querySelectorAll<HTMLInputElement>(rename))?.value !== edit.name) return false;
       const selected = tiles(doc).filter(row => row.querySelector(check));
       if (selected.length !== edit.posts.length || edit.posts.some(pk => !selected.some(row => mediaId(row) === pk))) return false;
-      receipt(edit);
+      submitted = true;
+      collectionReceipt(edit);
       return true;
     },
     until: () => settled(edit.submissionId),

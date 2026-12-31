@@ -95,6 +95,34 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     fun save(post: Post, on: Boolean, done: (Outcome) -> Unit) = toggle(post, on, Effect.SAVE, done)
 
+    /** A selection may only remove a bookmark. A live Save button already satisfies that request. */
+    internal suspend fun unsave(post: Post, current: () -> Boolean): Outcome {
+        val command = Effect.SAVE.commands.single()
+        val target = "save ${post.code}"
+        if (unresolved.any { it.command == command && it.target == target }) return Outcome.UNSURE
+        val mark = feeds.mark(post)
+        val reader = owner() ?: return Outcome.CHANGED
+        if (!current() || SAVED in mark.busy || !mark.saved) return Outcome.CHANGED
+        val args = JSONObject().put("id", post.id).put("code", post.code).put("on", false)
+        mark.busy += SAVED
+        try {
+            return web.at(Site.post(post.code), current) {
+                val proof = OwnerProof(account.proof.value, desk.proof.value)
+                fun valid() = current() && proof.current(account.proof.value, desk.proof.value) && mark.out == null
+                val leave = Permit(command, target, reader, args, ::valid)
+                val saved = state(target)
+                when {
+                    !valid() -> Outcome.CHANGED
+                    saved == null -> Outcome.FAILED
+                    !saved -> Outcome.DONE
+                    else -> submit(command, target, args, leave, queued = true)
+                }
+            } ?: Outcome.FAILED
+        } finally {
+            mark.busy -= SAVED
+        }
+    }
+
     private suspend fun state(target: String): Boolean? = withTimeoutOrNull(7_000) {
         while (true) {
             when (revision("look", target)) { "1" -> return@withTimeoutOrNull false; "2" -> return@withTimeoutOrNull true }
@@ -362,10 +390,11 @@ class Actions(val session: Session, private val account: Account, private val ne
      * After [Outcome.FAILED] nothing was sent either, and [refused] also stops retries for cancelled or rejected commands.
      */
     private suspend fun submit(
-        command: String, target: String, args: JSONObject, leave: Permit, context: String = PRIMARY, refused: () -> Unit = {}
+        command: String, target: String, args: JSONObject, leave: Permit, context: String = PRIMARY,
+        queued: Boolean = false, refused: () -> Unit = {}
     ): Outcome {
         if (!allowed(command)) { refused(); return Outcome.FAILED }
-        val paired = requiresOwnerPair(command, context)
+        val paired = requiresOwnerPair(command, context, queued)
         // Desktop commands already run inside Desk.use. A mobile send can outlive
         // the share sheet or start on a story without a desktop page open.
         val acquire = paired && context == PRIMARY
@@ -417,7 +446,9 @@ class Actions(val session: Session, private val account: Account, private val ne
             val outcome = when (status) {
                 "confirmed" -> Outcome.DONE
                 "cancelled", "rejected" -> { refused(); Outcome.FAILED }
-                BLOCKED, FULL -> Outcome.FAILED
+                // A conflicting receipt may be an earlier send or removal. Never invite a retry.
+                BLOCKED -> Outcome.UNSURE
+                FULL -> Outcome.FAILED
                 else -> Outcome.UNSURE
             }
             if (outcome == Outcome.DONE) review(owner, identity, false)

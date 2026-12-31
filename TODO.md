@@ -4,8 +4,8 @@ The applet reads Instagram and can act on an identified post, comment or profile
 
 | Inventory | Done | Handoff | Partial | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Screens](#screen-inventory) | 141 | 82 | 63 | 54 | 340 |
-| [Flows](#flow-inventory) | 28 | 54 | 24 | 15 | 121 |
+| [Screens](#screen-inventory) | 144 | 82 | 60 | 54 | 340 |
+| [Flows](#flow-inventory) | 29 | 54 | 23 | 15 | 121 |
 
 Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
 
@@ -86,6 +86,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 
 - [x] The [Samsung check](docs/verification.md#story-playback-saved-and-recovery) covered sound controls after Story and Reel navigation, one expiring Home notice, access to review after relaunch and a newly created collection with one matching post.
 - [ ] Repeat with consecutive video Stories and measure audible output, first frames and stalls. Check that a dismissed reminder stays gone after opening and closing Check and that a new unresolved attempt can still notify.
+- [ ] Verify that a newly created collection opens the grid returned for this attempt. Choose two folders for a bookmark, cancel at review, then confirm with controlled folders. Check each membership. Unsave several test posts, stop after one and compare All posts and the original collections. Check changed titles, repeated IDs and a missing receipt against the [selection tests](src/test/java/applet/SavedSelectionTest.kt).
 - [ ] Check the collection website after an interruption, verify focus with TalkBack and check recovery from a missing collection reply. On a slow connection, type immediately into Share and New message, then clear and retype. Check that only the current query can supply new recipients. Verify the exact chat and inbox fallback with controlled conversations and a lost receipt.
 
 The [phone record](docs/verification.md) covers search correction, picker cancellation and repeated tab switches. On `10685de`, the Samsung showed the caption switch and storage choices and opened Help Center through Settings search. The video editor, timed text and changes to the storage limit still need checks.
@@ -156,8 +157,8 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.19 | Liked | ✅ Done | Double tap likes the photo. Unlike restores the original count. |
 | 02.20 | Double tap to like | ✅ Done | Double tap requests Like only. |
 | 02.21 | Who liked it | ✅ Done |  |
-| 02.22 | Saved | ⚠️ Partial | Save and Remove worked on one Samsung post. Collection changes still open Instagram. |
-| 02.23 | Pick a collection | ⚠️ Partial | Choose one destination at a time. Multi-select and Done remain open. |
+| 02.22 | Saved | ✅ Done | Save and Remove worked on one Samsung post. Add to collection opens the picker. |
+| 02.23 | Pick a collection | ✅ Done | Tick one or more collections, tap Done and review the destinations before adding. |
 | 02.24 | New collection | ⚠️ Partial | Create and save keeps the post selected. Shared creation is missing. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
 | 02.26 | Reposted | ✅ Done | Repost and undo worked on a public photo with a matching owner indicator. |
@@ -444,10 +445,10 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 10.03 | A collection | ⚠️ Partial | Membership is unknown. Never assume a collection is private. |
 | 10.04 | Empty collection | ✅ Done |  |
 | 10.05 | Collection options | ⚠️ Partial | Rename, add and delete use applet controls. Inviting still needs Instagram. |
-| 10.06 | New collection | ⚠️ Partial | Review and submit a named collection here. Automatic opening remains. |
+| 10.06 | New collection | ✅ Done | Review and submit a named collection here. The creation receipt identifies the grid to open. |
 | 10.07 | Rename | ✅ Done | Verified by reopening Saved after renaming. |
 | 10.08 | Add from saved | ⚠️ Partial | Verified one added post. Older chooser pages and multi-item recovery need checks. |
-| 10.09 | Select posts | ⚠️ Partial | Add here. Removing or unsaving multiple items still requires a visit. |
+| 10.09 | Select posts | ⚠️ Partial | Add or unsave selected posts here. Removing membership from just one collection still requires Instagram. |
 | 10.10 | Delete collection | ⚠️ Partial | Has an explicit destructive confirmation. Live deletion remains unverified. |
 | 10.11 | Story archive | Blocked | No verified signed-in reader. |
 | 10.12 | Post archive | Blocked | No verified signed-in reader. |
@@ -553,7 +554,7 @@ See screen group 2.
 | --- | --- | --- | --- |
 | 3.1 | Like or unlike a post | ✅ Done | Like and Unlike held on a public photo after checking the post again. |
 | 3.2 | See who liked a post | ⚠️ Partial | Follow needs a verified profile. |
-| 3.3 | Save a post to a collection | ⚠️ Partial | Create and save works for one post. Multiple destinations and shared creation remain. |
+| 3.3 | Save a post to a collection | ⚠️ Partial | Pick several destinations or create one. Inviting others during creation remains open. |
 | 3.4 | Repost | ✅ Done | Confirm a plain repost and remove it from the applet. Check the immediate Undo action on a controlled post. Adding a thought remains unavailable. |
 | 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text separately to one or more people. Groups and Undo still need Instagram. |
 | 3.6 | Copy a link | ✅ Done |  |
@@ -711,9 +712,9 @@ See screen group 10.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 13.1 | Find something you saved | ✅ Done |  |
-| 13.2 | Create a collection | ⚠️ Partial | Name and select posts here. Finish with the exact new grid instead of View Saved. |
+| 13.2 | Create a collection | ✅ Done | Name and select posts here. Open the new collection by its confirmed ID, or check Saved if the separate grid result is missing. |
 | 13.3 | Rename or share a collection | ⚠️ Partial | Renaming works here. Sharing still needs Instagram. |
-| 13.4 | Move or remove several saved posts | ⚠️ Partial | Add from saved works for a loaded post. Removal and bulk unsave still require a visit. |
+| 13.4 | Move or remove several saved posts | ⚠️ Partial | Add or unsave selected posts here. Removing membership alone and moving between folders still need Instagram. |
 | 13.5 | Delete a collection | ⚠️ Partial | Custom delete requires confirmation. Verify the receipt and retained bookmarks with a disposable fixture. |
 | 13.6 | Make or change a highlight | Handoff | Opens the original page with the steps. |
 | 13.7 | Look through your archive | Blocked | The signed-in outcome is unverified. |

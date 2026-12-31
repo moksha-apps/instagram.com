@@ -4,7 +4,7 @@
 
 ## Collection edits and visits
 
-[Collection commands](../site/collection.ts) prepare a chooser on the signed-in secondary page and submit once through the action journal. Match the rendered post ID and the full checked set. Never select by thumbnail or grid position. A missing tile, expired document or changed owner stops the action. Inspect Saved separately if the response cannot prove completion. A collection name alone cannot identify a folder for editing.
+[Collection commands](../site/collection.ts) prepare a chooser on the signed-in secondary page and submit once through the action journal. Match the rendered post ID and the full checked set. Never select by thumbnail or grid position. A missing tile, expired document or changed owner stops the action. Inspect Saved separately if the response cannot prove completion. A collection name alone cannot identify a folder for editing. A private desktop result pairs the returned collection ID with a fresh tag for each creation. Only that tag can open the new grid. Multiple destinations each need an independent confirmation. Bulk unsave checks both owners and the current bookmark on each post. If the post is already unsaved, the applet skips the press. A missing or ambiguous result stops the remaining changes.
 
 The secondary page also reads Story data without navigating the foreground document. The visible site uses the mobile context. A new prompt binds each opening to the current screen and owner. Approval expires on a change of either. Returning from a visit requires fresh account proof.
 

@@ -2,10 +2,36 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { changed } from "../../../site/changes.ts";
+import { collectionReceipt } from "../../../site/collection.ts";
 import { commands } from "../../../site/commands.ts";
+import { settle } from "../../../site/evidence.ts";
 import { connect } from "../../../site/store.ts";
 
 const manifest = JSON.parse(readFileSync(new URL("../../../moksha.json", import.meta.url)));
+
+test("a new grid requires this creation's post selection, returned name and exact collection ID", () => {
+  const results = [];
+  connect({ feed(feed, key) {
+    assert.equal(feed, "deskTimeline");
+    assert.equal(key, "createdCollection");
+    return { set(value) { results.push(value); } };
+  } }, true);
+  const edit = { mode: "new", folder: "", name: "Birds", posts: ["11", "12"],
+    target: "collection new 1", submissionId: "1", attemptId: "2", tag: "new-1" };
+  const answer = (ids, name, id) => settle("PolarisAPICreateCollectionMutation",
+    { name: "Birds", ids }, { sentAt: Date.now(), status: 200 },
+    { data: { xig_media_collection_create: { collection: { collection_name: name, collection_id: id } } } });
+  const id = "90071992547409931";
+  collectionReceipt(edit);
+  assert.equal(answer(["11"], "Birds", id), false);
+  assert.equal(answer(edit.posts, "Other", id), false);
+  assert.equal(answer(edit.posts, "Birds", ""), false);
+  assert.equal(answer(edit.posts, "Birds", Number(id)), false);
+  assert.deepEqual(results, []);
+  assert.equal(answer(edit.posts, "Birds", id), true);
+  assert.equal(answer(edit.posts, "Birds", "14"), false);
+  assert.deepEqual(results, [{ tag: "new-1", id }]);
+});
 
 test("reviewing a collection cannot submit its selection through the page bridge", () => {
   assert.equal(Object.hasOwn(commands, "shelfDone"), false);

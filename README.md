@@ -13,7 +13,7 @@ This independent, unofficial Android applet uses [Moksha](https://github.com/nir
 
 ## What happens when you tap
 
-- **Read a post.** Swipe across an album. Tap a picture to open the post and tap again for full screen. Hold the bookmark or choose Add to collection after saving. Pick a collection and confirm, or use New collection and Create and save. Reopen Saved to check the result.
+- **Read a post.** Swipe across an album. Tap a picture to open the post and tap again for full screen. Hold the bookmark or choose Add to collection after saving. Tick collections, tap Done and confirm, or use New collection and Create and save. In All posts, choose Select posts to unsave several at once. Review the selection first. Unsaving removes each post from every collection.
 - **Watch Stories and Reels.** Turn on sound once while watching. The choice follows the next video in the viewer. Leaving, muting or changing audio output ends the choice.
 - **Search.** Typing can send words to Instagram for suggestions. Recent people come from Instagram. Recent search words, last-known tag counts and followed or hidden tags stay on this phone. If a suggested correction looks right, tap its arrow to edit or its words to search. Opening a story can register a view.
 - **Message people.** Send text in an inbox chat, swipe to reply or hold for quick reactions. Tap the chat title to search loaded messages or find shared media. Choose one or more people to send a post or reel separately. Each person can get the same optional note. Check the chat before repeating an uncertain send.
@@ -25,7 +25,7 @@ Tap the heart or double tap a post to like it. Tap the bookmark to save it. You 
 
 Home shows one eight-second reminder for earlier unconfirmed changes. Swipe it away or let it expire. Review them later in Settings under Unconfirmed changes.
 
-Before each website visit, read the reason and choose Ignore or Proceed. Visits open on mobile. Page options switches between Desktop view and Mobile view on supported builds. Switching reloads the page and can lose unsent edits. Instagram handles collection invitations, bulk removal, group sharing, attachments and logout. Log out of each account separately on the website. Some actions copy words before the page opens. If the page fails, check the clipboard. Interrupted editors can offer unsent words in memory. They disappear on process exit. Save media drafts explicitly for later.
+Before each website visit, read the reason and choose Ignore or Proceed. Visits open on mobile. Page options switches between Desktop view and Mobile view on supported builds. Switching reloads the page and can lose unsent edits. Instagram handles collection invitations, removal from a single collection, group sharing, attachments and logout. Log out of each account separately on the website. Some actions copy words before the page opens. If the page fails, check the clipboard. Interrupted editors can offer unsent words in memory. They disappear on process exit. Save media drafts explicitly for later.
 
 The applet hides private content during an account check. Messages and drafts require matching mobile and desktop accounts. Appearance applies across accounts. Choose the default Moksha theme, Classic Light or Classic Dark on Welcome or in Settings.
 
