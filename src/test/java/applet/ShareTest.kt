@@ -5,21 +5,6 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ShareTest {
-    @Test fun reopeningShareCanReuseOnlyTheSameTwoLiveProofs() {
-        val visit = ShareProof()
-        val pair = OwnerProof(3L, 5L)
-        assertNull(visit.display(3L, 5L))
-        visit.matched(pair)
-        assertSame(pair, visit.display(3L, 5L))
-        assertNull(visit.display(4L, 5L))
-        assertNull(visit.display(3L, 6L))
-        assertNull(visit.display(0L, 5L))
-        assertNull(visit.display(3L, 0L))
-        assertNull(ShareProof().display(3L, 5L))
-        visit.matched(null)
-        assertNull(visit.display(3L, 5L))
-    }
-
     private fun person(id: String, handle: String = "person$id") =
         Author(id, handle, "", "", false, null, 0L, "", null)
 

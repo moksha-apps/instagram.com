@@ -11,8 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -39,6 +39,8 @@ class Panel : NestedScrollConnection {
     val low by derivedStateOf { shift > 0f }
     /** How much of the panel's lower end its foot covers, with the keyboard. */
     var foot by mutableIntStateOf(0)
+    internal var height by mutableFloatStateOf(0f)
+        private set
     /** Where it first stops. */
     var rest by mutableFloatStateOf(0f)
         private set
@@ -50,6 +52,7 @@ class Panel : NestedScrollConnection {
     private var motion: Job? = null
 
     internal fun size(height: Float) {
+        this.height = height
         val next = height * .36f
         if (next == rest) return
         if (shift == rest) shift = next
@@ -107,10 +110,13 @@ fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composab
     val cover = { if (visits.leaving === screen || visits.leaving == null && visits.top === screen) visits.cover.value else 1f }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     LaunchedEffect(typing) { if (typing) panel.full() }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val height = constraints.maxHeight.toFloat()
-        SideEffect { panel.size(height) }
-        Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Scrim, alpha = cover() * (1f - ((panel.shift - panel.rest) / (height - panel.rest)).coerceIn(0f, 1f))) }
+    Box(Modifier.fillMaxSize().onSizeChanged { panel.size(it.height.toFloat()) }) {
+        // One rectangle. Change its opacity without recording its drawing again during the slide.
+        Spacer(Modifier.fillMaxSize().graphicsLayer {
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            val travel = (size.height - panel.rest).coerceAtLeast(1f)
+            alpha = cover() * (1f - ((panel.shift - panel.rest) / travel).coerceIn(0f, 1f))
+        }.background(Scrim)
             .pointerInput(Unit) { detectTapGestures { leave() } }.semantics { onClick("Close") { leave(); true } })
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 8.dp).graphicsLayer { translationY = panel.shift + (1f - cover()) * (size.height - panel.shift) }
             .clip(SheetShape).background(colors.card).pointerInput(Unit) { detectTapGestures { } }.nestedScroll(panel).semantics { paneTitle = title }) {
@@ -120,6 +126,6 @@ fun Panel(app: App, screen: Screen, panel: Panel, title: String, foot: @Composab
             }
             content()
         }
-        Box(Modifier.align(Alignment.BottomCenter).statusBarsPadding().fillMaxWidth().onSizeChanged { panel.foot = it.height }.graphicsLayer { translationY = maxOf((panel.shift - panel.rest).coerceAtLeast(0f), (1f - cover()) * height) }.background(colors.card).navigationBarsPadding().imePadding()) { foot() }
+        Box(Modifier.align(Alignment.BottomCenter).statusBarsPadding().fillMaxWidth().onSizeChanged { panel.foot = it.height }.graphicsLayer { translationY = maxOf((panel.shift - panel.rest).coerceAtLeast(0f), (1f - cover()) * panel.height) }.background(colors.card).navigationBarsPadding().imePadding()) { foot() }
     }
 }

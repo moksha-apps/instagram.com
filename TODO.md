@@ -162,7 +162,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.24 | New collection | ⚠️ Partial | Create and save keeps the post selected. Shared creation is missing. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
 | 02.26 | Reposted | ✅ Done | Repost and undo worked on a public photo with a matching owner indicator. |
-| 02.27 | Share | ⚠️ Partial | Copy a link while recent chats load. Warm opens can reuse the same verified pages. Search or send a post or reel separately to selected people. Stories and groups need Instagram. |
+| 02.27 | Share | ⚠️ Partial | Copy a link while recent chats load. Search or send a post or reel separately to selected people. Stories and groups need Instagram. |
 | 02.28 | Send to people | ✅ Done | Review the selected accounts, add a note and send separately. The applet stops at the first unresolved recipient. |
 | 02.29 | Sent | ⚠️ Partial | The notice counts confirmed sends. Undo needs an exact unsend control. |
 | 02.30 | Link copied | ✅ Done |  |

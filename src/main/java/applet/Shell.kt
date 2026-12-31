@@ -116,11 +116,7 @@ private fun Signed(app: App, live: Live) {
     // Direct needs both pages to be the reader's. Until then its pages show their bar only, and nothing opens over them.
     val direct = pages.any { it.direct }
     // The post on its way out is a draft too, but only its own bar waits for that.
-    // Keep only the generation numbers within this foreground visit. Writes still prove both pages independently.
-    val share = remember(live, app.fronted) { ShareProof() }
-    val owners = if (direct || pages.any { it.waits(live) } || app.outbox.current != null)
-        rememberOwners(app, live, share.takeIf { app.fronted && visits.top is ShareScreen })
-    else remember { Owners() }
+    val owners = if (direct || pages.any { it.waits(live) } || app.outbox.current != null) rememberOwners(app, live) else remember { Owners() }
     // Only the top page can have something open over it, and only a private one needs both for that.
     val known = !visits.top.direct || visits.top.checks || owners.matched
     val owner = live.account.self?.id
