@@ -181,7 +181,9 @@ class MainActivity : ComponentActivity() {
             is SessionSignal.Account -> if (signal.context == DESK && !signal.verified) live.desk.lost()
             else if (signal.context == PRIMARY && !signal.verified) {
                 app.speaker.pause()
-                app.playback.leave()
+                if (app.visits.top is StoriesScreen && live.account.moving > 0 && live.account.sure != 0L)
+                    app.playback.suspendStory()
+                else app.playback.leave()
                 live.account.lost()
             }
             is SessionSignal.Website -> if (signal.context == PRIMARY || signal.context == DESK && (live.desk.visiting || app.websiteContext == DESK)) {

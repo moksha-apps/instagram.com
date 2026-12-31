@@ -73,6 +73,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
     private var closed = false
     /** The reader heard that Instagram may not know what they saw. Once is enough. */
     private var warned = false
+    private val reported = mutableSetOf<String>()
     private val pager = PagerState(first) { reels.size }
     private val pull = Animatable(0f)
     /** The story is off its place. Only the change is worth drawing the page again for, not each step of the finger. */
@@ -169,11 +170,15 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
 
     /** Brings the website to [place] so that it says there that [slide] was seen, and away again once it has, or after a moment. It would go on by itself and report slides nobody has seen. */
     private fun tell(app: App, live: Live, slide: Slide, place: Place) {
+        if (slide.id in reported || !place.list.startsWith("highlight:") && slide.at > 0 &&
+            slide.at <= (reels.getOrNull(pager.settledPage)?.seen ?: 0L)) return
         val pass = pass?.takeIf { it.grants(place) && it.once(slide.id) } ?: return
         val since = System.currentTimeMillis()
         val receipt = live.feeds.info("seen")
         visit(live) {
             val there = live.web.story(place, pass, true, 3_000) { snapshotFlow { receipt.value }.first { it != null && it.optString("id") == slide.id && it.optLong("at") >= since } }
+            if (receipt.value?.let { it.optString("id") == slide.id && it.optLong("at") >= since } == true)
+                reported += slide.id
             if (!there && pass.grants(place) && app.net.on && !warned) { warned = true; app.warn("Instagram may not count what you see here as seen") }
         }
     }
@@ -289,12 +294,24 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         LaunchedEffect(keys) { if (keys) had = true else if (had) { had = false; typing = false } }
         val viewer = rememberViewer(app.playback)
         SideEffect { this.viewer = viewer }
-        LaunchedEffect(pager, viewer) { snapshotFlow { pager.settledPage }.collect { viewer.hush(); bubble = null; paused = false; typing = false; rested = null } }
+        LaunchedEffect(pager, viewer) { snapshotFlow { pager.settledPage }.collect { bubble = null; paused = false; typing = false; rested = null } }
         val front = LocalFront.current && app.fronted
-        LaunchedEffect(front, viewer) { if (!front) viewer.left() }
+        // A move inside the viewer briefly covers private content. Resume only when
+        // the account is proven again. A real exit or loss of ownership stops the session.
+        val checking = LocalFront.current && app.shown && app.resumed && !app.away &&
+            live.account.covered && live.account.sure != 0L && live.account.phase == Phase.READY
+        LaunchedEffect(front, checking, viewer) {
+            if (checking) {
+                viewer.hush()
+                viewer.hold(true)
+            } else if (!front) {
+                viewer.forgetStorySound()
+                viewer.left()
+            }
+        }
         // Whatever the reader does instead of watching ends the sound. A finger that only holds the film does not.
         val busy = paused || typing || bubble != null
-        LaunchedEffect(busy, viewer) { if (busy) viewer.hush() }
+        LaunchedEffect(busy, viewer) { if (busy) { viewer.forgetStorySound(); viewer.hush() } }
         // Under another page nobody looks at the story, so a visit on its way is given up.
         val top = LocalFront.current
         LaunchedEffect(top) { if (!top) leave() }
@@ -362,9 +379,10 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         val place = place(reel, slide)
         // The address of a highlight opens its first slide. A later one has none, so an answer to it would end up at the first.
         val reached = !reel.highlight || slide === slides.firstOrNull()
+        // Rapid skips must keep the last visible slide, never an intermediate blank one.
         val last = remember { arrayOfNulls<Slide>(1) }
-        val stand = remember(slide?.id) { Under(last[0]) }
-        SideEffect { last[0] = slide.takeIf { !resting } }
+        val stand = remember(slide?.id) { Under(last[0]?.takeUnless { it.id == slide?.id }) }
+        SideEffect { if (slide == null || resting) last[0] = null }
         // Its time runs also while the story stands still or its film waits.
         LaunchedEffect(stand) { delay(STAND); stand.over = true }
         val drawn = slide != null && slide.film && LocalViewer.current.slot(slide.clip)?.run { drawn || failed } == true
@@ -379,13 +397,14 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (resting) Rest(app, live, reel)
-                else if (slide != null) Stage(app, live, reel, slides, slide, under, { stand.over = true }, front && active && !stopped, stopped, place, own, reached, write)
+                else if (slide != null) Stage(app, live, reel, slides, slide, under, { visible -> if (visible) last[0] = slide; stand.over = true }, front && active && !stopped, stopped, place, own, reached, write)
                 else if (ended) Ended(app, live, reel)
                 else {
                     if (stopped && listing.problem.isEmpty()) Button("Go on", Modifier.align(Alignment.Center), kind = Kind.GOLD, glyph = Icons.Play) { resume(app, live, reel) }
                     else if (asking && listing.problem.isNotEmpty() || stopped) Blank("This story didn’t load", problem(listing), Modifier.align(Alignment.Center), action = AGAIN, broken = true, site = { app.reveal(reel.place, reel.name) }) { again(app, live, reel) }
                     else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Ring(size = 34.dp, color = OnPlate)
+                        Avatar(reel.face, 76.dp)
+                        Late { Ring(Modifier.padding(top = 12.dp), 26.dp, OnPlate) }
                         if (!app.net.on) Label("You’re offline", Modifier.padding(top = 12.dp), 14, colors.quiet)
                         else if (late) Label("Still loading", Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.soft)
                         if (late) Button(AGAIN, Modifier.padding(top = 10.dp), kind = Kind.LINE, glyph = Icons.Reload) { again(app, live, reel) }
@@ -468,7 +487,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
     }
 
     @Composable
-    private fun Stage(app: App, live: Live, reel: Reel, slides: List<Slide>, slide: Slide, under: Slide?, shown: () -> Unit, active: Boolean, stopped: Boolean, place: Place, own: Boolean, reached: Boolean, write: () -> Unit) {
+    private fun Stage(app: App, live: Live, reel: Reel, slides: List<Slide>, slide: Slide, under: Slide?, shown: (Boolean) -> Unit, active: Boolean, stopped: Boolean, place: Place, own: Boolean, reached: Boolean, write: () -> Unit) {
         val viewer = LocalViewer.current
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
@@ -486,14 +505,23 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         val ready = if (slide.film) film?.drawn == true && !film.waiting else picture == true
         val failed = if (slide.film) film?.failed == true else picture == false
         // The slide before this one makes way for the first frame of a film and not for its cover, or for a picture once it has faded in.
-        val there = if (slide.film) film?.drawn == true || film?.failed == true else picture != null
-        LaunchedEffect(slide.id, there) { if (there) { if (picture == true && !slide.film) delay(250); shown() } }
+        val there = if (slide.film) film?.drawn == true || failed || picture == true else picture != null
+        LaunchedEffect(slide.id, there, film?.drawn) {
+            if (there) {
+                if (picture == true && film?.drawn != true) delay(250)
+                shown(!failed || picture == true)
+            }
+        }
         val stands = stopped || held || paused || typing || bubble != null || app.sheet != null || app.question != null || copying != null || moving || pager.isScrollInProgress
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val width = constraints.maxWidth
-            val url = shot.url(app.wide(width))
-            val bare = remember(slide.id, again) { app.images.ready(url, width) == null }
+            // Wait for the actual frame and a stationary mute button, even after a swipe.
+            val run = film?.run
+            val audible = active && ready && !shot.silent && !stands && run != null && viewer.held(run)
+            LaunchedEffect(run, audible) {
+                if (audible) viewer.continueStory(run)
+            }
             LaunchedEffect(slide.id, clip, active, again, viewer) {
                 if (!active) return@LaunchedEffect
                 viewer.take()
@@ -507,12 +535,22 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                 if (!reel.highlight) live.feeds.looked.see(reel.place.list.substringAfter(':'), slide.at)
                 // Only the first slide of a highlight has an address.
                 if (!own && reached) tell(app, live, slide, place)
-                // Only what the same person shows next. The next person's story would count as seen.
-                slides.getOrNull(slides.indexOf(slide) + 1)?.let { next -> if (next.film) viewer.prepare(next.clip, next.shot.video) }
             }
-            // A picture is small, so it does not wait until this film plays.
-            LaunchedEffect(slide.id, active, ready || picture != null) {
-                if (active && (ready || picture != null)) slides.getOrNull(slides.indexOf(slide) + 1)?.let { app.images.soon(it.shot.url(app.wide(width)), width) }
+            // Warm only media already supplied for this author. Never navigate or send a view.
+            val index = slides.indexOf(slide)
+            val next = slides.getOrNull(index + 1)
+            val following = slides.getOrNull(index + 2)
+            val pixels = app.wide(width)
+            LaunchedEffect(active, next?.shot?.url(pixels), width) {
+                if (active && next != null) app.images.soon(next.shot.url(pixels), width)
+            }
+            // Keep the spare decoder for the nearest video, even across an intervening photo.
+            // Wait for the foreground frame before competing for bandwidth.
+            val upcoming = next?.takeIf { it.film } ?: following?.takeIf { it.film }
+            LaunchedEffect(active, ready, upcoming?.clip, following?.id, pixels, viewer) {
+                if (!active || !ready) return@LaunchedEffect
+                if (upcoming != null) viewer.prepare(upcoming.clip, upcoming.shot.video)
+                if (following != null && app.net.wifi) app.images.soon(following.shot.url(pixels), width)
             }
             LaunchedEffect(slide.id, clip, still, active, stands || !ready, again) {
                 if (!active || stands || !ready) return@LaunchedEffect
@@ -597,7 +635,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                     val top = one === slide
                     val fit = whole(if (top) frame else fill(one.shot))
                     val film = if (one.film) viewer.slot(one.clip) else null
-                    Picture(one.shot.url(app.wide(width)), width, Modifier.fillMaxSize().graphicsLayer { alpha = if (top && one.film && under != null) 0f else 1f }, fit = fit, back = if (under != null && top) Color.Transparent else colors.page, again = if (top) again else 0) { if (top) picture = it }
+                    Picture(one.shot.url(app.wide(width)), width, Modifier.fillMaxSize().graphicsLayer { alpha = if (top && one.film && under != null && picture != true) 0f else 1f }, fit = fit, back = if (under != null && top) Color.Transparent else colors.page, again = if (top) again else 0) { if (top) picture = it }
                     if (film != null) Film(viewer, one.clip, Modifier.fillMaxSize().graphicsLayer { alpha = if (film.drawn) 1f else 0f }, !fit, app.mediaSettings.captions)
                 }
                 Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.4f).background(Brush.verticalGradient(listOf(Color.Transparent, colors.page.copy(.55f)))))
@@ -607,8 +645,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
             if (failed) Button("Try again", Modifier.align(Alignment.Center), small = true) { picture = null; again++ }
             else if (stopped) Button("Go on", Modifier.align(Alignment.Center), kind = Kind.GOLD, glyph = Icons.Play) { resume(app, live, reel) }
             else if (!ready && active) {
-                // Over nothing it turns from the start. A picture that is there already, or a film that stalls, is left alone for a moment.
-                if (bare && under == null && film?.drawn != true) Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) else Late { Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) }
+                key(slide.id, again) { Late { Ring(Modifier.align(Alignment.Center), 34.dp, OnPlate) } }
             }
             // Out of sight there is nothing to press either.
             val seen by remember { derivedStateOf { shown.value > 0f } }
@@ -662,7 +699,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                 }
                 Tap(Icons.Close, "Close") { app.back() }
             }
-            if (slide != null && slide.film && !slide.shot.silent) SoundTap(LocalViewer.current, slide.clip, Modifier.align(Alignment.End).padding(end = 2.dp).early(early), { moving || pager.isScrollInProgress }) { paused = false; typing = false; bubble = null }
+            if (slide != null && slide.film && !slide.shot.silent) SoundTap(LocalViewer.current, slide.clip, Modifier.align(Alignment.End).padding(end = 2.dp).early(early), { moving || pager.isScrollInProgress }, stories = true) { paused = false; typing = false; bubble = null }
         }
         }
     }

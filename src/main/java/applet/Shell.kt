@@ -207,7 +207,7 @@ private fun Cover(app: App) = Box(Modifier.fillMaxSize().background(colors.page)
             }
         }
     }
-    if (page.dark) Ring(Modifier.padding(bottom = if (page.bare) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight).align(Alignment.Center), 32.dp)
+    if (page.dark && (page !is StoriesScreen || long)) Ring(Modifier.padding(bottom = if (page.bare) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockHeight).align(Alignment.Center), 32.dp)
     if (!page.bare) BottomBar(app, null, Modifier.align(Alignment.BottomCenter), still = true)
 }
 
