@@ -242,6 +242,7 @@ class Mark {
 class Entry(val key: String, val kind: String, val post: Post?, val person: Author?, val data: JSONObject) {
     // Decode the inbox preview with the row off the UI thread. Timeline keys have no preview.
     internal val talk = if (kind == "chat" && data.has("users")) Talk(key, data) else null
+    internal val message = if (kind == "message") Line(this) else null
 }
 
 object Read {

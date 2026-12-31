@@ -12,7 +12,9 @@ import kotlinx.coroutines.launch
 
 /** One post, and under it the other posts of the same person. [seed] is the row it was opened from, so it is drawn at once. A post from a link is read first. */
 @Stable
-class PostScreen(private val code: String, private val seed: Post?, override val grant: Grant? = null) : Screen {
+class PostScreen(private val code: String, private val seed: Post?, override val grant: Grant? = null,
+                 private val sharing: Boolean = false) : Screen {
+    override val direct get() = sharing
     /** The other posts are here because of the person's profile, whatever this one needed. */
     private var pass: (Post) -> Grant? = { null }
     override fun grants(post: Post) = if (post.code == code) grant else pass(post)
@@ -42,6 +44,28 @@ class PostScreen(private val code: String, private val seed: Post?, override val
     override fun Draw(app: App, live: Live) {
         // What is known of it in full counts everywhere on this page, since a card can come with less, or with an older name.
         val post = (seed ?: live.feeds.info("whole:$code").value?.let { json -> remember(json) { Read.post(json) } })?.let(live.feeds::now)
+        if (sharing) {
+            val owners = LocalOwners.current
+            val front = LocalFront.current && app.fronted
+            LaunchedEffect(post, front, owners.matched) {
+                if (!front || post == null || app.visits.top !== this@PostScreen || !owners.holds()) return@LaunchedEffect
+                if (post.code != code || post.noShare || live.feeds.mark(post).out != null) {
+                    app.back()
+                    app.warn("This post can’t be shared right now.", paired = true)
+                } else {
+                    app.visits.swap(ShareScreen(Shared(post), grant))
+                    app.closed(this@PostScreen)
+                }
+            }
+            var late by remember { mutableStateOf(false) }
+            LaunchedEffect(front) { if (front) { delay(15_000); late = true } }
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                TopBar(app, "Share original", close = true)
+                if (late) Blank("Couldn’t verify this post", "It may be unavailable or private.", action = "Back to chat") { app.back() }
+                else Bones(count = 1)
+            }
+            return
+        }
         if (post?.kind == "reel" && post.film) {
             LaunchedEffect(post.id, app.visits.top) {
                 if (app.visits.top === this@PostScreen) {

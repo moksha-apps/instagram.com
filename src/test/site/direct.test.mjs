@@ -6,6 +6,7 @@ import { connect } from "../../../site/store.ts";
 const headers = new Map();
 const rows = new Map();
 const runtime = {
+  document: { readyState: "loading" },
   net: { tapSocket() {} },
   feed(name, key) {
     return {
@@ -16,6 +17,15 @@ const runtime = {
 };
 connect(runtime);
 startDirect(runtime);
+
+test("a note cannot open a chat for a different author", () => {
+  const note = author_id => ({ inbox_tray_item_id: "99", note_dict: { author_id, text: "Hello" },
+    pog_info: { pog_users: [{ pk: "12", username: "synthetic" }] } });
+  directAnswers.response({ inbox_tray_items: [note("13")] });
+  assert.equal(rows.get("notes").length, 0);
+  directAnswers.response({ inbox_tray_items: [note("12")] });
+  assert.equal(rows.get("notes")[0].value.data.who.id, "12");
+});
 
 const edges = (...items) => ({ edges: items.map(node => ({ node })) });
 const thread = key => ({
@@ -47,6 +57,7 @@ test("a link's default placement is not evidence of an accepted chat", () => {
   assert.equal(headers.get("chat:101").folder, undefined);
   assert.equal(rows.get("inbox")[0].value.data.folder, undefined);
   assert.equal(rows.get("inbox")[0].value.data.unread, true);
+  assert.equal(rows.get("inbox")[0].value.data.lastId, "100");
   mailbox(chat, "asks");
   assert.equal(headers.get("chat:101").folder, "asks");
   assert.equal(rows.get("asks")[0].value.data.folder, "asks");

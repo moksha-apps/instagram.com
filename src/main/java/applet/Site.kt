@@ -161,6 +161,14 @@ object Site {
     private fun escape(words: String) = URLEncoder.encode(words.take(200), "UTF-8").replace("+", "%20")
     fun address(place: Place) = ORIGIN + place.path
 
+    /** A Direct card can point to many things, including a comment under a post. */
+    internal fun sharedPost(address: String): String? {
+        val uri = try { URI(address) } catch (_: Exception) { return null }
+        if (uri.scheme != "https" || uri.userInfo != null || uri.port != -1 || uri.host !in setOf("instagram.com", "www.instagram.com")) return null
+        val path = uri.rawPath.orEmpty().removePrefix("/").removeSuffix("/").split('/')
+        return path.getOrNull(1)?.takeIf { path.size == 2 && path.first() in setOf("p", "reel", "reels") && code.matches(it) }
+    }
+
     /** The place an address on Instagram names, or null when it leads anywhere else. */
     fun inside(address: String): Place? {
         val uri = try { URI(address) } catch (_: Exception) { return null }

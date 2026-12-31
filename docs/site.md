@@ -34,6 +34,12 @@ The separate `look` revision identifies a document or checks the current toolbar
 
 [Website changes](../site/changes.ts) associate a successful response with the numeric target for Like, Save, Repost or Follow. Request time orders these confirmations. A delayed response does not acquire a newer date just by arriving later. Embedded answers use document start time. [Relationship data](../src/main/java/applet/Model.kt) tracks dates per field. Equal times favor the more restrictive value for following, requested, blocking and private. Other fields do not share that rule. A known private refusal can precede profile loading. Unknown access and a public profile without a follow are distinct.
 
+## Local message search and copies
+
+The inbox reader supplies the latest message ID alongside each preview. Search joins only current inbox conversations to their loaded messages. It skips requests, unavailable messages and older copies of a changed latest preview. A preview alone opens the conversation without guessing a message ID.
+
+A note with conflicting author IDs produces no tile. The note editor opens the matching conversation with an optional text insertion. The same insertion step handles a text copy or a permitted link. Only the normal Send action can submit the resulting draft. Share original takes a post code from a canonical Instagram card URL, reads the original and checks its sharing setting before opening the post picker.
+
 ## Story visits
 
 [Stories.kt](../src/main/java/applet/Stories.kt) distinguishes a visit to read slide data from a visit that lets Instagram load a displayed slide. Reuse requires current access and rows no older than the latest applicable proof, refusal and five-minute cutoff at opening. Expiry and highlight membership also matter. A new signature for the same video need not restart the player. An old picture can remain until the first frame or the transition timeout. Its presence does not make new actions safe.

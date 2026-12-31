@@ -4,8 +4,8 @@ The applet reads Instagram and can act on an identified post, comment or profile
 
 | Inventory | Done | Handoff | Partial | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Screens](#screen-inventory) | 144 | 82 | 60 | 54 | 340 |
-| [Flows](#flow-inventory) | 29 | 54 | 23 | 15 | 121 |
+| [Screens](#screen-inventory) | 144 | 81 | 61 | 54 | 340 |
+| [Flows](#flow-inventory) | 29 | 53 | 24 | 15 | 121 |
 
 Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
 
@@ -211,7 +211,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 03.14 | Question sticker | Blocked | No verified sticker interaction or result. |
 | 03.15 | Quiz sticker | Blocked | No verified sticker interaction or result. |
 | 03.16 | Link, place and mention stickers | ✅ Done |  |
-| 03.17 | Someone else's story | ✅ Done | About this account and Report open the original page. |
+| 03.17 | Someone else's story | ✅ Done | Open a separate chat when replies are allowed or send a permitted story link. Report opens Instagram. |
 | 03.18 | Mute | Handoff |  |
 | 03.19 | Your own story | ⚠️ Partial | Missing the number of viewers. The button says Viewers. |
 | 03.20 | Who saw it | Blocked | No verified signed-in reader. |
@@ -349,14 +349,14 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | --- | --- | --- | --- |
 | 08.01 | Messages | ⚠️ Partial | Missing the number of unread messages in a chat, and active status. |
 | 08.02 | No messages | ✅ Done |  |
-| 08.03 | Search messages | ⚠️ Partial | Message text search covers only loaded chats. |
+| 08.03 | Search messages | ⚠️ Partial | Search previews and loaded text across inbox chats. Exact matches jump to their message. Server history remains unavailable. |
 | 08.04 | Hold a chat | Handoff |  |
 | 08.05 | Mute for how long | Handoff |  |
 | 08.06 | Delete chat | Handoff | Find and delete the chat on Instagram. No local deletion receipt. |
 | 08.07 | Leave a note | Handoff | Opens the inbox, because a note has no address. The text is copied and the tile is named. |
 | 08.08 | Note shared | Handoff | Opens the inbox, because a note has no address. The text is copied and the tile is named. |
 | 08.09 | Your note | Handoff | Opens the inbox, because a note has no address. The text is copied and the tile is named. |
-| 08.10 | Reply to a note | Handoff | Opens the inbox, because a note has no address. The text is copied and the tile is named. |
+| 08.10 | Reply to a note | ⚠️ Partial | Write under the note and review a plain message in the matching chat. A linked reply and note Like still need Instagram. |
 | 08.11 | Message requests | ✅ Done | Delete all opens the original page with the steps. |
 | 08.12 | Hidden requests | ✅ Done |  |
 | 08.13 | No requests | ✅ Done |  |
@@ -367,8 +367,8 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 08.18 | Not sent | ⚠️ Partial | Keep the draft and distinguish a refusal from an uncertain send. Check interruptions and recovery on a second account. |
 | 08.19 | They're writing | Blocked | The reader receives no typing indicator. |
 | 08.20 | Pictures, voice and reels | ⚠️ Partial | Missing the View once mark. |
-| 08.21 | Hold a message | ⚠️ Partial | Reply and quick reactions work on exact messages. Forward, pin and report still open Instagram. |
-| 08.22 | Hold your message | ⚠️ Partial | Reply and quick reactions work on exact messages. Edit, forward and unsend still open Instagram. |
+| 08.21 | Hold a message | ⚠️ Partial | Reply, react, send a text copy or share the original post. Forward, pin and report still open Instagram. |
+| 08.22 | Hold your message | ⚠️ Partial | Reply, react, send a text copy or share the original post. Edit, forward and unsend still open Instagram. |
 | 08.23 | Reply to a message | ✅ Done | Swipe or choose Reply. The page must identify the quoted message and confirm its ID on send. |
 | 08.24 | Edit a message | Handoff | Find the item on the page. It is not preselected. |
 | 08.25 | Unsend | Handoff | Find the item on the page. It is not preselected. |
@@ -673,10 +673,10 @@ See screen group 8.
 | 11.4 | Send a voice message | Blocked | The shared browser gives pages no microphone. |
 | 11.5 | Reply to or react to a message | ✅ Done | Quote a specific message, double tap for a heart or hold to add or remove a quick reaction. Requires an exact row. |
 | 11.6 | Edit or unsend your message | Handoff |  |
-| 11.7 | Search messages | ⚠️ Partial | Missing message text outside loaded chats. |
+| 11.7 | Search messages | ⚠️ Partial | The newest 60 matching messages and previews open their chats. Search covers only loaded inbox history. |
 | 11.8 | Mute a chat | Handoff |  |
 | 11.9 | Delete a chat | Handoff |  |
-| 11.10 | Leave, change or answer a note | Handoff | Opens the inbox, because a note has no address. |
+| 11.10 | Leave, change or answer a note | ⚠️ Partial | Answer in an ordinary chat here. Publishing and contextual replies still need Instagram. |
 | 11.11 | Handle message requests | Handoff | Read here, answered on the original page. |
 | 11.12 | Create a group | Handoff | Opens the original page with the steps. |
 | 11.13 | Manage a group | Handoff | Opens the original page with the steps. |

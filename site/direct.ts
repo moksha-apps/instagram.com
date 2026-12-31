@@ -154,7 +154,7 @@ function publishChats() {
   const all = [...chats.values()].filter(chat => chat.last.at > 0).sort((a, b) => number(b.head.pin) - number(a.head.pin) || b.last.at - a.last.at);
   for (const folder of ["inbox", "asks", "hidden"] as const) {
     publish(folder, all.filter(chat => chat.folder === folder).slice(0, 150).map(chat => ({ key: chat.key, value: { kind: "chat", data: {
-      ...slim({ ...chat.head, users: undefined, unread: unread(chat), at: chat.last.at, text: chat.last.text, mine: chat.last.mine }), users: list(chat.head.users).slice(0, 3),
+      ...slim({ ...chat.head, users: undefined, unread: unread(chat), at: chat.last.at, lastId: chat.last.id, text: chat.last.text, mine: chat.last.mine }), users: list(chat.head.users).slice(0, 3),
     } } })));
   }
   const count = all.filter(chat => chat.folder === "inbox" && unread(chat) && !chat.head.muted).length;
@@ -470,7 +470,7 @@ function note(source: Json): Json[] {
   const who = person(list(source.pog_info?.pog_users)[0]);
   const owner = text(what?.author_id, 40) || text(who?.id, 40);
   const me = page && viewer(page.document);
-  if (!key || !what) return [];
+  if (!key || !what || who && who.id !== owner) return [];
   return [{ key, who: who ?? (me && me.id === owner ? { id: me.id, handle: me.handle, name: me.name, pic: me.avatar } : null), text: text(what.text, 300), at: number(what.created_at), close: number(what.audience) === 1, mine: !!me && me.id === owner }];
 }
 

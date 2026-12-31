@@ -707,6 +707,10 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
     @Composable
     private fun Options(app: App, live: Live, reel: Reel, slide: Slide, place: Place, own: Boolean) {
         for (mark in slide.stickers.distinctBy { it.kind to it.to }) SheetRow(mark.label, mark.glyph) { app.hide(); app.go(mark) }
+        if (!reel.highlight && !slide.noShare && !slide.over)
+            SheetRow("Send link in Direct", Icons.Plane, note = "Review a link to this story in a chat") {
+                if (!slide.over) app.offerLink(place, "Story link")
+            }
         if (own) {
             if (!reel.highlight) SheetRow("Add to highlight", Icons.Star, note = OPENS) { app.reveal(place, "Your story", "Tap Highlight under this story, then choose where it goes.") }
             if (!slide.film && slide.reusable) {
@@ -736,6 +740,8 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         val who = remember(reel) { val id = reel.place.list.substringAfter(':'); live.feeds.person(reel.handle)?.takeIf { it.id == id } ?: Author(id, reel.handle, reel.name, reel.face, false, null, 0, "", null) }
         if (!reel.highlight) {
             val bond = remember(who.id, live) { live.feeds.bond(who) }
+            if (slide.reply && Site.isName(who.handle)) SheetRow("Message ${who.handle}", Icons.Comment,
+                note = "Open a separate conversation") { app.hide(); app.write(who) }
             // The row over Home only has people the reader follows, and only those can be muted.
             if (bond.following || !bond.known) {
                 if (bond.mutedStories) SheetRow("Unmute ${who.handle}", Icons.SoundOn) { app.tie(live, who, Tie.STORIES, false) }
@@ -743,7 +749,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
             }
         }
         if (reel.handle.isNotEmpty()) SheetRow("Go to profile", Icons.PersonTab) { app.hide(); app.person(reel.handle) }
-        SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
+        if (!slide.noShare) SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
         if (reel.handle.isNotEmpty()) SheetRow("About this account", Icons.Info, note = OPENS) { app.reveal(Site.profile(reel.handle), "About this account", ABOUT) }
         SheetRow("Answer polls and questions", Icons.Poll, note = OPENS) { app.reveal(place, reel.name, "Tap the poll or question on this story, then close to come back.") }
         SheetRow("Report", Icons.Flag, colors.danger, note = OPENS) { app.reveal(place, "Report", "Open the three dots on this story, then Report. Instagram asks for the reason next.") }

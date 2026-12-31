@@ -178,7 +178,7 @@ class ChatSharedScreen(private val chat: ChatScreen) : Screen {
                 } }
                 else items(links, { it.first.id }) { (line, to) ->
                     ItemRow(line.card?.title.orEmpty().ifEmpty { to.removePrefix("https://").removePrefix("www.") }, Modifier.clickable(onClickLabel = "Open", role = Role.Button) { app.link(to) }, line.card?.about.orEmpty(), ago(line.at), subLines = 1,
-                        lead = { if (line.card?.pic.isNullOrEmpty()) Sign(Icons.Link, size = 44.dp) else Picture(line.card!!.pic, 144, Modifier.size(44.dp).clip(Control)) })
+                        lead = { if (line.card?.pic.isNullOrEmpty()) Sign(Icons.Link, size = 44.dp) else Picture(line.card.pic, 144, Modifier.size(44.dp).clip(Control)) })
                 }
                 if (if (part < 2) pieces.isEmpty() else links.isEmpty()) item("blank") {
                     if (!listing.known) { if (part < 2) Tiles(rows = 3) else Lines(count = 4) }

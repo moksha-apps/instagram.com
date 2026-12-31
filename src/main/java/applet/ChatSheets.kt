@@ -33,6 +33,21 @@ internal fun ChatScreen.Options(app: App, live: Live, talk: Talk?, line: Line, a
     // Instagram takes changes for 15 minutes.
     if (line.mine && line.kind == "text" && withinEditWindow(line.at, System.currentTimeMillis())) SheetRow("Edit", Icons.Edit, note = "For 15 minutes. $OPENS") { app.changeMessage(this, line, "edit") }
     SheetRow("Forward", Icons.Forward, note = OPENS) { app.changeMessage(this, line, "forward") }
+    line.card?.takeUnless { it.blank }?.let { card ->
+        Site.sharedPost(card.to)?.let { code ->
+            SheetRow("Share original", Icons.Plane, note = "Choose recipients for this post or reel") {
+                val current = held(live)[line.id]
+                if (app.live === live && app.visits.top === this && current != null && !current.gone &&
+                    current.card?.to == card.to && !current.card.blank) app.open(PostScreen(code, null, sharing = true))
+            }
+        }
+    }
+    if (line.kind == "text" && line.text.isNotBlank() && line.text.length <= MESSAGE_MOST)
+        SheetRow("Send a copy", Icons.Plane, note = "Review as a new text message") {
+            val current = held(live)[line.id]
+            if (app.live === live && app.visits.top === this && current != null && !current.gone &&
+                current.text == line.text && current.kind == "text") app.offerMessage(line.text)
+        }
     if (line.text.isNotEmpty()) SheetRow("Copy", Icons.Copy) { app.copy(line.text, private = true) }
     if (line.kind == "text" && !big(line.text)) SheetRow(if (version(live, line).shown) "Show the original" else "Translate", Icons.Translate) { app.hide(); translate(live, line) }
     SheetRow(if (line.pinned) "Unpin" else "Pin", Icons.Pin, note = OPENS) { app.changeMessage(this, line, if (line.pinned) "unpin" else "pin") }
@@ -107,6 +122,7 @@ private fun ChatScreen.Tray(app: App, live: Live, talk: Talk?) = Column(Modifier
 internal fun ChatScreen.Composer(app: App, live: Live, talk: Talk?, begun: Boolean) {
     val size by remember { derivedStateOf { draft.text.trim().length } }
     Column(Modifier.fillMaxWidth().background(colors.card).line(true).navigationBarsPadding().imePadding()) {
+        offer?.let { Offered(app, live, it) }
         if (talk != null && talk.refused != 0) Label(if (talk.refused == 1545121 || talk.refused == 1545037) "They have to accept your earlier message before you can send more." else "Instagram didn’t take your last message.", Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), 13.5f, colors.quiet)
         val strip = to?.let { (if (it.mine) "Replying to yourself" else "Replying to " + (talk?.mates?.find { mate -> mate.fbid == it.by }?.name ?: "them")) to it.brief }
         var shown by remember { mutableStateOf(strip) }
@@ -128,7 +144,7 @@ internal fun ChatScreen.Composer(app: App, live: Live, talk: Talk?, begun: Boole
         Row(Modifier.padding(start = if (rich) 4.dp else 14.dp, end = 4.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
             if (rich) Tap(Icons.Plus, "Send something else", tint = colors.action) { app.show { Extras(app, live) } }
             WriteField(draft, "Message", Modifier.weight(1f), 5)
-            val ready = !sending && canWrite(live) && size in 1..MESSAGE_MOST
+            val ready = offer == null && !sending && canWrite(live) && size in 1..MESSAGE_MOST
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (size > MESSAGE_MOST - 100) Label((MESSAGE_MOST - size).toString(), size = 12, color = if (size > MESSAGE_MOST) colors.danger else colors.quiet, mono = true)
                 Tap(Icons.Plane, if (sending) "Sending…" else "Send message", tint = colors.action, enabled = ready, busy = sending) { send(live) }

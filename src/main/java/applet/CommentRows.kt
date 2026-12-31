@@ -98,6 +98,7 @@ private fun CommentsScreen.CommentMenu(app: App, live: Live, comment: Said, repl
     if (comment.text.isNotEmpty()) SheetRow("Copy text", Icons.Copy) { app.hide(); app.copy(comment.text, private = true) }
     if (!post.noShare && post.code.isNotEmpty() && comment.id.isNotEmpty() && comment.id.all(Char::isDigit)) {
         val link = Site.comment(post.code, comment.id, thread = comment.thread)
+        SheetRow("Send link in Direct", Icons.Plane) { app.offerLink(link, "Comment link") }
         SheetRow("Copy link", Icons.Link) { app.hide(); app.copy(Site.address(link), "Link copied", private = true) }
         SheetRow("Share link", Icons.Share) { app.hide(); app.send(link) }
     }

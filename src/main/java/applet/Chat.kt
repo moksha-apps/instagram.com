@@ -55,7 +55,8 @@ private fun BoxScope.ChatWallpaper(app: App) {
 
 /** One chat. [address] is any number Instagram opens it by. */
 @Stable
-class ChatScreen(private val address: String, private val seed: Talk?, private val ask: Boolean = false, private val recipient: Author? = null) : Screen {
+class ChatScreen(private val address: String, private val seed: Talk?, private val ask: Boolean = false, private val recipient: Author? = null,
+                 focus: String? = null) : Screen {
     override val direct = true
     override val key = "chat:$address"
     internal var real by mutableStateOf(address)
@@ -64,8 +65,10 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     internal val scroll = LazyListState()
     internal var to by mutableStateOf<Line?>(null)
     internal var draft = TextFieldState()
+    internal var offer by mutableStateOf<MessageOffer?>(null)
     private lateinit var context: Context
     internal var lit by mutableStateOf("")
+    private var requested = focus
 
     override fun back(): Boolean = (to != null).also { to = null }
 
@@ -139,7 +142,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     internal fun send(live: Live) {
         val text = draft.text.trim().toString()
         if (text.isEmpty() || text.length > MESSAGE_MOST) return
-        if (sending || !canWrite(live)) return
+        if (sending || offer != null || !canWrite(live)) return
         val app = live.app
         val thread = real
         val reply = to?.id
@@ -355,7 +358,16 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                 Older(live, older)
                 // The reader stays with the newest message while they are near it, and always goes to their own.
                 val newest = spots.firstOrNull()?.line
-                LaunchedEffect(newest?.id) { if (newest != null && (newest.mine || scroll.firstVisibleItemIndex < 3)) scroll.animateScrollToItem(0) }
+                LaunchedEffect(newest?.id) {
+                    if (requested == null && newest != null && (newest.mine || scroll.firstVisibleItemIndex < 3))
+                        scroll.animateScrollToItem(0)
+                }
+                LaunchedEffect(front, spots) {
+                    val id = requested ?: return@LaunchedEffect
+                    if (!front || request || spots.isEmpty()) return@LaunchedEffect
+                    requested = null
+                    jump(app, spots, id)
+                }
                 val late = late(older)
                 when {
                     spots.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(vertical = 10.dp), reverseLayout = true) {
@@ -434,8 +446,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val fresh = live.feeds.live("chat:$real")
         return remember(older.rows, fresh.rows, real) {
             val held = held(live)
-            for (row in older.rows) if (row.key !in held) held[row.key] = Line(row)
-            for (row in fresh.rows) held[row.key] = Line(row)
+            for (row in older.rows) row.message?.let { held.putIfAbsent(it.id, it) }
+            for (row in fresh.rows) row.message?.let { held[it.id] = it }
             held.values.filter { !it.gone }.sortedByDescending { it.at }
         }
     }
@@ -457,8 +469,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             } ?: at
         scroll.animateScrollToItem(index.coerceAtLeast(0))
         lit = id
-        delay(900)
-        if (lit == id) lit = ""
+        try { delay(900) } finally { if (lit == id) lit = "" }
     }
 
     internal fun older(live: Live) = live.actions.more(live.feeds.follow("chat:$real"), place, "loadOlder") { JSONObject().put("chat", real) }

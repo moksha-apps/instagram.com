@@ -3,6 +3,7 @@ package applet
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +70,26 @@ fun NoteSheet(app: App, live: Live, row: Entry) {
             app.finish(Effect.NOTE, Site.inbox, hint = "Tap your note, then choose Delete note. Close to come back.") { live.actions.renew(live.feeds.follow(Site.inbox.list), Site.inbox) }
         }
     } else {
-        SheetRow("Send a message", Icons.Comment) { app.hide(); app.write(who) }
+        val draft = remember(live, row.key, who.id) {
+            live.feeds.drafts.getOrPut("note ${who.id} ${row.key}") { TextFieldState() }
+        }
+        val length by remember(draft) { derivedStateOf { draft.text.trim().length } }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            WriteField(draft, "Reply in chat", Modifier.weight(1f), 4)
+            Tap(Icons.Plane, "Review message to ${who.handle}", tint = colors.action, enabled = length in 1..MESSAGE_MOST) {
+                val body = draft.text.toString()
+                val current = live.feeds.live("notes").rows.singleOrNull { it.key == row.key }
+                if (app.live !== live || current?.person?.id != who.id || current.person.handle != who.handle ||
+                    current.data.optLong("at") * 1_000 + DAY <= System.currentTimeMillis()) {
+                    app.warn("That note is no longer available.", paired = true)
+                } else app.offerMessage(body.trim(), "Message to ${who.handle}", recipient = who) {
+                    if (draft.text.toString() == body) draft.clearText()
+                }
+            }
+        }
+        Note(if (length > MESSAGE_MOST) "Use up to $MESSAGE_MOST characters."
+            else "Review in chat before sending. The note won’t be attached.")
+        SheetRow("Open chat", Icons.Comment) { app.hide(); app.write(who) }
         SheetRow("View profile", Icons.Person) { app.hide(); app.person(who.handle) }
     }
 }

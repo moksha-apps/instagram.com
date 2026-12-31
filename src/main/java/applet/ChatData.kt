@@ -25,6 +25,7 @@ class Talk(val key: String, json: JSONObject) {
     val folder = json.optString("folder")
     val mine = json.optBoolean("mine")
     val at = json.optLong("at")
+    val lastId: String = json.optString("lastId")
     val text: String = json.optString("text")
     /** Why Instagram did not take the last message, as its own number. */
     val refused = json.optInt("refused")
