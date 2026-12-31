@@ -68,7 +68,7 @@ function open(key: string): List {
   lists.delete(key);
   lists.set(key, fresh);
   // Stories and searches come in numbers and are read once, so they go before the lists of a whole page.
-  const old = lists.size > LISTS_MAX && ([...lists.keys()].find(name => name !== key && /^(story|highlight|search|thread|recipients|tiles):/.test(name)) ?? lists.keys().next().value!);
+  const old = lists.size > LISTS_MAX && ([...lists.keys()].find(name => name !== key && /^(story|highlight|search|thread|deskThread|recipients|tiles):/.test(name)) ?? lists.keys().next().value!);
   if (old) lists.delete(old);
   return fresh;
 }

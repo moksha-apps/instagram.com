@@ -58,9 +58,10 @@ object Site {
     fun wide(shortcode: String): Place { require(code.matches(shortcode)); return Place("/p/$shortcode/", desk = true) }
 
     /** One comment on a page of its own. Laid out for a desktop, the number of every comment shows there. */
-    fun comment(shortcode: String, comment: String, desk: Boolean = false): Place {
-        require(code.matches(shortcode) && number.matches(comment))
-        return Place("/p/$shortcode/c/$comment/", desk = desk)
+    fun comment(shortcode: String, comment: String, desk: Boolean = false, thread: String = ""): Place {
+        require(code.matches(shortcode) && number.matches(comment) && (thread.isEmpty() || number.matches(thread) && thread != comment))
+        val row = if (thread.isEmpty()) comment else "$thread/r/$comment"
+        return Place("/p/$shortcode/c/$row/", desk = desk)
     }
 
     fun comments(shortcode: String, id: String): Place {
@@ -74,9 +75,9 @@ object Site {
     }
 
     /** Who liked one comment of a post. */
-    fun hearts(shortcode: String, comment: String): Place {
-        require(code.matches(shortcode) && number.matches(comment))
-        return Place("/p/$shortcode/c/$comment/liked_by/", "hearts:$comment")
+    fun hearts(shortcode: String, comment: String, thread: String = ""): Place {
+        val row = this.comment(shortcode, comment, thread = thread)
+        return Place(row.path + "liked_by/", "hearts:$comment")
     }
 
     /** [part] is `followers` or `following`. */

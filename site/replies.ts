@@ -72,6 +72,20 @@ export function comment(node: Json): Row | null {
   })) : null;
 }
 
+/** Both layouts use the same child connection. Its parent, not the current post, owns the rows. */
+export function readReplies(value: Json, asked: Asked, desktop = false) {
+  const raw = asked.variables.parent_comment_id;
+  if (typeof raw === "number" && !Number.isSafeInteger(raw)) return;
+  const parent = id(raw);
+  const children = value?.child_comments_connection;
+  if (!parent || !Array.isArray(children?.edges)) return;
+  const entries = nodes(children);
+  if (entries.some(node => node.parent_comment_id != null && String(node.parent_comment_id) !== parent)) return;
+  const rows = entries.map(comment).filter((item): item is Row => item !== null && item.key !== parent);
+  if (entries.length && !rows.length) return;
+  connection(`${desktop ? "deskThread" : "thread"}:${parent}`, children, asked, rows);
+}
+
 /** The people in a line of activity, and where a tap on it leads. */
 function event(story: Json): Row | null {
   const args = story.args ?? {};
@@ -158,8 +172,7 @@ export const handlers: Record<string, Handler> = {
     if (value.comments_connection && key) connection(`comments:${key}`, value.comments_connection, asked, nodes(value.comments_connection).map(comment).filter(item => item !== null));
   },
   fetch__XIGComment: (value: Json, asked) => {
-    const key = id(asked.variables.parent_comment_id);
-    if (key && value.child_comments_connection) connection(`thread:${key}`, value.child_comments_connection, asked, nodes(value.child_comments_connection).map(comment).filter(item => item !== null));
+    readReplies(value, asked);
     const liked = id(asked.variables.comment_id);
     if (liked && value.likers) connection(`hearts:${liked}`, value.likers, asked, people(nodes(value.likers)));
   },
@@ -295,7 +308,7 @@ export const rest: { path: RegExp; read: (whole: Json, asked: Asked, match: RegE
   { path: /\/feed\/saved\/posts\//, read: (whole, asked) =>
     accept("saved", { rows: kept(list(whole.items).map(item => item.media)), append: !!asked.url?.searchParams.get("max_id"), more: whole.more_available === true }) },
   { path: /\/media\/(\d+)\/comments\/(\d+)\/child_comments\//, read: (whole, asked, match) =>
-    accept(`thread:${match[2]}`, { rows: list(whole.child_comments).map(comment).filter(item => item !== null), append: !!asked.url?.searchParams.get("max_id"), more: whole.has_more_tail_child_comments === true || whole.has_more_head_child_comments === true }) },
+    accept(`thread:${match[2]}`, { rows: list(whole.child_comments).map(comment).filter((item): item is Row => item !== null && item.key !== match[2]), append: !!asked.url?.searchParams.get("max_id"), more: whole.has_more_tail_child_comments === true || whole.has_more_head_child_comments === true }) },
 ];
 
 /** Which list was asked for, when the answer itself does not say because it failed. */

@@ -228,7 +228,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 04.01 | Comments | ✅ Done |  |
 | 04.02 | Loading | ✅ Done |  |
 | 04.03 | No comments yet | ✅ Done |  |
-| 04.04 | Replies open | ✅ Done |  |
+| 04.04 | Replies open | ✅ Done | Read replies in the page that supplied them. Check pinned threads on your own post on a phone. |
 | 04.05 | Reply | ⚠️ Partial | A reply needs an exact numbered row, safe parent ID and matching reply banner. |
 | 04.06 | Posting | ✅ Done | The composer shows Posting and ignores repeat presses. Check the pending preview on a slow submission. |
 | 04.07 | Posted | ✅ Done | Only a matching response clears the unchanged draft. Keep confirmed rows when reopening the same cached discussion. |
@@ -236,8 +236,8 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 04.09 | Translated | ⚠️ Partial | Missing the name of the original language. It says See original. |
 | 04.10 | Comment with a GIF | Blocked | A missing image address leaves a GIF label. Choose a GIF on Instagram. |
 | 04.11 | Sort comments | ✅ Done |  |
-| 04.12 | Someone's comment | Handoff | Report, Block and Restrict open Instagram. |
-| 04.13 | Your comment | Handoff |  |
+| 04.12 | Someone's comment | Handoff | Copy text or share the exact reply link here. Report, Block and Restrict open Instagram. |
+| 04.13 | Your comment | Handoff | Copy text or a link here. Edit and Delete still open Instagram. |
 | 04.14 | Comment on your own post | ⚠️ Partial | Requires an enabled, empty form on the matching discussion. |
 | 04.15 | Comment deleted | Handoff |  |
 | 04.16 | Comments limited | ✅ Done | The line is general and does not name the author. |

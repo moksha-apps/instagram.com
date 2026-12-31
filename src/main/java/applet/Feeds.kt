@@ -510,7 +510,10 @@ class Feeds(private val session: Session, private val account: Account, private 
     /** Lists that are different on every visit, so new rows go to the end. */
     private fun endless(key: String) = key == "clips" || key == "explore"
     /** Lists that only the second page brings. */
-    private fun second(key: String) = key.substringBefore('/').let { it == "seen" || it == CREATED_COLLECTION || it.startsWith("story:") || it.startsWith("highlight:") || it == "shelves" || it == "planned" || it.startsWith("shelf:") || it.startsWith("tiles:") }
+    private fun second(key: String) = key.substringBefore('/').let {
+        it == "seen" || it == CREATED_COLLECTION || it.startsWith("story:") || it.startsWith("highlight:") ||
+            it == "shelves" || it == "planned" || it.startsWith("shelf:") || it.startsWith("tiles:") || it.startsWith("deskThread:")
+    }
 
     internal fun seedExplore(rows: List<Entry>) {
         if (rows.isEmpty()) return

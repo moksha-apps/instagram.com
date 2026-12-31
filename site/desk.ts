@@ -7,7 +7,7 @@ import { dated } from "./media.ts";
 import { apiReply, question } from "./network.ts";
 import { plans } from "./plans.ts";
 import { savedLinks, shelves } from "./shelves.ts";
-import { handlers, type Asked } from "./replies.ts";
+import { handlers, readReplies, type Asked } from "./replies.ts";
 import { accept, connect } from "./store.ts";
 import { readJson, type Json } from "./values.ts";
 
@@ -43,7 +43,7 @@ export function startDesk(page: PageRuntime, gate: () => void) {
         shelves(data, variables, page.location.pathname);
         plans(data);
         stories(data, variables);
-        talk(data, { variables, url: null, path: page.location.pathname });
+        discussions(data, { variables, url: null, path: page.location.pathname });
       }
     });
     if (current && page.location.pathname.toLowerCase() === `/${current.handle.toLowerCase()}/saved/`) {
@@ -63,8 +63,9 @@ export function startDesk(page: PageRuntime, gate: () => void) {
   });
 }
 
-/** Who and what is in a chat. */
-function talk(data: Json, asked: Asked) {
+/** Only direct threads and exact comment reply connections belong here. */
+function discussions(data: Json, asked: Asked) {
+  if (data.fetch__XIGComment) readReplies(data.fetch__XIGComment, asked, true);
   for (const [field, value] of Object.entries(data)) if (value && field in directAnswers) {
     try { handlers[field]?.(value, asked, data); } catch { console.warn("Instagram: an answer did not read"); }
   }
@@ -87,7 +88,7 @@ function read(response: NetResponse, page: PageRuntime) {
   }
   if (/Mutation$/.test(name)) return;
   if (!reply?.data) return;
-  talk(reply.data, { name, variables, url, path: location.pathname });
+  discussions(reply.data, { name, variables, url, path: location.pathname });
   stories(reply.data, variables);
   shelves(reply.data, variables, location.pathname);
   plans(reply.data);

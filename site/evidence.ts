@@ -1,5 +1,5 @@
 import type { NetResponse } from "@moksha/page";
-import { discussing, follow, postControl } from "./dom.ts";
+import { commentRow, discussing, follow, postControl } from "./dom.ts";
 import { replies } from "./store.ts";
 import type { Json } from "./values.ts";
 
@@ -108,9 +108,14 @@ export function writeEvidence(_: Document, args: unknown) {
 }
 
 /** The same for asking a list for more, which changes nothing on Instagram. The target is `more <list>`. */
-export function viewEvidence(_: Document, args: unknown) {
+export function viewEvidence(doc: Document, args: unknown) {
   const { target, submissionId, attemptId } = (args ?? {}) as Json;
   if (typeof target !== "string") return null;
+  const row = /^row ([\w-]{5,40}) (\d{1,30})$/.exec(target);
+  if (row) {
+    const found = doc.location.pathname === `/p/${row[1]}/` && !!commentRow(doc, row[2]!);
+    return { target, submissionId, attemptId, revision: found ? "1" : "0", accepted: found };
+  }
   const revision = replies(target.slice(target.indexOf(" ") + 1));
   return { target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 };
 }

@@ -14,7 +14,7 @@ fun App.suggestions() = open(PeopleScreen("People to follow", Site.people, "No s
 fun App.follows(handle: String, id: String, part: String) = open(FollowsScreen(handle, id, part, live?.account?.self?.id == id))
 fun App.requests() = open(RequestsScreen())
 fun App.likers(post: Post) = open(PeopleScreen("Likes", Site.likers(post.code, post.id), "No likes yet", total = if (hideCounts(post)) "" else live?.feeds?.mark(post)?.likes?.takeIf { it > 0 }?.let { if (it == 1L) "1 like" else "%,d likes".format(it) }.orEmpty(), search = true, grant = visits.top.grants(post)))
-fun App.hearts(post: Post, comment: Said) = open(PeopleScreen("Likes", Site.hearts(post.code, comment.id), "No likes yet", grant = visits.top.grants(post)))
+fun App.hearts(post: Post, comment: Said) = open(PeopleScreen("Likes", Site.hearts(post.code, comment.id, comment.thread), "No likes yet", grant = visits.top.grants(post)))
 fun App.message(who: Author) = write(who)
 fun App.editProfile() = open(EditProfileScreen(this))
 fun App.settings() = open(SettingsScreen())
