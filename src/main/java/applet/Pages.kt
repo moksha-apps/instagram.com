@@ -84,8 +84,6 @@ fun Pages(app: App, live: Live) {
             // Only the page on top takes a tap, from the moment another one comes or it starts to leave.
             Box(Modifier.fillMaxSize().off { visits.top !== page }.graphicsLayer {
                 if (rests || old && switching) return@graphicsLayer
-                // A translucent panel moves its own content and shade. Neither page layer moves.
-                if ((upper || under) && moving.clear && moving.rises) return@graphicsLayer
                 val cover = visits.cover.value
                 val turn = visits.turn.value
                 val peek = app.peeked(Layer.PAGE)
@@ -97,6 +95,8 @@ fun Pages(app: App, live: Live) {
                         scaleX = 1f - Motion.RECEDE * far; scaleY = scaleX
                     }
                     !upper -> if (turn < 1f) { alpha = turn; translationX = visits.way * (1f - turn) * Motion.PASS.toPx() }
+                    // A panel over the page below moves by itself, so that its shade can fade.
+                    page.rises && page.clear -> Unit
                     else -> {
                         val from = page.grows?.takeIf { cover < 1f }?.let(app::where)
                         when {
