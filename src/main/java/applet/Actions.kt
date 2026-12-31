@@ -656,9 +656,8 @@ class Actions(val session: Session, private val account: Account, private val ne
     fun stop() {
         // Replacing a website owner without changing the Android profile also
         // invalidates operations waiting for a revision or journal write.
-        running.retire()
+        running.invalidate()
         works?.cancel()
-        running.resume()
         works = null
         unresolved.clear()
         hidden.clear()

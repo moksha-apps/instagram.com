@@ -162,7 +162,7 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
         // Keep this collector through a temporary proof check. No private result
         // is published or command dispatched without current ownership.
         val front = app.shown && app.resumed && !app.away && typing && app.visits.top === this
-        LaunchedEffect(live, front, visit) {
+        LaunchedEffect(live, front, visit, live.account.self?.id, app.accounts.switching) {
             if (!front) return@LaunchedEffect
             val owner = live.account.self?.id ?: return@LaunchedEffect
             var started = 0L
@@ -206,6 +206,12 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                         if (ready != true || !current() || !live.propose(now, current)) null
                         else listing to false
                     } else listing to true
+                },
+                failed = { _, _ ->
+                    Journey.mark("failed", started)
+                    shown = null
+                    answered = ""
+                    failed = true
                 },
                 publish = { (now), answer ->
                     if (live.account.covered || live.account.proof.value == 0L) {
