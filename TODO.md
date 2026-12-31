@@ -16,6 +16,9 @@ Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow t
 
 ## Responsiveness checks
 
+- [ ] Measure how often idle Explore preparation helps before its one-minute expiry. Include renderer memory, battery use, metered networks and an interrupted load. Check the first page after scrolling past the prepared grid.
+- [ ] Recheck rapid edits across a proof change and confirm that an expired or failed search always takes the normal lookup path.
+
 - [ ] Split account switching time after mount into website startup, identity proof and first usable rows. Keep private rows hidden until the new owner is proven.
 - [ ] Reuse the recipient check across successive shares only if the current document and recipient identity still match. Check both a post and a Reel and reject stale identity.
 - [ ] Compare feed frame times on the same media sequence. Record first displayed frames for consecutive stories and Reels separately from player preparation.

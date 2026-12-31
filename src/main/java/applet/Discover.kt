@@ -47,6 +47,7 @@ internal suspend fun Live.propose(words: String, current: () -> Boolean = { true
 @Stable
 class DiscoverScreen(private val seed: String? = null) : Screen {
     override val key = if (seed == null) "discover" else "search"
+    private data class Suggestion(val proof: Long, val until: Long, val listing: Listing)
     private val scroll = postList()
     private val words = TextFieldState(seed.orEmpty())
     private var typing by mutableStateOf(seed != null)
@@ -73,6 +74,16 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
             // The pictures stay below the search, so leaving it shows them where they were.
             if (seed == null) Box(Modifier.off(guard = false) { typing }) {
                 val listing = live.feeds.follow(Site.explore.list)
+                LaunchedEffect(listing, listing.rows.isNotEmpty(), LocalFront.current) {
+                    val start = app.discoverStarted
+                    if (start != 0L && listing.rows.isNotEmpty() && !typing && app.visits.top === this@DiscoverScreen) {
+                        withFrameNanos { }
+                        if (app.discoverStarted == start && app.visits.top === this@DiscoverScreen) {
+                            Journey.mark("gridFrame", start)
+                            app.discoverStarted = 0L
+                        }
+                    }
+                }
                 val pull = rememberPull(listing) { live.actions.refresh(listing, Site.explore) }
                 Pulled(pull, above) {
                     Stated(live, listing, Site.explore, Modifier.padding(padding), "Nothing to show yet" to "Follow a few accounts, then come back.", { Tiles(ratio = TILE) },
@@ -126,7 +137,10 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
     private fun Found(app: App, live: Live, bottom: Dp) {
         val text by remember { derivedStateOf { words.text.trim().toString().take(200) } }
         // Only an answer for the current words may supply suggestions.
-        var shown by remember { mutableStateOf<Listing?>(null) }
+        // Keep detached answers, never their browser subscriptions. A proof
+        // change, retry or leaving the editor prevents reuse.
+        val recentAnswers = remember(live, visit) { LinkedHashMap<String, Suggestion>() }
+        var shown by remember(live) { mutableStateOf<Listing?>(null) }
         var answered by remember { mutableStateOf("") }
         var failed by remember { mutableStateOf(false) }
         var again by remember { mutableIntStateOf(0) }
@@ -152,15 +166,32 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
             if (!front) return@LaunchedEffect
             val owner = live.account.self?.id ?: return@LaunchedEffect
             var started = 0L
-            snapshotFlow { text to again }.onEach { (now) ->
+            var reused = false
+            var lastAttempt = again
+            snapshotFlow { text to again }.onEach { (now, attempt) ->
                 started = SystemClock.elapsedRealtime()
                 failed = false
-                if (now.isEmpty()) { shown = null; answered = "" }
-                else Journey.mark("edit")
+                if (lastAttempt != attempt) recentAnswers.remove(now)
+                lastAttempt = attempt
+                val cached = recentAnswers[now]?.takeIf {
+                    started < it.until && !live.account.covered && it.proof == live.account.proof.value &&
+                        live.account.self?.id == owner && !app.accounts.switching
+                }
+                reused = cached != null
+                if (now.isNotEmpty()) Journey.mark("edit")
+                if (cached != null) {
+                    shown = cached.listing
+                    answered = now
+                    renderStart = started
+                    Journey.mark("reused", started)
+                } else {
+                    shown = null
+                    answered = ""
+                }
             }.reconcileLatest(
                 quietMs = 220,
                 wanted = { (now, attempt) ->
-                    now.isNotEmpty() && text == now && attempt == again && typing &&
+                    !reused && now.isNotEmpty() && text == now && attempt == again && typing &&
                         !app.accounts.switching && app.live === live && live.account.self?.id == owner &&
                         app.visits.top === this@DiscoverScreen
                 },
@@ -180,7 +211,13 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                     if (live.account.covered || live.account.proof.value == 0L) {
                         failed = true
                     } else if (answer != null) {
-                        shown = answer.first
+                        val listing = answer.first
+                        if (listing.rows.size in 1..50 && !listing.stale && listing.problem.isEmpty()) {
+                            if (recentAnswers.size >= 4) recentAnswers.remove(recentAnswers.keys.first())
+                            val copy = Listing(listing.key).also { it.rows = listing.rows.toList(); it.known = true }
+                            recentAnswers[now] = Suggestion(live.account.proof.value, SystemClock.elapsedRealtime() + 30_000, copy)
+                        }
+                        shown = listing
                         answered = now
                         renderStart = started
                         Journey.mark(if (answer.second) "cached" else if (answer.first.rows.isEmpty()) "empty" else "rows", started)

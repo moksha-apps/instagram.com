@@ -124,7 +124,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
                     withTimeoutOrNull(20_000) { while (!live.actions.view("deskReplies", "more $list", comment.args().put("list", list), DESK)) delay(500); true }
                 }
                 else live.web.at(place) { live.actions.view("openReplies", "more $list", comment.args().put("list", list)) }) == true
-            if (came) withTimeoutOrNull(2_000) { while (!listing.known) delay(30) }
+            if (came) withTimeoutOrNull(2_000) { snapshotFlow { listing.known || listing.problem.isNotEmpty() }.first { it } }
             asking.remove(comment.id)
             if (!came) { if (!listing.known) opened -= comment.id; live.actions.warn("The replies didn’t load", null) {} }
         }

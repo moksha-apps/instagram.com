@@ -16,6 +16,7 @@ import java.util.UUID
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.sync.Mutex
@@ -591,7 +592,11 @@ class Actions(val session: Session, private val account: Account, private val ne
                     val moved = (if (place.desk) desk.use(place, keep = true) { view("deskMore", "more ${listing.key}", asked, DESK) }
                         else web.here(place) { view(command, "more ${listing.key}", asked) }) == true
                     // The rows follow their count by a moment.
-                    withTimeoutOrNull(1_500) { while (listing.held == held && listing.more && listing.problem.isEmpty() && (place.desk || web.showing(place))) delay(30) }
+                    withTimeoutOrNull(1_500) {
+                        snapshotFlow { listing.held != held || !listing.more || listing.problem.isNotEmpty() }
+                            .combine(web.visible) { done, page -> done || !place.desk && page?.path != place.path }
+                            .first { it }
+                    }
                     if (listing.held != held || !listing.more || listing.problem.isNotEmpty()) break
                     if (!place.desk && !web.showing(place)) break
                     if (!place.desk) web.doubt()
@@ -608,7 +613,7 @@ class Actions(val session: Session, private val account: Account, private val ne
     suspend fun refresh(listing: Listing, place: Place): Boolean {
         listing.asked = true
         val done = again(place)
-        if (done) withTimeoutOrNull(10_000) { while (listing.asked) delay(30) }
+        if (done) withTimeoutOrNull(10_000) { snapshotFlow { listing.asked }.first { !it } }
         val came = !listing.asked
         listing.asked = false
         if (!came) warn("Couldn’t refresh", null) {}

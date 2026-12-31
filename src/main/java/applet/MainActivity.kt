@@ -237,6 +237,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        app.live?.discovery?.discard()
         app.shown = false
         app.speaker.pause()
         app.playback.leave()
@@ -251,7 +252,10 @@ class MainActivity : ComponentActivity() {
         super.onTrimMemory(level)
         // Leaving for a moment alone takes nothing away.
         @Suppress("DEPRECATION")
-        if (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_BACKGROUND) app.images.trim()
+        if (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_BACKGROUND) {
+            app.live?.discovery?.discard()
+            app.images.trim()
+        }
     }
 
     override fun onDestroy() {

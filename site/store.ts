@@ -78,7 +78,12 @@ function send(key: string, current: List, rows: Row[]) {
   let bytes = 0;
   const flush = () => {
     if (!part.length) return;
-    page?.feed(names.rows, `${key}/${current.run}/${current.batches++}`).publish(part.map(({ key: id, ...value }) => ({ key: id, value })), { complete: true });
+    const records = part.map(({ key: id, ...value }) => ({ key: id, value }));
+    // The spare context exports one bounded batch. Pagination stays on the main page.
+    if (key === "explore" && current.batches === 0 && first && page && /^\/explore\/?$/.test(page.location.pathname)) {
+      page.feed("explorePreview").publish(records, { complete: true });
+    }
+    page?.feed(names.rows, `${key}/${current.run}/${current.batches++}`).publish(records, { complete: true });
     part = [];
     bytes = 0;
   };

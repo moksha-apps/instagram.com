@@ -19,7 +19,7 @@ import org.json.JSONObject
 
 /** [messages] is how many chats are unread, and only says that there are some while they are not [counted]. */
 @Immutable
-data class Self(val id: String, val handle: String, val name: String, val avatar: String, val activity: Int, val messages: Int, val counted: Boolean)
+data class Self(val id: String, val handle: String, val name: String, val avatar: String, val activity: Int, val messages: Int, val counted: Boolean, val home: Boolean = false)
 
 enum class Phase { STARTING, SIGN_IN, READY, STUCK }
 
@@ -82,6 +82,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     }
 
     fun start() {
+        val started = SystemClock.elapsedRealtime()
         // This watch says nothing about the person. While it is open the host also reports moves the website makes.
         scope.launch {
             // It ends when the session does, which can be while it is still being opened. Only a session that lives on is watched again.
@@ -91,7 +92,11 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                         watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collectLatest { state ->
                             if (state !is FeedState.Rows) return@collectLatest
                             when (state.items.singleOrNull()?.value?.optJSONObject("value")?.optString("phase")) {
-                                "ready" -> { if (phase == Phase.SIGN_IN || phase == Phase.STUCK) signedIn(); first() }
+                                "ready" -> {
+                                    if (phase == Phase.STARTING) Journey.mark("siteReady", started)
+                                    if (phase == Phase.SIGN_IN || phase == Phase.STUCK) signedIn()
+                                    first()
+                                }
                                 "signin" -> { forget(); belongs(null); phase = Phase.SIGN_IN }
                             }
                         }
@@ -180,6 +185,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         outgoing = ""
         verifiedScope = token
         if (before?.id != found.id) {
+            Journey.mark("ownerReady")
             belongs(verifiedScope)
             scope.launch {
                 withTimeoutOrNull(2_000) { try { session.flushProfile() } catch (_: ClientFailure) { false } }
@@ -210,7 +216,9 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                 try {
                     session.observeObjects(Query(PRIMARY, "self", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)).use { watch ->
                         watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { state ->
-                            val found = (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.let(::self) ?: return@collect
+                            if (state !is FeedState.Rows) return@collect
+                            val person = state.items.singleOrNull()?.value?.let(::self) ?: return@collect
+                            val found = if (state.cached) person.copy(home = false) else person
                             if (since == 0L) since = SystemClock.elapsedRealtime()
                             if (!first.complete(found) && began == epoch && found.id == self?.id) self = found
                         }
@@ -232,7 +240,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         val value = record.optJSONObject("value") ?: return null
         val id = value.optString("id")
         if (id.isEmpty()) return null
-        return Self(id, value.optString("handle"), value.optString("name").ifEmpty { value.optString("handle") }, value.optString("avatar"), value.optInt("activity"), value.optInt("messages"), value.optBoolean("counted"))
+        return Self(id, value.optString("handle"), value.optString("name").ifEmpty { value.optString("handle") }, value.optString("avatar"), value.optInt("activity"), value.optInt("messages"), value.optBoolean("counted"), value.optBoolean("home"))
     }
 
     /** The connection is back. [reload] brings the website to life when it broke off meanwhile. */

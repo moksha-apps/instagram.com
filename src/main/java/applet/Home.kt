@@ -64,11 +64,24 @@ class HomeScreen : Screen {
         val pull = rememberPull(live to shelf) { live.actions.refresh(listing, shelf.place) }
         val seen = remember(shelf) { Animatable(if (shelf === shelves[0]) 1f else 0f) }
         LaunchedEffect(shelf) { seen.animateTo(1f, Motion.tab()) }
+        LaunchedEffect(live, listing, listing.rows.isNotEmpty()) {
+            if (listing.rows.isNotEmpty() && shelf.place == Site.home) Journey.mark("homeRows")
+        }
         if (!app.alerts.offered && listing.rows.isNotEmpty()) OfferAlerts(app)
         // Combine restored attempts and wait for a free notice slot. Never resize the feed.
         val batch = live.actions.reminders
         val available = LocalFront.current && app.fronted && app.sheet == null &&
             app.question == null && app.toast == null && app.visits.top === this
+        val idle = available && shelf.place == Site.home && listing.rows.isNotEmpty() &&
+            app.net.wifi && !shelf.scroll.isScrollInProgress && !stories.isScrollInProgress &&
+            app.visits.still && app.menu == null && app.images.shortage == 0
+        LaunchedEffect(live, idle) {
+            if (idle) {
+                kotlinx.coroutines.delay(1_500)
+                live.discovery.prepare(live)
+                if (app.fronted && app.visits.top === this@HomeScreen && app.net.wifi) live.desk.warm()
+            }
+        }
         LaunchedEffect(live, batch, available) {
             if (!available || batch.isEmpty()) return@LaunchedEffect
             kotlinx.coroutines.delay(500)
@@ -146,14 +159,6 @@ class HomeScreen : Screen {
     @Composable
     private fun Tray(app: App, live: Live) {
         val tray = live.feeds.follow("tray")
-        // Prepare the signed-in browser, never an author's page, after Home has content.
-        val warm = LocalFront.current && app.fronted && app.net.wifi && tray.rows.isNotEmpty()
-        LaunchedEffect(live, warm) {
-            if (warm) {
-                kotlinx.coroutines.delay(600)
-                live.desk.warm()
-            }
-        }
         val self = live.account.self
         if (tray.rows.isEmpty() && !tray.known) return TrayBones()
         LazyRow(Modifier.fillMaxWidth().line().padding(top = 4.dp, bottom = 8.dp), stories, PaddingValues(horizontal = 11.dp)) {

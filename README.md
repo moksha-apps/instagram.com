@@ -42,11 +42,11 @@ Kotlin draws the first Home screen with Android views while the session opens. J
 
 [Instagram.kt](src/main/java/applet/Instagram.kt) binds the visible screen to its page for the life of the session. The feed keeps unchanged rows and publishes post changes by ID. Each independently navigable document has its own queue. An account switch stops new commands and waits for dispatched reads and active writes. A completed read can finish receipt cleanup independently.
 
-The mobile page opens first. The desktop context starts on demand for paired account checks and desktop pages. [WebPage.kt](src/main/java/applet/WebPage.kt) coordinates site visits. [Effects.kt](src/main/java/applet/Effects.kt) lists the account actions the applet can perform.
+The mobile page opens first. A separate temporary mobile page can prepare the first Explore batch on unmetered Wi-Fi after Home settles. [Discovery.kt](src/main/java/applet/Discovery.kt) checks ownership and releases the page. It leaves pagination and actions on the main page. The desktop context starts on demand for paired account checks and desktop pages. [WebPage.kt](src/main/java/applet/WebPage.kt) coordinates site visits. [Effects.kt](src/main/java/applet/Effects.kt) lists the account actions the applet can perform.
 
 ## Check and build
 
-Build the local kit with Moksha commit `0521c912` or a descendant that includes `BrowserLane`, `RowWindow`, `EntityTable`, `reconcileLatest` and the client work ledger. Earlier kits lack these APIs.
+Build the local kit with Moksha commit `242b5f82` or a descendant that includes `PreviewReader`, `BrowserLane`, `RowWindow`, `EntityTable`, `reconcileLatest` and the client work ledger. Earlier kits lack these APIs.
 
 Start at this repository's root. Use a prepared Moksha checkout with desktop page support, JDK 17 and Android SDK 37. Set `ANDROID_HOME` to the SDK directory and replace the checkout path below.
 

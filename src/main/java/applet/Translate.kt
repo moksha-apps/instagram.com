@@ -8,6 +8,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -44,7 +45,9 @@ fun Actions.translate(id: String, version: Version = feeds.version(id), of: Stri
         try {
             val key = "translation:$id"
             val info = feeds.info(key)
-            val text = if (ask()) withTimeoutOrNull(3_000) { while (info.value == null || of != null && info.value?.optString("of") != of) delay(30); info.value?.optString("text") } else null
+            val text = if (ask()) withTimeoutOrNull(3_000) {
+                snapshotFlow { info.value }.first { it != null && (of == null || it.optString("of") == of) }?.optString("text")
+            } else null
             feeds.drop(key)
             when {
                 text == null -> warn("Couldn’t translate this", null) {}

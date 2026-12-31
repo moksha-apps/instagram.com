@@ -45,7 +45,7 @@ class Listing(val key: String) {
     /** The reader went on past the new posts. */
     var older by mutableStateOf(false)
     /** The reader pulled to refresh, so new posts may go straight to the top. */
-    internal var asked = false
+    internal var asked by mutableStateOf(false)
     /** The website's name for its present reading of this list. It begins with when that reading began. */
     internal var run by mutableStateOf("")
     /** These rows, or their absence, are what Instagram answered after [moment], in milliseconds. */
@@ -490,6 +490,25 @@ class Feeds(private val session: Session, private val account: Account, private 
                 (state as? FeedState.Rows)?.let { found -> withContext(Dispatchers.Default) { Read.rows(found.items.map { it.id to it.value }) } }
             }
         } ?: return null
+        rememberRows(rows)
+    }
+
+    internal fun seedExplore(rows: List<Entry>) {
+        if (rows.isEmpty()) return
+        val listing = follow(Site.explore.list)
+        if (listing.known || listing.asked || listing.loading || listing.rows.isNotEmpty()) return
+        val visible = rememberRows(rows)
+        if (visible.isEmpty()) return
+        listing.rows = visible
+        listing.at = System.currentTimeMillis()
+        listing.dates = visible.associate { it.key to listing.at }
+        listing.known = true
+        // Do not borrow a run ID, batch index or cursor from another document.
+        listing.more = true
+        Journey.mark("exploreHit")
+    }
+
+    private fun rememberRows(rows: List<Entry>): List<Entry> {
         for (row in rows) row.post?.let { post ->
             val known = posts.put(post.id, post)
             if (post.scant && !known.scant) { if ((wholes[post.id]?.asked ?: -1L) < known.asked) wholes[post.id] = known }
@@ -499,7 +518,7 @@ class Feeds(private val session: Session, private val account: Account, private 
             post.with.forEach(::meet)
         }
         for (row in rows) row.person?.let(::meet)
-        if (gone.isEmpty()) rows else rows.filter { it.post?.id !in gone && it.key !in gone }
+        return if (gone.isEmpty()) rows else rows.filter { it.post?.id !in gone && it.key !in gone }
     }
 
     private fun query(feed: String, key: String) = Query(if (second(key)) DESK else PRIMARY, if (!second(key)) feed else if (feed == "batch") "deskBatch" else "deskTimeline", mapOf("feedKey" to key), "account", emptyList(), "private")

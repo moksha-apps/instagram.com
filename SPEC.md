@@ -12,7 +12,9 @@ The selected tab shifts slightly and fades in over the previous page. Only the i
 
 Loading shapes give way to rows. A slow or failed read offers another attempt where possible. An empty list, a missing post, a private profile and a connection failure have different explanations. A page the reader no longer understands can still open on Instagram. There is no built-in updater. A failed image or player can leave the rest of the page readable.
 
-Search accepts input before the website is ready. After a short pause it looks up the latest words. Changing the words withdraws the previous request. A late answer cannot replace the current suggestions. Other screens can keep watching the same results while they need them.
+After Instagram confirms the initial Home document the applet can display that feed directly. Once Home has rows, an idle session on unmetered Wi-Fi can prepare Explore in a separate page. A low-memory device skips the preview. Leaving Home during preparation cancels it. Prepared rows expire after a minute or lose eligibility when the account proof changes. Opening Search never waits for background preparation. Scrolling to load more can still move the main browser.
+
+Search accepts input before the website is ready. The current editor can reuse up to four nonempty answers for 30 seconds under the same proof. After a short pause it looks up the latest words. Changing the words withdraws the previous request. A late answer cannot replace the current suggestions. Other screens can keep watching the same results while they need them.
 
 A conversation shows sending progress above its composer. An accepted message can show an updating status until its matching receipt appears in the list. Repeated message text alone cannot confirm a send.
 

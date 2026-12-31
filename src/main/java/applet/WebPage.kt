@@ -75,6 +75,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     private var moved = 0L
     /** The account proof that was current when the website was last known to be at [path]. 0 when that is in doubt. */
     private var stood = 0L
+    private var firstDemand = true
 
     /** Who a visit to the website started with: the person and the proof's own name for them. */
     private data class Reader(val id: String, val scope: String)
@@ -110,6 +111,19 @@ class WebPage(private val session: Session, private val account: Account, privat
                 place?.takeIf { phone != 0L && (second != 0L || !it.direct) }
             }.distinctUntilChanged().collect { place ->
                 if (place == null) return@collect
+                // Only the first passive Home can reuse the exact, live launch
+                // document. Actions still check their destination through go().
+                if (firstDemand) {
+                    firstDemand = false
+                    if (place == Site.home && path == place.path && account.proof.value == 1L &&
+                        account.self?.home == true && !unsettled && !account.visiting && !owes(path) &&
+                        !lane.isLocked && !account.stopped) {
+                        prepared = place
+                        Journey.mark("launchHome")
+                        check(place)
+                        return@collect
+                    }
+                }
                 if (rests(place)) { prepared = place; return@collect }
                 val claim = claim()
                 lane.withLock {

@@ -105,7 +105,7 @@ fun Ahead(live: Live, listing: Listing, place: Place, scroll: ScrollableState? =
             // may still fill the viewport without waiting for a swipe.
             snapshotFlow { scroll.isScrollInProgress || !scroll.canScrollForward && !scroll.canScrollBackward }.first { it }
         }
-        if (scroll != null && place == Site.home) {
+        if (scroll != null && (place == Site.home || place == Site.explore)) {
             snapshotFlow { !scroll.isScrollInProgress && live.app.fronted }.first { it }
         }
         if (close && live.app.fronted && !listing.asked) live.actions.more(listing, place)

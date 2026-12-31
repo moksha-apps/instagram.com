@@ -89,7 +89,10 @@ class Toast(val text: String, val action: String?, val glyph: Glyph?, internal v
 class Live(val app: App, val session: Session, scope: CoroutineScope, floor: android.widget.FrameLayout) {
     val account: Account = Account(session, scope, app.net, { app.closeWebsite() }, app::belongs) { app.forget() }
     internal val drafts = DraftStore(app.context, app.accounts.current, account)
-    val desk = Desk(session, account, scope, app.net, floor)
+    private fun slot(parent: android.widget.FrameLayout) =
+        android.widget.FrameLayout(parent.context).also { parent.addView(it, -1, -1) }
+    val desk = Desk(session, account, scope, app.net, slot(floor))
+    internal val discovery = Discovery(session, slot(floor), scope)
     val feeds = Feeds(session, account, desk.proof, scope)
     val web = WebPage(session, account, scope, app.net, desk, feeds::known, feeds::holds) { place ->
         val page = app.visits.top
@@ -190,11 +193,21 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** Opens search itself, ready to type. The Discover tab may still show an earlier search. */
     fun seek() = open(DiscoverScreen(""))
 
+    internal var discoverStarted = 0L
     fun choose(tab: Tab) {
+        if (tab != visits.tab) discoverStarted = if (tab == Tab.DISCOVER) android.os.SystemClock.elapsedRealtime() else 0L
         rest()
         when {
             tab.make == null -> reveal(tab.place, tab.label)
-            tab != visits.tab -> { bars.show(); playback.leave(); images.settle(); visits.select(tab) }
+            tab != visits.tab -> {
+                bars.show()
+                playback.leave()
+                images.settle()
+                // Consume ready data before the incoming screen's first composition.
+                // Only real browser navigation needs to wait for layout.
+                if (tab == Tab.DISCOVER) live?.let { it.discovery.consume(it) }
+                visits.select(tab)
+            }
             visits.stack.size > 1 -> { bars.show(); visits.reset().forEach(::closed) }
             else -> scope.launch { bars.show(); visits.top.top(this@App) }
         }
@@ -497,6 +510,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         live?.actions?.stop()
         live?.feeds?.run { packets.values.forEach { it.end(picker) }; clear() }
         live?.web?.drop()
+        live?.discovery?.reset()
         live?.desk?.retire()
         speaker.close()
         speaker = Speaker { playback }

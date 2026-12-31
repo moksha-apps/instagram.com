@@ -13,6 +13,11 @@
       "lazy": false
     },
     {
+      "id": "discovery",
+      "startUrl": "https://www.instagram.com/explore/search/",
+      "lazy": true
+    },
+    {
       "id": "desk",
       "startUrl": "https://www.instagram.com/accounts/edit/",
       "lazy": true
@@ -34,6 +39,11 @@
     },
     "self": {
       "context": "main",
+      "cache": "private",
+      "accountReader": "account"
+    },
+    "explorePreview": {
+      "context": "discovery",
       "cache": "private",
       "accountReader": "account"
     },
