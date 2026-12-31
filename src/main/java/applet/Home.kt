@@ -75,8 +75,9 @@ class HomeScreen : Screen {
         val idle = available && shelf.place == Site.home && listing.rows.isNotEmpty() &&
             app.net.wifi && !shelf.scroll.isScrollInProgress && !stories.isScrollInProgress &&
             app.visits.still && app.menu == null && app.images.shortage == 0
-        LaunchedEffect(live, idle) {
-            if (idle) {
+        val proof by live.account.proof.collectAsState()
+        LaunchedEffect(live, idle, proof, app.net.unmetered) {
+            if (idle && proof != 0L) {
                 kotlinx.coroutines.delay(1_500)
                 live.discovery.prepare(live)
                 if (app.fronted && app.visits.top === this@HomeScreen && app.net.wifi) live.desk.warm()

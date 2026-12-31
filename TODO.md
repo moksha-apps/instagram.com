@@ -16,6 +16,10 @@ Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow t
 
 ## Responsiveness checks
 
+Feed pages now use ordered batch reads. Recent post records are pruned in groups after 512 distinct IDs, while active collectors remain connected. The limit applies to the shared post cache. Loaded rows, full details still in use, author evidence and drafts have separate lifetimes.
+
+- [ ] Measure a long scroll and return to an old detail after pruning. Confirm sparse rows, active observers and confirmed toolbar state after an owner change.
+
 - [ ] Measure how often idle Explore preparation helps before its one-minute expiry. Include renderer memory, battery use, metered networks and an interrupted load. Check the first page after scrolling past the prepared grid.
 - [ ] Recheck rapid edits across a proof change and confirm that an expired or failed search always takes the normal lookup path.
 

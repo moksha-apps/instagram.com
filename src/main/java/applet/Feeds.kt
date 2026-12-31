@@ -21,8 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.takeWhile
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import computer.nirvana.moksha.sdk.BatchReader
 import org.json.JSONObject
 
 /** One list from the website, joined from its batches. The website's order is kept. */
@@ -89,12 +88,34 @@ class Feeds(private val session: Session, private val account: Account, private 
     /** The whole of posts that a list only sent in part. */
     private val wholes = androidx.compose.runtime.mutableStateMapOf<String, Post>()
     /** Counts [clear], so that what was asked for one person is never kept for the next. */
-    private var age = 0
+    internal var age by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
     private val gone = HashSet<String>()
     private val bonds = HashMap<String, Bond>()
     val knownFavorites get() = bonds.values.count { it.favorite }
     private val people = HashMap<String, Author>()
-    private val reading = Semaphore(2)
+    private val reading = BatchReader(session, parallelism = 2, rows = 150, timeoutMs = 5_000)
+    // A small history for sheets and recently closed details, in addition to active collectors.
+    private val recentPosts = LinkedHashSet<String>()
+    private fun rememberPost(value: Post): Post {
+        val accepted = posts.put(value.id, value)
+        recentPosts.remove(value.id)
+        recentPosts.add(value.id)
+        if (recentPosts.size > 512) {
+            val oldest = recentPosts.iterator()
+            repeat(128) { oldest.next(); oldest.remove() }
+            posts.retain(recentPosts)
+            // Only discard full detail copies that no loaded preview can still expand.
+            val needed = wholes.keys.toMutableSet()
+            for (listing in listings.values) {
+                if (needed.isEmpty()) break
+                for (row in listing.rows) row.post?.let { needed.remove(it.id) }
+                for (row in listing.waiting) row.post?.let { needed.remove(it.id) }
+            }
+            for (id in needed) if (posts[id] == null) wholes.remove(id)
+        }
+        return accepted
+    }
     val looked = Looked()
     /** The messages of the chats read last, by the chat, so one opened again is there at once. */
     val lines = object : LinkedHashMap<String, HashMap<String, Line>>(16, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<String, HashMap<String, Line>>) = size > 12 }
@@ -163,7 +184,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         return sent.mapNotNull { if (it.key == listing.key && it.run == listing.run) it.row else null }
     }
 
-    /** A post read since the applet started, whichever list it came from. */
+    /** A recent or actively observed post, whichever list it came from. */
     fun post(id: String): Post? = posts[id]
 
     /**
@@ -181,8 +202,8 @@ class Feeds(private val session: Session, private val account: Account, private 
         val age = age
         val key = "whole:${post.code}"
         fun keep(full: Post) {
-            if (age != this.age) return
-            val accepted = posts.put(post.id, full)
+            if (age != this.age || full.id != post.id) return
+            val accepted = rememberPost(full)
             wholes[post.id] = accepted
             mark(accepted).take(accepted)
         }
@@ -331,6 +352,7 @@ class Feeds(private val session: Session, private val account: Account, private 
         marks.clear()
         bonds.clear()
         people.clear()
+        recentPosts.clear()
         posts.clear()
         sent.clear()
         lastShareLookup = null
@@ -424,7 +446,14 @@ class Feeds(private val session: Session, private val account: Account, private 
         val batches = meta.getInt("batches")
         val fresh = run != listing.run
         val held = if (fresh) 0 else listing.held
-        val below = (held until batches).flatMap { read("${listing.key}/$run/$it") ?: return false }
+        val proof = if (second(listing.key)) desk else account.proof
+        val stamp = proof.value
+        val owner = age
+        val pages = (held until batches).asSequence().map { query("batch", "${listing.key}/$run/$it") }
+        val decoded = reading.read(pages, { stamp != 0L && proof.value == stamp && age == owner }) { items ->
+            Read.rows(items.map { it.id to it.value })
+        } ?: return false
+        val below = rememberRows(decoded.flatten())
         val steady = listing.rows.isNotEmpty() && listing.key.startsWith("home:") && !listing.asked
         val whole = !meta.optBoolean("more") && meta.optString("problem").isEmpty()
         // A list that is empty and has nothing more to come is an answer too.
@@ -483,16 +512,6 @@ class Feeds(private val session: Session, private val account: Account, private 
     /** Lists that only the second page brings. */
     private fun second(key: String) = key.substringBefore('/').let { it == "seen" || it.startsWith("story:") || it.startsWith("highlight:") || it == "shelves" || it == "planned" || it.startsWith("shelf:") || it.startsWith("tiles:") }
 
-    private suspend fun read(key: String): List<Entry>? = reading.withPermit {
-        val rows = withTimeoutOrNull(5_000) {
-            session.observeObjects(query("batch", key), Bounds(0, 150)).use { watch ->
-                val state = watch.states.first { it is FeedState.Failed || it is FeedState.Closed || it is FeedState.Rows && it.complete && it.items.size == it.total }
-                (state as? FeedState.Rows)?.let { found -> withContext(Dispatchers.Default) { Read.rows(found.items.map { it.id to it.value }) } }
-            }
-        } ?: return null
-        rememberRows(rows)
-    }
-
     internal fun seedExplore(rows: List<Entry>) {
         if (rows.isEmpty()) return
         val listing = follow(Site.explore.list)
@@ -510,7 +529,7 @@ class Feeds(private val session: Session, private val account: Account, private 
 
     private fun rememberRows(rows: List<Entry>): List<Entry> {
         for (row in rows) row.post?.let { post ->
-            val known = posts.put(post.id, post)
+            val known = rememberPost(post)
             if (post.scant && !known.scant) { if ((wholes[post.id]?.asked ?: -1L) < known.asked) wholes[post.id] = known }
             else if (!known.scant && wholes[post.id]?.let { it.asked <= known.asked } == true) wholes[post.id] = known
             if (known === post || post.scant) mark(post).take(post)

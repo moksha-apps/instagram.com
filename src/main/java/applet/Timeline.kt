@@ -152,7 +152,7 @@ fun LazyListScope.posts(app: App, live: Live, rows: List<Entry>, place: Place) {
     items(rows, { it.key }, { it.post?.let { post -> if (post.shots.size > 1) "album" else if (post.film) "film" else "photo" } ?: it.kind }) { row ->
         when (row.kind) {
             "post", "ad" -> row.post?.let { seed ->
-                val changes = remember(live, seed.id) { live.feeds.observePost(seed.id) }
+                val changes = remember(live, live.feeds.age, seed.id) { live.feeds.observePost(seed.id) }
                 val canonical by changes.collectAsState(live.feeds.post(seed.id))
                 // Keep placement and ad context on the row. An older detail must not replace a newer preview.
                 val post = canonical?.takeIf { it.asked >= seed.asked && it.suggested == seed.suggested && row.kind == "post" } ?: seed
