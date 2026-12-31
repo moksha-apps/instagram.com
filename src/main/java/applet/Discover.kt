@@ -138,8 +138,13 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                 if (now.isEmpty()) { shown = null; answered = ""; return@collectLatest }
                 val started = SystemClock.elapsedRealtime()
                 Blood.mark("edit")
-                delay(250)
+                // A first navigation can cover the editor during account proof.
+                // Give a burst of key events time to finish before moving the website.
+                val firstMove = Blood.enabled && place == null && live.web.prepared != Site.typing
+                delay(if (firstMove) 650L else 250L)
                 if (Blood.enabled) {
+                    if (!typing || text != now || app.accounts.switching || app.visits.top !== this@DiscoverScreen)
+                        return@collectLatest
                     suggestionsRequested = true
                     val ready = withTimeoutOrNull(12_000) {
                         snapshotFlow { live.web.prepared == Site.typing && live.web.showing(Site.typing) }.first { it }
@@ -150,7 +155,8 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                         return@collectLatest
                     }
                 }
-                val cached = live.feeds.follow("search:$now").known
+                val existing = live.feeds.follow("search:$now")
+                val cached = existing.known && existing.problem.isEmpty()
                 val owner = live.account.verifiedScope
                 val answeredNow = live.propose(now)
                 if (Blood.enabled && !Blood.accepts(app.accounts.switching, app.live === live && owner != null && owner == live.account.verifiedScope,
