@@ -67,7 +67,8 @@ internal suspend fun expandOnce(current: () -> Boolean, row: suspend () -> Boole
 
 /** The comments of a post: a page of their own, or a panel [over] a reel that stays in view. */
 @Stable
-class CommentsScreen(internal val post: Post, private val over: Boolean = false, override val grant: Grant? = null) : Screen {
+class CommentsScreen(internal val post: Post, private val over: Boolean = false, override val grant: Grant? = null,
+                     linked: CommentLink? = null) : Screen {
     override val key = "comments:${post.id}"
     override val place = Site.comments(post.code, post.id)
     override val bare = true
@@ -76,6 +77,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     override val inner get() = to != null
     override fun waits(live: Live) = sending || writing.claimed || key in live.feeds.kept
     private val scroll = LazyListState()
+    private var focus by mutableStateOf(linked?.takeIf { it.code == post.code })
     private var order by mutableStateOf(CommentOrder.PERSONAL)
     private val panel = Panel()
     internal val writing = Writing(key)
@@ -209,6 +211,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
             try {
                 when (live.actions.change(place, Effect.COMMENT, "comment ${post.code}", args, ::current)) {
                     Outcome.DONE -> {
+                        focus = null
                         uncertain = null
                         if (sameDraft()) { field.clearText(); to = null }
                         live.feeds.mark(post).comments++
@@ -307,7 +310,8 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
             else Label(reason, Modifier.fillMaxWidth().line(top = true).padding(horizontal = 24.dp, vertical = 22.dp), 14, colors.quiet, align = TextAlign.Center)
         }
         val sort: @Composable () -> Unit = {
-            Tap(Icons.Sort, "Sort by, now ${order.label}") {
+            if (focus != null) Button("All comments", Modifier.padding(end = 12.dp), Kind.LINE, small = true) { focus = null }
+            else Tap(Icons.Sort, "Sort by, now ${order.label}") {
                 app.show {
                     SheetTitle("Sort by")
                     for (choice in CommentOrder.entries) ChoiceRow(choice.label, choice == order) { order = choice; app.hide() }
@@ -315,6 +319,11 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
             }
         }
         Frame(app, foot, sort, live.feeds.mark(post).comments) {
+            val target = focus
+            if (target != null) {
+                Linked(app, live, listing, target, ordered.firstOrNull { it.id == target.parent }, byParent[target.parent].orEmpty(), reply)
+                return@Frame
+            }
             Ahead(live, listing, place, scroll) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
             var late by remember { mutableStateOf(false) }
             LaunchedEffect(listing.known, late) { if (!listing.known && !late) { delay(25_000); late = true } }
@@ -347,6 +356,45 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
                     listing.problem.isNotEmpty() || late && !listing.known -> item { Blank("The comments didn’t load", problem(listing), action = AGAIN) { late = false; listing.problem = ""; live.actions.scope.launch { live.web.again(place) } } }
                     !listing.known -> item { Lines(count = 7, face = 40.dp) }
                     ordered.isEmpty() -> item { Blank("No comments yet", if (reason == null) "Start the conversation." else "") }
+                }
+            }
+        }
+    }
+
+    /** A link asks for one exact row. More pages require a gesture, even when the first one has no match. */
+    @Composable
+    private fun Linked(app: App, live: Live, listing: Listing, target: CommentLink, parent: Said?,
+                       local: List<Entry>, reply: (Said) -> Unit) {
+        val child = target.reply.isNotEmpty()
+        val source = opened[target.parent]?.takeIf { it.isNotEmpty() }?.let { live.feeds.follow(it) }
+        val match = if (!child || parent == null) null else local.firstOrNull { it.key == target.reply } ?: source?.rows?.firstOrNull { it.key == target.reply }
+        val front = app.fronted && app.visits.top === this
+        var tried by remember(target) { mutableStateOf(false) }
+        LaunchedEffect(front, parent, child, match) {
+            if (front && child && parent != null && match == null && !tried) {
+                tried = true
+                open(live, parent)
+            }
+        }
+        val more = parent == null && listing.known && listing.more && listing.problem.isEmpty()
+        val waiting = if (parent == null) listing.loading || !listing.known && listing.problem.isEmpty() && !late(listing).value
+            else asking[target.parent] == true || !tried
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 18.dp)) {
+            item { Section(if (child) "Linked reply" else "Linked comment") }
+            if (parent != null) item(parent.id) { CommentRow(app, live, parent, reply, moving()) }
+            if (match != null) item(match.key) { CommentRow(app, live, said(match, target.parent), reply, moving()) }
+            else if (parent == null || child) item {
+                when {
+                    waiting -> Lines(count = 2, face = 40.dp)
+                    more -> Button("Load more comments", Modifier.fillMaxWidth().padding(16.dp), Kind.LINE, wide = true) {
+                        if (app.fronted && app.visits.top === this@CommentsScreen && focus == target) live.actions.more(listing, place)
+                    }
+                    parent != null && source?.known == true && source.more -> Button("Load more replies",
+                        Modifier.fillMaxWidth().padding(16.dp), Kind.LINE, wide = true) { open(live, parent) }
+                    else -> Blank(if (child) "Couldn’t find that reply" else "Couldn’t find that comment",
+                        "The link may be old or Instagram may have hidden this thread.", small = true, action = "Open Instagram") {
+                        if (focus == target && app.visits.top === this@CommentsScreen) app.reveal(target.place, "Comment")
+                    }
                 }
             }
         }

@@ -228,7 +228,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 04.01 | Comments | ✅ Done |  |
 | 04.02 | Loading | ✅ Done |  |
 | 04.03 | No comments yet | ✅ Done |  |
-| 04.04 | Replies open | ✅ Done | Read replies in the page that supplied them. Check pinned threads on your own post on a phone. |
+| 04.04 | Replies open | ✅ Done | Open an exact reply link or expand a thread in its owning page. Check pinned threads and incoming links on a phone. |
 | 04.05 | Reply | ⚠️ Partial | A reply needs an exact numbered row, safe parent ID and matching reply banner. |
 | 04.06 | Posting | ✅ Done | The composer shows Posting and ignores repeat presses. Check the pending preview on a slow submission. |
 | 04.07 | Posted | ✅ Done | Only a matching response clears the unchanged draft. Keep confirmed rows when reopening the same cached discussion. |

@@ -21,7 +21,7 @@ This independent, unofficial Android applet uses [Moksha](https://github.com/nir
 - **Manage storage.** Open Settings, then Storage on this phone. Choose a combined budget for cached pictures and video, or clear them without touching your drafts.
 - **Adjust reading and playback.** Search Settings for Hidden words, Text size or Accessibility. Filter comments and requests, choose when videos play and reduce motion. Turn captions on or off here or in Reel options. Videos need an embedded text track. Alerts are banners for the open account while the applet is in front.
 
-Tap the heart or double tap a post to like it. Tap the bookmark to save it. You can also post a comment, reply to a numbered comment, like it or follow a verified profile here. Hold a reply to copy or share a link to its place in the thread. If Instagram cannot identify the target, the applet offers a separate step on the website. Check an uncertain result before trying again.
+Tap the heart or double tap a post to like it. Tap the bookmark to save it. You can also post a comment, reply to a numbered comment, like it or follow a verified profile here. Hold a reply to copy or share its link. Open that link to find the original comment and reply, then choose All comments for the whole discussion. If Instagram cannot identify the target, the applet offers a separate step on the website. Check an uncertain result before trying again.
 
 Home shows one eight-second reminder for earlier unconfirmed changes. Swipe it away or let it expire. Review them later in Settings under Unconfirmed changes.
 

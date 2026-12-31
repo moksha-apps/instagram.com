@@ -115,7 +115,7 @@ fun App.link(address: String) {
                 }
             }
         }
-        inside.list.startsWith("info whole:") -> open(PostScreen(inside.list.substringAfter(':'), null))
+        inside.list.startsWith("info whole:") -> open(PostScreen(inside.list.substringAfter(':'), null, linked = Site.commentLink(address)))
         inside.list.startsWith("chat:") -> open(ChatScreen(inside.list.substringAfter(':'), null))
         inside.list.startsWith("audio:") -> sound(Sound(inside.list.substringAfter(':'), "", "", ""))
         inside.path.startsWith("/explore/locations/") -> inside.path.split('/')[3].let { id -> location(id, "", Around.entries.first { Site.location(id, it) == inside }) }
