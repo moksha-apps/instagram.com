@@ -1,9 +1,60 @@
 package applet
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
 class ShareTest {
+    private fun person(id: String, handle: String = "person$id") =
+        Author(id, handle, "", "", false, null, 0L, "", null)
+
+    @Test fun sendsOneCopyPerPersonInTheOrderReviewed() = runBlocking {
+        val selection = mutableListOf(person("3"), person("1"), person("2"))
+        val attempts = mutableListOf<String>()
+        val confirmed = mutableListOf<String>()
+        val result = sendSeparately(selection, { true }, {
+            attempts += it.id
+            selection.reverse()
+            selection += person("4")
+            Outcome.DONE
+        }) { confirmed += it.id }
+        assertEquals(Outcome.DONE, result)
+        assertEquals(listOf("3", "1", "2"), attempts)
+        assertEquals(attempts, confirmed)
+    }
+
+    @Test fun anAmbiguousSelectionDoesNotSendEvenTheFirstCopy() = runBlocking {
+        for (selection in listOf(emptyList(), listOf(person("1"), person("1", "other")),
+            listOf(person("1"), person("2", "PERSON1")), listOf(person("1"), person("")),
+            listOf(person("1"), person("2", "not a handle")))) {
+            assertEquals(Outcome.FAILED, sendSeparately(selection, { true }, { error("sent") }) { error("confirmed") })
+        }
+    }
+
+    @Test fun aLostOrRefusedReceiptLeavesTheRestUnsent() = runBlocking {
+        for (stop in listOf(Outcome.UNSURE, Outcome.FAILED, Outcome.CHANGED)) {
+            val remaining = mutableListOf(person("1"), person("2"), person("3"))
+            val attempted = mutableListOf<String>()
+            val result = sendSeparately(remaining, { true }, {
+                attempted += it.id
+                if (it.id == "2") stop else Outcome.DONE
+            }) { remaining.remove(it) }
+            assertEquals(stop, result)
+            assertEquals(listOf("1", "2"), attempted)
+            assertEquals(listOf("2", "3"), remaining.map { it.id })
+        }
+    }
+
+    @Test fun cancellingOrLosingProofStopsBeforeTheNextPerson() = runBlocking {
+        val confirmed = mutableListOf<String>()
+        val result = sendSeparately(listOf(person("1"), person("2")), { confirmed.isEmpty() }, {
+            assertEquals("1", it.id)
+            Outcome.DONE
+        }) { confirmed += it.id }
+        assertEquals(Outcome.CHANGED, result)
+        assertEquals(listOf("1"), confirmed)
+    }
+
     @Test fun aStoryReplyKeepsItsDestinationAndSharingRequiresTheInstagramApp() {
         val story = Site.story("reader", "34", 123456L)
         assertEquals("/stories/reader/", story.path)

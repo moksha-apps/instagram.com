@@ -4,8 +4,8 @@ The applet reads Instagram and can act on an identified post, comment or profile
 
 | Inventory | Done | Handoff | Partial | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Screens](#screen-inventory) | 140 | 83 | 63 | 54 | 340 |
-| [Flows](#flow-inventory) | 28 | 55 | 23 | 15 | 121 |
+| [Screens](#screen-inventory) | 141 | 82 | 63 | 54 | 340 |
+| [Flows](#flow-inventory) | 28 | 54 | 24 | 15 | 121 |
 
 Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
 
@@ -55,6 +55,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 - [x] Switched between two signed-in accounts on the Samsung and checked a text and its quoted reply in the receiving conversations. See [Direct between two accounts](docs/verification.md#direct-between-two-accounts).
 - [x] Opened shared photo and reel cards in the receiving account. Verified a note with a photo and a note with a reel. See [Sharing in Direct](docs/verification.md#sharing-in-direct).
 - [x] Selected the same recent chat without a search for a photo and then a reel. Opened both cards from the receiving account. See [the recipient picker checks](docs/verification.md#recent-chats).
+- [ ] Check Send separately with two controlled recipients on a post and a reel. Confirm each note and card in the right conversation. Stop after one and check the retained selection. The [host checks](src/test/java/applet/ShareTest.kt) cover a changed order, duplicate targets, a refused or lost receipt and stopping between people.
 - [ ] Check more than one page of recent chats, a group and a long recipient name at large text sizes. Exercise failed search and selection separately. Keep the note and never repeat an uncertain send.
 - [x] Reviewed outstanding entries on the same post without sending. Posted two distinct comments on two posts and checked both on Instagram. Reopened the second discussion and found the new row. See [current evidence](docs/verification.md#current-evidence).
 - [ ] Measure cold inbox latency and frame times. Check for shifting tap targets under repeated navigation, slow loads and account changes.
@@ -160,9 +161,9 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.24 | New collection | ⚠️ Partial | Create and save keeps the post selected. Shared creation is missing. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
 | 02.26 | Reposted | ✅ Done | Repost and undo worked on a public photo with a matching owner indicator. |
-| 02.27 | Share | ⚠️ Partial | Choose a recent chat, search, copy a link or send a post or reel directly to one person. Stories, groups and multiple recipients need Instagram. |
-| 02.28 | Send to people | ⚠️ Partial | Send one post with an optional note. Multi-person review still requires choosing the recipients again on Instagram. |
-| 02.29 | Sent | Handoff | Instagram alone shows delivery. |
+| 02.27 | Share | ⚠️ Partial | Choose a recent chat, search, copy a link or send a post or reel separately to selected people. Stories and groups need Instagram. |
+| 02.28 | Send to people | ✅ Done | Review the selected accounts, add a note and send separately. The applet stops at the first unresolved recipient. |
+| 02.29 | Sent | ⚠️ Partial | The notice counts confirmed sends. Undo needs an exact unsend control. |
 | 02.30 | Link copied | ✅ Done |  |
 | 02.31 | Picture, full screen | ✅ Done |  |
 | 02.32 | Someone you follow | Handoff | Mute, Report and About this account open Instagram. |
@@ -554,7 +555,7 @@ See screen group 2.
 | 3.2 | See who liked a post | ⚠️ Partial | Follow needs a verified profile. |
 | 3.3 | Save a post to a collection | ⚠️ Partial | Create and save works for one post. Multiple destinations and shared creation remain. |
 | 3.4 | Repost | ✅ Done | Confirm a plain repost and remove it from the applet. Check the immediate Undo action on a controlled post. Adding a thought remains unavailable. |
-| 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text here to one person. Choose multiple recipients again on Instagram. |
+| 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text separately to one or more people. Groups and Undo still need Instagram. |
 | 3.6 | Copy a link | ✅ Done |  |
 | 3.7 | Embed a post | ✅ Done |  |
 | 3.8 | Hide a post you don't want | Handoff |  |
@@ -610,7 +611,7 @@ See screen group 4.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 7.1 | Watch reels | ✅ Done |  |
-| 7.2 | Respond to a reel | Handoff |  |
+| 7.2 | Respond to a reel | ⚠️ Partial | Like, comment, repost, share, save and follow use the same checks as a post. A redirect without an identifiable toolbar requires a visit. |
 | 7.3 | Change how a reel plays | ⚠️ Partial | Speed, quality and captions can be changed. Verify that a signed-in video supplies timed text. |
 | 7.4 | Use or save a sound | Handoff |  |
 
