@@ -1,0 +1,6 @@
+Package {
+    name: "policy"
+    entry: "policy.main"
+    caps: []
+    ffi: Ffi { symbols: ["ig_route", "ig_budget"] }
+}

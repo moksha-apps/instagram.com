@@ -60,7 +60,7 @@ fun Timeline(app: App, live: Live, listing: Listing, scroll: LazyListState, plac
     // Looked up for every frame of a fling, so never by walking the list.
     val places = remember(all) { HashMap<Any, Int>(all.size * 2).apply { all.forEachIndexed { at, row -> put(row.key, at) } } }
     val viewer = autoPlay(app, live, scroll, gone) { key -> places[key]?.let(all::getOrNull)?.post?.let(live.feeds::now)?.takeIf { live.feeds.mark(it).out == null } }
-    Coming(app, scroll, all, places)
+    Coming(app, scroll, all, places, place == Site.home)
     CompositionLocalProvider(LocalViewer provides viewer) { LazyColumn(Modifier.fillMaxSize(), scroll, padding) {
         head()
         if (cutoff < 0) posts(app, live, rows, place)
@@ -104,6 +104,9 @@ fun Ahead(live: Live, listing: Listing, place: Place, scroll: ScrollableState? =
             // may still fill the viewport without waiting for a swipe.
             snapshotFlow { scroll.isScrollInProgress || !scroll.canScrollForward && !scroll.canScrollBackward }.first { it }
         }
+        if (scroll != null && place == Site.home && Blood.enabled) {
+            snapshotFlow { Blood.allowance(scroll.isScrollInProgress, live.app.fronted, false) }.first { it > 0 }
+        }
         if (close && live.app.fronted && !listing.asked) live.actions.more(listing, place)
     }
 }
@@ -117,26 +120,29 @@ fun postList(first: Int = 0) = LazyListState(LazyLayoutCacheWindow(aheadFraction
 
 /** Fetches the pictures of the next two posts in the direction the reader goes, so they are there when the reader reaches them. */
 @Composable
-private fun Coming(app: App, scroll: LazyListState, rows: List<Entry>, places: Map<Any, Int>) {
+private fun Coming(app: App, scroll: LazyListState, rows: List<Entry>, places: Map<Any, Int>, home: Boolean) {
     val width = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
     val away = LocalAway.current
     val early = rememberEarly(app)
+    val slots = remember(home, scroll, away) {
+        derivedStateOf { if (!home || !Blood.enabled) 2 else Blood.allowance(scroll.isScrollInProgress, !away.value, true) }
+    }
     val soon = { row: Entry -> row.post?.let { post -> post.shots.getOrNull(post.start)?.let { early.soon(it.url(app.wide(width)), width) } } }
     LaunchedEffect(scroll, rows, width) {
-        snapshotFlow { if (away.value) null else scroll.layoutInfo.visibleItemsInfo.run { if (isEmpty()) null else lastOrNull { it.key in places }?.key ?: Unit } }.collectLatest { last ->
+        snapshotFlow { if (away.value || slots.value == 0) null else scroll.layoutInfo.visibleItemsInfo.run { if (isEmpty()) null else lastOrNull { it.key in places }?.key ?: Unit } }.collectLatest { last ->
             // Before the first layout nothing says what is on screen, and that goes first. On a page out of sight nothing is to come.
             if (last == null) return@collectLatest
             // Without a post on screen the reader is above the first one, or at the end, where nothing is to come.
             if (last == Unit && scroll.firstVisibleItemIndex > 0) return@collectLatest
             val at = (places[last] ?: -1) + 1
-            for (row in rows.subList(at, minOf(at + 2, rows.size))) soon(row)
+            for (row in rows.subList(at, minOf(at + slots.value, rows.size))) soon(row)
         }
     }
     // On the way up only a few large pictures are still in memory, so the ones above are read again before they are seen.
     LaunchedEffect(scroll, rows, width) {
-        snapshotFlow { if (away.value || !scroll.lastScrolledBackward) null else scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key in places }?.key }.collectLatest { first ->
+        snapshotFlow { if (away.value || slots.value == 0 || !scroll.lastScrolledBackward) null else scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key in places }?.key }.collectLatest { first ->
             val at = places[first ?: return@collectLatest] ?: return@collectLatest
-            for (row in rows.subList(maxOf(at - 2, 0), at).asReversed()) soon(row)
+            for (row in rows.subList(maxOf(at - slots.value, 0), at).asReversed()) soon(row)
         }
     }
 }

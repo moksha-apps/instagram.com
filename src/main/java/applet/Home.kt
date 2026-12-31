@@ -125,6 +125,10 @@ class HomeScreen : Screen {
                 Icon(Icons.Down, colors.quiet, size = 18.dp)
             }
         }
+        if (Blood.available) Button(if (Blood.enabled) "Blood" else "Control", kind = Kind.LINE, small = true) {
+            Blood.enabled = !Blood.enabled
+            Blood.mark("switch")
+        }
         Tap(Icons.Plus, "New") { app.create() }
         val count = live.account.self?.activity ?: 0
         Box(contentAlignment = Alignment.Center) {

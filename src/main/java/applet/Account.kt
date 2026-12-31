@@ -74,6 +74,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
 
     private fun hide() {
         if (covered) return
+        Blood.mark("cover")
         hiding()
         covered = true
     }

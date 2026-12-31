@@ -408,7 +408,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     // Cancelling openPath also tells the runtime to abandon a queued visit.
     // A dispatched move may still land, so its old address is no longer proof.
     private suspend fun visitPath(path: String, back: Boolean, passive: Boolean): Boolean {
-        suspend fun visit() = try { session.openPath(PRIMARY, path, back) } catch (_: ClientFailure) { false }
+        suspend fun visit() = try { Blood.mark("openPath"); session.openPath(PRIMARY, path, back) } catch (_: ClientFailure) { false }
         if (!passive) return visit()
         return coroutineScope {
             val request = async(start = CoroutineStart.UNDISPATCHED) { visit() }
@@ -463,6 +463,7 @@ class WebPage(private val session: Session, private val account: Account, privat
         if (path != Site.home.path && !holds(claim)) { trail.addLast(""); return false }
         trail.addLast(path)
         account.replacing(before)
+        Blood.mark("loadPath")
         val asked = try { session.loadPath(PRIMARY, path) } catch (_: ClientFailure) { false }
         if (!asked) {
             account.replacing("")

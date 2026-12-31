@@ -1,0 +1,19 @@
+namespace policy
+
+// Caller supplies only local facts. Never touch an account, a URL or a receipt.
+@export("ig_route")
+pub fn route(editing: i32, has_words: i32, recents: i32, ready: i32) -> i32 {
+    if editing == 0 { return 1 }
+    if has_words == 0 && recents == 0 && ready == 0 { return 2 }
+    3
+}
+
+@export("ig_budget")
+pub fn budget(scrolling: i32, visible: i32, kind: i32) -> i32 {
+    if visible == 0 { return 0 }
+    if scrolling != 0 { return 0 }
+    if kind == 1 { return 2 }
+    1
+}
+
+pub fn main() {}

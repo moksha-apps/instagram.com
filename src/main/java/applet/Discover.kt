@@ -1,5 +1,7 @@
 package applet
 
+import android.os.SystemClock
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.*
@@ -50,7 +52,10 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
     private var typing by mutableStateOf(seed != null)
     /** How often the search was opened here. */
     private var visit by mutableIntStateOf(0)
-    override val place get() = if (typing) Site.typing else Site.explore
+    private var opened = 0L
+    private var recentRequested by mutableStateOf(false)
+    private var suggestionsRequested by mutableStateOf(false)
+    override val place get() = Blood.search(typing, seed != null, recentRequested, suggestionsRequested)
     override val inner get() = seed == null && typing
 
     override fun back(): Boolean = inner.also { if (it) { typing = false; words.clearText() } }
@@ -92,11 +97,23 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
             AnimatedVisibility(typing, enter = fadeIn(Motion.quick()) + expandHorizontally(Motion.quick()), exit = fadeOut(Motion.quick()) + shrinkHorizontally(Motion.quick())) {
                 Box(Modifier.off { !typing }) { Tap(Icons.Back, "Close search") { keys.clearFocus(); app.back() } }
             }
-            if (!typing) return@Row SearchLink("Search", Modifier.weight(1f)) { visit++; typing = true }
-            if (app.live?.web?.prepared != Site.typing)
+            if (!typing) return@Row SearchLink("Search", Modifier.weight(1f)) {
+                opened = SystemClock.elapsedRealtime()
+                Blood.mark("open")
+                recentRequested = false
+                suggestionsRequested = false
+                visit++
+                typing = true
+            }
+            if (!Blood.enabled && app.live?.web?.prepared != Site.typing)
                 return@Row SearchLink("Opening search…", Modifier.weight(1f), null)
             Begin(words, visit = visit)
-            SearchField(words, "People, places, sounds or words", Modifier.weight(1f)) {
+            SearchField(words, "People, places, sounds or words", Modifier.weight(1f).onFocusChanged {
+                if (it.hasFocus && opened != 0L) {
+                    Blood.mark("focus", opened)
+                    opened = 0L
+                }
+            }) {
                 val text = words.text.trim().toString()
                 if (text.isNotEmpty()) { keys.clearFocus(); app.search(text) }
             }
@@ -112,24 +129,40 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
         var failed by remember { mutableStateOf(false) }
         var again by remember { mutableIntStateOf(0) }
         var before by remember { mutableStateOf("") }
-        val front = LocalFront.current && live.web.prepared == Site.typing
+        val front = LocalFront.current && (Blood.enabled || live.web.prepared == Site.typing)
         LaunchedEffect(live, front) {
             // The website belongs to the page in front.
             if (!front) return@LaunchedEffect
             snapshotFlow { text to again }.collectLatest { (now) ->
                 failed = false
                 if (now.isEmpty()) { shown = null; answered = ""; return@collectLatest }
+                val started = SystemClock.elapsedRealtime()
+                Blood.mark("edit")
                 delay(250)
+                if (Blood.enabled) {
+                    suggestionsRequested = true
+                    val ready = withTimeoutOrNull(12_000) {
+                        snapshotFlow { live.web.prepared == Site.typing && live.web.showing(Site.typing) }.first { it }
+                    }
+                    if (ready != true) {
+                        Blood.mark("timeout", started)
+                        failed = true
+                        return@collectLatest
+                    }
+                }
+                val cached = live.feeds.follow("search:$now").known
                 if (live.propose(now)) {
                     shown = live.feeds.follow("search:$now")
                     answered = now
+                    Blood.mark(if (cached) "cached" else if (shown?.rows.isNullOrEmpty()) "empty" else "rows", started)
                     if (before.isNotEmpty() && before != now) live.feeds.forget("search:$before")
                     before = now
-                } else { shown = null; answered = ""; failed = true }
+                } else { Blood.mark("failed", started); shown = null; answered = ""; failed = true }
             }
         }
         val recent = live.feeds.follow(Site.typing.list)
-        val late = late(recent)
+        val local = place == null
+        val late = if (local) remember { mutableStateOf(false) } else late(recent)
         val scroll = remember { LazyListState() }
         LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = bottom)) {
             if (text.isEmpty()) {
@@ -146,7 +179,10 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
                         Tap(Icons.Close, "Remove $one", tint = colors.quiet) { app.library.unlook(one) }
                     }) { app.search(one) }
                 }
-                if (people.isEmpty() && (late.value || recent.problem.isNotEmpty())) item("late") { Blank("Recent searches didn’t load", "You can still search.", action = AGAIN, small = true) {
+                if (local && people.isEmpty()) item("load-recent") {
+                    Plain(Icons.Clock, "Load recent people", "From Instagram") { recentRequested = true }
+                }
+                else if (people.isEmpty() && (late.value || recent.problem.isNotEmpty())) item("late") { Blank("Recent searches didn’t load", "You can still search.", action = AGAIN, small = true) {
                     late.value = false; recent.problem = ""; recent.known = false
                     live.actions.scope.launch { live.actions.again(Site.typing) }
                 } }
