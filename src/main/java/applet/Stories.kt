@@ -512,7 +512,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                 shown(!failed || picture == true)
             }
         }
-        val stands = stopped || held || paused || typing || bubble != null || app.sheet != null || app.question != null || copying != null || moving || pager.isScrollInProgress
+        val stands = stopped || held || paused || typing || bubble != null || app.sheet != null || app.question != null || app.offer != null || copying != null || moving || pager.isScrollInProgress
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val width = constraints.maxWidth

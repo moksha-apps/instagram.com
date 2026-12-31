@@ -45,16 +45,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private lateinit var floor: FrameLayout
 
-    // WebsiteStage can raise a sheet only inside its own container. Keep the
-    // other browser laid out for reads, outside touch and accessibility.
-    private fun showDesktop(visible: Boolean) {
-        val front = if (visible) floor else root
-        val behind = if (visible) root else floor
-        behind.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        root.visibility = if (visible) View.INVISIBLE else View.VISIBLE
-        front.isClickable = true
-        front.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        front.bringToFront()
+    // The secondary reader stays laid out behind the mobile surface for background work.
+    private fun showMobile() {
+        floor.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        root.isClickable = true
+        root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        root.bringToFront()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,7 +65,7 @@ class MainActivity : ComponentActivity() {
         root = FrameLayout(this)
         floor = FrameLayout(this)
         setContentView(FrameLayout(this).apply { addView(floor); addView(root) })
-        showDesktop(false)
+        showMobile()
         // The foreground stays mounted through the handoff. No account data is
         // needed for the first draw or for any of its three actions.
         val screen = Touches(this)
@@ -98,7 +94,7 @@ class MainActivity : ComponentActivity() {
         })
         // A session that ends takes this view out of the window, so the screen that offers to start again needs it back.
         fun ended() {
-            showDesktop(false)
+            showMobile()
             filled = false
             app.end()
             if (screen.parent == null) root.addView(screen)
@@ -186,10 +182,9 @@ class MainActivity : ComponentActivity() {
                 else app.playback.leave()
                 live.account.lost()
             }
-            is SessionSignal.Website -> if (signal.context == PRIMARY || signal.context == DESK && (live.desk.visiting || app.websiteContext == DESK)) {
+            is SessionSignal.Website -> if (signal.context == PRIMARY) {
                 if (!signal.visible && app.websiteContext != signal.context) return
                 app.websiteContext = signal.context.takeIf { signal.visible }
-                showDesktop(app.websiteContext == DESK)
                 live.account.visiting = signal.visible
                 if (signal.visible) { live.web.departed(); app.speaker.pause(); app.playback.leave() }
                 when (live.account.phase) {
@@ -201,7 +196,6 @@ class MainActivity : ComponentActivity() {
                     Phase.STUCK -> if (!signal.visible) live.account.retry()
                     Phase.SIGN_IN, Phase.STARTING -> if (!signal.visible) scope.launch { live.account.prove() }
                 }
-                if (signal.context == DESK && !signal.visible) live.desk.returned()
             }
             else -> Unit
         }

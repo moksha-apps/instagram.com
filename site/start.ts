@@ -61,7 +61,7 @@ export function start(page: PageRuntime) {
     // A hidden Story must never advance the site's seen state for the next slide.
     page.net.holdMedia(true);
     gate = () => {
-      const now = !!allowed.path && page.location.pathname === allowed.path && Date.now() < allowed.until;
+      const now = page.location.pathname.includes("/saved/") || !!allowed.path && page.location.pathname === allowed.path && Date.now() < allowed.until;
       if (now !== open) images(page, open = now);
     };
     images(page, false);

@@ -244,6 +244,25 @@ class Actions(val session: Session, private val account: Account, private val ne
         } ?: Outcome.FAILED
     }
 
+    internal var collecting by mutableStateOf(false)
+
+    internal suspend fun collection(place: Place, target: String, args: JSONObject, current: () -> Boolean): Outcome {
+        val person = owner() ?: return Outcome.FAILED
+        val before = account.proof.value
+        val command = Effect.EDIT_FOLDER.commands.single()
+        fun valid() = current() && before != 0L && account.proof.value == before && !account.covered && !account.stopped
+        val permit = Permit(command, target, person, args, ::valid)
+        if (!allowed(command) || !valid()) return Outcome.FAILED
+        return desk.use(place, anew = true) {
+            val proof = OwnerProof(before, desk.proof.value)
+            fun ready() = valid() && proof.current(account.proof.value, desk.proof.value)
+            if (!ready() || unresolved.any { it.command == command && it.target == target }) return@use Outcome.UNSURE
+            val prepared = move("prepareCollection", target, JSONObject(args.toString()), DESK, ::ready)
+            if (!prepared || !ready()) return@use Outcome.FAILED
+            submit(command, target, args, permit, DESK)
+        } ?: Outcome.FAILED
+    }
+
     /** What the website is doing for the applet right now. Anything else in the journal is left over. */
     private val running = mutableSetOf<String>()
     val busy get() = running.isNotEmpty() || account.pressing > 0

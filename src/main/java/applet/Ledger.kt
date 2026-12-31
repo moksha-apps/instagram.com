@@ -41,7 +41,7 @@ class Attempt(val id: String, val command: String, val target: String, val ident
         "storyShare", "storyAttach" -> "story"
         "deskShare" -> "post"
         "setLiked", "setCommentLiked", "deskHeart", "setStoryLiked" -> "like"
-        "setPostSaved", "setSaved", "shelfDone" -> "change to your saved posts"
+        "setPostSaved", "setSaved", "shelfDone", "editCollection" -> "change to your saved posts"
         "setReposted" -> "repost"
         "followProfile", "setFollowed", "setTie" -> "change to who you follow"
         "addComment", "deskSay" -> "comment"
@@ -55,6 +55,7 @@ class Attempt(val id: String, val command: String, val target: String, val ident
     fun place(self: Self): Place? = target.substringAfter(' ', "").substringBefore(' ').let { named ->
         runCatching {
             when (command) {
+                "editCollection" -> Site.shelves(self.handle)
                 "share" -> Site.inbox
                 "addComment" -> Place(Site.post(named).path + "comments/")
                 "setCommentLiked" -> Site.comment(named, target.substringAfterLast(' '))
@@ -84,7 +85,7 @@ internal fun App.review(one: Attempt) {
     if (place == null) return settle()
     val owner = live.account.verifiedScope ?: return warn("Couldn’t open Instagram")
     fun current() = this.live === live && live.account.verifiedScope == owner
-    if (away || live.desk.visiting) return
+    if (away) return
     if (one.postToggle) {
         if (live.actions.checking) return
         live.actions.checking = true
@@ -128,12 +129,13 @@ internal fun App.review(one: Attempt) {
         }
         return
     }
-    playback.leave()
-    scope.launch {
-        val sheet = website("Check your ${one.word}", "See whether it’s there, then close to come back.")
-        val shown = if (place.desk) live.desk.visit(place, sheet, ::current) else live.web.visit(place) { sheet }
-        if (!current()) return@launch
-        if (shown) { if (live.actions.same() && current()) settle() } else warn("Couldn’t open Instagram")
+    requestVisit("Check on Instagram?", "Instagram didn’t confirm this change. Check the original page before trying again.") {
+        playback.leave()
+        scope.launch {
+            val shown = live.web.visit(place.copy(desk = false)) { website("Check your ${one.word}", "See whether it’s there, then close to come back.") }
+            if (!current()) return@launch
+            if (shown) { if (live.actions.same() && current()) settle() } else warn("Couldn’t open Instagram")
+        }
     }
 }
 

@@ -8,7 +8,6 @@ import computer.nirvana.moksha.contracts.Bounds
 import computer.nirvana.moksha.contracts.Query
 import computer.nirvana.moksha.runtime.DesktopPage
 import computer.nirvana.moksha.runtime.SiteOptions
-import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.FeedState
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
@@ -106,26 +105,6 @@ class Desk(private val session: Session, private val account: Account, private v
             work().also { if (stays) at = place }
         }
         finally { idle(if (keep) 90_000 else 30_000) }
-    }
-
-    private var dismissal: CompletableDeferred<Unit>? = null
-    val visiting get() = dismissal != null
-    fun returned() { dismissal?.complete(Unit) }
-
-    /** Keep the desktop page exclusive until the website sheet has closed. */
-    suspend fun visit(place: Place, sheet: WebsiteSheet, current: () -> Boolean): Boolean {
-        if (visiting || !place.desk) return false
-        val closed = CompletableDeferred<Unit>()
-        dismissal = closed
-        return try {
-            use(place, anew = true) {
-                if (!current() || !session.showWebsite(DESK, sheet)) return@use false
-                closed.await()
-                true
-            } == true
-        } catch (_: ClientFailure) {
-            false
-        } finally { dismissal = null }
     }
 
     // Use the second browser for Stories so a site navigation never interrupts

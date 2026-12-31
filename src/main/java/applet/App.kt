@@ -457,16 +457,35 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** The button of [which] works once, and only for as long as the message stands. */
     fun take(which: Toast) { if (toast === which) { quiet(which); which.run() } }
 
+    internal class VisitOffer(val title: String, val message: String, val current: () -> Boolean, val go: () -> Unit)
+    internal var offer by mutableStateOf<VisitOffer?>(null)
+
+    internal fun requestVisit(title: String, reason: String, authentication: Boolean = false, proceed: () -> Unit) {
+        val reader = live ?: return
+        val scope = reader.account.verifiedScope
+        val phase = reader.account.phase
+        val page = visits.top
+        val account = accounts.current
+        fun current() = live === reader && !away && shown && accounts.current == account && visits.top === page &&
+            reader.account.verifiedScope == scope && reader.account.phase == phase &&
+            (authentication || present && (!page.direct || reader.desk.proof.value != 0L))
+        if (offer != null || !current()) return
+        rest()
+        offer = VisitOffer(title, reason, ::current, proceed)
+    }
+
     fun website(title: String, detail: String = "") = WebsiteSheet(title, detail, color = palette.page.argb(), accent = palette.action.argb())
 
     /** Opens Instagram itself for what the applet does not draw. */
     fun reveal(place: Place, title: String, detail: String = "You’re on the real page. Close to come back.") {
         val live = live ?: return
-        rest()
-        sheet = null
         if (place.over) return warn("This story has ended")
-        playback.leave()
-        scope.launch { if (!live.web.reveal(place) { website(title, detail) }) warn("Couldn’t open Instagram") }
+        requestVisit("Open Instagram?", "The applet can’t show the full page for “$title”. Continue on instagram.com to see it.") {
+            hide()
+            shut()
+            playback.leave()
+            scope.launch { if (!live.web.reveal(place.copy(desk = false)) { website(title, detail) }) warn("Couldn’t open Instagram") }
+        }
     }
 
     /** Opens [place] in Instagram's own app, for what its website doesn't have. The reader is told when the phone lacks that app. */
@@ -484,9 +503,11 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
             accounts.from != null -> website("Add an account", accounts.staying)
             else -> website("Sign in", "This is the real instagram.com page. Moksha doesn’t read or keep what you type here.")
         }
-        scope.launch {
-            if (!accounts.shows()) warn(if (accounts.damaged) "Nobody has signed in to this account yet. ${Accounts.PARTLY}" else "Couldn’t open the sign-in page. Try again.")
-            else if (this@App.live === live && !live.web.signIn(sheet)) warn("Couldn’t open Instagram")
+        requestVisit("Continue on instagram.com?", sheet.detail, authentication = true) {
+            scope.launch {
+                if (!accounts.shows()) warn(if (accounts.damaged) "Nobody has signed in to this account yet. ${Accounts.PARTLY}" else "Couldn’t open the sign-in page. Try again.")
+                else if (this@App.live === live && !live.web.signIn(sheet)) warn("Couldn’t open Instagram")
+            }
         }
     }
 

@@ -243,7 +243,15 @@ class ShelfScreen(private val handle: String, private val folder: Folder) : Kept
         val now = live.feeds.follow(SHELVES).rows.find { it.key == folder.id }?.folder ?: folder
         Fetch(live, listing, place)
         val add = { app.gather(now) }
-        Posts(app, live, listing, now.name, size(now.count), "Nothing here yet" to "Add posts you’ve already saved, or save new ones here.", "Add from saved", add) {
+        // The grid can refresh before the Saved card after an edit.
+        val total = if (listing.known && !listing.more && !listing.needsRefresh && listing.problem.isEmpty() &&
+            listing.rows.isNotEmpty()) listing.rows.size else now.count
+        val missing = total > 0 && listing.rows.isEmpty()
+        val retry = { live.actions.scope.launch { live.actions.refresh(listing, place) }; Unit }
+        Posts(app, live, listing, now.name, size(total),
+            if (missing) "Posts unavailable" to "Instagram lists posts here but didn’t return them."
+            else "Nothing here yet" to "Add posts you’ve already saved, or save new ones here.",
+            if (missing) AGAIN else "Add from saved", if (missing) retry else add) {
             Tap(Icons.Dots, "Collection options") { app.show { Options(app, live, now, listing.rows.isNotEmpty(), add) } }
         }
     }
@@ -251,13 +259,13 @@ class ShelfScreen(private val handle: String, private val folder: Folder) : Kept
     @Composable
     private fun Options(app: App, live: Live, now: Folder, full: Boolean, add: () -> Unit) {
         SheetTitle(now.name)
-        SheetRow("Rename", Icons.Edit) { app.hide(); app.named("Rename collection", OPEN, now.name, "The new name is copied, and you rename the collection on Instagram.") { app.shelve(place, "Open the menu of this collection to rename it. The new name is copied.", it) } }
+        SheetRow("Rename", Icons.Edit) { app.hide(); app.named("Rename collection", "Save", now.name) { app.editFolder("rename", now, it) } }
         SheetRow("Add from saved", Icons.Plus) { add() }
         if (full) SheetRow("Select posts", Icons.Check) { app.select(now) }
         if (full) SheetRow("Search posts", Icons.Search) { app.hide(); finding = true }
         SheetRow("Invite people", Icons.People, note = OPENS) { app.shelve(place, "Open the menu of this collection to invite people.") }
         SheetRow("Delete collection", Icons.Trash, colors.danger) {
-            app.ask("Delete “${now.name}”?", (if (now.count < 0) "Saved posts stay" else if (now.count == 1) "The post stays" else "The ${size(now.count)} stay") + " in All posts. You confirm it on Instagram.", "Delete") { app.shelve(place, "Open the menu of this collection, then choose Delete collection.") }
+            app.ask("Delete “${now.name}”?", (if (now.count < 0) "Saved posts stay" else if (now.count == 1) "The post stays" else "The ${size(now.count)} stay") + " in All posts.", "Delete") { app.editFolder("delete", now) { app.back() } }
         }
     }
 }
@@ -285,10 +293,52 @@ internal fun App.shelve(place: Place, hint: String, text: String = "") = finish(
     live.feeds.collectionsChanged()
 }
 
-/**
- * Keep the post in view while choosing a destination. A collection page can receive
- * its own ID, but Instagram still requires the final selection in Add from saved.
- */
+/** Run one collection edit for the current account and screen. No automatic replay. */
+internal fun App.editFolder(mode: String, folder: Folder? = null, name: String = "", posts: List<String> = emptyList(),
+                            complete: () -> Unit = {}) {
+    val reader = live ?: return
+    val owner = reader.account.verifiedScope ?: return
+    val handle = reader.account.self?.handle ?: return
+    val screen = visits.top
+    val destination = folder?.let { Site.shelf(handle, it.id) } ?: Site.shelves(handle)
+    val actions = reader.actions
+    fun current() = live === reader && reader.account.verifiedScope == owner && fronted && visits.top === screen
+    if (!current() || actions.collecting) return
+    if (mode == "new" && reader.feeds.follow(SHELVES).rows.any { it.folder.name.equals(name, true) })
+        return warn("A collection with that name already exists")
+    val args = JSONObject().put("name", name).put("mode", mode).put("folder", folder?.id.orEmpty()).put("posts", JSONArray(posts))
+    val target = "collection $mode " + (folder?.id ?: java.util.UUID.nameUUIDFromBytes(name.toByteArray()).toString())
+    hide()
+    actions.collecting = true
+    tell(if (mode == "new") "Creating collection…" else "Updating collection…")
+    actions.scope.launch {
+        try {
+            val result = actions.collection(destination, target, args, ::current)
+            reader.feeds.collectionsChanged()
+            if (!current()) return@launch
+            when (result) {
+                Outcome.DONE -> {
+                    if (mode == "rename" && folder != null) reader.feeds.card(folder.id) { copy(name = name) }
+                    complete()
+                    tell(when (mode) {
+                        "delete" -> "Collection deleted"
+                        "rename" -> "Collection renamed"
+                        "new" -> "Created “$name”"
+                        else -> "Added to “${folder?.name}”"
+                    }, "View Saved") { if (live === reader && reader.account.verifiedScope == owner) open(ShelvesScreen(handle)) }
+                }
+                Outcome.UNSURE -> warn("Instagram didn’t confirm this change. Check Saved before trying again.", "Saved") {
+                    if (current()) open(ShelvesScreen(handle))
+                }
+                else -> warn("Couldn’t finish this collection change", "Check Saved") {
+                    if (current()) open(ShelvesScreen(handle))
+                }
+            }
+        } finally { actions.collecting = false }
+    }
+}
+
+/** A bookmark binds the chooser to the saved post even if the feed reorders. */
 internal fun App.collect(post: Post) {
     val reader = live ?: return
     val owner = reader.account.verifiedScope ?: return warn("Check your account before saving")
@@ -300,18 +350,19 @@ internal fun App.collect(post: Post) {
     fun choose() {
         if (!saved()) return
         show(about = post, still = ::saved) {
-            SheetTitle("Add to collection")
-            ItemRow("Saved to All posts", Modifier, "Select this post again on Instagram to finish.", lead = {
+            SheetTitle("Save to")
+            ItemRow("Saved to All posts", Modifier, "Choose a collection or create a new one.", lead = {
                 Picture(post.small, 160, Modifier.size(48.dp), shape = Control)
             })
             Destinations(reader, handle, SavedSelection(owner, null, listOf(post.id))) { folder ->
-                if (saved()) shelve(Site.shelf(handle, folder.id), "Open the collection menu, choose Add from saved and select this post.")
+                if (saved()) ask("Add to “${folder.name}”?", "Anyone who shares this collection can see the post.", "Add", danger = false) {
+                    if (saved()) editFolder("add", folder, posts = listOf(post.id))
+                }
             }
             SheetRow("New collection", Icons.Plus) {
                 hide()
-                if (saved()) named("New collection", "Continue on Instagram",
-                    detail = "The name will be copied. Create the collection on Instagram and select this saved post.") { name ->
-                    if (saved()) shelve(Site.shelves(handle), "Choose New collection, paste the name and select the saved post.", name)
+                if (saved()) named("New collection", "Create and save") { name ->
+                    if (saved()) editFolder("new", name = name, posts = listOf(post.id))
                 }
             }
             SheetRow("Open Saved on Instagram", Icons.Bookmark) {

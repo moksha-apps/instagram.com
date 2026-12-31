@@ -76,7 +76,7 @@ private class SelectScreen(private val app: App, private val handle: String, pri
         val target = (given as? Errand.Add)?.to
         val posts by remember(live, listing) {
             derivedStateOf {
-                val inside = target?.let { to -> live.feeds.live("shelf:${to.id}").rows.mapTo(HashSet()) { it.key } }.orEmpty()
+                val inside = target?.let { to -> live.feeds.follow("shelf:${to.id}").rows.mapTo(HashSet()) { it.key } }.orEmpty()
                 listing.rows.mapNotNull { it.post }.filter { it.id !in inside && available(live, it) }.distinctBy { it.id }
             }
         }
@@ -99,7 +99,11 @@ private class SelectScreen(private val app: App, private val handle: String, pri
             }
         }
         Foot { when {
-            now != null -> Button(OPEN, Modifier.fillMaxWidth(), wide = true) { go(live, now) }
+            now != null -> Button(when (now) {
+                is Errand.Add -> "Add ${chosen.size}"
+                is Errand.New -> "Create collection"
+                else -> OPEN
+            }, Modifier.fillMaxWidth(), enabled = !live.actions.collecting, wide = true) { go(live, now) }
             given is Errand.New -> Button(if (chosen.isEmpty()) "Continue without posts" else "Review ${size(chosen.size)}", Modifier.fillMaxWidth(), if (chosen.isEmpty()) Kind.LINE else Kind.WINE, wide = true) { plan = given }
             given != null -> Button(if (chosen.isEmpty()) "Review" else "Review ${size(chosen.size)}", Modifier.fillMaxWidth(), enabled = chosen.isNotEmpty(), wide = true) { plan = given }
             else -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -109,13 +113,13 @@ private class SelectScreen(private val app: App, private val handle: String, pri
         } }
     }
 
-    /** What happens next, in words. Nothing has changed on Instagram before the reader does it there. */
+    /** Review the exact selection and where the action will finish. */
     private fun story(plan: Errand): String {
         val many = size(chosen.size)
         val again = "Your selection doesn’t carry over, so choose the same ${if (chosen.size == 1) "post" else "posts"} there."
         return when (plan) {
-            is Errand.Add -> "You add $many to “${plan.to.name}” on Instagram. $again"
-            is Errand.New -> "You make “${plan.name}” on Instagram. Its name is copied when it opens. To share it with others, turn that on there." + if (chosen.isEmpty()) "" else " $again"
+            is Errand.Add -> "Add $many to “${plan.to.name}”?"
+            is Errand.New -> "Create “${plan.name}” with $many?"
             is Errand.Remove -> "You take $many out of “${plan.from.name}” on Instagram. They stay in All posts. $again"
             Errand.Unsave -> "You unsave $many on Instagram. They leave All posts and every collection. $again"
         }
@@ -127,8 +131,8 @@ private class SelectScreen(private val app: App, private val handle: String, pri
         val holds = if (chosen.isEmpty()) plan is Errand.New && live.account.verifiedScope == owner else SavedSelection(owner, folder?.id, chosen.toList()).current(live.account.verifiedScope, known)
         if (!holds) return app.warn("Your selection changed. Choose the posts again.")
         when (plan) {
-            is Errand.Add -> app.shelve(Site.shelf(handle, plan.to.id), "Open the menu of this collection and add the same posts.")
-            is Errand.New -> app.shelve(Site.shelves(handle), "Make a collection here. Its name is copied." + if (chosen.isEmpty()) "" else " Then choose the same posts.", plan.name)
+            is Errand.Add -> app.editFolder("add", plan.to, posts = chosen.toList()) { this.plan = null; app.back() }
+            is Errand.New -> app.editFolder("new", name = plan.name, posts = chosen.toList()) { this.plan = null; app.back() }
             is Errand.Remove -> app.shelve(Site.shelf(handle, plan.from.id), "Open the menu of this collection and choose the same posts to remove them.")
             Errand.Unsave -> app.shelve(Site.shelves(handle), "Open All posts and unsave the same posts.")
         }
