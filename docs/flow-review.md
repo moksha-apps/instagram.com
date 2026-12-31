@@ -1,5 +1,7 @@
 # Instagram flow review
 
+This is an earlier baseline. See the [current plan](flow-fix-plan.md) and [device evidence](verification.md).
+
 | Problem ID | Problem | Spirit animal |
 | --- | --- | --- |
 | instagram-story-ux | Keep playback continuous and make saves and uncertain actions easier to finish | 🦜 Parrot |

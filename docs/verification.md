@@ -2,6 +2,22 @@
 
 ## Current evidence
 
+### Collection edits, Story interruptions and mobile visits
+
+The [flow plan](flow-fix-plan.md) separates the December 28 design comparison from these checks. The default Dev applet at `5eda457` used the locally rebuilt runtime. Android lint and assembly, the applet check, strict TypeScript, 12 site cases and 64 Kotlin tests passed. The existing suites do not exercise the new chooser against a live site.
+
+| Samsung SM-M307F check | Observation |
+| --- | --- |
+| Story open and advance | Before isolation, the account cover appeared in two of five snapshots. With the secondary reader on `8c91bb33476b`, none of eleven samples showed it during the opening and advances. These were different samples, not a frame benchmark. On `84a7f64de342` the initial open still reached Still loading before playback controls appeared. No claim about every black frame or buffering duration. |
+| Post options → Add to collection → New collection | On `bb8e8709b0ec`, Create and save returned to the same post. Saved listed a new one-post collection. Opening the grid showed one video. Rename changed the title. Adding a different saved item produced two grid entries and two on the refreshed card. |
+| Repeated creation on `84a7f64de342` | The success notice appeared on the source post. Reopening Saved showed the new card with one post and its grid had a video. Add from saved offered 14 candidates instead of the earlier 15 and excluded the existing first item. No second bookmark tap was required. |
+| Website fallback | Ignore left the picker open. The next attempt prompted again. Proceed opened Saved on mobile. Page options switched to desktop, where the collection grid appeared, and back to mobile. Closing in desktop returned to the post. Another visit prompted again and offered Desktop view, confirming the mobile reset. |
+| Appearance | Compared the picker and confirmation with the theme and collection references. The cream card, wine primary action and compact corners match. The single-destination interaction and missing sharing switch differ from 02.23 and 02.24. No full screenshot diff was run. |
+
+These checks left two additional collections and their memberships in place using already saved posts. No invitation, deletion, comment or message was sent. Older posts beyond the rendered chooser, multi-item edits, account switches during submission, external links, Gecko and live destructive changes still need separate checks. Story views can be visible to authors.
+
+## Earlier evidence
+
 ### Story playback, Saved and recovery
 
 On a Samsung SM-M307F, the signed-in Android reference and the default Dev applet used the same test account. The following builds were in-place upgrades. Identifiers are APK SHA-256 prefixes.
