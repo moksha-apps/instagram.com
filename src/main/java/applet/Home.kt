@@ -125,7 +125,7 @@ class HomeScreen : Screen {
                 Icon(Icons.Down, colors.quiet, size = 18.dp)
             }
         }
-        if (Blood.available) Button(if (Blood.enabled) "Blood" else "Control", kind = Kind.LINE, small = true) {
+        if (Blood.available && !Blood.fixed) Button(if (Blood.enabled) "Blood" else "Control", kind = Kind.LINE, small = true) {
             Blood.enabled = !Blood.enabled
             Blood.mark("switch")
         }
