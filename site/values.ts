@@ -4,7 +4,7 @@ export type Json = Record<string, any>;
 /** Preserve long decimal IDs before JSON.parse rounds them. Only match object keys after an
  * opening brace or comma. Quotes inside JSON strings are escaped and cannot start a match. */
 export function readJson(source: string): any {
-  return JSON.parse(source.replace(/([,{]\s*"(?:pk|id|media_id|comment_id|parent_comment_id|replied_to_comment_id|target_user_id|thread_key|thread_fbid|thread_id|ig_thread_igid|interop_messaging_user_fbid|sender_fbid|actor_fbid|participant_fbid|message_id|replied_to_message_id|reply_to_message_id|offline_threading_id)"\s*:\s*)([1-9]\d{15,})(?=\s*[,}])/g, '$1"$2"'));
+  return JSON.parse(source.replace(/([,{]\s*"(?:pk|id|collection_id|media_id|comment_id|parent_comment_id|replied_to_comment_id|target_user_id|thread_key|thread_fbid|thread_id|ig_thread_igid|interop_messaging_user_fbid|sender_fbid|actor_fbid|participant_fbid|message_id|replied_to_message_id|reply_to_message_id|offline_threading_id)"\s*:\s*)([1-9]\d{15,})(?=\s*[,}])/g, '$1"$2"'));
 }
 
 /** Instagram converts the parent ID to a number and serializes it again. Its exact integer

@@ -181,7 +181,7 @@ internal fun Destinations(live: Live, handle: String, selection: SavedSelection,
             listing.problem = ""
             live.actions.scope.launch { if (!live.actions.again(page)) listing.problem = "failed" }
         }
-        !listing.known -> Lines(count = 3, face = 48.dp)
+        !listing.known || listing.needsRefresh -> Lines(count = 3, face = 48.dp)
         listing.more -> SheetRow("Load more collections", Icons.Down) { live.actions.more(listing, page) }
         listing.rows.isEmpty() -> Note("Create your first collection to organize saved posts.")
         rows.isEmpty() -> Note("No other collection can take this selection.")

@@ -83,7 +83,7 @@ internal fun Covers(covers: List<String>, width: Int, modifier: Modifier = Modif
     }
 }
 
-internal fun size(count: Int) = if (count == 1) "1 post" else "${"%,d".format(count)} posts"
+internal fun size(count: Int) = if (count < 0) "Collection" else if (count == 1) "1 post" else "${"%,d".format(count)} posts"
 
 internal fun matchesCollection(name: String, query: String) = name.contains(query.trim(), ignoreCase = true)
 
@@ -127,9 +127,9 @@ class ShelvesScreen(private val handle: String) : Screen {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             TopBar(app, "Saved") { Tap(Icons.Plus, "New collection") { app.named("New collection", "Choose posts") { app.gather(null, it) } } }
             Pulled(pull) {
-                val nothing = listing.known && saved.known && listing.rows.isEmpty() && saved.rows.isEmpty() && app.library.sounds.isEmpty()
+                val nothing = listing.known && !listing.needsRefresh && saved.known && listing.rows.isEmpty() && saved.rows.isEmpty() && app.library.sounds.isEmpty()
                 if (nothing) Blank("Save posts for later", "Tap the bookmark on any post. Only you can see what you save.")
-                else if (!listing.known && listing.rows.isEmpty() && listing.problem.isEmpty()) Bones()
+                else if ((!listing.known || listing.needsRefresh) && listing.rows.isEmpty() && listing.problem.isEmpty()) Bones()
                 else {
                     Ahead(live, listing, shelves) { term.isEmpty() && listing.rows.size - scroll.firstVisibleItemIndex < 12 }
                     val grid = if (term.isEmpty()) scroll else remember(term) { LazyGridState() }
@@ -257,7 +257,7 @@ class ShelfScreen(private val handle: String, private val folder: Folder) : Kept
         if (full) SheetRow("Search posts", Icons.Search) { app.hide(); finding = true }
         SheetRow("Invite people", Icons.People, note = OPENS) { app.shelve(place, "Open the menu of this collection to invite people.") }
         SheetRow("Delete collection", Icons.Trash, colors.danger) {
-            app.ask("Delete “${now.name}”?", (if (now.count == 1) "The post stays" else "The ${size(now.count)} stay") + " in All posts. You confirm it on Instagram.", "Delete") { app.shelve(place, "Open the menu of this collection, then choose Delete collection.") }
+            app.ask("Delete “${now.name}”?", (if (now.count < 0) "Saved posts stay" else if (now.count == 1) "The post stays" else "The ${size(now.count)} stay") + " in All posts. You confirm it on Instagram.", "Delete") { app.shelve(place, "Open the menu of this collection, then choose Delete collection.") }
         }
     }
 }
@@ -280,10 +280,9 @@ fun Fetch(live: Live, listing: Listing, place: Place) {
 /** Opens [place], a page of the reader's collections, and reads them again afterwards. */
 internal fun App.shelve(place: Place, hint: String, text: String = "") = finish(Effect.COLLECTION, place, text, hint) {
     val live = live ?: return@finish
-    val handle = live.account.self?.handle ?: return@finish
-    // The collection may be gone, and then its own page has nothing to say any more.
-    live.actions.refresh(live.feeds.follow(SHELVES), Site.shelves(handle))
-    if (place != Site.shelves(handle) && live.feeds.follow(SHELVES).rows.any { "shelf:${it.key}" == place.list }) live.actions.refresh(live.feeds.follow(place.list), place)
+    // The website may still be committing the edit. Invalidate on return and
+    // let the next visible list fetch once, without racing a background refresh.
+    live.feeds.collectionsChanged()
 }
 
 /**

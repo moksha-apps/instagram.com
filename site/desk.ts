@@ -6,9 +6,9 @@ import { viewer } from "./identity.ts";
 import { dated } from "./media.ts";
 import { apiReply, question } from "./network.ts";
 import { plans } from "./plans.ts";
-import { shelves } from "./shelves.ts";
+import { savedLinks, shelves } from "./shelves.ts";
 import { handlers, type Asked } from "./replies.ts";
-import { connect } from "./store.ts";
+import { accept, connect } from "./store.ts";
 import { readJson, type Json } from "./values.ts";
 
 /** The second page is laid out for a desktop. It lists the collections and shows the replies that the phone layout lacks. */
@@ -23,6 +23,7 @@ export function startDesk(page: PageRuntime) {
     try { dated(response.sentAt, () => read(response)); } catch { console.warn("Instagram: an answer did not read"); }
   }, { requestBody: true });
   let phase = "";
+  let lastGrid = "";
   const look = () => {
     const current = viewer(page.document);
     const next = current ? "ready" : current === false ? "signin" : "pending";
@@ -37,6 +38,14 @@ export function startDesk(page: PageRuntime) {
         talk(data, { variables, url: null, path: page.location.pathname });
       }
     });
+    if (current && page.location.pathname.toLowerCase() === `/${current.handle.toLowerCase()}/saved/`) {
+      const rows = savedLinks(page.document, current.handle);
+      const grid = JSON.stringify(rows.map(row => [row.key, row.data?.name]));
+      if (rows.length && grid !== lastGrid) {
+        lastGrid = grid;
+        accept("shelves", { rows, append: false, more: false });
+      }
+    }
   };
   const batch = readBatch(look, 120, 400);
   const observer = new MutationObserver(() => batch.schedule());
