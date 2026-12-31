@@ -384,7 +384,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 08.35 | Group details | Handoff | Reading works here. Name, picture and adding people open Instagram. |
 | 08.36 | A member | ⚠️ Partial | Roles are unknown. Instagram handles removal and promotion. |
 | 08.37 | Leave group | Handoff | Confirm here before continuing on Instagram. |
-| 08.38 | New message | ⚠️ Partial | Open an existing or empty one-person chat from messaging search. Verify first delivery to a new contact. |
+| 08.38 | New message | ⚠️ Partial | Open an existing or empty one-person chat. Ambiguous recipients stop before the draft opens. First delivery needs a live check. |
 | 08.39 | New group | Handoff | Opens the original page with the steps. |
 
 ### Screen group 9. Create
@@ -667,13 +667,13 @@ See screen group 8.
 
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
-| 11.1 | Start a new chat | ⚠️ Partial | Find a recipient and open the empty chat here. First delivery and acceptance remain to check. |
+| 11.1 | Start a new chat | ⚠️ Partial | The applet checks one account and messaging address, then the resolved participant. Group creation needs Instagram. First delivery and acceptance remain to check. |
 | 11.2 | Send a message | ✅ Done | Send text from an identified inbox conversation. An uncertain send keeps the text for inspection. |
-| 11.3 | Send something other than text | Handoff |  |
+| 11.3 | Send something other than text | Handoff | Share an available original post here. Files require the Android app. GIFs, stickers and songs need Instagram. |
 | 11.4 | Send a voice message | Blocked | The shared browser gives pages no microphone. |
 | 11.5 | Reply to or react to a message | ✅ Done | Quote a specific message, double tap for a heart or hold to add or remove a quick reaction. Requires an exact row. |
-| 11.6 | Edit or unsend your message | Handoff |  |
-| 11.7 | Search messages | ⚠️ Partial | The newest 60 matching messages and previews open their chats. Search covers only loaded inbox history. |
+| 11.6 | Edit or unsend your message | Handoff | The chat opens on Instagram. Locate the message and confirm the change there. |
+| 11.7 | Search messages | ⚠️ Partial | The newest 60 matches and previews open their chats. Search covers inbox previews and the last 12 loaded chats. It cannot search server history. |
 | 11.8 | Mute a chat | Handoff |  |
 | 11.9 | Delete a chat | Handoff |  |
 | 11.10 | Leave, change or answer a note | ⚠️ Partial | Answer in an ordinary chat here. Publishing and contextual replies still need Instagram. |
@@ -683,7 +683,7 @@ See screen group 8.
 | 11.14 | Leave a group | Handoff | Asked here first. |
 | 11.15 | Set a nickname | Handoff |  |
 | 11.16 | Make messages disappear | Handoff | Opens Instagram's app with the steps. |
-| 11.17 | Find things shared in a chat | ✅ Done |  |
+| 11.17 | Find things shared in a chat | ✅ Done | Search only loaded messages. A shared post must still be available before opening its picker. |
 | 11.18 | Call someone | Handoff | Opens Instagram's app with the steps. |
 
 ### Flow group 12. Create

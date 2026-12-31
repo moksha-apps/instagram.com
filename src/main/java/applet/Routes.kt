@@ -65,11 +65,13 @@ fun App.highlight(shelf: List<Entry>, row: Entry, access: Access) {
 fun App.chat(talk: Talk, ask: Boolean = false) = open(ChatScreen(talk.key, talk, ask))
 
 /** A group preview can name the same person. Only reuse one exact direct chat. */
+internal fun Author.matchesPeer(group: Boolean, person: String?, name: String?) =
+    !group && identifiable() && person == id && name == handle
+
 internal fun Live.conversation(who: Author): ChatScreen? {
     val match = feeds.live("inbox").rows.asSequence().mapNotNull(Entry::talk).singleOrNull { talk ->
-        !talk.group && talk.folder == "inbox" && talk.mates.singleOrNull()?.who?.let {
-            it.id == who.id && it.handle == who.handle
-        } == true
+        val peer = talk.mates.singleOrNull()?.who
+        talk.folder == "inbox" && who.matchesPeer(talk.group, peer?.id, peer?.handle)
     } ?: return null
     return ChatScreen(match.key, match, recipient = who)
 }

@@ -133,7 +133,17 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     private var outgoing by mutableStateOf<Outgoing?>(null)
     private var uncertain: Pair<String, String?>? = null
 
-    internal fun canWrite(live: Live) = when (mailbox(live)) {
+    /** The original person must still be the sole participant after Instagram resolves a new address. */
+    private fun matchesRecipient(live: Live): Boolean {
+        val who = recipient ?: return true
+        val head = live.feeds.info("chat:$real").value ?: return true
+        val group = head.optBoolean("group")
+        val users = head.optJSONArray("users") ?: return !group
+        val match = if (users.length() == 1) users.optJSONObject(0) else null
+        return who.matchesPeer(group, match?.optString("id"), match?.optString("handle"))
+    }
+
+    internal fun canWrite(live: Live) = matchesRecipient(live) && when (mailbox(live)) {
         Mailbox.REQUEST -> false
         Mailbox.INBOX -> true
         Mailbox.UNKNOWN -> recipient != null
@@ -339,6 +349,13 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         }
         LaunchedEffect(real) { restore(app) }
         val talk = talk(live)
+        if (!matchesRecipient(live)) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                TopBar(app, "Messages")
+                Blank("Couldn’t verify this chat", "The conversation no longer matches the person you chose. Go back to Messages to choose again.")
+            }
+            return
+        }
         val older = live.feeds.follow("chat:$real")
         val lines = lines(live)
         val mailbox = mailbox(live)

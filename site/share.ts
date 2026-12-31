@@ -15,8 +15,9 @@ interface Choice {
 let lookup: Choice | undefined;
 export function shareResults(query: string, people: { id: string; handle: string }[]) {
   if (!lookup || query !== lookup.handle) return;
-  const rows = people.filter(who => who.handle === query);
-  lookup.matched = rows.length === 1 && rows[0]?.id === lookup.person;
+  const person = lookup.person;
+  const rows = people.filter(who => who.id === person || who.handle?.toLowerCase() === query.toLowerCase());
+  lookup.matched = rows.length === 1 && rows[0]?.id === person && rows[0]?.handle === query;
 }
 
 const SHEET = '[role="dialog"][aria-label="Share"]';

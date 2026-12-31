@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MessageSearchTest {
+    @Test fun aResolvedChatMustStillBelongToTheChosenPerson() {
+        val person = Author("12", "reader", "", "", false, null, 0, "", null)
+        assertTrue(person.matchesPeer(false, "12", "reader"))
+        assertFalse(person.matchesPeer(true, "12", "reader"))
+        assertFalse(person.matchesPeer(false, "12", "other"))
+        assertFalse(person.matchesPeer(false, "34", "reader"))
+        assertFalse(person.matchesPeer(false, null, null))
+    }
+
     @Test fun onlyACanonicalInstagramCardCanOpenTheOriginalSharePicker() {
         assertEquals("ABC_1", Site.sharedPost("https://www.instagram.com/p/ABC_1/?example=1"))
         assertEquals("ABC-2", Site.sharedPost("https://instagram.com/reel/ABC-2"))

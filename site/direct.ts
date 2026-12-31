@@ -12,6 +12,25 @@ import { id, list, media, number, outside, readJson, slim, text, type Json } fro
  * `chat:<key>` on the `live` feed. Older pages go through the ordinary list of the same name.
  */
 
+/** A person, handle and messaging address must agree before the feed can merge duplicate keys. */
+export function chatRecipients(users: Json[]): Row[] {
+  type Recipient = Row & { data: Json };
+  const rows: Recipient[] = [];
+  const counts = new Map<string, number>();
+  const labels = (row: Recipient) => [`id:${row.key}`, `handle:${row.data.handle.toLowerCase()}`, `address:${row.data.fbid}`];
+  for (const user of users) {
+    if (user.is_meta_ai_bot || [user.pk, user.id, user.interop_messaging_user_fbid].some(
+      value => typeof value === "number" && !Number.isSafeInteger(value))) continue;
+    const who = person(user);
+    const fbid = id(user.interop_messaging_user_fbid);
+    if (!who || !fbid || !/^[\w.]{1,30}$/.test(who.handle ?? "")) continue;
+    const row = { key: who.id, kind: "person", data: { ...who, fbid } };
+    rows.push(row);
+    for (const label of labels(row)) counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return rows.filter(row => labels(row).every(label => counts.get(label) === 1));
+}
+
 export interface Message {
   id: string;
   at: number;

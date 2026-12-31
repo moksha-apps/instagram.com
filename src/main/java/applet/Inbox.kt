@@ -277,18 +277,21 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
         if (item != null && !item.available(live)) return app.warn("This item is no longer available.")
         val previous = app.visits.stack.getOrNull(app.visits.stack.lastIndex - 1) as? ChatScreen
         if (previous != null && previous.real == chat.real) {
+            if (previous.offer != null) return app.warn("Review or dismiss the copy already in that chat.", paired = true)
             previous.offer = item
             app.back()
         } else {
             chat.offer = item
             app.visits.swap(chat)
+            app.closed(this)
         }
     }
     override val rises get() = to == null
     override val bare = true
 
     private fun open(app: App, live: Live, row: Entry, query: String) {
-        if (app.live !== live || app.visits.top !== this) return
+        if (app.live !== live || app.visits.top !== this || !app.fronted ||
+            words.text.toString().trim().trimStart('@').take(100) != query) return
         val who = row.person ?: return
         live.conversation(who)?.let { return review(app, live, it) }
         val result = live.feeds.follow("recipients:$query").rows.singleOrNull {
@@ -305,6 +308,13 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) {
+        if (to != null && !to.identifiable()) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                TopBar(app, "Messages")
+                Blank("Couldn’t verify this person", "Go back to Messages and search for them by username.")
+            }
+            return
+        }
         if (live.web.prepared != place) {
             CheckingPage(app, this, LocalOwners.current)
             return
@@ -317,12 +327,16 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
         val rows = recipientRows(live, chats, found, asked)
         val current = asked.isEmpty() || found.asked == asked && !found.waiting
         val missing = current && found.failed && rows.isEmpty()
-        val failed = current && to != null && found.rows.none { it.id == to.id && it.handle == to.handle }
+        var unavailable by remember(to, asked, found.tries) { mutableStateOf(false) }
+        val active = app.visits.top === this && app.fronted && LocalOwners.current.matched
         LaunchedEffect(asked) { if (chosenFor != asked) chosen = null }
-        LaunchedEffect(current, rows, asked) {
-            if (to != null && current && asked == to.handle) rows.find {
+        LaunchedEffect(current, rows, asked, active) {
+            if (to == null || !active || !current || asked != to.handle) return@LaunchedEffect
+            rows.singleOrNull {
                 it.person?.id == to.id && it.person.handle == to.handle
             }?.let { open(app, live, it, asked) }
+            // A contact can lack a unique chat address, or an older inbox row may name another handle.
+            unavailable = app.visits.top === this@NewChatScreen
         }
         val known = remember(chats, asked) { if (asked.isEmpty()) chats else chats.filter { it.group && it.title.contains(asked, true) } }
         if (!searching) Ahead(live, listing, Site.inbox, scroll) {
@@ -331,7 +345,10 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (to != null) {
                 TopBar(app, to.handle)
-                if (failed) Blank("Couldn’t open this chat", "Instagram didn’t offer ${to.handle} as someone to write to.", site = { app.reveal(Site.profile(to.handle), to.handle, "Tap Message at the top of this profile, if they take messages.") }) else Lines(count = 5)
+                if (unavailable) Blank("Couldn’t verify this chat", "Instagram didn’t identify one chat for @${to.handle}. Nothing was sent.",
+                    action = if (found.failed) AGAIN else "", site = { app.reveal(Site.profile(to.handle), to.handle, "Tap Message at the top of this profile, if they take messages.") }) {
+                    found.tries++
+                } else Lines(count = 5)
                 return@Column
             }
             val selected = rows.singleOrNull { it.key == chosen?.key && it.person?.handle == chosen?.person?.handle && chosenFor == asked }

@@ -1,5 +1,5 @@
 import { discussed, identified } from "./dom.ts";
-import { directAnswers } from "./direct.ts";
+import { chatRecipients, directAnswers } from "./direct.ts";
 import { ad, person, post, relation } from "./media.ts";
 import { shareResults } from "./share.ts";
 import { setBadge } from "./self.ts";
@@ -193,11 +193,7 @@ export const handlers: Record<string, Handler> = {
       }));
       return;
     }
-    const rows = list(value.search_messenger_contact_v2).flatMap(user => {
-      const who = user.is_meta_ai_bot ? null : person(user);
-      const fbid = id(user.interop_messaging_user_fbid);
-      return who && fbid ? [row(who.id, "person", { ...who, fbid })] : [];
-    });
+    const rows = chatRecipients(list(value.search_messenger_contact_v2));
     accept(`recipients:${query}`, { rows, append: false, more: false });
   },
   fetch__XDTMediaDict: (value: Json, asked) => {

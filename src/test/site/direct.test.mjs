@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { directAnswers, startDirect } from "../../../site/direct.ts";
+import { chatRecipients, directAnswers, startDirect } from "../../../site/direct.ts";
 import { connect } from "../../../site/store.ts";
 
 const headers = new Map();
@@ -17,6 +17,20 @@ const runtime = {
 };
 connect(runtime);
 startDirect(runtime);
+
+test("a new chat needs a unique person, handle and messaging address", () => {
+  const one = { pk: "7", username: "first", interop_messaging_user_fbid: "12345678901234567890" };
+  const two = { pk: "8", username: "second", interop_messaging_user_fbid: "9" };
+  const found = chatRecipients([one, two]);
+  assert.deepEqual(found.map(row => row.key), ["7", "8"]);
+  assert.equal(found[0].data.fbid, one.interop_messaging_user_fbid);
+  for (const other of [{ ...two, pk: one.pk }, { ...two, username: "FIRST" },
+      { ...two, interop_messaging_user_fbid: one.interop_messaging_user_fbid }]) {
+    assert.deepEqual(chatRecipients([one, other]), []);
+  }
+  assert.deepEqual(chatRecipients([{ ...one, interop_messaging_user_fbid: Number(one.interop_messaging_user_fbid) },
+    { ...two, is_meta_ai_bot: true }, { ...one, username: "not a handle" }, { ...one, interop_messaging_user_fbid: "" }]), []);
+});
 
 test("a note cannot open a chat for a different author", () => {
   const note = author_id => ({ inbox_tray_item_id: "99", note_dict: { author_id, text: "Hello" },
