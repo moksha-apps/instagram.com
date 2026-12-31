@@ -69,7 +69,9 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 
 ## Remaining verification
 
-- [ ] Check the collection website after an interruption, verify focus with TalkBack and confirm that a changed collection refreshes when reopened. On a slow connection, type immediately into Share and New message, then clear and retype. Check that only the current query can supply new recipients. Verify the exact chat and inbox fallback with controlled conversations and a lost receipt.
+- [x] The [Samsung check](docs/verification.md#story-playback-saved-and-recovery) covered sound controls after Story and Reel navigation, one expiring Home notice, access to review after relaunch and a newly created collection with one matching post.
+- [ ] Repeat with consecutive video Stories and measure audible output, first frames and stalls. Check that a dismissed reminder stays gone after opening and closing Check and that a new unresolved attempt can still notify.
+- [ ] Check the collection website after an interruption, verify focus with TalkBack and confirm that editing an existing collection refreshes it when reopened. On a slow connection, type immediately into Share and New message, then clear and retype. Check that only the current query can supply new recipients. Verify the exact chat and inbox fallback with controlled conversations and a lost receipt.
 
 The [phone record](docs/verification.md) covers search correction, picker cancellation and repeated tab switches. On `10685de`, the Samsung showed the caption switch and storage choices and opened Help Center through Settings search. The video editor, timed text and changes to the storage limit still need checks.
 
@@ -500,6 +502,8 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 
 ## Flow inventory
 
+See the [comparison with Instagram for Android](docs/flow-review.md) for results by group and the limits of the phone checks.
+
 ### Flow group 1. Start and accounts
 
 See screen group 1.
@@ -534,7 +538,7 @@ See screen group 2.
 | --- | --- | --- | --- |
 | 3.1 | Like or unlike a post | ✅ Done | Like and Unlike held on a public photo after checking the post again. |
 | 3.2 | See who liked a post | ⚠️ Partial | Follow needs a verified profile. |
-| 3.3 | Save a post to a collection | ⚠️ Partial | Choose a collection here. Instagram requires the final selection again. |
+| 3.3 | Save a post to a collection | ⚠️ Partial | Hold the bookmark or use Add to collection. Choose here and select the post again on Instagram. Verified a new collection on the Samsung. |
 | 3.4 | Repost | ✅ Done | Confirm a plain repost and remove it from the applet. Check the immediate Undo action on a controlled post. Adding a thought remains unavailable. |
 | 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text here to one person. Choose multiple recipients again on Instagram. |
 | 3.6 | Copy a link | ✅ Done |  |
@@ -564,7 +568,7 @@ See screen group 3.
 
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
-| 5.1 | Watch stories | ✅ Done | Tap or swipe to open the next person. |
+| 5.1 | Watch stories | ✅ Done | Tap or swipe to open the next person. The sound choice stays with the viewer. |
 | 5.2 | Reply to a story | Handoff |  |
 | 5.3 | Like a story | Handoff |  |
 | 5.4 | Use a sticker | Blocked | Polls, questions and quizzes open the original page. Links, places and mentions work. |
@@ -692,7 +696,7 @@ See screen group 10.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 13.1 | Find something you saved | ✅ Done |  |
-| 13.2 | Create a collection | Handoff | Name and selection work here and do not carry over. |
+| 13.2 | Create a collection | Handoff | Prepare the name here. Finish on Instagram. Reopening Saved showed the new collection and matching post. |
 | 13.3 | Rename or share a collection | Handoff |  |
 | 13.4 | Move or remove several saved posts | Handoff | Selection and review work here and do not carry over. |
 | 13.5 | Delete a collection | Handoff |  |

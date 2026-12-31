@@ -2,6 +2,22 @@
 
 ## Current evidence
 
+### Story playback, Saved and recovery
+
+On a Samsung SM-M307F, the signed-in Android reference and the default Dev applet used the same test account. The following builds were in-place upgrades. Identifiers are APK SHA-256 prefixes.
+
+| Build | Observation |
+| --- | --- |
+| `7a97fb49554c` | After enabling sound, navigation triggered an account check and a later video showed the muted state. |
+| `3a477ff53081` | Enabled sound, advanced to another author with a silent slide and swiped back. The control still offered Turn sound off without a second tap. Account checks remained visible. |
+| `f995c2af9dd2` | One grouped Home notice for 12 unresolved attempts disappeared without input. Holding an unsaved bookmark offered Save and choose. Cancelling left that post alone. A saved post opened Add to collection and the name form. |
+| `f99355f9aab2` | The notice stayed gone on relaunch. Settings still offered review. A Reel kept the enabled sound control after a swipe. From Saved, opened the saved post, chose Add to collection, prepared a name and continued to Instagram. Selected the same post there and finished. The native app confirmed one private collection containing that item. The applet initially showed a stale empty result. |
+| `e0ca36332984` | After the refresh change, opened Saved from the profile menu. The new collection showed one post. Opening it showed the same item as in the native app. No second save or creation was needed. |
+
+The account retained one save and one private collection. Story views can be visible. This walk sent no messages or comments. It checked playback controls without measuring speaker output, frame times or buffering. The native sound policy across consecutive videos remains unverified. The final build checked collection readback after an upgrade. A fresh create and immediate return on that build remains untested.
+
+The applet check and build, strict TypeScript check, 12 site tests, 64 Android unit tests and default Dev assembly passed. Lint reported zero errors, 45 warnings and two hints. See the [flow review](flow-review.md) for gaps beyond these samples.
+
 ### Direct between two accounts
 
 On the Samsung SM-M307F, both accounts kept independent sessions through an in-place upgrade from Dev `e2bd2cc9f958` to `f8c35fd657e9`. The sender found the other username in New message. The match opened an existing chat. The first text was visible in the other account's inbox and conversation. A long press and Reply sent a quoted answer. Switching back showed the answer with the original quote. The composer also sent a new plain text on the upgraded build.
