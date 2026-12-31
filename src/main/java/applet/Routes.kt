@@ -66,7 +66,7 @@ fun App.chat(talk: Talk, ask: Boolean = false) = open(ChatScreen(talk.key, talk,
 
 /** A group preview can name the same person. Only reuse one exact direct chat. */
 internal fun Live.conversation(who: Author): ChatScreen? {
-    val match = feeds.live("inbox").rows.asSequence().map(::Talk).singleOrNull { talk ->
+    val match = feeds.live("inbox").rows.asSequence().mapNotNull(Entry::talk).singleOrNull { talk ->
         !talk.group && talk.folder == "inbox" && talk.mates.singleOrNull()?.who?.let {
             it.id == who.id && it.handle == who.handle
         } == true

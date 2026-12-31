@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+@Immutable
 private class Destination(val person: Author?, val chat: Talk? = null) {
     val key = person?.id ?: "group:${requireNotNull(chat).key}"
     val title = chat?.title ?: requireNotNull(person).run { name.ifEmpty { handle } }
@@ -39,7 +40,7 @@ private class Destination(val person: Author?, val chat: Talk? = null) {
 /** Only a unique one-person conversation can replace the general inbox. */
 internal fun Live.shareDestination(person: String): Place {
     if (desk.proof.value == 0L || account.proof.value == 0L) return Site.inbox
-    val chat = feeds.live("inbox").rows.map(::Talk).singleOrNull {
+    val chat = feeds.live("inbox").rows.asSequence().mapNotNull(Entry::talk).singleOrNull {
         !it.group && it.mates.singleOrNull()?.who?.id == person
     } ?: return Site.inbox
     return runCatching { Site.chat(chat.key) }.getOrDefault(Site.inbox)
@@ -77,6 +78,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     override val rises = true
     override val clear = true
     private val scroll = LazyListState()
+    private val results = LazyListState()
     private val panel = Panel()
     private val words = TextFieldState()
     private val writing = Writing(key)
@@ -105,12 +107,19 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     @Composable
     override fun Draw(app: App, live: Live) {
         val owners = LocalOwners.current
-        // A known inbox may supply suggestions while the document catches up.
-        // A fresh recipient match is still mandatory before each website press.
-        if (owners.matched && (live.web.prepared == place || chosen.isNotEmpty() ||
-                !searching && live.feeds.holds(Site.inbox.list) && live.feeds.live("inbox").known)) People(app, live)
-        else Panel(app, this, panel, "Share", foot = { if (!sending && !searching && chosen.isEmpty()) Ways(app, live) }) {
-            Checking(owners)
+        // Keep one panel, including its shortcuts, through verification and page moves.
+        val picking = searching || chosen.isNotEmpty()
+        Panel(app, this, panel, if (picking && owners.matched) "Send to" else "Share", foot = {
+            if (!picking && !sending) Ways(app, live)
+            else if (owners.matched && chosen.isNotEmpty()) Review(app, live)
+        }) {
+            when {
+                !owners.matched -> Checking(owners)
+                panel.rest == 0f -> Spacer(Modifier.fillMaxSize())
+                picking || live.web.prepared == place || live.feeds.holds(Site.inbox.list) && live.feeds.live("inbox").known ->
+                    People(app, live)
+                else -> Lines(count = 3, face = 44.dp)
+            }
         }
     }
 
@@ -156,37 +165,51 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
 
     @Composable
     private fun People(app: App, live: Live) {
+        val owner = live.account.self ?: return
         val asked = words.text.toString().trim().trimStart('@').take(100)
-        val found = rememberPeople(live) { asked }
+        val found = if (searching && !sending) rememberPeople(live) { asked } else null
         val listing = live.feeds.follow(Site.inbox.list)
         val chats = recentChats(live)
         val ready = listing.known && live.feeds.live("inbox").known
-        val matches = recipientRows(live, found, asked, includeSelf = true)
-        val rows = remember(chats, matches, asked) {
-            val people = matches.mapNotNull { it.person }.associateBy { it.id }
-            val recent = chats.mapNotNull { talk ->
-                if (talk.group) {
-                    if (talk.title.contains(asked, true)) Destination(null, talk) else null
-                } else talk.mates.singleOrNull()?.who?.id?.let(people::get)?.let { Destination(it, talk) }
+        val matches = if (asked.isNotEmpty() && found?.asked == asked) found.rows else emptyList()
+        val rows = remember(chats, matches, asked, owner) {
+            val destinations = LinkedHashMap<String, Destination>()
+            fun add(who: Author, talk: Talk? = null, remote: Boolean = false) {
+                if (who.id.isBlank() || who.handle.isBlank() || who.id in destinations) return
+                if (remote || asked.isEmpty() || who.handle.contains(asked, true) || who.name.contains(asked, true))
+                    destinations[who.id] = Destination(who, talk)
             }
-            (recent + people.values.map { Destination(it) }).distinctBy { it.key }
+            for (talk in chats) {
+                if (talk.group) {
+                    if (talk.title.contains(asked, true)) destinations["group:${talk.key}"] = Destination(null, talk)
+                } else talk.mates.singleOrNull()?.who?.let { add(it, talk) }
+            }
+            add(Author(owner.id, owner.handle, owner.name, owner.avatar, false, null, 0, "", null))
+            matches.forEach { add(it, remote = true) }
+            destinations.values.toList()
         }
-        val current = asked.isEmpty() || !found.waiting && found.asked == asked
-        val shown = if (asked.isNotEmpty()) rows else chosen.filter { one -> rows.none { it.key == one.key } } + rows
+        val current = asked.isEmpty() || found?.asked == asked && !found.waiting
+        val selected = chosen.toList()
+        val shown = remember(rows, selected, asked) {
+            if (asked.isNotEmpty() || selected.isEmpty()) rows
+            else selected.filter { choice -> rows.none { it.key == choice.key } } + rows
+        }
+        val grid = !searching && chosen.isEmpty()
+        val groups = remember(shown, grid) { if (grid) shown.chunked(4) else emptyList() }
+        if (searching) LaunchedEffect(asked) { results.scrollToItem(0) }
         val below = with(LocalDensity.current) { panel.foot.toDp() + 16.dp + if (panel.low) panel.rest.toDp() else 0.dp }
-        if (!searching && !sending) Ahead(live, listing, Site.inbox, scroll) {
-            scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 4 }
+        val state = if (grid) scroll else results
+        if (!searching && !sending) Ahead(live, listing, Site.inbox, state) {
+            state.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 4 }
         }
-        Panel(app, this, panel, if (searching || chosen.isNotEmpty()) "Send to" else "Share", foot = {
-            if (chosen.isNotEmpty()) Review(app, live) else if (!searching) Ways(app, live)
-        }) {
+        Column(Modifier.fillMaxSize()) {
             val field = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
             if (searching) {
                 Begin(words)
                 SearchField(words, "Find people or groups", field)
             } else if (!sending) SearchLink("Find people or groups", field) { searching = true }
-            LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = below)) {
-                if (asked.isNotEmpty() || searching || chosen.isNotEmpty()) {
+            LazyColumn(Modifier.fillMaxSize().padding(bottom = below), state) {
+                if (!grid) {
                     items(shown, { it.key }, { "person" }) { row ->
                         val on = chosen.any { it.key == row.key }
                         val delivered = row.key in sent
@@ -197,15 +220,15 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                     if (asked.isEmpty() && chosen.isEmpty() && chats.isEmpty()) item("recent-state") { RecentState(live, listing) }
                     if (asked.isNotEmpty() && shown.isEmpty()) item("blank") { when {
                         !current -> Lines(count = 4)
-                        found.failed -> Blank("Couldn’t search for “$asked”", "Check the connection.", action = AGAIN, small = true) { found.tries++ }
+                        found?.failed == true -> Blank("Couldn’t search for “$asked”", "Check the connection.", action = AGAIN, small = true) { found.tries++ }
                         else -> Blank("Nobody found", "Try another name.", small = true)
                     } }
                 } else {
-                    if (chats.isEmpty() && chosen.isEmpty() && !searching && !sending) item("recent-state") { RecentState(live, listing) }
+                    if (chats.isEmpty() && !sending) item("recent-state") { RecentState(live, listing) }
                     // Do not place a tappable self tile where the first chat will arrive.
-                    if (chats.isNotEmpty() || searching || chosen.isNotEmpty() || ready)
-                        items(shown.chunked(4), { "row ${it.first().key}" }) { group -> Recipients(group) }
-                    if (!searching && listing.known && listing.more) foot(live, listing, Site.inbox)
+                    if (chats.isNotEmpty() || ready)
+                        items(groups, { "row ${it.first().key}" }, { "recipients" }) { group -> Recipients(group) }
+                    if (listing.known && listing.more) foot(live, listing, Site.inbox)
                 }
             }
         }

@@ -40,7 +40,7 @@ class InboxScreen : Screen {
         val chats = live.feeds.live("inbox")
         val notes = live.feeds.live("notes")
         val asks = live.feeds.live("asks").rows.size
-        val talks = remember(chats.rows) { chats.rows.map(::Talk) }
+        val talks = remember(chats.rows) { chats.rows.mapNotNull(Entry::talk) }
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
         val late = late(listing)
         Ahead(live, listing, place, scroll) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
@@ -178,7 +178,7 @@ class AsksScreen(private val closed: Boolean = false) : Screen {
         val late = late(listing)
         val rules = app.library.words
         val term = query.text.trim().toString()
-        val loaded = remember(asks.rows) { asks.rows.map(::Talk) }
+        val loaded = remember(asks.rows) { asks.rows.mapNotNull(Entry::talk) }
         // What Instagram set aside keeps its words to itself, in the list and in a search.
         val rows = remember(loaded, rules, term) { loaded.filter { talk -> term.isEmpty() || matchesRequest(term,
             listOf(talk.title) + talk.mates.flatMap { listOf(it.name, it.who.handle) }, if (closed) null else rules.preview(talk.mine, talk.text)) } }
@@ -216,7 +216,7 @@ class AsksScreen(private val closed: Boolean = false) : Screen {
 @Composable
 internal fun recentChats(live: Live): List<Talk> {
     val rows = live.feeds.live("inbox").rows
-    return remember(rows) { rows.map(::Talk).filter { it.folder == "inbox" } }
+    return remember(rows) { rows.mapNotNull(Entry::talk).filter { it.folder == "inbox" } }
 }
 
 @Composable
@@ -234,12 +234,10 @@ internal fun RecentState(live: Live, listing: Listing) {
 
 /** A search result alone never authorizes delivery. */
 @Composable
-internal fun recipientRows(live: Live, found: Finding, query: String, includeSelf: Boolean = false): List<Entry> {
-    val inbox = recentChats(live)
-    val owner = live.account.self ?: return emptyList()
-    return remember(inbox, owner, found.rows, found.asked, query, includeSelf) {
-        val self = Author(owner.id, owner.handle, owner.name, owner.avatar, false, null, 0, "", null)
-        val local = (inbox.filterNot { it.group }.mapNotNull { it.mates.singleOrNull()?.who } + if (includeSelf) listOf(self) else emptyList())
+internal fun recipientRows(live: Live, inbox: List<Talk>, found: Finding, query: String): List<Entry> {
+    if (live.account.self == null) return emptyList()
+    return remember(inbox, found.rows, found.asked, query) {
+        val local = inbox.filterNot { it.group }.mapNotNull { it.mates.singleOrNull()?.who }
             .filter { it.handle.contains(query, true) || it.name.contains(query, true) }
         val remote = if (query.isNotEmpty() && found.asked == query) found.rows else emptyList()
         (local + remote).filter { it.id.isNotEmpty() && it.handle.isNotBlank() }
@@ -288,7 +286,7 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
         if (searching) Begin(words, 250, on = to == null)
         val asked = words.text.toString().trim().trimStart('@').take(100)
         val found = rememberPeople(live, direct = true) { asked }
-        val rows = recipientRows(live, found, asked)
+        val rows = recipientRows(live, chats, found, asked)
         val current = asked.isEmpty() || found.asked == asked && !found.waiting
         val missing = current && found.failed && rows.isEmpty()
         val failed = current && to != null && found.rows.none { it.id == to.id && it.handle == to.handle }
