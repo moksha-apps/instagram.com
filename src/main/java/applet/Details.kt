@@ -224,10 +224,15 @@ class SpotScreen(private val app: App, private val now: Venue?, override val dir
             snapshotFlow { text to tries }.collectLatest { (want) ->
                 if (want.isEmpty()) { found = emptyList(); asked = ""; return@collectLatest }
                 delay(400)
-                val came = live.propose(want)
-                found = if (!came) null else live.feeds.follow("search:$want").rows.filter { it.kind == "place" }.map { Venue(it.data.optString("id"), it.data.optString("name"), it.data.optString("note"), want) }.distinctBy { it.id }
-                asked = want
-                live.feeds.forget("search:$want")
+                val key = "search:$want"
+                live.feeds.hold(key, this@SpotScreen)
+                try {
+                    val came = live.propose(want)
+                    found = if (!came) null else live.feeds.follow("search:$want").rows.filter { it.kind == "place" }.map { Venue(it.data.optString("id"), it.data.optString("name"), it.data.optString("note"), want) }.distinctBy { it.id }
+                    asked = want
+                } finally {
+                    live.feeds.release(key, this@SpotScreen)
+                }
             }
         }
         SearchField(words, "Search places", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))

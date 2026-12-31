@@ -98,7 +98,10 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     @Composable
     override fun Draw(app: App, live: Live) {
         val owners = LocalOwners.current
-        if (owners.matched && live.web.prepared == place) People(app, live)
+        // A known inbox may supply suggestions while the document catches up.
+        // A fresh recipient match is still mandatory before each website press.
+        if (owners.matched && (live.web.prepared == place || chosen.isNotEmpty() ||
+                !searching && live.feeds.holds(Site.inbox.list) && live.feeds.live("inbox").known)) People(app, live)
         else Panel(app, this, panel, "Share", foot = { if (!sending && !searching && chosen.isEmpty()) Ways(app, live) }) {
             Checking(owners)
         }
@@ -167,29 +170,30 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         if (!searching) Ahead(live, listing, Site.inbox, scroll) {
             scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 4 }
         }
-        Panel(app, this, panel, "Share", foot = {
+        Panel(app, this, panel, if (searching || chosen.isNotEmpty()) "Send to" else "Share", foot = {
             if (chosen.isNotEmpty()) Review(app, live) else if (!searching) Ways(app, live)
         }) {
             val field = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
             if (searching) {
                 Begin(words)
-                SearchField(words, "Find people", field)
-            } else SearchLink("Find people", field) { searching = true }
+                SearchField(words, "Find people or groups", field)
+            } else SearchLink("Find people or groups", field) { searching = true }
             LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = below)) {
-                if (asked.isNotEmpty()) {
+                if (asked.isNotEmpty() || searching || chosen.isNotEmpty()) {
                     items(shown, { it.key }, { "person" }) { row ->
                         val on = chosen.any { it.key == row.key }
-                        val ready = current || on
-                        ItemRow(row.title, moving(Modifier.alpha(if (ready) 1f else .5f).toggleable(on, ready, role = Role.Checkbox) { choose(row) }),
-                            row.detail, chosen = on, subLines = 1, verified = row.person?.verified == true, lead = { Faces(row.faces, 44.dp) }) { Chosen(on) }
+                        val ready = !sending && (current || on)
+                        ItemRow(row.person?.handle ?: row.title, moving(Modifier.alpha(if (ready || on) 1f else .5f).toggleable(on, ready, role = Role.Checkbox) { choose(row) }),
+                            row.title.takeIf { it != row.person?.handle } ?: row.detail, chosen = on, subLines = 1, verified = row.person?.verified == true, lead = { Faces(row.faces, 40.dp) }) { Chosen(on) }
                     }
-                    if (shown.isEmpty()) item("blank") { when {
+                    if (asked.isEmpty() && chosen.isEmpty() && chats.isEmpty()) item("recent-state") { RecentState(live, listing) }
+                    if (asked.isNotEmpty() && shown.isEmpty()) item("blank") { when {
                         !current -> Lines(count = 4)
                         found.failed -> Blank("Couldn’t search for “$asked”", "Check the connection.", action = AGAIN, small = true) { found.tries++ }
                         else -> Blank("Nobody found", "Try another name.", small = true)
                     } }
                 } else {
-                    if (chats.isEmpty() && !searching) item("recent-state") { RecentState(live, listing) }
+                    if (chats.isEmpty() && chosen.isEmpty() && !searching && !sending) item("recent-state") { RecentState(live, listing) }
                     // Do not place a tappable self tile where the first chat will arrive.
                     if (chats.isNotEmpty() || searching || chosen.isNotEmpty() || ready)
                         items(shown.chunked(3), { "row ${it.first().key}" }) { group -> Recipients(group) }
@@ -224,7 +228,8 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         val now = LocalOwners.current
         Foot(Modifier.verticalScroll(rememberScrollState())) { Proven(writing) {
             KeptWords(live, key, writing)
-            WriteField(message, "Add a message", Modifier.fillMaxWidth())
+            Label("Add a message", Modifier.padding(bottom = 6.dp), 13, colors.strong, androidx.compose.ui.text.font.FontWeight.Bold)
+            WriteField(message, "Optional", Modifier.fillMaxWidth())
             val person = chosen.singleOrNull()?.person?.takeUnless { item.story }
             val previous = person?.let { live.actions.earlier(Effect.SHARE, "share ${item.code} ${it.id}") }
             val label = when {
@@ -270,6 +275,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         fun current() = app.live === live && app.visits.top === this && app.fronted && live.account.self?.id == owner &&
             grant?.allowed != false && chosen.singleOrNull()?.person === person && message.text.trim().toString() == text
         sending = true
+        val started = android.os.SystemClock.elapsedRealtime()
         live.actions.scope.launch {
             failure = "Couldn’t open this ${item.word}. Nothing was sent."
             // Only a new Send gesture can request a fresh document. An earlier
@@ -289,7 +295,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                     failure = "Couldn’t share here. Your selection is still here."
                     valid()
                 }
-            } finally { sending = false }
+            } finally { sending = false; Journey.mark("shareReleased", started) }
             if (app.live !== live || live.account.self?.id != owner) return@launch
             when (result) {
                 Outcome.DONE -> {

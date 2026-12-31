@@ -159,60 +159,19 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     val present get() = !accounts.switching && shown && !away && live?.account?.phase == Phase.READY && live?.account?.covered == false
     lateinit var palette: Palette
 
-    private val began = System.currentTimeMillis()
+    private var lifetime: Job? = null
 
     fun begin(session: Session, floor: android.widget.FrameLayout): Live {
-        val live = Live(this, session, scope, floor)
+        lifetime?.cancel()
+        val job = SupervisorJob(scope.coroutineContext[Job])
+        lifetime = job
+        val mounted = CoroutineScope(scope.coroutineContext + job)
+        val live = Live(this, session, mounted, floor)
         this.live = live
         // An account was chosen. Until then nothing that was stored is changed or deleted.
         appearance.settle()
         images.begin()
-        // These observations wait for proof in Feeds. Both can receive their first
-        // batch before Home composes, even if the other list has not arrived.
-        live.feeds.follow(Site.home.list)
-        live.feeds.follow("tray")
-        live.account.start()
-        live.web.start()
-        val navigation = visits
-        scope.launch { snapshotFlow { navigation.top.place }.collectLatest { place ->
-            live.web.pause()
-            if (place == null || place.desk || place.story) return@collectLatest
-            // Start discussion and inbox checks during entry, before the controls settle.
-            if (!navigation.top.direct && !place.direct && navigation.top !is CommentsScreen)
-                withTimeoutOrNull(800) { snapshotFlow { navigation.still }.first { it } }
-            if (navigation.top.place == place) live.web.want(place)
-        } }
-        scope.launch { snapshotFlow { sheet != null || question != null || visits.top.run { clear && rises } }.collect(playback::veil) }
-        scope.launch { snapshotFlow { menu != null || incoming != null }.collect { if (it) playback.hush() } }
-        // Once for each person proven here, as that person. Another account can be proven without a sign-in between, and ends the work for the last.
-        scope.launch {
-            snapshotFlow { live.account.self?.id.takeIf { live.account.phase == Phase.READY } }.collectLatest { owner ->
-                if (owner != null) withContext(live.actions.scope.coroutineContext.minusKey(Job)) {
-                    live.actions.recover()
-                }
-            }
-        }
-        // The connection is back. What could not be read meanwhile is asked for again.
-        scope.launch {
-            snapshotFlow { net.round }.filter { it > 0 }.collect {
-                playback.again()
-                live.feeds.again()
-                live.account.again { live.web.back() }
-            }
-        }
-        // The website lost its line for messages for a while. Any page of Messages it shows after that is loaded once more first.
-        scope.launch {
-            snapshotFlow { live.feeds.info("socket").value?.optLong("back") ?: 0L }.filter { it > began }.collect { back ->
-                live.web.missed(back)
-                // Only the page that is open now is read by itself. One the reader goes to later is read then, and if the website was
-                // loaded meanwhile there is nothing left to do.
-                visits.top.place?.takeIf { !it.desk && it.direct }?.let(live.web::catchUp)
-            }
-        }
-        // A message came for a chat that is not in the list, or some may have been missed. The list is read once more on the next visit.
-        scope.launch {
-            snapshotFlow { live.feeds.info("socket").value?.optLong("old") ?: 0L }.filter { it > began }.collect { live.web.outdate(Site.inbox) }
-        }
+        Instagram(this, live, mounted).start()
         return live
     }
 
@@ -581,6 +540,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     }
 
     fun end() {
+        lifetime?.cancel()
+        lifetime = null
         outbox.clear()
         dismiss()
         typed.clear()

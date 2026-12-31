@@ -311,7 +311,7 @@ internal fun App.editFolder(mode: String, folder: Folder? = null, name: String =
     hide()
     actions.collecting = true
     tell(if (mode == "new") "Creating collection…" else "Updating collection…")
-    val progress = notice.takeIf { Blood.enabled }
+    val progress = notice
     actions.scope.launch {
         val watcher = progress?.let { message ->
             launch {

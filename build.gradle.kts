@@ -5,10 +5,6 @@ plugins {
     alias(libs.plugins.compose)
 }
 
-// Two separately installed standalone Dev builds of the same applet.
-val comparison = providers.gradleProperty("instagramSpike").orNull
-require(comparison == null || comparison in setOf("001", "002"))
-
 android {
     namespace = "applet.android"
     compileSdk = 37
@@ -19,7 +15,7 @@ android {
         versionName = "0.1.0"
         ndk {
             abiFilters += "arm64-v8a"
-            if (comparison == null) abiFilters += "x86_64"
+            abiFilters += "x86_64"
         }
         minSdk = 26
         targetSdk = 37
@@ -31,7 +27,6 @@ android {
         create("lite") { dimension = "runtime"; applicationIdSuffix = ".lite" }
     }
     for (variant in listOf("standaloneDeveloper", "standaloneRelease", "liteDeveloper", "liteRelease")) {
-        if (comparison != null && variant != "standaloneDeveloper") continue
         sourceSets.maybeCreate(variant).assets.srcDir("build/generated/moksha/${variant}Assets")
     }
     buildTypes {
@@ -43,16 +38,6 @@ android {
         }
     }
     buildFeatures { compose = true; buildConfig = true }
-    defaultConfig.buildConfigField("String", "COMPARISON", "\"" + comparison.orEmpty() + "\"")
-    if (comparison != null) {
-        buildTypes.getByName("developer") {
-            applicationIdSuffix = ".s$comparison.dev"
-            manifestPlaceholders["labelSuffix"] = " $comparison"
-        }
-        sourceSets.getByName("standalone").manifest.srcFile("spike/AndroidManifest.xml")
-        sourceSets.getByName("standaloneDeveloper").kotlin.srcDir("spike/android")
-        if (comparison == "001") packaging.jniLibs.excludes += setOf("**/libigpolicy.so", "**/libigbridge.so")
-    }
     sourceSets.getByName("main").java.srcDir("build/generated/moksha/java")
     sourceSets.getByName("main").assets.srcDir("build/generated/moksha/assets")
     compileOptions {
@@ -61,7 +46,7 @@ android {
     }
 }
 androidComponents.beforeVariants {
-    it.enable = if (comparison != null) it.name == "standaloneDeveloper" else it.buildType in setOf("developer", "release")
+    it.enable = it.buildType in setOf("developer", "release")
 }
 
 dependencies {

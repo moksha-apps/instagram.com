@@ -12,7 +12,3 @@ dist/
 build/
 local.properties
 .DS_Store
-
-# Local ARM64 Dev spike outputs
-/src/standaloneDeveloper/jniLibs/arm64-v8a/libigpolicy.so
-/src/standaloneDeveloper/jniLibs/arm64-v8a/libigbridge.so

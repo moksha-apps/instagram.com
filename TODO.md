@@ -14,6 +14,13 @@ Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow t
 - ⚠️ Partial means part works here. The last column identifies what would complete it. Verify the missing part in both the normal and unavailable states before closing it.
 - Blocked means the applet cannot supply the named state. An unverified site reader needs evidence of the signed-in response for an eligible account. An unverified action needs the checks below. A link alone cannot close either gap.
 
+## Responsiveness checks
+
+- [ ] Split account switching time after mount into website startup, identity proof and first usable rows. Keep private rows hidden until the new owner is proven.
+- [ ] Reuse the recipient check across successive shares only if the current document and recipient identity still match. Check both a post and a Reel and reject stale identity.
+- [ ] Compare feed frame times on the same media sequence. Record first displayed frames for consecutive stories and Reels separately from player preparation.
+- [ ] Exercise account changes during in-flight edits, uncertain sends, interrupted connectivity and process recreation. Check that old results never return and no write repeats.
+
 ## Due in priority order
 
 File names below refer to the [Android source](src/main/java/applet/) unless a path is given. Each screen group links to its implementation.

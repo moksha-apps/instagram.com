@@ -95,6 +95,7 @@ class ResultsScreen(private val words: String) : Screen {
     @Composable
     private fun Proposals(app: App, live: Live, kind: Result, scroll: LazyListState, padding: PaddingValues, front: Boolean) {
         val listing = live.feeds.follow("search:$words")
+        SideEffect { live.feeds.hold(listing.key, this) }
         val fewer = remember(app.library.searched) { correction(words, app.library.searched) ?: firstWord }
         var failed by remember { mutableStateOf(false) }
         var again by remember { mutableIntStateOf(0) }

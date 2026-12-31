@@ -94,7 +94,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
                 addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() {
                         if (view?.isAvailable == true) {
-                            if (!drawn && preparedAt != 0L) Blood.mark("firstVideoFrame", preparedAt)
+                            if (!drawn && preparedAt != 0L) Journey.mark("firstVideoFrame", preparedAt)
                             drawn = true
                             watch?.cancel()
                         }
@@ -104,12 +104,12 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
                         waiting = state == Player.STATE_BUFFERING
                         if (waiting && drawn) bufferingAt = android.os.SystemClock.elapsedRealtime()
                         if (!waiting && bufferingAt != 0L) {
-                            Blood.mark(if (state == Player.STATE_READY) "rebuffer" else "bufferStopped", bufferingAt)
+                            Journey.mark(if (state == Player.STATE_READY) "rebuffer" else "bufferStopped", bufferingAt)
                             bufferingAt = 0L
                         }
                     }
                     override fun onPlayerError(error: PlaybackException) {
-                        Blood.mark(if (error.errorCode in DECODER) "decoderError" else "mediaError")
+                        Journey.mark(if (error.errorCode in DECODER) "decoderError" else "mediaError")
                         // The phone's own decoders are few and can be taken back or break. The film then goes on
                         // where it was, the second time with the slower decoder that needs no hardware.
                         if (error.errorCode in DECODER && tries++ < 2) { if (tries == 2) soft = true; begin(); prepare() } else { silence(); failed = true }

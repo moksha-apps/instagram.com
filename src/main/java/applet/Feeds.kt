@@ -1,6 +1,8 @@
 package applet
 
 import androidx.compose.runtime.Stable
+import computer.nirvana.moksha.sdk.EntityTable
+import computer.nirvana.moksha.sdk.RowWindow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,7 +75,17 @@ class Feeds(private val session: Session, private val account: Account, private 
     private val lives = HashMap<String, Listing>()
     private val infos = HashMap<String, Info>()
     private val marks = HashMap<String, Mark>()
-    private val posts = HashMap<String, Post>()
+    private val posts = EntityTable<String, Post> { old, incoming ->
+        when {
+            old == null -> incoming
+            !old.scant && incoming.scant -> old
+            old.scant && !incoming.scant -> incoming
+            old.asked > incoming.asked -> old
+            else -> incoming
+        }
+    }
+
+    internal fun observePost(id: String) = posts.observe(id) { it }
     /** The whole of posts that a list only sent in part. */
     private val wholes = androidx.compose.runtime.mutableStateMapOf<String, Post>()
     /** Counts [clear], so that what was asked for one person is never kept for the next. */
@@ -119,7 +131,7 @@ class Feeds(private val session: Session, private val account: Account, private 
 
     /** A fresh toolbar read updates the existing card without replaying an earlier website response. */
     internal fun checkedPost(code: String, command: String, on: Boolean) {
-        val post = posts.values.singleOrNull { it.code == code } ?: return
+        val post = posts.values().singleOrNull { it.code == code } ?: return
         val mark = mark(post)
         if (command == "setReposted") {
             if (mark.reposted != on) mark.reposts = (mark.reposts + if (on) 1 else -1).coerceAtLeast(0)
@@ -170,9 +182,9 @@ class Feeds(private val session: Session, private val account: Account, private 
         val key = "whole:${post.code}"
         fun keep(full: Post) {
             if (age != this.age) return
-            posts[post.id] = full
-            wholes[post.id] = full
-            mark(full).take(full)
+            val accepted = posts.put(post.id, full)
+            wholes[post.id] = accepted
+            mark(accepted).take(accepted)
         }
         val first = Read.post(snapshotFlow { info(key).value }.filterNotNull().first())
         keep(first)
@@ -337,7 +349,7 @@ class Feeds(private val session: Session, private val account: Account, private 
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun track(listing: Listing) {
         // Most rows of a new version are the old ones, so they stay the same objects and are not drawn again.
-        var held = HashMap<String, Pair<String, Entry>>()
+        var held = RowWindow<Entry>()
         account.proof.collectLatest { proof ->
             if (proof == 0L) return@collectLatest
             for (wait in WAITS) {
@@ -345,12 +357,16 @@ class Feeds(private val session: Session, private val account: Account, private 
                     session.observe(query("live", listing.key), Bounds(0, 150)) { it }.use { watch ->
                         watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collectLatest states@{ state ->
                             if (state !is FeedState.Rows || !state.complete || state.items.size < state.total) return@states
-                            val last = held
                             val next = withContext(Dispatchers.Default) {
-                                state.items.mapNotNull { item -> last[item.id]?.takeIf { it.first == item.value } ?: Read.rows(listOf(item.id to JSONObject(item.value))).singleOrNull()?.let { item.value to it } }
+                                held.reconcile(state.items) { item ->
+                                    Read.rows(listOf(item.id to JSONObject(item.value))).singleOrNull()
+                                }
                             }
-                            held = next.associateByTo(HashMap()) { it.second.key }
-                            listing.rows = next.map { it.second }
+                            if (proof != account.proof.value || lives[listing.key] !== listing) return@states
+                            if (next !== held) {
+                                held = next
+                                listing.rows = next.rows
+                            }
                             listing.known = true
                             listing.at = System.currentTimeMillis()
                         }
@@ -475,10 +491,10 @@ class Feeds(private val session: Session, private val account: Account, private 
             }
         } ?: return null
         for (row in rows) row.post?.let { post ->
-            val known = posts[post.id]
-            if (post.scant && known?.scant == false) { if ((wholes[post.id]?.asked ?: -1L) < known.asked) wholes[post.id] = known }
-            else { posts[post.id] = post; if (!post.scant && wholes[post.id]?.let { it.asked <= post.asked } == true) wholes[post.id] = post }
-            mark(post).take(post)
+            val known = posts.put(post.id, post)
+            if (post.scant && !known.scant) { if ((wholes[post.id]?.asked ?: -1L) < known.asked) wholes[post.id] = known }
+            else if (!known.scant && wholes[post.id]?.let { it.asked <= known.asked } == true) wholes[post.id] = known
+            if (known === post || post.scant) mark(post).take(post)
             meet(post.author)
             post.with.forEach(::meet)
         }

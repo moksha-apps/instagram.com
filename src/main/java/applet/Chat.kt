@@ -126,6 +126,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     internal var sending by mutableStateOf(false)
         private set
     private var lastSend = ""
+    private data class Outgoing(val tag: String, val thread: String, val owner: String, val text: String, val accepted: Boolean = false)
+    private var outgoing by mutableStateOf<Outgoing?>(null)
     private var uncertain: Pair<String, String?>? = null
 
     internal fun canWrite(live: Live) = when (mailbox(live)) {
@@ -153,18 +155,19 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         }
         val tag = UUID.randomUUID().toString()
         lastSend = tag
+        outgoing = Outgoing(tag, thread, owner, text)
         val args = JSONObject().put("chat", thread).put("text", text).put("reply", reply).put("tag", tag)
         recipient?.let { args.put("handle", it.handle).put("person", it.id) }
         sending = true
         live.actions.scope.launch {
             val result = try { live.actions.change(place, Effect.MESSAGE, "message $thread", args, ::current) }
-                finally { sending = false }
+                finally { sending = false; if (outgoing?.tag == tag) outgoing = null }
             if (app.live !== live || live.account.self?.id != owner) return@launch
             when (result) {
                 Outcome.DONE -> {
                     if (draft.text.trim().toString() == text && to?.id == reply) { draft.clearText(); to = null }
                     if (app.visits.top === this@ChatScreen) {
-                        app.tell("Message sent")
+                        outgoing = Outgoing(tag, thread, owner, text, accepted = true)
                         checkArrival(live, owner, thread, tag)
                     }
                 }
@@ -384,7 +387,35 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                     Tap(Icons.ArrowDown, "Go to the latest message", Modifier.background(colors.card, Control).border(1.dp, colors.edge, Control), colors.action) { scope.launch { glide(scroll) } }
                 }
             }
+            if (!request) Delivery(live, lines)
             if (request) Asked(app, talk) else Composer(app, live, talk, lines.any { it.kind != "system" })
+        }
+    }
+
+    /** Keep the acknowledgement local to this conversation until the exact
+     * receipt appears in the list. Identical words cannot identify a send. */
+    @Composable
+    private fun Delivery(live: Live, lines: List<Line>) {
+        val pending = outgoing ?: return
+        if (pending.thread != real || pending.owner != live.account.self?.id || !LocalOwners.current.matched) return
+        val receipt = live.feeds.info("sent:$real").value
+        val id = receipt?.takeIf { it.optString("tag") == pending.tag }?.optString("message")
+        val arrived = !id.isNullOrEmpty() && lines.any { it.id == id && it.mine }
+        LaunchedEffect(pending, arrived) {
+            if (!arrived && !pending.accepted) return@LaunchedEffect
+            if (!arrived) delay(8_000)
+            if (outgoing == pending) outgoing = null
+        }
+        if (arrived) return
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.End) {
+            // Until the receipt arrives the editable draft still carries the text.
+            if (pending.accepted && !id.isNullOrEmpty()) Label(pending.text,
+                Modifier.widthIn(max = 280.dp).background(colors.action, Control).padding(12.dp),
+                15, colors.onAction, lines = 3)
+            Label(if (pending.accepted) "Sent · Updating chat…" else "Sending…",
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(top = 3.dp),
+                12, colors.quiet)
         }
     }
 

@@ -1,5 +1,7 @@
 package applet
 
+import computer.nirvana.moksha.client.WorkLedger
+
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.*
@@ -357,11 +359,9 @@ class Accounts(private val context: Context) {
         if (app.outbox.current != null) return app.warn("Finish your upload or reopen the draft before switching")
         switching = true
         stay = false
-        Blood.mark("switchRequested")
-        if (Blood.enabled) {
-            app.live?.actions?.retire()
-            app.images.settle()
-        }
+        Journey.mark("switchRequested")
+        app.live?.actions?.retire()
+        app.images.settle()
         app.playback.leave()
         app.scope.launch { leave(app, id, whose, detach) }
     }
@@ -372,7 +372,7 @@ class Accounts(private val context: Context) {
         val live = app.live
         val began = android.os.SystemClock.elapsedRealtime()
         fun resume() {
-            if (Blood.enabled && live != null) {
+            if (live != null) {
                 live.actions.resumeAdmission()
                 app.visits.top.place?.takeUnless { it.desk || it.story }?.let(live.web::want)
             }
@@ -380,27 +380,27 @@ class Accounts(private val context: Context) {
             switching = false
         }
         val idle = withTimeoutOrNull(4_000) {
-            if (Blood.enabled && live != null) {
+            if (live != null) {
                 while (true) {
                     when (live.actions.blocker(stay)) {
-                        Blood.Gate.CLEAR -> break
-                        Blood.Gate.STAY -> return@withTimeoutOrNull false
+                        WorkLedger.Gate.CLEAR -> break
+                        WorkLedger.Gate.STAY -> return@withTimeoutOrNull false
                         else -> waiting = live.actions.describeWait()
                     }
                     delay(50)
                 }
-            } else while (live?.actions?.busy == true) delay(100)
+            }
             true
         }
         if (idle != true) {
             val why = waiting
-            Blood.mark(if (stay) "stay" else "drainTimeout", began)
+            Journey.mark(if (stay) "stay" else "drainTimeout", began)
             resume()
             if (!stay) app.warn(if (why.isEmpty()) "A change is still on its way to Instagram. Try again in a moment." else "$why. Try switching again shortly.")
             return
         }
         waiting = ""
-        Blood.mark("drained", began)
+        Journey.mark("drained", began)
         val flushed = drop || live == null || withTimeoutOrNull(2_000) {
             try { live.session.flushProfile() } catch (_: ClientFailure) { false }
         } == true
@@ -412,7 +412,7 @@ class Accounts(private val context: Context) {
             if (drop) drop(current)
         }
         if (!written) { resume(); return app.warn(UNSTORED) }
-        Blood.mark(if (flushed) "switchStored" else "flushFailed", began)
+        Journey.mark(if (flushed) "switchStored" else "flushFailed", began)
         if (damaged) passing = id
         came = if (drop || damaged) null else Came(current, flushed)
         if (drop) {

@@ -12,6 +12,10 @@ The selected tab shifts slightly and fades in over the previous page. Only the i
 
 Loading shapes give way to rows. A slow or failed read offers another attempt where possible. An empty list, a missing post, a private profile and a connection failure have different explanations. A page the reader no longer understands can still open on Instagram. There is no built-in updater. A failed image or player can leave the rest of the page readable.
 
+Search accepts input before the website is ready. After a short pause it looks up the latest words. Changing the words withdraws the previous request. A late answer cannot replace the current suggestions. Other screens can keep watching the same results while they need them.
+
+A conversation shows sending progress above its composer. An accepted message can show an updating status until its matching receipt appears in the list. Repeated message text alone cannot confirm a send.
+
 ## 1. Sign in and switch accounts
 
 Where Android shows the applet's starting window, it displays the launcher artwork against the phone theme until the applet draws Home. Welcome offers Instagram sign-in, accounts, appearance and Moksha Settings. Enter credentials and complete security checks on the visible website. Return to the applet for an account check and the first Home load. The optional notification sheet starts with messages, comments, mentions and followers selected. Likes start off. Not now dismisses the offer.

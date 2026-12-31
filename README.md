@@ -40,11 +40,13 @@ Kotlin draws the first Home screen with Android views while the session opens. J
 - [moksha.json](moksha.json) declares the origin, browser contexts, feeds, commands and capabilities.
 - [Site observations](docs/site.md) describe account checks, controls and browser limits. [Verification](docs/verification.md) separates phone, emulator and host observations.
 
+[Instagram.kt](src/main/java/applet/Instagram.kt) binds the visible screen to its page for the life of the session. The feed keeps unchanged rows and publishes post changes by ID. Each independently navigable document has its own queue. An account switch stops new commands and waits for dispatched reads and active writes. A completed read can finish receipt cleanup independently.
+
 The mobile page opens first. The desktop context starts on demand for paired account checks and desktop pages. [WebPage.kt](src/main/java/applet/WebPage.kt) coordinates site visits. [Effects.kt](src/main/java/applet/Effects.kt) lists the account actions the applet can perform.
 
 ## Check and build
 
-The Kotlin feeds require a Moksha checkout that includes `Session.observeObjects` from commit `3d0645c3`.
+Build the local kit with Moksha commit `0521c912` or a descendant that includes `BrowserLane`, `RowWindow`, `EntityTable`, `reconcileLatest` and the client work ledger. Earlier kits lack these APIs.
 
 Start at this repository's root. Use a prepared Moksha checkout with desktop page support, JDK 17 and Android SDK 37. Set `ANDROID_HOME` to the SDK directory and replace the checkout path below.
 

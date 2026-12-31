@@ -22,8 +22,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
+import computer.nirvana.moksha.sdk.reconcileLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -33,12 +33,12 @@ import org.json.JSONObject
 internal const val TILE = .84f
 
 /** What Instagram proposes for [words]: people, tags and places. False when it did not answer. */
-internal suspend fun Live.propose(words: String): Boolean {
+internal suspend fun Live.propose(words: String, current: () -> Boolean = { true }): Boolean {
     val list = feeds.follow("search:$words")
     if (list.known && list.problem.isEmpty()) return true
     list.known = false
     list.problem = ""
-    val came = web.at(Site.typing) { actions.view("search", "more search:$words", JSONObject().put("query", words)) } == true
+    val came = web.at(Site.typing, current) { actions.view("search", "more search:$words", JSONObject().put("query", words), current = current) } == true
     if (came) withTimeoutOrNull(4_000) { snapshotFlow { list.known || list.problem.isNotEmpty() }.first { it } }
     return list.known && list.problem.isEmpty()
 }
@@ -55,7 +55,11 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
     private var opened = 0L
     private var recentRequested by mutableStateOf(false)
     private var suggestionsRequested by mutableStateOf(false)
-    override val place get() = Blood.search(typing, seed != null, recentRequested, suggestionsRequested)
+    override val place get() = when {
+        !typing -> Site.explore
+        seed != null || recentRequested || suggestionsRequested -> Site.typing
+        else -> null
+    }
     override val inner get() = seed == null && typing
 
     override fun back(): Boolean = inner.also { if (it) { typing = false; words.clearText() } }
@@ -99,18 +103,16 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
             }
             if (!typing) return@Row SearchLink("Search", Modifier.weight(1f)) {
                 opened = SystemClock.elapsedRealtime()
-                Blood.mark("open")
+                Journey.mark("open")
                 recentRequested = false
                 suggestionsRequested = false
                 visit++
                 typing = true
             }
-            if (!Blood.enabled && app.live?.web?.prepared != Site.typing)
-                return@Row SearchLink("Opening search…", Modifier.weight(1f), null)
             Begin(words, visit = visit)
             SearchField(words, "People, places, sounds or words", Modifier.weight(1f).onFocusChanged {
                 if (it.hasFocus && opened != 0L) {
-                    Blood.mark("focus", opened)
+                    Journey.mark("focus", opened)
                     opened = 0L
                 }
             }) {
@@ -128,53 +130,68 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
         var answered by remember { mutableStateOf("") }
         var failed by remember { mutableStateOf(false) }
         var again by remember { mutableIntStateOf(0) }
-        var before by remember { mutableStateOf("") }
-        val front = LocalFront.current && (Blood.enabled || live.web.prepared == Site.typing)
-        LaunchedEffect(live, front) {
-            // The website belongs to the page in front.
-            if (!front) return@LaunchedEffect
-            snapshotFlow { text to again }.collectLatest { (now) ->
-                failed = false
-                if (now.isEmpty()) { shown = null; answered = ""; return@collectLatest }
-                val started = SystemClock.elapsedRealtime()
-                Blood.mark("edit")
-                // A first navigation can cover the editor during account proof.
-                // Give a burst of key events time to finish before moving the website.
-                val firstMove = Blood.enabled && place == null && live.web.prepared != Site.typing
-                delay(if (firstMove) 650L else 250L)
-                if (Blood.enabled) {
-                    if (!typing || text != now || app.accounts.switching || app.visits.top !== this@DiscoverScreen)
-                        return@collectLatest
-                    suggestionsRequested = true
-                    val ready = withTimeoutOrNull(12_000) {
-                        snapshotFlow { live.web.prepared == Site.typing && live.web.showing(Site.typing) }.first { it }
-                    }
-                    if (ready != true) {
-                        Blood.mark("timeout", started)
-                        failed = true
-                        return@collectLatest
-                    }
-                }
-                val existing = live.feeds.follow("search:$now")
-                val cached = existing.known && existing.problem.isEmpty()
-                val owner = live.account.verifiedScope
-                val answeredNow = live.propose(now)
-                if (Blood.enabled && !Blood.accepts(app.accounts.switching, app.live === live && owner != null && owner == live.account.verifiedScope,
-                    typing && app.visits.top === this@DiscoverScreen && text == now, live.account.proof.value != 0L && !live.account.covered)) {
-                    Blood.mark("discard", started)
-                    if (typing && text == now) failed = true
-                    return@collectLatest
-                }
-                if (answeredNow) {
-                    shown = live.feeds.follow("search:$now")
-                    answered = now
-                    Blood.mark(if (cached) "cached" else if (shown?.rows.isNullOrEmpty()) "empty" else "rows", started)
-                    withFrameNanos { }
-                    if (text == now) Blood.mark("nextFrame", started)
-                    if (before.isNotEmpty() && before != now) live.feeds.forget("search:$before")
-                    before = now
-                } else { Blood.mark("failed", started); shown = null; answered = ""; failed = true }
+        // Stop watching abandoned queries even if their read never published.
+        // Results and the place picker can still hold the same query.
+        val key = "search:$text"
+        DisposableEffect(live, key) {
+            live.feeds.hold(key, this@DiscoverScreen)
+            onDispose { live.feeds.release(key, this@DiscoverScreen) }
+        }
+        var renderStart by remember { mutableLongStateOf(0L) }
+        LaunchedEffect(renderStart) {
+            val at = renderStart
+            if (at != 0L) {
+                withFrameNanos { }
+                if (text == answered) Journey.mark("nextFrame", at)
             }
+        }
+        // Keep this collector through a temporary proof check. No private result
+        // is published or command dispatched without current ownership.
+        val front = app.shown && app.resumed && !app.away && typing && app.visits.top === this
+        LaunchedEffect(live, front, visit) {
+            if (!front) return@LaunchedEffect
+            val owner = live.account.self?.id ?: return@LaunchedEffect
+            var started = 0L
+            snapshotFlow { text to again }.onEach { (now) ->
+                started = SystemClock.elapsedRealtime()
+                failed = false
+                if (now.isEmpty()) { shown = null; answered = "" }
+                else Journey.mark("edit")
+            }.reconcileLatest(
+                quietMs = 220,
+                wanted = { (now, attempt) ->
+                    now.isNotEmpty() && text == now && attempt == again && typing &&
+                        !app.accounts.switching && app.live === live && live.account.self?.id == owner &&
+                        app.visits.top === this@DiscoverScreen
+                },
+                read = { (now), current ->
+                    val listing = live.feeds.follow("search:$now")
+                    val cached = listing.known && listing.problem.isEmpty()
+                    if (!cached) {
+                        suggestionsRequested = true
+                        val ready = withTimeoutOrNull(12_000) {
+                            snapshotFlow { live.web.prepared == Site.typing && live.web.showing(Site.typing) && !live.account.covered }.first { it }
+                        }
+                        if (ready != true || !current() || !live.propose(now, current)) null
+                        else listing to false
+                    } else listing to true
+                },
+                publish = { (now), answer ->
+                    if (live.account.covered || live.account.proof.value == 0L) {
+                        failed = true
+                    } else if (answer != null) {
+                        shown = answer.first
+                        answered = now
+                        renderStart = started
+                        Journey.mark(if (answer.second) "cached" else if (answer.first.rows.isEmpty()) "empty" else "rows", started)
+                    } else {
+                        Journey.mark("failed", started)
+                        shown = null
+                        answered = ""
+                        failed = true
+                    }
+                }
+            )
         }
         val recent = live.feeds.follow(Site.typing.list)
         val local = place == null
@@ -219,6 +236,7 @@ class DiscoverScreen(private val seed: String? = null) : Screen {
             }
             val found = if (text == answered) shown?.rows.orEmpty() else emptyList()
             items(found, { it.key }, { it.kind }) { row -> Proposed(app, live, row, moving()) }
+            if (text == answered && found.isEmpty() && !failed) item("none") { Note("No results for these words.") }
             if (failed) item("failed") { Blank("Search didn’t answer", "Check the connection, then try again.", action = AGAIN, small = true) { again++ } }
             else if (found.isEmpty() && text != answered) item("bones") { Lines(count = 6, face = 46.dp) }
         }

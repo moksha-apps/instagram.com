@@ -101,15 +101,19 @@ class MainActivity : ComponentActivity() {
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
+                val start = android.os.SystemClock.elapsedRealtime()
                 app.accounts.load()
                 app.accounts.finish()
                 if (app.accounts.unsure != null) return@launch
+                Journey.mark("profileReady", start)
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE, profile = app.accounts.handle)
+                Journey.mark("sessionReady", start)
                 session = opened
                 root.removeAllViews()
                 val live = app.begin(opened, floor)
                 opened.onSignal { signal -> scope.launch { react(live, signal) } }
                 opened.mount(PRIMARY, root, screen, app.palette.page.argb()) { }
+                Journey.mark("mounted", start)
                 filled = true
                 opened.failure.collect { if (it != null) ended() }
             } catch (cancelled: CancellationException) { throw cancelled }

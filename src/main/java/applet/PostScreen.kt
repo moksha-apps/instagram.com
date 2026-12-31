@@ -21,6 +21,7 @@ class PostScreen(private val code: String, private val seed: Post?, override val
     /** Where the person's other posts are, once the reader has asked for them. The website stays with this post until then. */
     private var next by mutableStateOf<Place?>(null)
     override val place get() = next ?: here
+    internal val localDetail get() = next == null && seed?.scant == false && grant?.allowed != false
     private val scroll = postList()
     /** When the reader asked for the other posts. */
     private var asked = 0L
