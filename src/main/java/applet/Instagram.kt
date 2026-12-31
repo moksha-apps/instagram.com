@@ -18,8 +18,6 @@ internal class Instagram(private val app: App, private val live: Live, private v
         // A complete local detail has no remote dependency. A missing preview or
         // explicit request for more still goes through the normal browser path.
         if (screen is PostScreen && screen.localDetail && !live.web.requiresExit) return PageDemand(null)
-        // The panel has immediate link actions. Let it settle before a cold inbox load competes with the animation.
-        if (screen is ShareScreen && page == Site.inbox && !live.web.requiresExit) return PageDemand(page, waitForLayout = true)
         return PageDemand(page, !screen.direct && !page.direct && screen !is CommentsScreen && page != Site.typing)
     }
 

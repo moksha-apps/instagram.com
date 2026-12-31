@@ -115,7 +115,6 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         }) {
             when {
                 !owners.matched -> Checking(owners)
-                panel.rest == 0f -> Spacer(Modifier.fillMaxSize())
                 picking || live.web.prepared == place || live.feeds.holds(Site.inbox.list) && live.feeds.live("inbox").known ->
                     People(app, live)
                 else -> Lines(count = 3, face = 44.dp)
@@ -208,7 +207,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                 Begin(words)
                 SearchField(words, "Find people or groups", field)
             } else if (!sending) SearchLink("Find people or groups", field) { searching = true }
-            LazyColumn(Modifier.fillMaxSize().padding(bottom = below), state) {
+            LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(bottom = below)) {
                 if (!grid) {
                     items(shown, { it.key }, { "person" }) { row ->
                         val on = chosen.any { it.key == row.key }

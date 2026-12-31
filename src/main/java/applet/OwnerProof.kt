@@ -35,14 +35,22 @@ internal class Owners {
     fun holds() = matched && now()
 }
 
+/** Share can reopen while both pages still hold the exact pair established on the previous visit. */
+internal class ShareProof {
+    private var previous: OwnerProof? = null
+
+    fun matched(proof: OwnerProof?) { previous = proof }
+    fun display(mobile: Long, desktop: Long) = previous?.takeIf { it.current(mobile, desktop) }
+}
+
 /** Keep both pages verified for Direct and restored drafts. Never navigate the desktop composer here. */
 @Composable
-internal fun rememberOwners(app: App, live: Live): Owners {
+internal fun rememberOwners(app: App, live: Live, share: ShareProof? = null): Owners {
     val phone by live.account.proof.collectAsState()
     val desktop by live.desk.proof.collectAsState()
     val shown = app.present
     val owners = remember(live) { Owners() }
-    var checked by remember(live, phone, shown) { mutableStateOf<OwnerProof?>(null) }
+    var checked by remember(live, phone, shown) { mutableStateOf(share?.display(phone, desktop)) }
     if (shown) DisposableEffect(live) {
         live.desk.hold()
         onDispose { live.desk.release() }
@@ -57,7 +65,8 @@ internal fun rememberOwners(app: App, live: Live): Owners {
         }
     }
     owners.now = { app.present && checked?.current(live.account.proof.value, live.desk.proof.value) == true }
-    owners.matched = shown && checked?.current(phone, desktop) == true
+    owners.matched = shown && checked?.current(phone, desktop) == true && owners.now()
+    if (share != null) SideEffect { share.matched(checked.takeIf { owners.holds() }) }
     return owners
 }
 
