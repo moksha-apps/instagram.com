@@ -28,6 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 
 @Immutable
 private class Destination(val person: Author?, val chat: Talk? = null) {
@@ -91,6 +92,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     override val inner get() = sending || searching || written
 
     override fun back(): Boolean = when {
+        sending && stopping -> false
         sending -> { stopping = true; true }
         searching -> { words.clearText(); searching = false; true }
         else -> false
@@ -276,6 +278,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                 else -> "Send to @${people.single().handle}"
             }
             val announce = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            if (sending && stopping) Note("No one else will get this. Back closes the panel. A send in progress may still finish.", announce)
             if (!sending && failure.isNotEmpty()) Note(failure, announce)
             if (!sending && blocked != null) Note("Delivery unconfirmed. Check the chat for the ${item.word} and any note before sharing again.")
             else if (!direct) Note("Choose the same chat or people on Instagram to finish sharing.")
@@ -318,29 +321,43 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         val since = live.account.sure
         val desktop = live.desk.proof.value
         val started = android.os.SystemClock.elapsedRealtime()
-        fun current() = app.live === live && app.visits.top === this && app.fronted && live.account.self?.id == owner &&
+        val admitted = live.actions.shareAdmission()
+        var interrupted = false
+        // The mobile page can briefly cover the applet as it navigates to the post.
+        // Leaving the picker, pausing the activity or switching accounts ends the gesture.
+        fun visible() = app.live === live && app.visits.top === this && app.shown && app.resumed && !app.away &&
+            !app.accounts.switching && app.incoming == null && app.sheet == null && app.question == null && app.menu == null
+        fun current() = !interrupted && admitted() && visible() && app.fronted && live.account.self?.id == owner &&
             grant?.allowed != false && message.text.trim().toString() == text && since != 0L && live.account.sure == since &&
-            desktop != 0L && live.desk.proof.value == desktop && live.account.proof.value != 0L &&
-            android.os.SystemClock.elapsedRealtime() - started < 30_000
+            desktop != 0L && live.desk.proof.value == desktop && live.account.proof.value != 0L
+        fun selected(person: Author) = current() && chosen.firstOrNull()?.person === person &&
+            person.id !in sent && person.id !in uncertain && earlier(live, person) == null
         if (!current()) return
         sending = true
         stopping = false
         total = people.size
         searching = false
         words.clearText()
-        live.actions.scope.launch {
+        live.actions.scope.launch(start = CoroutineStart.UNDISPATCHED) {
             failure = ""
+            val leaving = launch(start = CoroutineStart.UNDISPATCHED) {
+                snapshotFlow { visible() }.first { !it }
+                interrupted = true
+                stopping = true
+            }
             val result = try {
-                sendSeparately(people, { person ->
-                    !stopping && current() && chosen.firstOrNull()?.person === person &&
-                        person.id !in sent && person.id !in uncertain && earlier(live, person) == null
-                }, { person ->
-                    sendOne(live, person, text) { current() && chosen.firstOrNull()?.person === person }
-                }) { person ->
+                sendSeparately(people, android.os.SystemClock::elapsedRealtime, ::selected,
+                    send = { person, valid -> sendOne(live, person, text, valid) },
+                    stopping = { stopping }
+                ) { person ->
                     sent += person.id
                     chosen.removeAll { it.key == person.id }
                 }
-            } finally { sending = false; Journey.mark("shareReleased", started) }
+            } finally {
+                leaving.cancel()
+                sending = false
+                Journey.mark("shareReleased", started)
+            }
             if (app.live !== live || live.account.self?.id != owner) return@launch
             val delivered = total - chosen.size
             val summary = if (delivered == 0) "" else "Sent to $delivered of $total. "
@@ -352,8 +369,8 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                         return@launch
                     }
                     message.clearText()
-                    if (app.visits.top === this@ShareScreen && app.fronted) {
-                        app.back()
+                    if (visible() && app.fronted) {
+                        if (!interrupted && admitted()) app.back()
                         app.tell(if (total == 1) item.sent else "Sent to $total people", paired = true)
                     }
                 }
@@ -361,7 +378,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                     live.web.outdate(item.page)
                     failure = summary + failure.ifEmpty { "Check the selected accounts." } +
                         if (total == 1) " Your selection is still here." else " The rest are still selected."
-                    if (total == 1 && current()) app.warn(failure, "Open Instagram", paired = true) {
+                    if (total == 1 && !stopping && current()) app.warn(failure, "Open Instagram", paired = true) {
                         if (current() && !sending && chosen.singleOrNull()?.person === people.single() && earlier(live, people.single()) == null)
                             app.finish(Effect.SHARE, item.page, hint = HINT)
                     }
@@ -402,15 +419,21 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
 
 /** Freeze the audience before sending. Never advance past a refusal, a lost receipt or a cancelled selection. */
 internal suspend fun sendSeparately(
-    people: List<Author>, current: (Author) -> Boolean, send: suspend (Author) -> Outcome, confirmed: (Author) -> Unit
+    people: List<Author>, elapsed: () -> Long, current: (Author) -> Boolean,
+    send: suspend (Author, valid: () -> Boolean) -> Outcome, stopping: () -> Boolean = { false },
+    confirmed: (Author) -> Unit
 ): Outcome {
     val selected = people.toList()
     if (selected.isEmpty() || selected.distinctBy { it.id }.size != selected.size ||
         selected.distinctBy { it.handle.lowercase() }.size != selected.size ||
         selected.any { !recipientId.matches(it.id) || !Site.isName(it.handle) }) return Outcome.FAILED
     for (person in selected) {
-        if (!current(person)) return Outcome.CHANGED
-        val result = send(person)
+        yield() // Let a pending Stop or navigation run before starting another lookup.
+        if (stopping() || !current(person)) return Outcome.CHANGED
+        val began = elapsed()
+        // Limit preparation separately for each person. Once dispatched, always wait
+        // for the receipt instead of timing out and inviting a duplicate.
+        val result = send(person) { elapsed() - began in 0L until 30_000L && current(person) }
         if (result != Outcome.DONE) return result
         confirmed(person)
     }

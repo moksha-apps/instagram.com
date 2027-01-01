@@ -34,6 +34,16 @@ const val SAVED = "setSaved"
 /** [CHANGED] is a wish the reader took back before Instagram answered. */
 enum class Outcome { DONE, FAILED, UNSURE, CHANGED }
 
+/** Stop only reversible recipient lookups. A dispatched Send must keep its receipt. */
+internal suspend fun shareLookup(current: () -> Boolean, read: suspend () -> Boolean): Boolean = coroutineScope {
+    if (!current()) return@coroutineScope false
+    val lookup = async { read() }
+    val leave = launch { snapshotFlow { current() }.first { !it }; lookup.cancel() }
+    try { lookup.await() && current() }
+    catch (_: CancellationException) { currentCoroutineContext().ensureActive(); false }
+    finally { leave.cancel() }
+}
+
 /** One tap's leave for one press: good for this post, this person and this direction, and spent by the first command that takes it. */
 private class Permit(private val command: String, private val target: String, private val owner: String, args: JSONObject, private val current: () -> Boolean) {
     private val request = args.toString()
@@ -274,7 +284,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         val owner = owner() ?: return Outcome.FAILED
         val command = effect.commands.single()
         val leave = Permit(command, target, owner, args, current)
-        return web.at(place) {
+        return web.at(place, current) {
             val ready = when (effect) {
                 Effect.MESSAGE -> target
                 Effect.SHARE -> "save ${args.getString("code")}"
@@ -310,6 +320,8 @@ class Actions(val session: Session, private val account: Account, private val ne
     /** What the website is doing for the applet right now. Anything else in the journal is left over. */
     // Entries live through receipt cleanup. A journal reminder by itself owns no slot.
     private val running = WorkLedger()
+    /** A switch invalidates the whole selection even if the person decides to stay. */
+    internal fun shareAdmission() = running.admission()
     internal fun retire() {
         running.retire()
         web.pause()
@@ -570,7 +582,7 @@ class Actions(val session: Session, private val account: Account, private val ne
     /** Only the two reversible steps of an enabled share may use its menu. */
     internal suspend fun prepareShare(command: String, target: String, args: JSONObject, current: () -> Boolean): Boolean {
         if (!allowed("share") || command != "findShareRecipient" && command != "selectShareRecipient") return false
-        return move(command, target, args, PRIMARY, current)
+        return shareLookup(current) { move(command, target, args, PRIMARY, current) }
     }
 
     private suspend fun move(command: String, target: String, args: JSONObject, context: String, current: () -> Boolean): Boolean {
