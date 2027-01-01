@@ -204,7 +204,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 03.06 | A highlight | ✅ Done |  |
 | 03.07 | Next person | ✅ Done | Reached only by a tap or a deliberate swipe. |
 | 03.08 | Story ended | ✅ Done | Playback stops before the next person. |
-| 03.09 | Reply | Handoff |  |
+| 03.09 | Reply | ⚠️ Partial | Preview a message or quick reaction in the author’s chat. A reply attached to the slide opens Instagram. |
 | 03.10 | Reply sent | Handoff |  |
 | 03.11 | Liked | Handoff |  |
 | 03.12 | Poll sticker | Blocked | Voting was never observed. The row opens the story on Instagram. |
@@ -586,7 +586,7 @@ See screen group 3.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 5.1 | Watch stories | ✅ Done | Tap or swipe to open the next person. The sound choice stays with the viewer. |
-| 5.2 | Reply to a story | Handoff |  |
+| 5.2 | Reply to a story | ⚠️ Partial | Review plain text or an emoji in the matched chat. Check an expired slide, author change and retained drafts. Instagram still handles an attached reply. |
 | 5.3 | Like a story | Handoff |  |
 | 5.4 | Use a sticker | Blocked | Polls, questions and quizzes open the original page. Links, places and mentions work. |
 | 5.5 | Mute someone's stories | Handoff |  |
