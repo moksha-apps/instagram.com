@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -90,7 +91,7 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
     private var bubble by mutableStateOf<Pair<Sticker, Offset>?>(null)
     /** What was begun for each slide. It belongs to that slide's owner and must never reach another. */
     private val drafts = HashMap<Pair<Reel, String>, Writing>()
-    override fun waits(live: Live) = drafts.values.any { it.claimed } || reels.any { reel -> live.feeds.kept.keys.any { it.startsWith(reel.place.list + "/") } }
+    override fun waits(live: Live) = typing || drafts.values.any { it.claimed } || reels.any { reel -> live.feeds.kept.keys.any { it.startsWith(reel.place.list + "/") } }
 
     /** The leave for each person's story, whose profile is followed until the last of the stories is off the screen. The page, whatever is opened over it and the page on its way out ask the same one. */
     private val leaves = HashMap<Reel, Grant>()
@@ -160,6 +161,14 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
         val slides = slides(live, reel)
         val at = slides.indexOfFirst { it.id == id }
         return at >= 0 && slides[at].reply && (at == 0 || !reel.highlight)
+    }
+
+    /** A tray name can change hands. Only the matching numbered story author can receive a chat preview. */
+    private fun replyAuthor(rows: List<Entry>, reel: Reel, self: String?): Author? {
+        val raw = rows.singleOrNull { it.kind == "reel" }?.data?.optJSONObject("who") ?: return null
+        if (raw.optString("id").isEmpty() || self == null) return null
+        return Read.author(raw).takeIf { it.identifiable() && it.id != self && it.handle == reel.handle &&
+            (reel.highlight || it.id == reel.place.list.substringAfter(':')) }
     }
 
     /** What can be done with slide [id], as Instagram describes it at that moment. The sheet goes with the slide. */
@@ -421,11 +430,29 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
             val key = "${reel.place.list}/${slide.id}"
             val words = remember(key) { drafts.getOrPut(reel to slide.id) { Writing(key) } }
             val owners = LocalOwners.current
-            Reply(paper, typing, visit, reel.name, words, { typing = false }, { KeptWords(live, key, words) }) { reaction ->
-                if (!typing || !answers || reaction == null && !words.free(owners)) return@Reply
-                typing = false
-                // What was typed has nothing to do with a reaction, so nobody is asked about it then.
-                if (reaction != null) app.finish(Effect.STORY_REPLY, place, reaction) else words.hand(app, this@StoriesScreen, Effect.STORY_REPLY, place, "reply")
+            val author = remember(rows, reel, self) { replyAuthor(rows, reel, self) }
+            Reply(paper, typing, visit, reel.handle, words, author != null, { typing = false }, { KeptWords(live, key, words) }) { reaction, chat ->
+                if (!typing || !answers || !app.fronted || app.live !== live || app.visits.top !== this@StoriesScreen ||
+                    pager.isScrollInProgress || reels[pager.currentPage] !== reel || reel.now != slide.id ||
+                    !answers(live, reel, slide.id) || reaction == null && !words.free(owners)) return@Reply
+                if (chat) {
+                    if (!owners.holds() || author == null || replyAuthor(rows(live, reel), reel, live.account.self?.id)?.id != author.id)
+                        return@Reply app.warn("Couldn’t verify the story author. Try again.")
+                    val before = words.field.text.toString()
+                    val text = reaction ?: before.trim()
+                    if (text.length !in 1..MESSAGE_MOST) return@Reply
+                    typing = false
+                    // The address checks expiry only. The preview contains plain text and never attaches the story.
+                    app.offerMessage(text, "Message to @${author.handle}", place, author, permitted = {
+                        answers(live, reel, slide.id) && replyAuthor(rows(live, reel), reel, live.account.self?.id)?.id == author.id
+                    }) {
+                        if (reaction == null && words.field.text.toString() == before) words.field.clearText()
+                    }
+                } else {
+                    typing = false
+                    if (reaction != null) app.finish(Effect.STORY_REPLY, place, reaction)
+                    else words.hand(app, this@StoriesScreen, Effect.STORY_REPLY, place, "reply")
+                }
             }
         }
     }

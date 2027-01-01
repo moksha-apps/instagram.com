@@ -1,11 +1,11 @@
 # Instagram tasks
 
-The applet reads Instagram and can act on an identified post, comment or profile. Some actions still require a handoff. For example, readers can create and rename collections here. Inviting people still requires Instagram. Follow the [flow repair plan](docs/flow-fix-plan.md). See [current behavior](SPEC.md), [site boundaries](docs/site.md) and [verification evidence](docs/verification.md).
+The applet reads Instagram and can act on an identified post, comment or profile. Some actions still require a handoff. For example, readers can create and rename collections here. Inviting people still requires Instagram. Follow the [interaction priorities](docs/interaction-priorities.md) and [flow repair plan](docs/flow-fix-plan.md). See [current behavior](SPEC.md), [site boundaries](docs/site.md) and [verification evidence](docs/verification.md).
 
 | Inventory | Done | Handoff | Partial | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Screens](#screen-inventory) | 144 | 81 | 61 | 54 | 340 |
-| [Flows](#flow-inventory) | 29 | 53 | 24 | 15 | 121 |
+| [Screens](#screen-inventory) | 144 | 80 | 62 | 54 | 340 |
+| [Flows](#flow-inventory) | 29 | 52 | 25 | 15 | 121 |
 
 Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
 
@@ -163,8 +163,8 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.24 | New collection | ⚠️ Partial | Create and save keeps the post selected. Inviting others during creation is missing. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
 | 02.26 | Reposted | ✅ Done | Repost and undo worked on a public photo with a matching owner indicator. |
-| 02.27 | Share | ⚠️ Partial | Copy a link while recent chats load. Search or send a post or reel separately to selected people. Stories and groups need Instagram. |
-| 02.28 | Send to people | ✅ Done | Review the selected accounts, add a note and send separately. The applet stops at the first unresolved recipient. |
+| 02.27 | Share | ⚠️ Partial | Keep the four-column grid stable as faces are checked. Search uses a checklist. Copy a link while recent chats load or send a post or reel separately to selected people. Review a link in each selected chat. Forwarding an attached story or an original group card still needs Instagram. |
+| 02.28 | Send to people | ✅ Done | Review the selected accounts, add a note and send separately. The applet stops at the first unresolved recipient. In a mixed selection, check that reviewing the last group leaves the other chats in review mode. |
 | 02.29 | Sent | ⚠️ Partial | The notice counts confirmed sends. Undo needs an exact unsend control. |
 | 02.30 | Link copied | ✅ Done |  |
 | 02.31 | Picture, full screen | ✅ Done |  |
@@ -204,7 +204,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 03.06 | A highlight | ✅ Done |  |
 | 03.07 | Next person | ✅ Done | Reached only by a tap or a deliberate swipe. |
 | 03.08 | Story ended | ✅ Done | Playback stops before the next person. |
-| 03.09 | Reply | Handoff |  |
+| 03.09 | Reply | ⚠️ Partial | Preview a message or quick reaction in the author’s chat. A reply attached to the slide opens Instagram. |
 | 03.10 | Reply sent | Handoff |  |
 | 03.11 | Liked | Handoff |  |
 | 03.12 | Poll sticker | Blocked | Voting was never observed. The row opens the story on Instagram. |
@@ -232,7 +232,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 04.04 | Replies open | ✅ Done | Open an exact reply link or expand a thread in its owning page. Check pinned threads and incoming links on a phone. |
 | 04.05 | Reply | ⚠️ Partial | A reply needs an exact numbered row, safe parent ID and matching reply banner. |
 | 04.06 | Posting | ✅ Done | The composer shows Posting and ignores repeat presses. Check the pending preview on a slow submission. |
-| 04.07 | Posted | ✅ Done | Only a matching response clears the unchanged draft. Keep confirmed rows when reopening the same cached discussion. |
+| 04.07 | Posted | ✅ Done | Only a matching response clears the unchanged draft. View opens the confirmed row and Back returns to the same list and sort. Check a long parent on a reel with pinned comments. |
 | 04.08 | Couldn't post | ✅ Done | Keep the draft and offer Retry on a definite failure. Check an uncertain submission without repeating it. |
 | 04.09 | Translated | ⚠️ Partial | Missing the name of the original language. It says See original. |
 | 04.10 | Comment with a GIF | Blocked | A missing image address leaves a GIF label. Choose a GIF on Instagram. |
@@ -245,7 +245,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 04.17 | Reel | ✅ Done |  |
 | 04.18 | Paused | ✅ Done |  |
 | 04.19 | Sound off | ✅ Done |  |
-| 04.20 | Liked | ⚠️ Partial | Try the single post page. Verify reel redirects on a phone. |
+| 04.20 | Liked | ⚠️ Partial | Double tap and the heart require a settled reel. Verify a swipe followed by a quick double tap and a redirected reel on a phone. |
 | 04.21 | Friends | ✅ Done | Counts only people Instagram names as followed. |
 | 04.22 | Comments over a reel | ✅ Done |  |
 | 04.23 | Reel options | ⚠️ Partial | Captions uses embedded text. Instagram has not supplied a verified download permission. |
@@ -557,7 +557,7 @@ See screen group 2.
 | 3.2 | See who liked a post | ⚠️ Partial | Check reads the numbered profile before offering Follow. Missing or ambiguous profiles still need Instagram. |
 | 3.3 | Save a post to a collection | ⚠️ Partial | Pick several destinations or create one. Inviting others during creation remains open. |
 | 3.4 | Repost | ✅ Done | Confirm a plain repost and remove it from the applet. Check the immediate Undo action on a controlled post. Adding a thought remains unavailable. |
-| 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text separately to one or more people. Sending to a group and undoing delivery still need Instagram. |
+| 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text separately to one or more people. Review a link and note separately in each selected chat. Check that a changed group blocks insertion and that Back preserves both drafts. Sending an original group card and undoing delivery still need Instagram. |
 | 3.6 | Copy a link | ✅ Done |  |
 | 3.7 | Embed a post | ✅ Done |  |
 | 3.8 | Hide a post you don't want | Handoff |  |
@@ -586,7 +586,7 @@ See screen group 3.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 5.1 | Watch stories | ✅ Done | Tap or swipe to open the next person. The sound choice stays with the viewer. |
-| 5.2 | Reply to a story | Handoff |  |
+| 5.2 | Reply to a story | ⚠️ Partial | Review plain text or an emoji in the matched chat. Check an expired slide, author change and retained drafts. Instagram still handles an attached reply. |
 | 5.3 | Like a story | Handoff |  |
 | 5.4 | Use a sticker | Blocked | Polls, questions and quizzes open the original page. Links, places and mentions work. |
 | 5.5 | Mute someone's stories | Handoff |  |
@@ -600,7 +600,7 @@ See screen group 4.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 6.1 | Read and sort comments | ⚠️ Partial | Like and unlike a numbered comment here. Rows without an exact link still need Instagram. |
-| 6.2 | Write a comment or reply | ⚠️ Partial | Post a comment or reply to an exact parent here. Continue on Instagram if the form would round the ID or the row has no number. |
+| 6.2 | Write a comment or reply | ⚠️ Partial | Post a comment or reply to an exact parent here. View finds a confirmed row under any sort. Continue on Instagram if the form would round the ID or the row has no number. |
 | 6.3 | Comment with a GIF | Blocked | The signed-in outcome is unverified. |
 | 6.4 | Translate a comment | ⚠️ Partial | The original language is unknown. |
 | 6.5 | Edit or delete your comment | Handoff |  |
@@ -613,7 +613,7 @@ See screen group 4.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 7.1 | Watch reels | ✅ Done |  |
-| 7.2 | Respond to a reel | ⚠️ Partial | Like, comment, repost, share, save and follow use the same checks as a post. A redirect without an identifiable toolbar requires a visit. |
+| 7.2 | Respond to a reel | ⚠️ Partial | Like, comment, repost, share, save and follow check the visible reel after scrolling stops. Verify a hold on Save during a swipe. A redirect without an identifiable toolbar requires a visit. |
 | 7.3 | Change how a reel plays | ⚠️ Partial | Speed, quality and captions can be changed. Verify that a signed-in video supplies timed text. |
 | 7.4 | Use or save a sound | Handoff |  |
 

@@ -168,7 +168,15 @@ class ReelsScreen(private val list: String = Site.reels.list, private val from: 
                     else Night { Late { Ring(Modifier.align(Alignment.Center), 32.dp) } }
                 } else VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { films.getOrNull(it)?.id ?: it },
                     flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)) { page ->
-                    films.getOrNull(page)?.let { film -> Reel(app, live, film, from, width, speed, linked[film.id], { options(app, live, film) }) { way.at == film.id } }
+                    films.getOrNull(page)?.let { film ->
+                        Reel(app, live, film, from, width, speed, linked[film.id], { options(app, live, film) }) {
+                            // A preloaded page, a departing page and a row displaced by a refresh are never targets.
+                            shown && app.fronted && app.live === live && app.visits.top === this@ReelsScreen &&
+                                app.visits.still && this@ReelsScreen.way === way && way.pager === pager &&
+                                !pager.isScrollInProgress && pager.currentPage == page && pager.settledPage == page &&
+                                films.getOrNull(page)?.id == film.id && way.at == film.id && way.still() == film.id
+                        }
+                    }
                 }
                 if (friends && films.isNotEmpty() && films.last().id == way.at && listing.more) {
                     Button(if (listing.loading) "Loading…" else "Load more", Modifier.align(Alignment.TopCenter).offset { IntOffset(0, bar) }, enabled = !listing.loading, small = true) {
@@ -254,8 +262,10 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
     val scope = rememberCoroutineScope()
     val slot = viewer.slot(shot.id)
     val active = viewer.film == shot.id
+    // A keyed page can move while a press is waiting for its second tap.
+    val current by rememberUpdatedState(settled)
     val toggle by rememberUpdatedState<() -> Unit> {
-        if (settled() && app.fronted) {
+        if (current()) {
             if (viewer.film == shot.id && viewer.slot(shot.id)?.failed != true) viewer.pause(!viewer.stopped)
             else {
                 viewer.play(shot.id, app.mediaSettings.quality.choose(shot.video, shot.qualities), true)
@@ -270,18 +280,31 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
     val fill = shot.ratio < .7f && !low
     Box(Modifier.fillMaxSize()) {
         val taps = remember(post.id) { Taps(app.gestures) }
-        Box(Modifier.fillMaxSize().noted(taps).pointerInput(post.id, viewer) {
+        Box(Modifier.fillMaxSize().noted(taps).pointerInput(post.id, shot.id, viewer) {
             detectTapGestures(
-                onPress = { val held = scope.launch { delay(250); if (settled() && viewer.film == shot.id) viewer.hold(true) }; tryAwaitRelease(); held.cancel(); if (viewer.film == shot.id) viewer.hold(false) },
+                onPress = press@{
+                    if (!current()) return@press
+                    val held = scope.launch {
+                        delay(250)
+                        if (current() && viewer.film == shot.id) viewer.hold(true)
+                    }
+                    try { tryAwaitRelease() } finally {
+                        held.cancel()
+                        if (viewer.film == shot.id) viewer.hold(false)
+                    }
+                },
                 onDoubleTap = { at ->
-                    if (taps.twice()) {
+                    if (taps.twice() && current()) {
                         if (mark.liked) mark.burst++ else live.actions.like(post, true)
                         scope.launch { burst.play(at) }
                     }
                 },
                 onLongPress = { },
                 onTap = { if (taps.once()) toggle() })
-        }.semantics { contentDescription = "Reel by ${post.author.handle}. " + mediaDescription(shot.alt, hidden); onClick("Play or pause") { toggle(); true } }) {
+        }.semantics {
+            contentDescription = "Reel by ${post.author.handle}. " + mediaDescription(shot.alt, hidden)
+            onClick("Play or pause") { if (current()) { toggle(); true } else false }
+        }) {
             val wide = app.wide(width)
             Picture(remember(shot, wide) { shot.url(wide) }, width, Modifier.fillMaxSize(), fit = !fill, back = Color.Black)
             if (slot != null) Film(viewer, shot.id, Modifier.fillMaxSize().graphicsLayer { alpha = if (slot.drawn) 1f else 0f }, fill, app.mediaSettings.captions)
@@ -306,34 +329,34 @@ private fun Reel(app: App, live: Live, read: Post, from: Place, width: Int, spee
                 Column(Modifier.weight(1f).padding(start = 16.dp, bottom = 4.dp)) {
                     if (context != null && !low) Label(context, Modifier.padding(bottom = 6.dp), 14, colors.text, lines = 1)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(post.author.avatar, 36.dp, Modifier.clickable(onClickLabel = "Open profile") { app.person(post.author.handle) })
-                        Named(post.author, Modifier.padding(horizontal = 10.dp).weight(1f, false).clickable { app.person(post.author.handle) }, 15.5f)
+                        Avatar(post.author.avatar, 36.dp, Modifier.clickable(onClickLabel = "Open profile") { if (current()) app.person(post.author.handle) })
+                        Named(post.author, Modifier.padding(horizontal = 10.dp).weight(1f, false).clickable { if (current()) app.person(post.author.handle) }, 15.5f)
                         val bond = remember(post.author.id, live) { live.feeds.bond(post.author) }
                         // Following says nothing new here, so the button is there only while it can be used.
                         var asked by remember(post.id) { mutableStateOf(false) }
                         if (bond.known && !bond.following && !bond.requested) asked = true
-                        if (asked) FollowButton(app, live, post.author, plain = true)
+                        if (asked) FollowButton(app, live, post.author, plain = true, current = current)
                     }
                     if (post.caption.isNotEmpty()) Linked(version.words() ?: remember(post.caption, open) { Words.of(if (open) post.caption else post.caption.replace(gaps, " ")) }, 15, 21f, Modifier.padding(top = 6.dp).then(if (open) Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()) else Modifier)
-                        .clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (open) "Show less" else "Read more") { open = !open }, if (open) Int.MAX_VALUE else 2) { app.postLink(it, post, from) }
-                    if (post.foreign && !low) Translate(version) { live.actions.translate(post, from) }
+                        .clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (open) "Show less" else "Read more") { if (current()) open = !open }, if (open) Int.MAX_VALUE else 2) { if (current()) app.postLink(it, post, from) }
+                    if (post.foreign && !low) Translate(version) { if (current()) live.actions.translate(post, from) }
                     val under = listOfNotNull("Paid partnership".takeIf { post.paid }, post.place.ifEmpty { null }, post.ai.ifEmpty { null })
                     if (under.isNotEmpty()) Label(under.joinToString(" · "), Modifier.padding(top = 4.dp), 13, colors.text, lines = 1)
-                    post.sound?.let { Row(Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "See reels with this audio", role = Role.Button) { app.sound(it) }.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    post.sound?.let { Row(Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "See reels with this audio", role = Role.Button) { if (current()) app.sound(it) }.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Music, colors.text, size = 14.dp)
                         Label(it.line.ifEmpty { "Original audio" }, Modifier.padding(start = 8.dp), 14, colors.text, lines = 1)
                     } }
                 }
                 Column(Modifier.width(64.dp).padding(end = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     val count = { value: Long, name: String -> if (low) "" else if (value > 0) short(value) else name }
-                    Side(if (mark.liked) Icons.HeartFill else Icons.Heart, if (mark.liked) "Unlike" else "Like", count(visibleCount(mark.likes, hidden), "Like"), mark.liked) { live.actions.like(post) }
-                    if (!post.noComments) Side(Icons.Comment, "Comments", count(mark.comments, "Comment")) { app.comments(post, over = true) }
-                    Side(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", count(visibleCount(mark.reposts, hidden), "Repost"), mark.reposted) { app.repost(live, post) }
-                    if (!post.noShare) Side(Icons.Plane, "Share", count(0, "Share")) { app.share(post) }
-                    Side(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", count(0, if (mark.saved) "Saved" else "Save"), mark.saved, { app.collect(post) }) { app.save(post) }
-                    Side(Icons.Dots, "Reel options", count(0, "More"), action = options)
+                    Side(if (mark.liked) Icons.HeartFill else Icons.Heart, if (mark.liked) "Unlike" else "Like", count(visibleCount(mark.likes, hidden), "Like"), mark.liked) { if (current()) live.actions.like(post) }
+                    if (!post.noComments) Side(Icons.Comment, "Comments", count(mark.comments, "Comment")) { if (current()) app.comments(post, over = true) }
+                    Side(Icons.Repost, if (mark.reposted) "Undo repost" else "Repost", count(visibleCount(mark.reposts, hidden), "Repost"), mark.reposted) { if (current()) app.repost(live, post) }
+                    if (!post.noShare) Side(Icons.Plane, "Share", count(0, "Share")) { if (current()) app.share(post) }
+                    Side(if (mark.saved) Icons.BookmarkFill else Icons.Bookmark, if (mark.saved) "Remove from saved" else "Save", count(0, if (mark.saved) "Saved" else "Save"), mark.saved, { if (current()) app.collect(post) }) { if (current()) app.save(post) }
+                    Side(Icons.Dots, "Reel options", count(0, "More")) { if (current()) options() }
                     post.sound?.takeIf { it.cover.isNotEmpty() && !low }?.let { sound ->
-                        Picture(sound.cover, 126, Modifier.padding(top = 6.dp).size(42.dp).clickable(onClickLabel = "See reels with this audio") { app.sound(sound) }, Control)
+                        Picture(sound.cover, 126, Modifier.padding(top = 6.dp).size(42.dp).clickable(onClickLabel = "See reels with this audio") { if (current()) app.sound(sound) }, Control)
                     }
                 }
             }

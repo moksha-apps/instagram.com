@@ -68,9 +68,10 @@ internal fun OwnBar(app: App, reel: Reel, slide: Slide, place: Place, leave: Gra
 private class Quick(val name: String, val glyph: Glyph, val sends: String)
 private val QUICK = listOf(Quick("Love", Icons.Heart, "😍"), Quick("Funny", Icons.Smile, "😂"), Quick("Wow", Icons.Spark, "😮"), Quick("Nice", Icons.Like, "👏"))
 
-/** The card to answer with. [send] gets one of the quick reactions, or null for what was typed. It comes up over the keyboard, and what was typed stays with the slide it was meant for. */
+/** Choose how to answer before tapping a quick reaction or continuing with the typed words. */
 @Composable
-internal fun Reply(paper: Palette, open: Boolean, visit: Int, name: String, writing: Writing, close: () -> Unit, kept: @Composable () -> Unit, send: (reaction: String?) -> Unit) {
+internal fun Reply(paper: Palette, open: Boolean, visit: Int, name: String, writing: Writing, canChat: Boolean,
+                   close: () -> Unit, kept: @Composable () -> Unit, send: (reaction: String?, chat: Boolean) -> Unit) {
     val field = writing.field
     val part = remember { Animatable(0f) }
     var there by remember { mutableStateOf(false) }
@@ -78,7 +79,11 @@ internal fun Reply(paper: Palette, open: Boolean, visit: Int, name: String, writ
         if (open) { there = true; part.animateTo(1f, Motion.rise()) } else if (there) { part.animateTo(0f, Motion.fall()); there = false }
     }
     if (!there) return
-    Begin(field, visit = visit)
+    val owners = LocalOwners.current
+    var chat by remember(writing, visit) { mutableStateOf(canChat) }
+    val ready = !chat || canChat && owners.matched
+    val tooLong by remember(field) { derivedStateOf { field.text.trim().length > MESSAGE_MOST } }
+    if (ready) Begin(field, visit = visit)
     val still by rememberUpdatedState(open)
     Box(Modifier.fillMaxSize().off { !still }.drawBehind { drawRect(Scrim, alpha = part.value) }.pointerInput(Unit) { detectTapGestures { close() } }.statusBarsPadding()) {
         Themed(paper) {
@@ -87,11 +92,20 @@ internal fun Reply(paper: Palette, open: Boolean, visit: Int, name: String, writ
                 // With large text and the keyboard open there is little room. All but the field gives way and scrolls.
                 Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
                     kept()
-                    Copying(true, Modifier.padding(end = 8.dp, bottom = 10.dp))
+                    if (canChat || chat) Tabs(listOf("Chat message", "Story reply"), if (chat) 0 else 1, fit = true) { chat = it == 0 }
+                    val detail = Modifier.padding(top = 6.dp, end = 8.dp, bottom = 10.dp)
+                    if (!chat) Copying(true, detail)
+                    else if (!canChat) Label("This author is no longer available.", detail, 13, colors.quiet)
+                    else if (owners.failed) Word("Check account again") { owners.tries++ }
+                    else Label(when {
+                        !owners.matched -> "Checking your account…"
+                        tooLong -> "Use up to $MESSAGE_MOST characters for a message."
+                        else -> "Review in chat before sending. The story won’t be attached."
+                    }, detail, 13, colors.quiet)
                     Label("Quick reactions", Modifier.padding(bottom = 8.dp), 13, colors.quiet)
                     val least = 72.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
                     FlowRow(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-                        for (one in QUICK) Row(Modifier.weight(1f).widthIn(min = least).heightIn(min = 48.dp).clip(Control).border(1.dp, colors.rim, Control).clickable(role = Role.Button) { send(one.sends) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                        for (one in QUICK) Row(Modifier.weight(1f).widthIn(min = least).heightIn(min = 48.dp).clip(Control).border(1.dp, colors.rim, Control).clickable(enabled = ready, role = Role.Button) { send(one.sends, chat) }.padding(horizontal = 8.dp, vertical = 6.dp),
                             Arrangement.Center, Alignment.CenterVertically) {
                             Icon(one.glyph, colors.strong, size = 17.dp)
                             Label(one.name, Modifier.padding(start = 6.dp), 13.5f, colors.strong, FontWeight.Bold)
@@ -99,12 +113,13 @@ internal fun Reply(paper: Palette, open: Boolean, visit: Int, name: String, writ
                     }
                 }
                 val written by remember(field) { derivedStateOf { field.text.isNotBlank() } }
-                val go = { if (written) send(null) }
-                Proven(writing) { Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                val enabled = written && ready && (!chat || !tooLong)
+                val go = { if (enabled) send(null, chat) }
+                if (ready) Proven(writing) { Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(Control).background(colors.page).border(1.dp, colors.note, Control).padding(horizontal = 12.dp, vertical = 11.dp), Alignment.CenterStart) {
-                        Reach({ !still }) { Typing(field, "Reply to $name", Modifier.fillMaxWidth(), action = ImeAction.Send, send = go) }
+                        Reach({ !still }) { Typing(field, if (chat) "Message @$name" else "Reply to $name", Modifier.fillMaxWidth(), action = ImeAction.Go, send = go) }
                     }
-                    Tap(Icons.Plane, "Send", enabled = written, tint = colors.action, action = go)
+                    Tap(Icons.Plane, if (chat) "Review message in chat" else "Continue on Instagram", enabled = enabled, tint = colors.action, action = go)
                 } }
             }
         }
