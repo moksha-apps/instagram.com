@@ -108,10 +108,14 @@ export function commentReceipt(args: Comment) {
   const text = args.text.trim();
   const expected = args.to?.thread || args.to?.id || "";
   let parentNamed = false;
-  begin({ ...pick(args), question: /PostCommentInput\w*Mutation$/, names: variables => {
+  begin({ ...pick(args), question: /PostCommentInput\w*Mutation$/, names: (variables, _, reply) => {
     const { posts, parents, other, draft } = submittedFields(variables, text);
     parentNamed = parents.length > 0;
-    return draft && (posts.length ? posts.every(post => post === args.post) : other.includes(args.post)) &&
+    // An unnamed number could belong to a different field. It needs an explicit post in the response.
+    const returned = reply?.data?.xig_comment_create?.comment?.media_id;
+    const samePost = posts.length ? posts.every(post => post === args.post)
+      : other.includes(args.post) && mediaId(returned) === args.post;
+    return draft && samePost &&
       (parentNamed ? !!expected && parents.every(parent => parent === expected) : !expected || other.includes(expected));
   }, proof: reply => {
     const created = reply.data?.xig_comment_create?.comment;

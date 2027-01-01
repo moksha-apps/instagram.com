@@ -57,6 +57,8 @@ test("a comment needs this post, writer, exact returned ID and a new response", 
   commentReceipt(write);
   assert.equal(answer({ ...input, media_id: "43" }), false);
   assert.equal(answer({ ...input, media_id: "43", other: "42" }), false);
+  assert.equal(answer({ text: write.text, unrelated: "42" }), false);
+  assert.equal(answer({ text: write.text, unrelated: "42" }, { media_id: "43" }), false);
   assert.equal(answer({ text: "42" }, { text: "42" }), false);
   assert.equal(answer(input, {}, 10), false);
   assert.equal(answer(input, { user: { pk: "6" } }), false);
@@ -77,6 +79,13 @@ test("a number in the comment cannot replace a missing media target", () => {
   assert.equal(answer({ text: "42" }, { text: "42" }), false);
   assert.equal(answer({ media_id: "42" }, { text: "42" }), false);
   assert.equal(answer({ media_id: "42", text: "42" }, { text: "42" }), true);
+  assert.equal(output.length, 1);
+});
+
+test("an unnamed post number needs a matching media field on the returned comment", () => {
+  const output = reader();
+  commentReceipt(write);
+  assert.equal(answer({ text: write.text, other: "42" }, { media_id: "42_5" }), true);
   assert.equal(output.length, 1);
 });
 
