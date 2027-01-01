@@ -2,6 +2,14 @@
 
 ## Current evidence
 
+### Sharing and returning to the feed
+
+On a Samsung SM-M307F, the default Dev build at `051c246` kept the same five recipients at the same screen coordinates when the first tile was checked and unchecked. The previous build had switched to a list after the first tap. Four columns now stay in place during selection, a deliberate change to screen 02.28 to prevent a second tap from reaching someone else. Search retains the list.
+
+Share opened on a settled Reel. Back returned to the same controls. After swiping to another Reel, Share opened again and Back restored the controls. The first visit showed Loading before the video controls appeared. In one trial the tap and the following inspection took 0.63 and 0.57 seconds. Before the changes they took 0.64 and 0.50 seconds. These are automation durations. They do not measure time to the first frame or establish a speed improvement.
+
+On `75d32cc`, Reply focused the editor. Back dismissed the keyboard, then cancelled the target and finally returned to Home. Nobody sent a comment, message or Story response in these checks. Recipient search, inserting the link into a conversation, actual delivery, the confirmed comment row and interruption recovery still need a separate check.
+
 ### Collection edits, Story interruptions and mobile visits
 
 The [flow plan](flow-fix-plan.md) separates the December 28 design comparison from these checks. The default Dev applet at `5eda457` used the locally rebuilt runtime. Android lint and assembly, the applet check, strict TypeScript, 12 site cases and 64 Kotlin tests passed. The existing suites do not exercise the new chooser against a live site.
