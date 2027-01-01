@@ -443,7 +443,9 @@ class StoriesScreen(private val reels: List<Reel>, first: Int, private val from:
                     if (text.length !in 1..MESSAGE_MOST) return@Reply
                     typing = false
                     // The address checks expiry only. The preview contains plain text and never attaches the story.
-                    app.offerMessage(text, "Message to @${author.handle}", place, author) {
+                    app.offerMessage(text, "Message to @${author.handle}", place, author, permitted = {
+                        answers(live, reel, slide.id) && replyAuthor(rows(live, reel), reel, live.account.self?.id)?.id == author.id
+                    }) {
                         if (reaction == null && words.field.text.toString() == before) words.field.clearText()
                     }
                 } else {

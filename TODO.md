@@ -163,8 +163,8 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.24 | New collection | ⚠️ Partial | Create and save keeps the post selected. Inviting others during creation is missing. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
 | 02.26 | Reposted | ✅ Done | Repost and undo worked on a public photo with a matching owner indicator. |
-| 02.27 | Share | ⚠️ Partial | Copy a link while recent chats load. Search or send a post or reel separately to selected people. Review a link in one group or one story recipient’s chat. Original cards for groups and sharing stories with several people still need Instagram. |
-| 02.28 | Send to people | ✅ Done | Review the selected accounts, add a note and send separately. The applet stops at the first unresolved recipient. |
+| 02.27 | Share | ⚠️ Partial | Keep the four-column grid stable as faces are checked. Search uses a checklist. Copy a link while recent chats load or send a post or reel separately to selected people. Review a link in each selected chat. Forwarding an attached story or an original group card still needs Instagram. |
+| 02.28 | Send to people | ✅ Done | Review the selected accounts, add a note and send separately. The applet stops at the first unresolved recipient. In a mixed selection, check that reviewing the last group leaves the other chats in review mode. |
 | 02.29 | Sent | ⚠️ Partial | The notice counts confirmed sends. Undo needs an exact unsend control. |
 | 02.30 | Link copied | ✅ Done |  |
 | 02.31 | Picture, full screen | ✅ Done |  |
@@ -557,7 +557,7 @@ See screen group 2.
 | 3.2 | See who liked a post | ⚠️ Partial | Check reads the numbered profile before offering Follow. Missing or ambiguous profiles still need Instagram. |
 | 3.3 | Save a post to a collection | ⚠️ Partial | Pick several destinations or create one. Inviting others during creation remains open. |
 | 3.4 | Repost | ✅ Done | Confirm a plain repost and remove it from the applet. Check the immediate Undo action on a controlled post. Adding a thought remains unavailable. |
-| 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text separately to one or more people. Review a link and note in one group. Check that a changed group blocks insertion and that Back preserves both drafts. Sending an original group card and undoing delivery still need Instagram. |
+| 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text separately to one or more people. Review a link and note separately in each selected chat. Check that a changed group blocks insertion and that Back preserves both drafts. Sending an original group card and undoing delivery still need Instagram. |
 | 3.6 | Copy a link | ✅ Done |  |
 | 3.7 | Embed a post | ✅ Done |  |
 | 3.8 | Hide a post you don't want | Handoff |  |

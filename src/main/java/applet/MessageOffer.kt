@@ -11,9 +11,10 @@ import androidx.compose.ui.unit.dp
 /** A local copy awaiting a destination and the reader's decision to insert it. */
 internal class MessageOffer(val title: String, val text: String, private val owner: String,
                             private val link: Place?, private val grant: Grant?, val inserted: () -> Unit,
-                            private val group: String? = null) {
+                            private val group: String?, private val permitted: () -> Boolean) {
     fun available(live: Live) = live.account.verifiedScope == owner && !live.account.covered &&
-        live.account.proof.value != 0L && live.desk.proof.value != 0L && link?.over != true && grant?.allowed != false
+        live.account.proof.value != 0L && live.desk.proof.value != 0L && link?.over != true &&
+        grant?.allowed != false && permitted()
 
     /** A group name is not unique. Wait for the header of the exact thread selected in Share. */
     fun matches(live: Live, thread: String): Boolean {
@@ -27,11 +28,12 @@ internal class MessageOffer(val title: String, val text: String, private val own
 internal fun App.offerLink(place: Place, title: String) = offerMessage(Site.address(place), title, place)
 
 internal fun App.offerMessage(text: String, title: String = "Message copy", link: Place? = null,
-                              recipient: Author? = null, group: Talk? = null, inserted: () -> Unit = {}) {
+                              recipient: Author? = null, group: Talk? = null, permitted: () -> Boolean = { true },
+                              inserted: () -> Unit = {}) {
     val reader = live ?: return
     val owner = reader.account.verifiedScope ?: return
     if (!fronted || text.isBlank() || text.length > MESSAGE_MOST || link?.over == true) return
-    val item = MessageOffer(title, text, owner, link, visits.top.facing, inserted, group?.key)
+    val item = MessageOffer(title, text, owner, link, visits.top.facing, inserted, group?.key, permitted)
     val chat = if (group == null) recipient?.let { reader.conversation(it) } else {
         val current = reader.feeds.live("inbox").rows.singleOrNull { it.key == group.key }?.talk
         if (recipient != null || current == null || !current.group || current.folder != "inbox" ||

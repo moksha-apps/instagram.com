@@ -85,6 +85,8 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
     private val writing = Writing(key)
     private val message get() = writing.field
     private val chosen = mutableStateListOf<Destination>()
+    // Removing a reviewed group must not turn the next Review button into a one-tap Send.
+    private var reviewingLinks by mutableStateOf(false)
     /** The picture being copied for a story. */
     private var copying by mutableStateOf<Job?>(null)
     private var failure by mutableStateOf("")
@@ -104,6 +106,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         if (sending || row.key in sent) return
         failure = ""
         if (chosen.none { it.key == row.key }) chosen += row else chosen.removeAll { it.key == row.key }
+        if (chosen.isEmpty()) reviewingLinks = false
     }
 
     @Composable
@@ -195,9 +198,10 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         val selected = chosen.toList()
         val shown = remember(rows, selected, asked) {
             if (asked.isNotEmpty() || selected.isEmpty()) rows
-            else selected.filter { choice -> rows.none { it.key == choice.key } } + rows
+            else rows + selected.filter { choice -> rows.none { it.key == choice.key } }
         }
-        val grid = !searching && chosen.isEmpty()
+        // A second tap must reach the same face. Only entering search switches to the checklist.
+        val grid = !searching
         val groups = remember(shown, grid) { if (grid) shown.chunked(4) else emptyList() }
         if (searching) LaunchedEffect(asked) { results.scrollToItem(0) }
         val below = with(LocalDensity.current) { panel.foot.toDp() + 16.dp + if (panel.low) panel.rest.toDp() else 0.dp }
@@ -210,7 +214,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
             if (searching) {
                 Begin(words)
                 SearchField(words, "Find people or groups", field)
-            } else if (!sending) SearchLink("Find people or groups", field) { searching = true }
+            } else SearchLink("Find people or groups", field, if (sending) null else ({ searching = true }))
             LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(bottom = below)) {
                 if (!grid) {
                     items(shown, { it.key }, { "person" }) { row ->
@@ -229,7 +233,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                 } else {
                     if (chats.isEmpty() && !sending) item("recent-state") { RecentState(live, listing) }
                     // Do not place a tappable self tile where the first chat will arrive.
-                    if (chats.isNotEmpty() || ready)
+                    if (chats.isNotEmpty() || ready || selected.isNotEmpty())
                         items(groups, { "row ${it.first().key}" }, { "recipients" }) { group -> Recipients(group) }
                     if (listing.known && listing.more) foot(live, listing, Site.inbox)
                 }
@@ -268,7 +272,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
             val selection = chosen.toList()
             if (selection.isEmpty()) return@Proven
             val people = selection.mapNotNull { it.person }
-            val direct = !item.story && people.size == selection.size
+            val direct = !item.story && !reviewingLinks && people.size == selection.size
             val destination = selection.singleOrNull()
             val link = destination?.takeUnless { direct }
             val blocked = people.firstOrNull { it.id in uncertain || earlier(live, it) != null }
@@ -278,7 +282,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                 sending -> "Sending…"
                 blocked != null -> "Check @${blocked.handle}"
                 link != null -> "Review link in chat"
-                !direct -> "Review"
+                !direct -> "Review links in chats"
                 people.size > 1 -> "Send separately"
                 else -> "Send to @${people.single().handle}"
             }
@@ -287,7 +291,7 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
             if (!sending && failure.isNotEmpty()) Note(failure, announce)
             if (!sending && blocked != null) Note("Delivery unconfirmed. Check the chat for the ${item.word} and any note before sharing again.")
             else if (link != null) Note("Review a link to this ${item.word} in ${link.title}. Send it there when you’re ready.")
-            else if (!direct) Note("Choose the same chat or people on Instagram to finish sharing.")
+            else if (!direct) Note("Review a link and your note in each of the ${selection.size} chats. Send each message separately.")
             else if (!sending && people.size > 1) Note("One message per person. " + people.joinToString { "@${it.handle}" })
             if (sending && !stopping && chosen.size > 1) Word("Stop after this person") { stopping = true }
             if (!sending && blocked == null && destination != null && direct && failure.isNotEmpty()) {
@@ -308,18 +312,21 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
                 }
                 if (direct) return@Button send(app, live, people, text)
                 if (destination != null) return@Button reviewLink(app, live, destination)
-                val names = selection.map { row -> if (row.title == row.detail) row.title else "${row.title}, ${row.detail}" }
-                app.show {
+                app.show(paired = true, still = { !sending && selection == chosen.toList() && !item.page.over }) {
                     val owners = LocalOwners.current
                     if (!owners.matched) return@show Checking(owners)
-                    SheetTitle("Not sent yet")
-                    ItemRow("Send this ${item.word} to ${names.size} chats", sub = names.joinToString("\n"), subLines = 40, top = true)
-                    if (text.isNotEmpty()) ItemRow("Your message", sub = text, subLines = 20, top = true)
-                    Note("Your selection doesn’t carry over. Tap the paper plane on Instagram and choose the same chats." + if (text.isEmpty()) "" else " Your message is copied when it opens.")
-                    Button(OPEN, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), wide = true) { if (!writing.free(owners)) return@Button; if (text.isEmpty()) app.finish(Effect.SHARE, item.page, hint = HINT) else writing.hand(app, this@ShareScreen, Effect.SHARE, item.page, "message", HINT) }
+                    SheetTitle("Choose a chat to review")
+                    Note("Insert the link in a draft, then go Back for the next chat. Only Send in that chat delivers the message.")
+                    for (row in selection) key(row.key) {
+                        ItemRow(row.title, Modifier.clickable(role = Role.Button) {
+                            if (owners.holds() && writing.free(owners) && selection == chosen.toList() &&
+                                message.text.trim().toString() == text) reviewLink(app, live, row)
+                        }, sub = row.person?.let { "@${it.handle}" } ?: row.detail, subLines = 1,
+                            lead = { Faces(row.faces, 40.dp) }) { Icon(Icons.Right, colors.quiet, size = 18.dp) }
+                    }
                 }
             }
-            if (link != null && blocked == null) Word("Share original on Instagram") {
+            if (!direct && blocked == null) Word("Share original on Instagram") {
                 if (now.holds() && writing.free(now) && selection == chosen.toList() && !sending &&
                     app.fronted && app.visits.top === this@ShareScreen && !item.page.over && grant?.allowed != false) {
                     if (writing.bare()) app.finish(Effect.SHARE, item.page, hint = HINT)
@@ -329,22 +336,34 @@ class ShareScreen(private val item: Shared, override val grant: Grant? = null) :
         } }
     }
 
+    /** A later read can withdraw sharing after the picker opens or while a chat is loading. */
+    private fun shareable(live: Live): Boolean {
+        if (item.page.over || grant?.allowed == false) return false
+        if (item.story) {
+            val listing = live.feeds.follow(item.page.list)
+            val since = live.account.sure
+            if (since == 0L || listing.stale) return false
+            val slide = listing.shown(false, since).singleOrNull { it.kind == "slide" && it.key == item.id }
+            return slide != null && !slide.data.optBoolean("noShare")
+        }
+        val post = live.feeds.post(item.id)?.let(live.feeds::now) ?: return true
+        return !post.noShare && post.code == item.code && live.feeds.mark(post).out == null
+    }
+
     private fun reviewLink(app: App, live: Live, destination: Destination) {
         if (!app.fronted || app.live !== live || app.visits.top !== this || sending ||
-            chosen.singleOrNull() !== destination || destination.key in uncertain || destination.key in sent ||
+            destination !in chosen || destination.key in uncertain || destination.key in sent ||
             destination.person?.let { earlier(live, it) } != null) return
-        val post = if (item.story) null else live.feeds.post(item.id)?.let(live.feeds::now)
-        if (item.page.over || grant?.allowed == false || post != null &&
-            (post.noShare || post.code != item.code || live.feeds.mark(post).out != null))
-            return app.warn("This ${item.word} is no longer available to share.", paired = true)
+        if (!shareable(live)) return app.warn("This ${item.word} is no longer available to share.", paired = true)
         val before = message.text.toString()
         val body = withOffer(before.trim(), Site.address(item.page))
             ?: return app.warn("Shorten your message to fit the link.", paired = true)
         val group = destination.chat?.takeIf { it.group }
-        app.offerMessage(body, "${item.word.replaceFirstChar { it.uppercase() }} link", item.page, destination.person, group) {
-            if (chosen.singleOrNull() === destination && message.text.toString() == before) {
-                message.clearText()
-                chosen.clear()
+        app.offerMessage(body, "${item.word.replaceFirstChar { it.uppercase() }} link", item.page, destination.person, group,
+            permitted = { destination in chosen && shareable(live) }) {
+            if (message.text.toString() == before && chosen.remove(destination)) {
+                reviewingLinks = chosen.isNotEmpty()
+                if (chosen.isEmpty()) message.clearText()
                 failure = ""
             }
         }
