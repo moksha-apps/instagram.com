@@ -245,7 +245,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 04.17 | Reel | ✅ Done |  |
 | 04.18 | Paused | ✅ Done |  |
 | 04.19 | Sound off | ✅ Done |  |
-| 04.20 | Liked | ⚠️ Partial | Try the single post page. Verify reel redirects on a phone. |
+| 04.20 | Liked | ⚠️ Partial | Double tap and the heart require a settled reel. Verify a swipe followed by a quick double tap and a redirected reel on a phone. |
 | 04.21 | Friends | ✅ Done | Counts only people Instagram names as followed. |
 | 04.22 | Comments over a reel | ✅ Done |  |
 | 04.23 | Reel options | ⚠️ Partial | Captions uses embedded text. Instagram has not supplied a verified download permission. |
@@ -613,7 +613,7 @@ See screen group 4.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 7.1 | Watch reels | ✅ Done |  |
-| 7.2 | Respond to a reel | ⚠️ Partial | Like, comment, repost, share, save and follow use the same checks as a post. A redirect without an identifiable toolbar requires a visit. |
+| 7.2 | Respond to a reel | ⚠️ Partial | Like, comment, repost, share, save and follow check the visible reel after scrolling stops. Verify a hold on Save during a swipe. A redirect without an identifiable toolbar requires a visit. |
 | 7.3 | Change how a reel plays | ⚠️ Partial | Speed, quality and captions can be changed. Verify that a signed-in video supplies timed text. |
 | 7.4 | Use or save a sound | Handoff |  |
 

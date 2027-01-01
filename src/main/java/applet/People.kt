@@ -118,14 +118,16 @@ internal fun App.checkFollow(live: Live, who: Author, bond: Bond) {
 
 /** Follow, Following or Requested. Nothing for the reader's own name. */
 @Composable
-fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifier, wide: Boolean = false, plain: Boolean = false, tall: Boolean = false) {
+fun FollowButton(app: App, live: Live, who: Author, modifier: Modifier = Modifier, wide: Boolean = false, plain: Boolean = false,
+                 tall: Boolean = false, current: () -> Boolean = { true }) {
     if (who.id == live.account.self?.id || !who.identifiable()) return
     val bond = remember(who.id, live) { live.feeds.bond(who) }
     val held = bond.following || bond.requested
     val checking = !held && !bond.blocking && !bond.canFollow(who)
     if (checking || live.actions.earlier(Effect.FOLLOW, "follow ${who.id}") != null)
-        return Button(if (bond.sendingFollow) "Sending…" else "Check", modifier, Kind.LINE, enabled = !bond.sendingFollow, small = true, wide = wide, tall = tall) { app.checkFollow(live, who, bond) }
+        return Button(if (bond.sendingFollow) "Sending…" else "Check", modifier, Kind.LINE, enabled = !bond.sendingFollow, small = true, wide = wide, tall = tall) { if (current()) app.checkFollow(live, who, bond) }
     Button(if (bond.sendingFollow) "Sending…" else if (bond.blocking) "Unblock" else if (bond.following) "Following" else if (bond.requested) "Requested" else if (bond.follower) "Follow back" else "Follow", modifier, if (held || bond.blocking || plain) Kind.LINE else Kind.WINE, enabled = !bond.sendingFollow, small = true, wide = wide, tall = tall) {
+        if (!current()) return@Button
         if (bond.blocking) app.unblock(live, who) else if (held) app.show { FollowSheet(app, live, who, bond) } else app.follow(live, who, true)
     }
 }
