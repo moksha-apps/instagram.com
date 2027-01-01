@@ -1,11 +1,11 @@
 # Instagram tasks
 
-The applet reads Instagram and can act on an identified post, comment or profile. Some actions still require a handoff. For example, readers can create and rename collections here. Inviting people still requires Instagram. Follow the [flow repair plan](docs/flow-fix-plan.md). See [current behavior](SPEC.md), [site boundaries](docs/site.md) and [verification evidence](docs/verification.md).
+The applet reads Instagram and can act on an identified post, comment or profile. Some actions still require a handoff. For example, readers can create and rename collections here. Inviting people still requires Instagram. Follow the [interaction priorities](docs/interaction-priorities.md) and [flow repair plan](docs/flow-fix-plan.md). See [current behavior](SPEC.md), [site boundaries](docs/site.md) and [verification evidence](docs/verification.md).
 
 | Inventory | Done | Handoff | Partial | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Screens](#screen-inventory) | 144 | 81 | 61 | 54 | 340 |
-| [Flows](#flow-inventory) | 29 | 53 | 24 | 15 | 121 |
+| [Screens](#screen-inventory) | 144 | 80 | 62 | 54 | 340 |
+| [Flows](#flow-inventory) | 29 | 52 | 25 | 15 | 121 |
 
 Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
 
