@@ -17,7 +17,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** A follow can become a request. Only the site's answer distinguishes them. */
 fun App.follow(live: Live, who: Author, on: Boolean) {
@@ -30,14 +32,28 @@ fun App.follow(live: Live, who: Author, on: Boolean) {
     val args = JSONObject().put("id", who.id).put("handle", who.handle).put("on", on)
     val origin = visits.top
     val since = live.account.sure
-    fun current() = this.live === live && fronted && visits.top === origin && origin.facing?.allowed != false &&
-        since != 0L && live.account.sure == since && bond.following != on && !bond.requested && !bond.blocking
+    fun here() = this.live === live && fronted && visits.top === origin && origin.facing?.allowed != false &&
+        since != 0L && live.account.sure == since && !bond.blocking
+    fun current() = here() && bond.following != on && !bond.requested
     if (!current()) return
     bond.sendingFollow = true
     live.actions.scope.launch {
         val outcome = try {
-            live.actions.change(place, Effect.FOLLOW, "follow ${who.id}", args, ::current)
+            val result = live.actions.change(place, Effect.FOLLOW, "follow ${who.id}", args, ::current)
+            // The receipt and the relationship feed arrive separately. A request is not a follow.
+            if (result == Outcome.DONE && on && here()) withTimeoutOrNull(2_000) {
+                snapshotFlow { !here() || bond.following || bond.requested }.first { it }
+            }
+            result
         } finally { bond.sendingFollow = false }
+        if (on && outcome == Outcome.DONE && here()) {
+            val change = bond.followedAt
+            if (change != null) tell("Following", "Undo", paired = origin.direct) {
+                if (here() && !bond.sendingFollow && bond.followedAt == change) unfollow(live, who, bond)
+                else if (fronted && this@follow.live === live) warn("Check the profile before unfollowing.")
+            }
+            else if (bond.requested) tell("Request sent", paired = origin.direct)
+        }
         if (outcome == Outcome.FAILED && current()) warn(if (on) "Couldn’t follow ${who.handle}" else "Couldn’t unfollow ${who.handle}", "Open profile") {
             if (current()) finish(Effect.FOLLOW, place)
         }

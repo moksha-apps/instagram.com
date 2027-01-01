@@ -159,7 +159,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.21 | Who liked it | ✅ Done |  |
 | 02.22 | Saved | ✅ Done | Save and Remove worked on one Samsung post. Add to collection opens the picker. |
 | 02.23 | Pick a collection | ✅ Done | Tick one or more collections, tap Done and review the destinations before adding. |
-| 02.24 | New collection | ⚠️ Partial | Create and save keeps the post selected. Shared creation is missing. |
+| 02.24 | New collection | ⚠️ Partial | Create and save keeps the post selected. Inviting others during creation is missing. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
 | 02.26 | Reposted | ✅ Done | Repost and undo worked on a public photo with a matching owner indicator. |
 | 02.27 | Share | ⚠️ Partial | Copy a link while recent chats load. Search or send a post or reel separately to selected people. Stories and groups need Instagram. |
@@ -170,7 +170,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.32 | Someone you follow | Handoff | Mute, Report and About this account open Instagram. |
 | 02.33 | A suggested post | ✅ Done | Interested opens the post. Instagram supplies no explanation here. |
 | 02.34 | An ad | ✅ Done | The reasons open on the original page. |
-| 02.35 | Your own post | Handoff | Pin and Archive share one row that opens the original page. |
+| 02.35 | Your own post | Handoff | Pin and Archive each open the original page. |
 | 02.36 | Your post | ✅ Done |  |
 | 02.37 | Edit post | Handoff |  |
 | 02.38 | Delete post | Handoff |  |
@@ -299,7 +299,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 06.13 | Profile not found | ✅ Done |  |
 | 06.14 | Loading | ✅ Done |  |
 | 06.15 | Blocked | ✅ Done | Unblock opens Instagram's page. |
-| 06.16 | Followed | ✅ Done | A public profile changed to Following. Private requests have a separate check. |
+| 06.16 | Followed | ✅ Done | A confirmed relationship offers Undo with an unfollow confirmation. Private requests have a separate check. |
 | 06.17 | Following | Handoff |  |
 | 06.18 | Mute | Handoff |  |
 | 06.19 | Restrict | Handoff |  |
@@ -556,13 +556,13 @@ See screen group 2.
 | 3.2 | See who liked a post | ⚠️ Partial | Check reads the numbered profile before offering Follow. Missing or ambiguous profiles still need Instagram. |
 | 3.3 | Save a post to a collection | ⚠️ Partial | Pick several destinations or create one. Inviting others during creation remains open. |
 | 3.4 | Repost | ✅ Done | Confirm a plain repost and remove it from the applet. Check the immediate Undo action on a controlled post. Adding a thought remains unavailable. |
-| 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text separately to one or more people. Groups and Undo still need Instagram. |
+| 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text separately to one or more people. Sending to a group and undoing delivery still need Instagram. |
 | 3.6 | Copy a link | ✅ Done |  |
 | 3.7 | Embed a post | ✅ Done |  |
 | 3.8 | Hide a post you don't want | Handoff |  |
 | 3.9 | Find out why a post was suggested | Blocked | No reasons on the site. |
 | 3.10 | Pause suggested posts | ✅ Done |  |
-| 3.11 | Unfollow from a post | ⚠️ Partial | The post and reel menus include followed suggestions. Verify the menu and an unidentified confirmation sheet. |
+| 3.11 | Unfollow from a post | ⚠️ Partial | Post and reel menus include followed suggestions. The post-report path remains on Instagram. Verify the menu and a missing confirmation sheet. |
 | 3.12 | Report something | Handoff | Opens the original page with the steps. |
 | 3.13 | Edit your own post | Handoff |  |
 | 3.14 | Archive your own post | Handoff | Opens the original page with the steps. |
@@ -635,8 +635,8 @@ See screen group 6.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 9.1 | Look at someone's profile | ✅ Done |  |
-| 9.2 | Follow someone | ✅ Done | Follow a public account from its profile. The button changes to Following. |
-| 9.3 | Ask to follow a private account | ⚠️ Partial | Only an outgoing request counts as Requested. |
+| 9.2 | Follow someone | ✅ Done | Follow from a profile, list, post or reel. A confirmed change can offer Undo. Verify Undo and the post menu on a phone. |
+| 9.3 | Ask to follow a private account | ⚠️ Partial | Only an outgoing request counts as Requested. Cancellation requires Instagram. |
 | 9.4 | Contact a business | ✅ Done |  |
 | 9.5 | Change how you follow someone | Handoff |  |
 | 9.6 | Mute or unmute someone | Handoff |  |

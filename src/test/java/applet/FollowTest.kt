@@ -8,6 +8,17 @@ class FollowTest {
     private fun person(id: String = "7", handle: String = "reader", locked: Boolean? = null) =
         Author(id, handle, "", "", false, locked, 0, "", null)
 
+    @Test fun undoBelongsToTheCurrentConfirmedFollowOnly() {
+        assertNull(confirmedFollow(null, true, false, false))
+        assertNull(confirmedFollow(0, true, false, false))
+        assertNull(confirmedFollow(1, false, true, false))
+        assertNull(confirmedFollow(1, true, true, false))
+        assertEquals(2L, confirmedFollow(2, true, false, false))
+        assertNull(confirmedFollow(3, false, false, false))
+        assertEquals(4L, confirmedFollow(4, true, false, false))
+        assertNull(confirmedFollow(4, true, false, true))
+    }
+
     @Test fun directFollowNeedsAResolvedIdentityAndNoOutstandingRequest() {
         val bond = Bond()
         assertFalse(person(id = "7/1").identifiable())
