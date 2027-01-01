@@ -14,7 +14,7 @@ fun App.suggestions() = open(PeopleScreen("People to follow", Site.people, "No s
 fun App.follows(handle: String, id: String, part: String) = open(FollowsScreen(handle, id, part, live?.account?.self?.id == id))
 fun App.requests() = open(RequestsScreen())
 fun App.likers(post: Post) = open(PeopleScreen("Likes", Site.likers(post.code, post.id), "No likes yet", total = if (hideCounts(post)) "" else live?.feeds?.mark(post)?.likes?.takeIf { it > 0 }?.let { if (it == 1L) "1 like" else "%,d likes".format(it) }.orEmpty(), search = true, grant = visits.top.grants(post)))
-fun App.hearts(post: Post, comment: Said) = open(PeopleScreen("Likes", Site.hearts(post.code, comment.id), "No likes yet", grant = visits.top.grants(post)))
+fun App.hearts(post: Post, comment: Said) = open(PeopleScreen("Likes", Site.hearts(post.code, comment.id, comment.thread), "No likes yet", grant = visits.top.grants(post)))
 fun App.message(who: Author) = write(who)
 fun App.editProfile() = open(EditProfileScreen(this))
 fun App.settings() = open(SettingsScreen())
@@ -65,11 +65,13 @@ fun App.highlight(shelf: List<Entry>, row: Entry, access: Access) {
 fun App.chat(talk: Talk, ask: Boolean = false) = open(ChatScreen(talk.key, talk, ask))
 
 /** A group preview can name the same person. Only reuse one exact direct chat. */
+internal fun Author.matchesPeer(group: Boolean, person: String?, name: String?) =
+    !group && identifiable() && person == id && name == handle
+
 internal fun Live.conversation(who: Author): ChatScreen? {
-    val match = feeds.live("inbox").rows.asSequence().map(::Talk).singleOrNull { talk ->
-        !talk.group && talk.folder == "inbox" && talk.mates.singleOrNull()?.who?.let {
-            it.id == who.id && it.handle == who.handle
-        } == true
+    val match = feeds.live("inbox").rows.asSequence().mapNotNull(Entry::talk).singleOrNull { talk ->
+        val peer = talk.mates.singleOrNull()?.who
+        talk.folder == "inbox" && who.matchesPeer(talk.group, peer?.id, peer?.handle)
     } ?: return null
     return ChatScreen(match.key, match, recipient = who)
 }
@@ -115,7 +117,7 @@ fun App.link(address: String) {
                 }
             }
         }
-        inside.list.startsWith("info whole:") -> open(PostScreen(inside.list.substringAfter(':'), null))
+        inside.list.startsWith("info whole:") -> open(PostScreen(inside.list.substringAfter(':'), null, linked = Site.commentLink(address)))
         inside.list.startsWith("chat:") -> open(ChatScreen(inside.list.substringAfter(':'), null))
         inside.list.startsWith("audio:") -> sound(Sound(inside.list.substringAfter(':'), "", "", ""))
         inside.path.startsWith("/explore/locations/") -> inside.path.split('/')[3].let { id -> location(id, "", Around.entries.first { Site.location(id, it) == inside }) }

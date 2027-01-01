@@ -20,6 +20,11 @@ data class Place(val path: String, val list: String = "", val desk: Boolean = fa
     val over get() = until > 0 && until <= System.currentTimeMillis() / 1000
 }
 
+/** The two parts of a reply link stay separate all the way to the discussion. */
+data class CommentLink(val code: String, val parent: String, val reply: String = "") {
+    val place get() = if (reply.isEmpty()) Site.comment(code, parent) else Site.comment(code, reply, thread = parent)
+}
+
 /** Addresses seen to work on the website. Nothing here is guessed. */
 object Site {
     val home = Place("/", "home:home")
@@ -58,9 +63,10 @@ object Site {
     fun wide(shortcode: String): Place { require(code.matches(shortcode)); return Place("/p/$shortcode/", desk = true) }
 
     /** One comment on a page of its own. Laid out for a desktop, the number of every comment shows there. */
-    fun comment(shortcode: String, comment: String, desk: Boolean = false): Place {
-        require(code.matches(shortcode) && number.matches(comment))
-        return Place("/p/$shortcode/c/$comment/", desk = desk)
+    fun comment(shortcode: String, comment: String, desk: Boolean = false, thread: String = ""): Place {
+        require(code.matches(shortcode) && number.matches(comment) && (thread.isEmpty() || number.matches(thread) && thread != comment))
+        val row = if (thread.isEmpty()) comment else "$thread/r/$comment"
+        return Place("/p/$shortcode/c/$row/", desk = desk)
     }
 
     fun comments(shortcode: String, id: String): Place {
@@ -74,9 +80,9 @@ object Site {
     }
 
     /** Who liked one comment of a post. */
-    fun hearts(shortcode: String, comment: String): Place {
-        require(code.matches(shortcode) && number.matches(comment))
-        return Place("/p/$shortcode/c/$comment/liked_by/", "hearts:$comment")
+    fun hearts(shortcode: String, comment: String, thread: String = ""): Place {
+        val row = this.comment(shortcode, comment, thread = thread)
+        return Place(row.path + "liked_by/", "hearts:$comment")
     }
 
     /** [part] is `followers` or `following`. */
@@ -160,10 +166,29 @@ object Site {
     private fun escape(words: String) = URLEncoder.encode(words.take(200), "UTF-8").replace("+", "%20")
     fun address(place: Place) = ORIGIN + place.path
 
-    /** The place an address on Instagram names, or null when it leads anywhere else. */
-    fun inside(address: String): Place? {
+    private fun instagram(address: String): URI? {
         val uri = try { URI(address) } catch (_: Exception) { return null }
         if (uri.scheme != "https" || uri.userInfo != null || uri.port != -1 || uri.host !in setOf("instagram.com", "www.instagram.com")) return null
+        return uri
+    }
+
+    private val discussion = Regex("/p/([A-Za-z0-9_-]{5,40})/c/([0-9]{1,30})(?:/r/([0-9]{1,30}))?/?")
+    internal fun commentLink(address: String): CommentLink? {
+        val path = instagram(address)?.rawPath ?: return null
+        val (code, parent, reply) = discussion.matchEntire(path)?.destructured ?: return null
+        return if (parent == reply) null else CommentLink(code, parent, reply)
+    }
+
+    /** A Direct card can point to many things, including a comment under a post. */
+    internal fun sharedPost(address: String): String? {
+        val uri = instagram(address) ?: return null
+        val path = uri.rawPath.orEmpty().removePrefix("/").removeSuffix("/").split('/')
+        return path.getOrNull(1)?.takeIf { path.size == 2 && path.first() in setOf("p", "reel", "reels") && code.matches(it) }
+    }
+
+    /** The place an address on Instagram names, or null when it leads anywhere else. */
+    fun inside(address: String): Place? {
+        val uri = instagram(address) ?: return null
         val parts = uri.path.orEmpty().trim('/').split('/')
         return when {
             parts.size == 3 && parts[0] == "reels" && parts[1] == "audio" && number.matches(parts[2]) -> sound(parts[2])

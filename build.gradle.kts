@@ -13,7 +13,10 @@ android {
         applicationId = "app.moksha.a055878d4c9c9aa326800"
         versionCode = 1
         versionName = "0.1.0"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        ndk {
+            abiFilters += "arm64-v8a"
+            abiFilters += "x86_64"
+        }
         minSdk = 26
         targetSdk = 37
         manifestPlaceholders["labelSuffix"] = ""
@@ -34,7 +37,7 @@ android {
             matchingFallbacks.add("release")
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     sourceSets.getByName("main").java.srcDir("build/generated/moksha/java")
     sourceSets.getByName("main").assets.srcDir("build/generated/moksha/assets")
     compileOptions {
@@ -42,7 +45,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
-androidComponents.beforeVariants { it.enable = it.buildType in setOf("developer", "release") }
+androidComponents.beforeVariants {
+    it.enable = it.buildType in setOf("developer", "release")
+}
 
 dependencies {
     testImplementation(libs.junit)

@@ -1,5 +1,5 @@
 import type { NetResponse } from "@moksha/page";
-import { discussing, follow, postControl } from "./dom.ts";
+import { commentRow, discussing, follow, postControl, relationship } from "./dom.ts";
 import { replies } from "./store.ts";
 import type { Json } from "./values.ts";
 
@@ -34,7 +34,7 @@ export function begin(attempt: Omit<Attempt, "startedAt">) { active = { ...attem
 export const settled = (submissionId: string) => [...entries.values()].some(entry => entry.submissionId === submissionId);
 
 /** Every value that an answer gives for [field], however deep. */
-const given = (value: unknown, field: string): unknown[] => value === null || typeof value !== "object" ? []
+export const given = (value: unknown, field: string): unknown[] => value === null || typeof value !== "object" ? []
   : Object.entries(value).flatMap(([name, part]) => name === field ? [part] : given(part, field));
 /** For a change whose answer repeats what it is now: [field] has to be there and be [value]. */
 export const became = (field: string, value: unknown) => (reply: Json) => { const all = given(reply.data, field); return all.length > 0 && all.every(one => one === value); };
@@ -108,9 +108,14 @@ export function writeEvidence(_: Document, args: unknown) {
 }
 
 /** The same for asking a list for more, which changes nothing on Instagram. The target is `more <list>`. */
-export function viewEvidence(_: Document, args: unknown) {
+export function viewEvidence(doc: Document, args: unknown) {
   const { target, submissionId, attemptId } = (args ?? {}) as Json;
   if (typeof target !== "string") return null;
+  const row = /^row ([\w-]{5,40}) (\d{1,30})$/.exec(target);
+  if (row) {
+    const found = doc.location.pathname === `/p/${row[1]}/` && !!commentRow(doc, row[2]!);
+    return { target, submissionId, attemptId, revision: found ? "1" : "0", accepted: found };
+  }
   const revision = replies(target.slice(target.indexOf(" ") + 1));
   return { target, submissionId, attemptId, revision: String(revision), accepted: revision > 0 };
 }
@@ -129,6 +134,11 @@ export function pageEvidence(doc: Document, args: unknown) {
     doc.querySelectorAll('[role="textbox"][data-lexical-editor="true"]').length === 1 ? 1 : 0);
   const profile = /^(?:profile|following) ([\w.]{1,30}) (\d{1,30})$/.exec(target);
   if (profile) return said(follow(doc, profile[1]!, profile[2]!, target.startsWith("profile ")) ? 1 : 0);
+  const check = /^relationship ([\w.]{1,30}) (\d{1,30})$/.exec(target);
+  if (check) {
+    const found = relationship(doc, check[1]!, check[2]!);
+    return said(!found || found.button.closest('[aria-hidden="true"]') ? 0 : found.following ? 2 : 1);
+  }
   const post = /^discussion ([\w-]{1,40}) (\d{1,30})$/.exec(target);
   if (post) return said(discussing(doc, post[1]!, post[2]!) && doc.querySelector("form textarea") ? 1 : 0);
   const [, kind, code] = /^(like|save|repost) ([\w-]{1,40})$/.exec(target) ?? [];

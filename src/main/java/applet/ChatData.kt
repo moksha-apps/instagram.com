@@ -15,7 +15,6 @@ class Mate(json: JSONObject) {
 /** A chat as a list of chats shows it. */
 @Immutable
 class Talk(val key: String, json: JSONObject) {
-    constructor(row: Entry) : this(row.key, row.data)
     val mates: List<Mate> = json.optJSONArray("users").items(::Mate)
     val group = json.optBoolean("group")
     val title: String = json.optString("title").takeIf { group && it.isNotEmpty() } ?: mates.joinToString { it.name }.ifEmpty { "Chat" }
@@ -26,6 +25,7 @@ class Talk(val key: String, json: JSONObject) {
     val folder = json.optString("folder")
     val mine = json.optBoolean("mine")
     val at = json.optLong("at")
+    val lastId: String = json.optString("lastId")
     val text: String = json.optString("text")
     /** Why Instagram did not take the last message, as its own number. */
     val refused = json.optInt("refused")

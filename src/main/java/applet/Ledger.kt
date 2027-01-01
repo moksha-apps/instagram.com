@@ -32,6 +32,7 @@ class Attempt(val id: String, val command: String, val target: String, val ident
         "sendMessage" -> target.matches(Regex("message [0-9]{1,40}"))
         "setReaction" -> target.matches(Regex("reaction [0-9]{1,40} [^ ]{1,150}"))
         "share" -> target.matches(Regex("share [A-Za-z0-9_-]{1,40} [0-9]{1,30}"))
+        "followProfile" -> target.matches(Regex("follow [0-9]{1,30}"))
         else -> false
     }
 

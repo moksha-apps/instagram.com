@@ -81,6 +81,8 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         internal var view: TextureView? = null
         /** How long the film was to play, with a place to be drawn in, and drew nothing. */
         private var blind = 0L
+        private var preparedAt = 0L
+        private var bufferingAt = 0L
         private var watch: Job? = null
         internal var crop = true
         internal val player: ExoPlayer = silent(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 400, 1_000).setTargetBufferBytes(8 shl 20).build()).apply {
@@ -90,10 +92,24 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
                     .setSelectUndeterminedTextLanguage(true)
                     .build()
                 addListener(object : Player.Listener {
-                    override fun onRenderedFirstFrame() { if (view?.isAvailable == true) { drawn = true; watch?.cancel() } }
+                    override fun onRenderedFirstFrame() {
+                        if (view?.isAvailable == true) {
+                            if (!drawn && preparedAt != 0L) Journey.mark("firstVideoFrame", preparedAt)
+                            drawn = true
+                            watch?.cancel()
+                        }
+                    }
                     override fun onVideoSizeChanged(videoSize: VideoSize) { size = videoSize.width to videoSize.height; shape() }
-                    override fun onPlaybackStateChanged(state: Int) { waiting = state == Player.STATE_BUFFERING }
+                    override fun onPlaybackStateChanged(state: Int) {
+                        waiting = state == Player.STATE_BUFFERING
+                        if (waiting && drawn) bufferingAt = android.os.SystemClock.elapsedRealtime()
+                        if (!waiting && bufferingAt != 0L) {
+                            Journey.mark(if (state == Player.STATE_READY) "rebuffer" else "bufferStopped", bufferingAt)
+                            bufferingAt = 0L
+                        }
+                    }
                     override fun onPlayerError(error: PlaybackException) {
+                        Journey.mark(if (error.errorCode in DECODER) "decoderError" else "mediaError")
                         // The phone's own decoders are few and can be taken back or break. The film then goes on
                         // where it was, the second time with the slower decoder that needs no hardware.
                         if (error.errorCode in DECODER && tries++ < 2) { if (tries == 2) soft = true; begin(); prepare() } else { silence(); failed = true }
@@ -124,6 +140,8 @@ class Playback(private val context: Context, private val scope: CoroutineScope) 
         internal fun load(film: String, url: String, keep: Boolean) {
             if (id.isNotEmpty()) places[id] = player.currentPosition
             id = film
+            preparedAt = android.os.SystemClock.elapsedRealtime()
+            bufferingAt = 0L
             drawn = false
             failed = false
             tries = 0

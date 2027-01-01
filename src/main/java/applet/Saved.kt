@@ -30,6 +30,7 @@ import org.json.JSONObject
 /** The longest name Instagram takes. */
 private const val NAME = 300
 internal const val SHELVES = "shelves"
+internal const val CREATED_COLLECTION = "createdCollection"
 
 /** A collection of saved posts, as its card shows it. */
 @Immutable
@@ -293,50 +294,98 @@ internal fun App.shelve(place: Place, hint: String, text: String = "") = finish(
     live.feeds.collectionsChanged()
 }
 
-/** Run one collection edit for the current account and screen. No automatic replay. */
+/** Each destination has its own receipt. Stop at the first unconfirmed change. */
 internal fun App.editFolder(mode: String, folder: Folder? = null, name: String = "", posts: List<String> = emptyList(),
-                            complete: () -> Unit = {}) {
+                            more: List<Folder> = emptyList(), selected: () -> Boolean = { true }, complete: (Folder?) -> Unit = {}) {
     val reader = live ?: return
     val owner = reader.account.verifiedScope ?: return
     val handle = reader.account.self?.handle ?: return
     val screen = visits.top
-    val destination = folder?.let { Site.shelf(handle, it.id) } ?: Site.shelves(handle)
+    val folders = listOf(folder) + more
+    val multiple = more.isNotEmpty()
+    if (multiple && (mode != "add" || folder == null || folders.distinctBy { it?.id }.size != folders.size)) return
     val actions = reader.actions
-    fun current() = live === reader && reader.account.verifiedScope == owner && fronted && visits.top === screen
+    val mobile = reader.account.proof.value
+    val started = android.os.SystemClock.elapsedRealtime()
+    fun current() = live === reader && reader.account.verifiedScope == owner && fronted && visits.top === screen &&
+        mobile != 0L && mobile == reader.account.proof.value && selected()
     if (!current() || actions.collecting) return
     if (mode == "new" && reader.feeds.follow(SHELVES).rows.any { it.folder.name.equals(name, true) })
         return warn("A collection with that name already exists")
-    val args = JSONObject().put("name", name).put("mode", mode).put("folder", folder?.id.orEmpty()).put("posts", JSONArray(posts))
-    val target = "collection $mode " + (folder?.id ?: java.util.UUID.nameUUIDFromBytes(name.toByteArray()).toString())
+    val tag = if (mode == "new") java.util.UUID.randomUUID().toString() else null
     hide()
     actions.collecting = true
-    tell(if (mode == "new") "Creating collection…" else "Updating collection…")
+    var stop = false
+    if (multiple) tell("Adding to ${folders.size} collections…", "Stop") { stop = true }
+    else tell(if (mode == "new") "Creating collection…" else "Updating collection…")
+    val progress = notice
     actions.scope.launch {
+        val watcher = progress?.let { message ->
+            launch {
+                snapshotFlow { visits.top !== screen || live !== reader || notice !== message }.first { it }
+                quiet(message)
+            }
+        }
         try {
-            val result = actions.collection(destination, target, args, ::current)
+            val receipt = tag?.let { reader.feeds.info(CREATED_COLLECTION) }
+            var result = Outcome.CHANGED
+            var confirmed = 0
+            for (one in folders) {
+                val destination = one?.let { Site.shelf(handle, it.id) } ?: Site.shelves(handle)
+                val target = "collection $mode " + (one?.id ?: java.util.UUID.nameUUIDFromBytes(name.toByteArray()).toString())
+                val args = JSONObject().put("name", name).put("mode", mode).put("folder", one?.id.orEmpty()).put("posts", JSONArray(posts))
+                if (tag != null) args.put("tag", tag)
+                fun ready() = !stop && current() && android.os.SystemClock.elapsedRealtime() - started < 30_000
+                result = if (ready()) actions.collection(destination, target, args, ::ready) else Outcome.CHANGED
+                if (result != Outcome.DONE) break
+                confirmed++
+            }
             reader.feeds.collectionsChanged()
             if (!current()) return@launch
+            val summary = if (multiple) "Added to $confirmed of ${folders.size}. " else ""
             when (result) {
                 Outcome.DONE -> {
                     if (mode == "rename" && folder != null) reader.feeds.card(folder.id) { copy(name = name) }
-                    complete()
-                    tell(when (mode) {
+                    val created = if (receipt != null) withTimeoutOrNull(1_500) {
+                        snapshotFlow {
+                            val row = receipt.value
+                            createdFolder(tag, row?.optString("tag"), row?.optString("id"), name)
+                        }.first { it != null }
+                    } else null
+                    if (!current()) return@launch
+                    complete(created)
+                    val message = when (mode) {
                         "delete" -> "Collection deleted"
                         "rename" -> "Collection renamed"
                         "new" -> "Created “$name”"
-                        else -> "Added to “${folder?.name}”"
-                    }, "View Saved") { if (live === reader && reader.account.verifiedScope == owner) open(ShelvesScreen(handle)) }
+                        else -> if (multiple) "Added to $confirmed collections" else "Added to “${folder?.name}”"
+                    }
+                    if (created != null && visits.top.key == "shelf:${created.id}") tell(message)
+                    else tell(message, if (created == null) "View Saved" else "View collection") {
+                        if (live === reader && reader.account.verifiedScope == owner && fronted) {
+                            if (created == null) open(ShelvesScreen(handle)) else shelf(created)
+                        }
+                    }
                 }
-                Outcome.UNSURE -> warn("Instagram didn’t confirm this change. Check Saved before trying again.", "Saved") {
+                Outcome.UNSURE -> warn(summary + "Instagram didn’t confirm this change. Check Saved before trying again.", "Saved") {
                     if (current()) open(ShelvesScreen(handle))
                 }
-                else -> warn("Couldn’t finish this collection change", "Check Saved") {
+                else -> warn(summary + if (stop) "Stopped." else "Couldn’t finish this collection change", "Check Saved") {
                     if (current()) open(ShelvesScreen(handle))
                 }
             }
-        } finally { actions.collecting = false }
+        } finally {
+            if (tag != null) reader.feeds.drop(CREATED_COLLECTION)
+            watcher?.cancel()
+            progress?.let(::quiet)
+            actions.collecting = false
+        }
     }
 }
+
+internal fun createdFolder(tag: String, resultTag: String?, id: String?, name: String): Folder? =
+    if (tag.isNotBlank() && tag == resultTag && id != null && id.matches(Regex("[0-9]{1,30}")) && name.isNotBlank())
+        Folder(id, name, -1, emptyList()) else null
 
 /** A bookmark binds the chooser to the saved post even if the feed reorders. */
 internal fun App.collect(post: Post) {
@@ -347,26 +396,40 @@ internal fun App.collect(post: Post) {
     val screen = visits.top
     fun current() = live === reader && visits.top === screen && reader.account.verifiedScope == owner && !reader.account.covered
     fun saved() = current() && mark.saved && SAVED !in mark.busy
-    fun choose() {
+    fun choose(initial: List<Folder> = emptyList()) {
         if (!saved()) return
         show(about = post, still = ::saved) {
             SheetTitle("Save to")
-            ItemRow("Saved to All posts", Modifier, "Choose a collection or create a new one.", lead = {
+            ItemRow("Saved to All posts", Modifier, "Choose collections or create a new one.", lead = {
                 Picture(post.small, 160, Modifier.size(48.dp), shape = Control)
             })
-            Destinations(reader, handle, SavedSelection(owner, null, listOf(post.id))) { folder ->
-                if (saved()) ask("Add to “${folder.name}”?", "Anyone who shares this collection can see the post.", "Add", danger = false) {
-                    if (saved()) editFolder("add", folder, posts = listOf(post.id))
-                }
+            val selection = SavedSelection(owner, null, listOf(post.id))
+            val picked = remember { mutableStateListOf<Folder>().also { it.addAll(initial) } }
+            Destinations(reader, handle, selection, picked.mapTo(HashSet()) { it.id }) { folder ->
+                if (!picked.removeAll { it.id == folder.id }) picked.add(folder)
             }
             SheetRow("New collection", Icons.Plus) {
                 hide()
                 if (saved()) named("New collection", "Create and save") { name ->
-                    if (saved()) editFolder("new", name = name, posts = listOf(post.id))
+                    if (saved()) editFolder("new", name = name, posts = listOf(post.id), selected = ::saved)
                 }
             }
             SheetRow("Open Saved on Instagram", Icons.Bookmark) {
                 if (saved()) shelve(Site.shelves(handle), "Choose a collection, then Add from saved.")
+            }
+            Button("Done", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), wide = true,
+                enabled = picked.isNotEmpty() && !reader.actions.collecting) {
+                val targets = picked.toList()
+                fun valid() = saved() && selectedFolders(targets, reader.feeds.follow(SHELVES).rows.map { it.folder })
+                if (!valid()) return@Button warn("Your collections changed. Choose them again.")
+                val title = if (targets.size == 1) "Add to “${targets.single().name}”?" else "Add to ${targets.size} collections?"
+                val description = if (targets.size == 1) "Anyone who shares this collection can see the post."
+                    else "Add one at a time. Anyone who shares a selected collection can see the post.\n\n" +
+                        targets.joinToString("\n") { it.name }
+                ask(title, description, "Add", danger = false, refuse = { if (saved()) choose(targets) }) {
+                    if (valid()) editFolder("add", targets.first(), posts = listOf(post.id), more = targets.drop(1), selected = ::valid)
+                    else warn("Your collections changed. Choose them again.")
+                }
             }
         }
     }

@@ -12,6 +12,7 @@ export const feeds = {
   /** Whether someone is signed in, without saying who. */
   session: feed({ shape: "value" }),
   self: feed({ shape: "value" }),
+  explorePreview: feed({ max: 60 }),
   timeline: feed({ shape: "value", keyed: true }),
   batch: feed({ keyed: true }),
   /** One record of its own, such as a profile header, under a key the reader of it chooses. */

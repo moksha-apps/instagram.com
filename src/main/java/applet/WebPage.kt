@@ -10,8 +10,7 @@ import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import computer.nirvana.moksha.sdk.BrowserLane
 import org.json.JSONObject
 
 /**
@@ -42,7 +41,7 @@ class Opening(val list: String) {
  */
 class WebPage(private val session: Session, private val account: Account, private val scope: CoroutineScope, private val net: Net, private val desk: Desk, private val known: (String) -> Boolean, private val holds: (String) -> Boolean,
               private val canRetry: (Place) -> Boolean) {
-    private val lane = Mutex()
+    private val lane = BrowserLane()
     private var wanted = Site.home
     // Keep the return address for borrowed pages, but stop ordinary requests
     // as soon as a local panel or an incoming tab takes the foreground.
@@ -58,6 +57,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     fun showing(place: Place) = foreground.value?.path == place.path
     /** The website's own back entries, oldest first. */
     private val trail = ArrayDeque(listOf(Site.home.path))
+    internal val requiresExit get() = unsettled || path.isEmpty() || QUICK.any(path::startsWith)
     private var checking: Job? = null
     /** The place that was already loaded again for want of an answer. */
     private var retried: Place? = null
@@ -75,6 +75,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     private var moved = 0L
     /** The account proof that was current when the website was last known to be at [path]. 0 when that is in doubt. */
     private var stood = 0L
+    private var firstDemand = true
 
     /** Who a visit to the website started with: the person and the proof's own name for them. */
     private data class Reader(val id: String, val scope: String)
@@ -110,6 +111,19 @@ class WebPage(private val session: Session, private val account: Account, privat
                 place?.takeIf { phone != 0L && (second != 0L || !it.direct) }
             }.distinctUntilChanged().collect { place ->
                 if (place == null) return@collect
+                // Only the first passive Home can reuse the exact, live launch
+                // document. Actions still check their destination through go().
+                if (firstDemand) {
+                    firstDemand = false
+                    if (place == Site.home && path == place.path && account.proof.value == 1L &&
+                        account.self?.home == true && !unsettled && !account.visiting && !owes(path) &&
+                        !lane.isLocked && !account.stopped) {
+                        prepared = place
+                        Journey.mark("launchHome")
+                        check(place)
+                        return@collect
+                    }
+                }
                 if (rests(place)) { prepared = place; return@collect }
                 val claim = claim()
                 lane.withLock {
@@ -268,20 +282,24 @@ class WebPage(private val session: Session, private val account: Account, privat
     } == true
 
     /** Runs [work] with the website at [place]. Null when it could not be brought there. */
-    suspend fun <T> at(place: Place, work: suspend () -> T): T? {
+    suspend fun <T> at(place: Place, current: () -> Boolean = { true }, work: suspend () -> T): T? {
         val claim = claim()
-        return lane.withLock {
-            try { if (go(place, claim)) pressing(work) else null }
+        val queued = SystemClock.elapsedRealtime()
+        return lane.withLock(BrowserLane.Priority.INTERACTION) {
+            Journey.mark("primaryWait", queued)
+            try { if (current() && go(place, claim) && current()) pressing(work) else null }
             finally { if (wanted.path != place.path) resume() }
         }
     }
 
     /** Brings the website back to what the screen wants, once it is free. */
+    private var returning: Job? = null
     private fun resume() {
         val claim = claim()
-        scope.launch {
-            lane.withLock {
-                if (account.visiting) return@withLock
+        if (returning?.isActive == true) return
+        returning = scope.launch {
+            lane.withLock(BrowserLane.Priority.PREFETCH) {
+                if (account.visiting || !holds(claim)) return@withLock
                 // Recheck the owner on a neutral page. Decide where to go only
                 // afterwards: that load may already have restored the visible list.
                 if (unsettled && !cleared(Site.home, claim)) return@withLock
@@ -299,7 +317,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     /** Like [at], but only while the screen wants the website at [place]. Reading on is not worth a move, or a wait. */
     suspend fun <T> here(place: Place, work: suspend () -> T): T? {
         val claim = claim()
-        return lane.withLock {
+        return lane.withLock(BrowserLane.Priority.PREFETCH) {
             if (!showing(place) || !go(place, claim, passive = true) || !showing(place)) return null
             coroutineScope {
                 val job = async { pressing(work) }
@@ -386,10 +404,12 @@ class WebPage(private val session: Session, private val account: Account, privat
     private suspend fun go(place: Place, claim: Claim, passive: Boolean = false): Boolean = withContext(NonCancellable) {
         fun current() = !passive || showing(place) && !account.stopped && !account.visiting
         if (place.story || !current() || !cleared(place, claim) || !current()) return@withContext false
+        val began = SystemClock.elapsedRealtime()
         val there = if (path == place.path && !owes(path)) {
             proven(claim) && current() && (stands(place.path, claim, passive) ||
                 moving { current() && recover(place.path, claim, ::current) && proven(claim) })
         } else moving { move(place.path, claim, passive, ::current) && proven(claim) }
+        Journey.mark(if (there) "proven" else "miss", began)
         if (there) stood = account.proof.value
         there
     }
@@ -408,7 +428,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     // Cancelling openPath also tells the runtime to abandon a queued visit.
     // A dispatched move may still land, so its old address is no longer proof.
     private suspend fun visitPath(path: String, back: Boolean, passive: Boolean): Boolean {
-        suspend fun visit() = try { session.openPath(PRIMARY, path, back) } catch (_: ClientFailure) { false }
+        suspend fun visit() = try { Journey.mark("openPath"); session.openPath(PRIMARY, path, back) } catch (_: ClientFailure) { false }
         if (!passive) return visit()
         return coroutineScope {
             val request = async(start = CoroutineStart.UNDISPATCHED) { visit() }
@@ -463,6 +483,7 @@ class WebPage(private val session: Session, private val account: Account, privat
         if (path != Site.home.path && !holds(claim)) { trail.addLast(""); return false }
         trail.addLast(path)
         account.replacing(before)
+        Journey.mark("loadPath")
         val asked = try { session.loadPath(PRIMARY, path) } catch (_: ClientFailure) { false }
         if (!asked) {
             account.replacing("")
@@ -481,7 +502,7 @@ class WebPage(private val session: Session, private val account: Account, privat
     suspend fun reveal(place: Place, sheet: suspend () -> WebsiteSheet): Boolean {
         // The reader asked for the real page, which is leave enough for the one story on it.
         val claim = claim(if (place.story) open(place.list) else null)
-        return lane.withLock {
+        return lane.withLock(BrowserLane.Priority.INTERACTION) {
             if (place.story) { if (!arrive(place, claim, 0)) { claim.pass?.end(); resume(); return false } }
             else if (!cleared(place, claim)) return false
             else if ((place.path != trail.last() || owes(place.path)) && !(move(place.path, claim) && proven(claim))) return false

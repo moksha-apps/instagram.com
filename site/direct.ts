@@ -12,6 +12,30 @@ import { id, list, media, number, outside, readJson, slim, text, type Json } fro
  * `chat:<key>` on the `live` feed. Older pages go through the ordinary list of the same name.
  */
 
+/** A person, handle and messaging address must agree before the feed can merge duplicate keys. */
+export function chatRecipients(users: Json[]): Row[] {
+  type Recipient = Row & { data: Json };
+  const rows: Recipient[] = [];
+  const seen = new Set<string>();
+  const counts = new Map<string, number>();
+  const labels = (row: Recipient) => [`id:${row.key}`, `handle:${row.data.handle.toLowerCase()}`, `address:${row.data.fbid}`];
+  for (const user of users) {
+    if (user.is_meta_ai_bot || [user.pk, user.id, user.interop_messaging_user_fbid].some(
+      value => typeof value === "number" && !Number.isSafeInteger(value))) continue;
+    const who = person(user);
+    const fbid = id(user.interop_messaging_user_fbid);
+    if (!who || !fbid || !/^[\w.]{1,30}$/.test(who.handle ?? "")) continue;
+    // Count each distinct triple once. A conflicting triple still disqualifies every shared field.
+    const identity = `${who.id}:${who.handle}:${fbid}`;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    const row = { key: who.id, kind: "person", data: { ...who, fbid } };
+    rows.push(row);
+    for (const label of labels(row)) counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return rows.filter(row => labels(row).every(label => counts.get(label) === 1));
+}
+
 export interface Message {
   id: string;
   at: number;
@@ -154,7 +178,7 @@ function publishChats() {
   const all = [...chats.values()].filter(chat => chat.last.at > 0).sort((a, b) => number(b.head.pin) - number(a.head.pin) || b.last.at - a.last.at);
   for (const folder of ["inbox", "asks", "hidden"] as const) {
     publish(folder, all.filter(chat => chat.folder === folder).slice(0, 150).map(chat => ({ key: chat.key, value: { kind: "chat", data: {
-      ...slim({ ...chat.head, users: undefined, unread: unread(chat), at: chat.last.at, text: chat.last.text, mine: chat.last.mine }), users: list(chat.head.users).slice(0, 3),
+      ...slim({ ...chat.head, users: undefined, unread: unread(chat), at: chat.last.at, lastId: chat.last.id, text: chat.last.text, mine: chat.last.mine }), users: list(chat.head.users).slice(0, 3),
     } } })));
   }
   const count = all.filter(chat => chat.folder === "inbox" && unread(chat) && !chat.head.muted).length;
@@ -470,7 +494,7 @@ function note(source: Json): Json[] {
   const who = person(list(source.pog_info?.pog_users)[0]);
   const owner = text(what?.author_id, 40) || text(who?.id, 40);
   const me = page && viewer(page.document);
-  if (!key || !what) return [];
+  if (!key || !what || who && who.id !== owner) return [];
   return [{ key, who: who ?? (me && me.id === owner ? { id: me.id, handle: me.handle, name: me.name, pic: me.avatar } : null), text: text(what.text, 300), at: number(what.created_at), close: number(what.audience) === 1, mine: !!me && me.id === owner }];
 }
 

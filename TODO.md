@@ -4,8 +4,8 @@ The applet reads Instagram and can act on an identified post, comment or profile
 
 | Inventory | Done | Handoff | Partial | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Screens](#screen-inventory) | 140 | 83 | 63 | 54 | 340 |
-| [Flows](#flow-inventory) | 28 | 55 | 23 | 15 | 121 |
+| [Screens](#screen-inventory) | 144 | 81 | 61 | 54 | 340 |
+| [Flows](#flow-inventory) | 29 | 53 | 24 | 15 | 121 |
 
 Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow the journey, so flow 4.1 concerns outside links in screen group 01. A screen can be complete while an action on it needs Instagram. For example, 02.36 includes View insights but flow 3.16 lacks a native report.
 
@@ -13,6 +13,20 @@ Each row counts once. Screen IDs use two digits on both sides. Flow IDs follow t
 - Handoff means the reader deliberately finishes on Instagram. Unless noted, the website owns the action and its result. The row names the intended outcome, including failures and confirmations that only Instagram can show.
 - ⚠️ Partial means part works here. The last column identifies what would complete it. Verify the missing part in both the normal and unavailable states before closing it.
 - Blocked means the applet cannot supply the named state. An unverified site reader needs evidence of the signed-in response for an eligible account. An unverified action needs the checks below. A link alone cannot close either gap.
+
+## Responsiveness checks
+
+Feed pages now use ordered batch reads. Recent post records are pruned in groups after 512 distinct IDs, while active collectors remain connected. The limit applies to the shared post cache. Loaded rows, full details still in use, author evidence and drafts have separate lifetimes.
+
+- [ ] Measure a long scroll and return to an old detail after pruning. Confirm sparse rows, active observers and confirmed toolbar state after an owner change.
+
+- [ ] Measure how often idle Explore preparation helps before its one-minute expiry. Include renderer memory, battery use, metered networks and an interrupted load. Check the first page after scrolling past the prepared grid.
+- [ ] Recheck rapid edits across a proof change and confirm that an expired or failed search always takes the normal lookup path.
+
+- [ ] Split account switching time after mount into website startup, identity proof and first usable rows. Keep private rows hidden until the new owner is proven.
+- [ ] Reuse the recipient check across successive shares only if the current document and recipient identity still match. Check both a post and a Reel and reject stale identity.
+- [ ] Compare feed frame times on the same media sequence. Record first displayed frames for consecutive stories and Reels separately from player preparation.
+- [ ] Exercise account changes during in-flight edits, uncertain sends, interrupted connectivity and process recreation. Check that old results never return and no write repeats.
 
 ## Due in priority order
 
@@ -34,6 +48,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 - [x] On the Samsung, Check showed Not liked and Reviewed cleared the earlier reminder without replay. The comment list opened, Reply added a mention and Stop replying removed it. No comment was posted.
 - [x] On a public post, double tap and Unlike held in both views. Follow and Unfollow worked from a public profile. A numbered comment heart changed both ways. Repost added the owner bubble and Undo removed it. See [current evidence](docs/verification.md#current-evidence).
 - [x] Posted a comment and an exact-parent reply. Both appeared in the applet and cleared their drafts. New message found a public account. See the later delivery checks below.
+- [x] [Comment fixtures](src/test/site/comments.test.mjs) accept an empty parent only for a top-level comment. [New message fixtures](src/test/site/direct.test.mjs) keep exact duplicates once and exclude conflicting contacts. Neither case has a live example yet.
 - [ ] Try an absent toolbar, an account switch and restart. Check private Follow and post-menu Unfollow separately.
 - [ ] On a controlled account, verify the actual target, direction and server result for each action. Check fallback from an unfamiliar sheet, rapid double taps and a busy bookmark. Verify failed, delayed and conflicting replies, a lost connection and a restart with an outstanding receipt. No check should replay a change.
 - [ ] Check a first comment, a changed draft during posting, a prefilled website form, a removed parent and an unnumbered heart. Check an exact long ID and one that rounds. Only the exact reply should be eligible for Post. Confirm the actual parent on a controlled account.
@@ -41,6 +56,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 - [x] Switched between two signed-in accounts on the Samsung and checked a text and its quoted reply in the receiving conversations. See [Direct between two accounts](docs/verification.md#direct-between-two-accounts).
 - [x] Opened shared photo and reel cards in the receiving account. Verified a note with a photo and a note with a reel. See [Sharing in Direct](docs/verification.md#sharing-in-direct).
 - [x] Selected the same recent chat without a search for a photo and then a reel. Opened both cards from the receiving account. See [the recipient picker checks](docs/verification.md#recent-chats).
+- [ ] Check Send separately with two controlled recipients on a post and a reel. Confirm each note and card in the right conversation. Let the whole selection take more than 30 seconds. Stop after one and check the retained selection. Verify that leaving the panel or switching accounts prevents further sends. The [host checks](src/test/java/applet/ShareTest.kt) cover per-person time limits, late or lost receipts, changed order, duplicate targets, cancellations and an interrupted switch.
 - [ ] Check more than one page of recent chats, a group and a long recipient name at large text sizes. Exercise failed search and selection separately. Keep the note and never repeat an uncertain send.
 - [x] Reviewed outstanding entries on the same post without sending. Posted two distinct comments on two posts and checked both on Instagram. Reopened the second discussion and found the new row. See [current evidence](docs/verification.md#current-evidence).
 - [ ] Measure cold inbox latency and frame times. Check for shifting tap targets under repeated navigation, slow loads and account changes.
@@ -71,6 +87,7 @@ File names below refer to the [Android source](src/main/java/applet/) unless a p
 
 - [x] The [Samsung check](docs/verification.md#story-playback-saved-and-recovery) covered sound controls after Story and Reel navigation, one expiring Home notice, access to review after relaunch and a newly created collection with one matching post.
 - [ ] Repeat with consecutive video Stories and measure audible output, first frames and stalls. Check that a dismissed reminder stays gone after opening and closing Check and that a new unresolved attempt can still notify.
+- [ ] Verify that a newly created collection opens the grid returned for this attempt. Choose two folders for a bookmark, cancel at review, then confirm with controlled folders. Check each membership. Unsave several test posts, stop after one and compare All posts and the original collections. Check changed titles, repeated IDs and a missing receipt against the [selection tests](src/test/java/applet/SavedSelectionTest.kt).
 - [ ] Check the collection website after an interruption, verify focus with TalkBack and check recovery from a missing collection reply. On a slow connection, type immediately into Share and New message, then clear and retype. Check that only the current query can supply new recipients. Verify the exact chat and inbox fallback with controlled conversations and a lost receipt.
 
 The [phone record](docs/verification.md) covers search correction, picker cancellation and repeated tab switches. On `10685de`, the Samsung showed the caption switch and storage choices and opened Help Center through Settings search. The video editor, timed text and changes to the storage limit still need checks.
@@ -141,20 +158,20 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.19 | Liked | ✅ Done | Double tap likes the photo. Unlike restores the original count. |
 | 02.20 | Double tap to like | ✅ Done | Double tap requests Like only. |
 | 02.21 | Who liked it | ✅ Done |  |
-| 02.22 | Saved | ⚠️ Partial | Save and Remove worked on one Samsung post. Collection changes still open Instagram. |
-| 02.23 | Pick a collection | ⚠️ Partial | Choose one destination at a time. Multi-select and Done remain open. |
-| 02.24 | New collection | ⚠️ Partial | Create and save keeps the post selected. Shared creation is missing. |
+| 02.22 | Saved | ✅ Done | Save and Remove worked on one Samsung post. Add to collection opens the picker. |
+| 02.23 | Pick a collection | ✅ Done | Tick one or more collections, tap Done and review the destinations before adding. |
+| 02.24 | New collection | ⚠️ Partial | Create and save keeps the post selected. Inviting others during creation is missing. |
 | 02.25 | Repost | Blocked | No way to send a thought with a repost was observed. |
 | 02.26 | Reposted | ✅ Done | Repost and undo worked on a public photo with a matching owner indicator. |
-| 02.27 | Share | ⚠️ Partial | Choose a recent chat, search, copy a link or send a post or reel directly to one person. Stories, groups and multiple recipients need Instagram. |
-| 02.28 | Send to people | ⚠️ Partial | Send one post with an optional note. Multi-person review still requires choosing the recipients again on Instagram. |
-| 02.29 | Sent | Handoff | Instagram alone shows delivery. |
+| 02.27 | Share | ⚠️ Partial | Copy a link while recent chats load. Search or send a post or reel separately to selected people. Stories and groups need Instagram. |
+| 02.28 | Send to people | ✅ Done | Review the selected accounts, add a note and send separately. The applet stops at the first unresolved recipient. |
+| 02.29 | Sent | ⚠️ Partial | The notice counts confirmed sends. Undo needs an exact unsend control. |
 | 02.30 | Link copied | ✅ Done |  |
 | 02.31 | Picture, full screen | ✅ Done |  |
 | 02.32 | Someone you follow | Handoff | Mute, Report and About this account open Instagram. |
 | 02.33 | A suggested post | ✅ Done | Interested opens the post. Instagram supplies no explanation here. |
 | 02.34 | An ad | ✅ Done | The reasons open on the original page. |
-| 02.35 | Your own post | Handoff | Pin and Archive share one row that opens the original page. |
+| 02.35 | Your own post | Handoff | Pin and Archive each open the original page. |
 | 02.36 | Your post | ✅ Done |  |
 | 02.37 | Edit post | Handoff |  |
 | 02.38 | Delete post | Handoff |  |
@@ -164,7 +181,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 02.42 | Why you're seeing this | ⚠️ Partial | The sheet links to the post. Reasons are unavailable. |
 | 02.43 | Suggestions paused | ✅ Done |  |
 | 02.44 | Added to favorites | Handoff |  |
-| 02.45 | Unfollow | ⚠️ Partial | Unfollow worked on a public profile. Check the post menu separately. |
+| 02.45 | Unfollow | ⚠️ Partial | The post menu and public profile share the confirmation. Check the menu separately. |
 | 02.46 | About this account | Handoff | Guidance to the three dots. The facts are shown by Instagram only. |
 | 02.47 | Embed | ✅ Done |  |
 | 02.48 | Report, step 1 | Handoff | Guidance to Report. Instagram asks for the reason itself, so it is not asked twice. |
@@ -195,7 +212,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 03.14 | Question sticker | Blocked | No verified sticker interaction or result. |
 | 03.15 | Quiz sticker | Blocked | No verified sticker interaction or result. |
 | 03.16 | Link, place and mention stickers | ✅ Done |  |
-| 03.17 | Someone else's story | ✅ Done | About this account and Report open the original page. |
+| 03.17 | Someone else's story | ✅ Done | Open a separate chat when replies are allowed or send a permitted story link. Report opens Instagram. |
 | 03.18 | Mute | Handoff |  |
 | 03.19 | Your own story | ⚠️ Partial | Missing the number of viewers. The button says Viewers. |
 | 03.20 | Who saw it | Blocked | No verified signed-in reader. |
@@ -212,7 +229,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 04.01 | Comments | ✅ Done |  |
 | 04.02 | Loading | ✅ Done |  |
 | 04.03 | No comments yet | ✅ Done |  |
-| 04.04 | Replies open | ✅ Done |  |
+| 04.04 | Replies open | ✅ Done | Open an exact reply link or expand a thread in its owning page. Check pinned threads and incoming links on a phone. |
 | 04.05 | Reply | ⚠️ Partial | A reply needs an exact numbered row, safe parent ID and matching reply banner. |
 | 04.06 | Posting | ✅ Done | The composer shows Posting and ignores repeat presses. Check the pending preview on a slow submission. |
 | 04.07 | Posted | ✅ Done | Only a matching response clears the unchanged draft. Keep confirmed rows when reopening the same cached discussion. |
@@ -220,8 +237,8 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 04.09 | Translated | ⚠️ Partial | Missing the name of the original language. It says See original. |
 | 04.10 | Comment with a GIF | Blocked | A missing image address leaves a GIF label. Choose a GIF on Instagram. |
 | 04.11 | Sort comments | ✅ Done |  |
-| 04.12 | Someone's comment | Handoff | Report, Block and Restrict open Instagram. |
-| 04.13 | Your comment | Handoff |  |
+| 04.12 | Someone's comment | Handoff | Copy text or share the exact reply link here. Report, Block and Restrict open Instagram. |
+| 04.13 | Your comment | Handoff | Copy text or a link here. Edit and Delete still open Instagram. |
 | 04.14 | Comment on your own post | ⚠️ Partial | Requires an enabled, empty form on the matching discussion. |
 | 04.15 | Comment deleted | Handoff |  |
 | 04.16 | Comments limited | ✅ Done | The line is general and does not name the author. |
@@ -283,7 +300,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 06.13 | Profile not found | ✅ Done |  |
 | 06.14 | Loading | ✅ Done |  |
 | 06.15 | Blocked | ✅ Done | Unblock opens Instagram's page. |
-| 06.16 | Followed | ✅ Done | A public profile changed to Following. Private requests have a separate check. |
+| 06.16 | Followed | ✅ Done | A confirmed relationship offers Undo with an unfollow confirmation. Private requests have a separate check. |
 | 06.17 | Following | Handoff |  |
 | 06.18 | Mute | Handoff |  |
 | 06.19 | Restrict | Handoff |  |
@@ -333,14 +350,14 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | --- | --- | --- | --- |
 | 08.01 | Messages | ⚠️ Partial | Missing the number of unread messages in a chat, and active status. |
 | 08.02 | No messages | ✅ Done |  |
-| 08.03 | Search messages | ⚠️ Partial | Message text search covers only loaded chats. |
+| 08.03 | Search messages | ⚠️ Partial | Search previews and loaded text across inbox chats. Exact matches jump to their message. Server history remains unavailable. |
 | 08.04 | Hold a chat | Handoff |  |
 | 08.05 | Mute for how long | Handoff |  |
 | 08.06 | Delete chat | Handoff | Find and delete the chat on Instagram. No local deletion receipt. |
 | 08.07 | Leave a note | Handoff | Opens the inbox, because a note has no address. The text is copied and the tile is named. |
 | 08.08 | Note shared | Handoff | Opens the inbox, because a note has no address. The text is copied and the tile is named. |
 | 08.09 | Your note | Handoff | Opens the inbox, because a note has no address. The text is copied and the tile is named. |
-| 08.10 | Reply to a note | Handoff | Opens the inbox, because a note has no address. The text is copied and the tile is named. |
+| 08.10 | Reply to a note | ⚠️ Partial | Write under the note and review a plain message in the matching chat. A linked reply and note Like still need Instagram. |
 | 08.11 | Message requests | ✅ Done | Delete all opens the original page with the steps. |
 | 08.12 | Hidden requests | ✅ Done |  |
 | 08.13 | No requests | ✅ Done |  |
@@ -351,8 +368,8 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 08.18 | Not sent | ⚠️ Partial | Keep the draft and distinguish a refusal from an uncertain send. Check interruptions and recovery on a second account. |
 | 08.19 | They're writing | Blocked | The reader receives no typing indicator. |
 | 08.20 | Pictures, voice and reels | ⚠️ Partial | Missing the View once mark. |
-| 08.21 | Hold a message | ⚠️ Partial | Reply and quick reactions work on exact messages. Forward, pin and report still open Instagram. |
-| 08.22 | Hold your message | ⚠️ Partial | Reply and quick reactions work on exact messages. Edit, forward and unsend still open Instagram. |
+| 08.21 | Hold a message | ⚠️ Partial | Reply, react, send a text copy or share the original post. Forward, pin and report still open Instagram. |
+| 08.22 | Hold your message | ⚠️ Partial | Reply, react, send a text copy or share the original post. Edit, forward and unsend still open Instagram. |
 | 08.23 | Reply to a message | ✅ Done | Swipe or choose Reply. The page must identify the quoted message and confirm its ID on send. |
 | 08.24 | Edit a message | Handoff | Find the item on the page. It is not preselected. |
 | 08.25 | Unsend | Handoff | Find the item on the page. It is not preselected. |
@@ -368,7 +385,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 08.35 | Group details | Handoff | Reading works here. Name, picture and adding people open Instagram. |
 | 08.36 | A member | ⚠️ Partial | Roles are unknown. Instagram handles removal and promotion. |
 | 08.37 | Leave group | Handoff | Confirm here before continuing on Instagram. |
-| 08.38 | New message | ⚠️ Partial | Open an existing or empty one-person chat from messaging search. Verify first delivery to a new contact. |
+| 08.38 | New message | ⚠️ Partial | Open an existing or empty one-person chat. Ambiguous recipients stop before the draft opens. First delivery needs a live check. |
 | 08.39 | New group | Handoff | Opens the original page with the steps. |
 
 ### Screen group 9. Create
@@ -429,10 +446,10 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 10.03 | A collection | ⚠️ Partial | Membership is unknown. Never assume a collection is private. |
 | 10.04 | Empty collection | ✅ Done |  |
 | 10.05 | Collection options | ⚠️ Partial | Rename, add and delete use applet controls. Inviting still needs Instagram. |
-| 10.06 | New collection | ⚠️ Partial | Review and submit a named collection here. Automatic opening remains. |
+| 10.06 | New collection | ✅ Done | Review and submit a named collection here. The creation receipt identifies the grid to open. |
 | 10.07 | Rename | ✅ Done | Verified by reopening Saved after renaming. |
 | 10.08 | Add from saved | ⚠️ Partial | Verified one added post. Older chooser pages and multi-item recovery need checks. |
-| 10.09 | Select posts | ⚠️ Partial | Add here. Removing or unsaving multiple items still requires a visit. |
+| 10.09 | Select posts | ⚠️ Partial | Add or unsave selected posts here. Removing membership from just one collection still requires Instagram. |
 | 10.10 | Delete collection | ⚠️ Partial | Has an explicit destructive confirmation. Live deletion remains unverified. |
 | 10.11 | Story archive | Blocked | No verified signed-in reader. |
 | 10.12 | Post archive | Blocked | No verified signed-in reader. |
@@ -537,16 +554,16 @@ See screen group 2.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 3.1 | Like or unlike a post | ✅ Done | Like and Unlike held on a public photo after checking the post again. |
-| 3.2 | See who liked a post | ⚠️ Partial | Follow needs a verified profile. |
-| 3.3 | Save a post to a collection | ⚠️ Partial | Create and save works for one post. Multiple destinations and shared creation remain. |
+| 3.2 | See who liked a post | ⚠️ Partial | Check reads the numbered profile before offering Follow. Missing or ambiguous profiles still need Instagram. |
+| 3.3 | Save a post to a collection | ⚠️ Partial | Pick several destinations or create one. Inviting others during creation remains open. |
 | 3.4 | Repost | ✅ Done | Confirm a plain repost and remove it from the applet. Check the immediate Undo action on a controlled post. Adding a thought remains unavailable. |
-| 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text here to one person. Choose multiple recipients again on Instagram. |
+| 3.5 | Send a post to people | ⚠️ Partial | Send a post and optional text separately to one or more people. Sending to a group and undoing delivery still need Instagram. |
 | 3.6 | Copy a link | ✅ Done |  |
 | 3.7 | Embed a post | ✅ Done |  |
 | 3.8 | Hide a post you don't want | Handoff |  |
 | 3.9 | Find out why a post was suggested | Blocked | No reasons on the site. |
 | 3.10 | Pause suggested posts | ✅ Done |  |
-| 3.11 | Unfollow from a post | ⚠️ Partial | The profile route worked. Verify the post menu and an unidentified sheet. |
+| 3.11 | Unfollow from a post | ⚠️ Partial | Post and reel menus include followed suggestions. The post-report path remains on Instagram. Verify the menu and a missing confirmation sheet. |
 | 3.12 | Report something | Handoff | Opens the original page with the steps. |
 | 3.13 | Edit your own post | Handoff |  |
 | 3.14 | Archive your own post | Handoff | Opens the original page with the steps. |
@@ -596,7 +613,7 @@ See screen group 4.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 7.1 | Watch reels | ✅ Done |  |
-| 7.2 | Respond to a reel | Handoff |  |
+| 7.2 | Respond to a reel | ⚠️ Partial | Like, comment, repost, share, save and follow use the same checks as a post. A redirect without an identifiable toolbar requires a visit. |
 | 7.3 | Change how a reel plays | ⚠️ Partial | Speed, quality and captions can be changed. Verify that a signed-in video supplies timed text. |
 | 7.4 | Use or save a sound | Handoff |  |
 
@@ -619,15 +636,15 @@ See screen group 6.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 9.1 | Look at someone's profile | ✅ Done |  |
-| 9.2 | Follow someone | ✅ Done | Follow a public account from its profile. The button changes to Following. |
-| 9.3 | Ask to follow a private account | ⚠️ Partial | Only an outgoing request counts as Requested. |
+| 9.2 | Follow someone | ✅ Done | Follow from a profile, list, post or reel. A confirmed change can offer Undo. Verify Undo and the post menu on a phone. |
+| 9.3 | Ask to follow a private account | ⚠️ Partial | Only an outgoing request counts as Requested. Cancellation requires Instagram. |
 | 9.4 | Contact a business | ✅ Done |  |
 | 9.5 | Change how you follow someone | Handoff |  |
 | 9.6 | Mute or unmute someone | Handoff |  |
 | 9.7 | Restrict or unrestrict someone | Handoff |  |
 | 9.8 | Block or unblock someone | Handoff |  |
 | 9.9 | Get notifications from one person | Handoff | Opens Instagram's app with the steps. |
-| 9.10 | Find similar accounts | ⚠️ Partial | Follow needs a verified profile. |
+| 9.10 | Find similar accounts | ⚠️ Partial | Check verifies the relationship in the applet. Unidentified profiles still need Instagram. |
 | 9.11 | Look through someone's followers | Handoff | Removing a follower opens Instagram. |
 | 9.12 | Look after who you follow and who follows you | Handoff |  |
 | 9.13 | Edit your profile | Handoff | Written and cropped here, then set on Instagram. |
@@ -640,7 +657,7 @@ See screen group 7.
 
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
-| 10.1 | See what happened | ⚠️ Partial | Follow back needs a verified profile. |
+| 10.1 | See what happened | ⚠️ Partial | Follow back and Check use the numbered profile. Unidentified profiles still need Instagram. |
 | 10.2 | Filter notifications | ✅ Done |  |
 | 10.3 | Answer follow requests | Blocked | The signed-in outcome is unverified. |
 | 10.4 | Answer from a phone notification | Blocked | No phone notifications. |
@@ -651,23 +668,23 @@ See screen group 8.
 
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
-| 11.1 | Start a new chat | ⚠️ Partial | Find a recipient and open the empty chat here. First delivery and acceptance remain to check. |
+| 11.1 | Start a new chat | ⚠️ Partial | The applet checks one account and messaging address, then the resolved participant. Group creation needs Instagram. First delivery and acceptance remain to check. |
 | 11.2 | Send a message | ✅ Done | Send text from an identified inbox conversation. An uncertain send keeps the text for inspection. |
-| 11.3 | Send something other than text | Handoff |  |
+| 11.3 | Send something other than text | Handoff | Share an available original post here. Files require the Android app. GIFs, stickers and songs need Instagram. |
 | 11.4 | Send a voice message | Blocked | The shared browser gives pages no microphone. |
 | 11.5 | Reply to or react to a message | ✅ Done | Quote a specific message, double tap for a heart or hold to add or remove a quick reaction. Requires an exact row. |
-| 11.6 | Edit or unsend your message | Handoff |  |
-| 11.7 | Search messages | ⚠️ Partial | Missing message text outside loaded chats. |
+| 11.6 | Edit or unsend your message | Handoff | The chat opens on Instagram. Locate the message and confirm the change there. |
+| 11.7 | Search messages | ⚠️ Partial | The newest 60 matches and previews open their chats. Search covers inbox previews and the last 12 loaded chats. It cannot search server history. |
 | 11.8 | Mute a chat | Handoff |  |
 | 11.9 | Delete a chat | Handoff |  |
-| 11.10 | Leave, change or answer a note | Handoff | Opens the inbox, because a note has no address. |
+| 11.10 | Leave, change or answer a note | ⚠️ Partial | Answer in an ordinary chat here. Publishing and contextual replies still need Instagram. |
 | 11.11 | Handle message requests | Handoff | Read here, answered on the original page. |
 | 11.12 | Create a group | Handoff | Opens the original page with the steps. |
 | 11.13 | Manage a group | Handoff | Opens the original page with the steps. |
 | 11.14 | Leave a group | Handoff | Asked here first. |
 | 11.15 | Set a nickname | Handoff |  |
 | 11.16 | Make messages disappear | Handoff | Opens Instagram's app with the steps. |
-| 11.17 | Find things shared in a chat | ✅ Done |  |
+| 11.17 | Find things shared in a chat | ✅ Done | Search only loaded messages. A shared post must still be available before opening its picker. |
 | 11.18 | Call someone | Handoff | Opens Instagram's app with the steps. |
 
 ### Flow group 12. Create
@@ -696,9 +713,9 @@ See screen group 10.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 13.1 | Find something you saved | ✅ Done |  |
-| 13.2 | Create a collection | ⚠️ Partial | Name and select posts here. Finish with the exact new grid instead of View Saved. |
+| 13.2 | Create a collection | ✅ Done | Name and select posts here. Open the new collection by its confirmed ID, or check Saved if the separate grid result is missing. |
 | 13.3 | Rename or share a collection | ⚠️ Partial | Renaming works here. Sharing still needs Instagram. |
-| 13.4 | Move or remove several saved posts | ⚠️ Partial | Add from saved works for a loaded post. Removal and bulk unsave still require a visit. |
+| 13.4 | Move or remove several saved posts | ⚠️ Partial | Add or unsave selected posts here. Removing membership alone and moving between folders still need Instagram. |
 | 13.5 | Delete a collection | ⚠️ Partial | Custom delete requires confirmation. Verify the receipt and retained bookmarks with a disposable fixture. |
 | 13.6 | Make or change a highlight | Handoff | Opens the original page with the steps. |
 | 13.7 | Look through your archive | Blocked | The signed-in outcome is unverified. |

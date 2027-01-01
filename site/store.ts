@@ -55,6 +55,11 @@ export function info(key: string, { rest, ...value }: Json) {
 /** Whether this record was published on this page before. */
 export const knows = (key: string) => told.has(key);
 
+/** A single private desktop result. A name alone cannot identify the folder just created. */
+export function createdCollection(tag: string, id: string) {
+  if (!first && tag) page?.feed("deskTimeline", "createdCollection").set({ tag, id });
+}
+
 export const replies = (key: string) => lists.get(key)?.replies ?? 0;
 export const hasMore = (key: string) => lists.get(key)?.more ?? true;
 
@@ -63,7 +68,7 @@ function open(key: string): List {
   lists.delete(key);
   lists.set(key, fresh);
   // Stories and searches come in numbers and are read once, so they go before the lists of a whole page.
-  const old = lists.size > LISTS_MAX && ([...lists.keys()].find(name => name !== key && /^(story|highlight|search|thread|recipients|tiles):/.test(name)) ?? lists.keys().next().value!);
+  const old = lists.size > LISTS_MAX && ([...lists.keys()].find(name => name !== key && /^(story|highlight|search|thread|deskThread|recipients|tiles):/.test(name)) ?? lists.keys().next().value!);
   if (old) lists.delete(old);
   return fresh;
 }
@@ -78,7 +83,12 @@ function send(key: string, current: List, rows: Row[]) {
   let bytes = 0;
   const flush = () => {
     if (!part.length) return;
-    page?.feed(names.rows, `${key}/${current.run}/${current.batches++}`).publish(part.map(({ key: id, ...value }) => ({ key: id, value })), { complete: true });
+    const records = part.map(({ key: id, ...value }) => ({ key: id, value }));
+    // The spare context exports one bounded batch. Pagination stays on the main page.
+    if (key === "explore" && current.batches === 0 && first && page && /^\/explore\/?$/.test(page.location.pathname)) {
+      page.feed("explorePreview").publish(records, { complete: true });
+    }
+    page?.feed(names.rows, `${key}/${current.run}/${current.batches++}`).publish(records, { complete: true });
     part = [];
     bytes = 0;
   };

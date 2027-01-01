@@ -155,12 +155,12 @@ internal fun App.changeMessage(chat: ChatScreen, line: Line, word: String) = fin
     hint = "Find the message from ${moment(line.at / 1000)} and press and hold it" + if (word == "react to") " to react." else ", then choose ${word.replaceFirstChar(Char::uppercase)}.")
 
 /** Instagram's page of [post], opened at one comment. */
-internal fun App.revealComment(post: Post, comment: String, title: String = "Comment", detail: String = "Look for this comment on Instagram’s own page. It may be further down.") =
-    reveal(Site.comment(post.code, comment), title, detail)
+internal fun App.revealComment(post: Post, comment: String, title: String = "Comment", detail: String = "Look for this comment on Instagram’s own page. It may be further down.", thread: String = "") =
+    reveal(Site.comment(post.code, comment, thread = thread), title, detail)
 
 /** [title] is what the reader chose: to edit, pin or delete one comment. */
 internal fun App.changeComment(post: Post, comment: Said, title: String) = revealComment(post, comment.id, title,
-    "Look for the comment by ${comment.by.handle} from ${moment(comment.at)}. Press and hold it, then choose ${title.substringBefore(' ')}. Close to come back.")
+    "Look for the comment by ${comment.by.handle} from ${moment(comment.at)}. Press and hold it, then choose ${title.substringBefore(' ')}. Close to come back.", comment.thread)
 
 /** Says that [text] is only for Instagram's own app, and opens [place] there. */
 internal fun App.elsewhere(title: String, text: String, place: Place) = show {

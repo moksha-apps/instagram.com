@@ -27,6 +27,7 @@ internal fun MineSheet(app: App, self: Author?) {
 internal fun ProfileSheet(app: App, live: Live, handle: String, who: Author?) {
     val place = Site.profile(handle)
     SheetRow("Share profile", Icons.Share) { app.send(place) }
+    SheetRow("Send profile in Direct", Icons.Plane) { app.offerLink(place, "Profile link") }
     SheetRow("Copy link", Icons.Link) { app.copy(Site.address(place), "Link copied") }
     if (who == null) return
     SheetRow("QR code", Icons.Qr) { app.open(CodeScreen(who, false)) }

@@ -101,15 +101,19 @@ class MainActivity : ComponentActivity() {
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
+                val start = android.os.SystemClock.elapsedRealtime()
                 app.accounts.load()
                 app.accounts.finish()
                 if (app.accounts.unsure != null) return@launch
+                Journey.mark("profileReady", start)
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE, profile = app.accounts.handle)
+                Journey.mark("sessionReady", start)
                 session = opened
                 root.removeAllViews()
                 val live = app.begin(opened, floor)
                 opened.onSignal { signal -> scope.launch { react(live, signal) } }
                 opened.mount(PRIMARY, root, screen, app.palette.page.argb()) { }
+                Journey.mark("mounted", start)
                 filled = true
                 opened.failure.collect { if (it != null) ended() }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -233,6 +237,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        app.live?.discovery?.discard()
         app.shown = false
         app.speaker.pause()
         app.playback.leave()
@@ -247,7 +252,10 @@ class MainActivity : ComponentActivity() {
         super.onTrimMemory(level)
         // Leaving for a moment alone takes nothing away.
         @Suppress("DEPRECATION")
-        if (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_BACKGROUND) app.images.trim()
+        if (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_BACKGROUND) {
+            app.live?.discovery?.discard()
+            app.images.trim()
+        }
     }
 
     override fun onDestroy() {

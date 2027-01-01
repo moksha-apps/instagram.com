@@ -40,7 +40,7 @@ class InboxScreen : Screen {
         val chats = live.feeds.live("inbox")
         val notes = live.feeds.live("notes")
         val asks = live.feeds.live("asks").rows.size
-        val talks = remember(chats.rows) { chats.rows.map(::Talk) }
+        val talks = remember(chats.rows) { chats.rows.mapNotNull(Entry::talk) }
         val pull = rememberPull(listing) { live.actions.refresh(listing, place) }
         val late = late(listing)
         Ahead(live, listing, place, scroll) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
@@ -117,11 +117,12 @@ class ChatSearchScreen : Screen {
         val listing = live.feeds.follow(place.list)
         Begin(query, 250, on = query.text.isEmpty())
         val term = query.text.trim().toString()
-        val rules = app.library.words
         val all = recentChats(live)
         fun Talk.named() = title.contains(term, true) || mates.any { it.who.handle.contains(term, true) || it.name.contains(term, true) }
         val people = remember(all, term) { if (term.isEmpty()) emptyList() else all.filter { it.named() } }
-        val said = remember(all, term, rules) { if (term.isEmpty()) emptyList() else all.filter { talk -> mailbox(talk.folder).preview(rules, talk.mine, talk.text)?.contains(term, true) == true } }
+        val byKey = remember(all) { all.associateBy { it.key } }
+        val said = loadedMatches(live, all, term)
+        LaunchedEffect(term) { if (term.isNotEmpty()) scroll.scrollToItem(0) }
         // People Instagram already named in this session, whom no loaded chat is with.
         val proposed = live.feeds.live("recipients").rows
         val others = remember(proposed, all, term) { if (term.isEmpty()) emptyList() else proposed.mapNotNull { it.person }
@@ -144,9 +145,21 @@ class ChatSearchScreen : Screen {
                 if (others.isNotEmpty()) { item("others") { Section("No chat yet") }; items(others, { "new ${it.id}" }, { "person" }) { who ->
                     ItemRow(who.name.ifEmpty { who.handle }, moving(Modifier.clickable(role = Role.Button) { app.write(who) }), who.handle, subLines = 1, verified = who.verified, lead = { Avatar(who.avatar, 44.dp) })
                 } }
-                if (said.isNotEmpty()) { item("messages") { Section("Messages") }; items(said, { "said ${it.key}" }, { "chat" }) { TalkRow(app, it, moving()) } }
+                if (said == null) item("looking") { Lines(count = 2, face = 48.dp) }
+                else if (said.isNotEmpty()) {
+                    item("messages") { Section(if (said.size == MATCH_LIMIT) "Newest $MATCH_LIMIT matches" else "Messages") }
+                    items(said, { "said ${it.thread} ${it.id}" }, { "message" }) { hit ->
+                        val talk = byKey.getValue(hit.thread)
+                        ItemRow(talk.title, moving(Modifier.clickable(role = Role.Button, onClickLabel = "Open matching message") {
+                            if (app.visits.top === this@ChatSearchScreen && app.live === live && app.fronted &&
+                                query.text.trim().toString() == term && live.feeds.live("inbox").rows.any { it.talk === talk })
+                                app.open(ChatScreen(talk.key, talk, focus = hit.id))
+                        }), (if (hit.mine) "You: " else "") + hit.text.replace('\n', ' '), ago(hit.at), subLines = 2,
+                            lead = { Faces(talk.faces, 48.dp) })
+                    }
+                }
                 if (term.isNotEmpty()) {
-                    if (people.isEmpty() && said.isEmpty() && others.isEmpty() && listing.known) item("blank") { Blank("Nothing for “$term”", "This looks at the chats that are loaded and their latest messages.", small = true) }
+                    if (people.isEmpty() && said?.isEmpty() == true && others.isEmpty() && listing.known) item("blank") { Blank("Nothing for “$term”", "Search covers inbox previews and messages loaded on this phone.", small = true) }
                     item("write") { SheetRow("Write to someone new", Icons.Edit) { app.open(NewChatScreen(null, term)) } }
                     if (listing.known && listing.more) loadMatches(live, listing, place)
                 }
@@ -178,7 +191,7 @@ class AsksScreen(private val closed: Boolean = false) : Screen {
         val late = late(listing)
         val rules = app.library.words
         val term = query.text.trim().toString()
-        val loaded = remember(asks.rows) { asks.rows.map(::Talk) }
+        val loaded = remember(asks.rows) { asks.rows.mapNotNull(Entry::talk) }
         // What Instagram set aside keeps its words to itself, in the list and in a search.
         val rows = remember(loaded, rules, term) { loaded.filter { talk -> term.isEmpty() || matchesRequest(term,
             listOf(talk.title) + talk.mates.flatMap { listOf(it.name, it.who.handle) }, if (closed) null else rules.preview(talk.mine, talk.text)) } }
@@ -216,7 +229,7 @@ class AsksScreen(private val closed: Boolean = false) : Screen {
 @Composable
 internal fun recentChats(live: Live): List<Talk> {
     val rows = live.feeds.live("inbox").rows
-    return remember(rows) { rows.map(::Talk).filter { it.folder == "inbox" } }
+    return remember(rows) { rows.mapNotNull(Entry::talk).filter { it.folder == "inbox" } }
 }
 
 @Composable
@@ -234,12 +247,10 @@ internal fun RecentState(live: Live, listing: Listing) {
 
 /** A search result alone never authorizes delivery. */
 @Composable
-internal fun recipientRows(live: Live, found: Finding, query: String, includeSelf: Boolean = false): List<Entry> {
-    val inbox = recentChats(live)
-    val owner = live.account.self ?: return emptyList()
-    return remember(inbox, owner, found.rows, found.asked, query, includeSelf) {
-        val self = Author(owner.id, owner.handle, owner.name, owner.avatar, false, null, 0, "", null)
-        val local = (inbox.filterNot { it.group }.mapNotNull { it.mates.singleOrNull()?.who } + if (includeSelf) listOf(self) else emptyList())
+internal fun recipientRows(live: Live, inbox: List<Talk>, found: Finding, query: String): List<Entry> {
+    if (live.account.self == null) return emptyList()
+    return remember(inbox, found.rows, found.asked, query) {
+        val local = inbox.filterNot { it.group }.mapNotNull { it.mates.singleOrNull()?.who }
             .filter { it.handle.contains(query, true) || it.name.contains(query, true) }
         val remote = if (query.isNotEmpty() && found.asked == query) found.rows else emptyList()
         (local + remote).filter { it.id.isNotEmpty() && it.handle.isNotBlank() }
@@ -258,20 +269,38 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
     private val scroll = LazyListState()
     private var chosenFor = ""
     private var chosen by mutableStateOf<Entry?>(null)
+    internal var offer: MessageOffer? = null
+
+    private fun review(app: App, live: Live, chat: ChatScreen) {
+        if (app.live !== live || app.visits.top !== this || !app.fronted) return
+        val item = offer
+        if (item != null && !item.available(live)) return app.warn("This item is no longer available.")
+        val previous = app.visits.stack.getOrNull(app.visits.stack.lastIndex - 1) as? ChatScreen
+        if (previous != null && previous.real == chat.real) {
+            if (previous.offer != null) return app.warn("Review or dismiss the copy already in that chat.", paired = true)
+            previous.offer = item
+            app.back()
+        } else {
+            chat.offer = item
+            app.visits.swap(chat)
+            app.closed(this)
+        }
+    }
     override val rises get() = to == null
     override val bare = true
 
     private fun open(app: App, live: Live, row: Entry, query: String) {
-        if (app.live !== live || app.visits.top !== this) return
+        if (app.live !== live || app.visits.top !== this || !app.fronted ||
+            words.text.toString().trim().trimStart('@').take(100) != query) return
         val who = row.person ?: return
-        live.conversation(who)?.let { return app.visits.swap(it) }
+        live.conversation(who)?.let { return review(app, live, it) }
         val result = live.feeds.follow("recipients:$query").rows.singleOrNull {
             it.person?.id == who.id && it.person.handle == who.handle
         }
         val id = result?.data?.optString("fbid").orEmpty()
         if (id.matches(Regex("[0-9]{1,30}")) && result != null) {
             val seed = JSONObject().put("users", org.json.JSONArray().put(result.data))
-            app.visits.swap(ChatScreen(id, Talk(id, seed), recipient = who))
+            review(app, live, ChatScreen(id, Talk(id, seed), recipient = who))
         } else if (to == null) app.warn("Couldn’t verify this chat", "Open profile") {
             if (app.visits.top === this) app.reveal(Site.profile(who.handle), who.handle, "Tap Message at the top of this profile.")
         }
@@ -279,6 +308,13 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) {
+        if (to != null && !to.identifiable()) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                TopBar(app, "Messages")
+                Blank("Couldn’t verify this person", "Go back to Messages and search for them by username.")
+            }
+            return
+        }
         if (live.web.prepared != place) {
             CheckingPage(app, this, LocalOwners.current)
             return
@@ -288,15 +324,19 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
         if (searching) Begin(words, 250, on = to == null)
         val asked = words.text.toString().trim().trimStart('@').take(100)
         val found = rememberPeople(live, direct = true) { asked }
-        val rows = recipientRows(live, found, asked)
+        val rows = recipientRows(live, chats, found, asked)
         val current = asked.isEmpty() || found.asked == asked && !found.waiting
         val missing = current && found.failed && rows.isEmpty()
-        val failed = current && to != null && found.rows.none { it.id == to.id && it.handle == to.handle }
+        var unavailable by remember(to, asked, found.tries) { mutableStateOf(false) }
+        val active = app.visits.top === this && app.fronted && LocalOwners.current.matched
         LaunchedEffect(asked) { if (chosenFor != asked) chosen = null }
-        LaunchedEffect(current, rows, asked) {
-            if (to != null && current && asked == to.handle) rows.find {
+        LaunchedEffect(current, rows, asked, active) {
+            if (to == null || !active || !current || asked != to.handle) return@LaunchedEffect
+            rows.singleOrNull {
                 it.person?.id == to.id && it.person.handle == to.handle
             }?.let { open(app, live, it, asked) }
+            // A contact can lack a unique chat address, or an older inbox row may name another handle.
+            unavailable = app.visits.top === this@NewChatScreen
         }
         val known = remember(chats, asked) { if (asked.isEmpty()) chats else chats.filter { it.group && it.title.contains(asked, true) } }
         if (!searching) Ahead(live, listing, Site.inbox, scroll) {
@@ -305,28 +345,31 @@ class NewChatScreen(private val to: Author?, start: String = "") : Screen {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (to != null) {
                 TopBar(app, to.handle)
-                if (failed) Blank("Couldn’t open this chat", "Instagram didn’t offer ${to.handle} as someone to write to.", site = { app.reveal(Site.profile(to.handle), to.handle, "Tap Message at the top of this profile, if they take messages.") }) else Lines(count = 5)
+                if (unavailable) Blank("Couldn’t verify this chat", "Instagram didn’t identify one chat for @${to.handle}. Nothing was sent.",
+                    action = if (found.failed) AGAIN else "", site = { app.reveal(Site.profile(to.handle), to.handle, "Tap Message at the top of this profile, if they take messages.") }) {
+                    found.tries++
+                } else Lines(count = 5)
                 return@Column
             }
             val selected = rows.singleOrNull { it.key == chosen?.key && it.person?.handle == chosen?.person?.handle && chosenFor == asked }
-            TopBar(app, "New message", close = true) {
-                if (asked.isNotEmpty()) Button("Chat", Modifier.padding(end = 10.dp), enabled = current && selected != null, small = true) {
+            TopBar(app, if (offer == null) "New message" else "Send to", close = true) {
+                if (asked.isNotEmpty()) Button(if (offer == null) "Chat" else "Review", Modifier.padding(end = 10.dp), enabled = current && selected != null, small = true) {
                     selected?.let { open(app, live, it, asked) }
                 }
             }
+            offer?.let { Note("Choose a conversation to review a new message. Nothing is sent yet.") }
             val field = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
             if (searching) SearchField(words, "Search people", field)
             else SearchLink("Search people", field) { searching = true }
             LazyColumn(Modifier.weight(1f).imePadding(), scroll, PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                 if (asked.isEmpty()) {
-                    item("group") { Go("Create a group chat", note = OPENS, glyph = Icons.People) { app.reveal(Site.writing, "New group", "Choose everyone who should be in the group, then Chat.") } }
+                    if (offer == null) item("group") { Go("Create a group chat", note = OPENS, glyph = Icons.People) { app.reveal(Site.writing, "New group", "Choose everyone who should be in the group, then Chat.") } }
                     if (known.isNotEmpty()) item("recent") { Section("Recent chats") }
                 }
                 items(known, { "chat ${it.key}" }, { "chat" }) { talk ->
                     val who = talk.mates.singleOrNull()?.who?.takeUnless { talk.group }
                     ItemRow(talk.title, moving(Modifier.clickable(role = Role.Button) {
-                        if (app.visits.top === this@NewChatScreen && app.live === live)
-                            app.visits.swap(ChatScreen(talk.key, talk))
+                        if (live.feeds.live("inbox").rows.any { it.talk === talk }) review(app, live, ChatScreen(talk.key, talk))
                     }), if (talk.group) "Group chat" else who?.handle.orEmpty(), verified = who?.verified == true,
                         lead = { Faces(talk.faces, 44.dp) })
                 }

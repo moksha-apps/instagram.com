@@ -1,5 +1,7 @@
 package applet
 
+import computer.nirvana.moksha.client.WorkLedger
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +16,7 @@ import java.util.UUID
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.sync.Mutex
@@ -30,6 +33,16 @@ const val SAVED = "setSaved"
 
 /** [CHANGED] is a wish the reader took back before Instagram answered. */
 enum class Outcome { DONE, FAILED, UNSURE, CHANGED }
+
+/** Stop only reversible recipient lookups. A dispatched Send must keep its receipt. */
+internal suspend fun shareLookup(current: () -> Boolean, read: suspend () -> Boolean): Boolean = coroutineScope {
+    if (!current()) return@coroutineScope false
+    val lookup = async { read() }
+    val leave = launch { snapshotFlow { current() }.first { !it }; lookup.cancel() }
+    try { lookup.await() && current() }
+    catch (_: CancellationException) { currentCoroutineContext().ensureActive(); false }
+    finally { leave.cancel() }
+}
 
 /** One tap's leave for one press: good for this post, this person and this direction, and spent by the first command that takes it. */
 private class Permit(private val command: String, private val target: String, private val owner: String, args: JSONObject, private val current: () -> Boolean) {
@@ -92,8 +105,49 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     fun save(post: Post, on: Boolean, done: (Outcome) -> Unit) = toggle(post, on, Effect.SAVE, done)
 
-    private suspend fun state(target: String): Boolean? = withTimeoutOrNull(7_000) {
-        while (true) {
+    /** A selection may only remove a bookmark. A live Save button already satisfies that request. */
+    internal suspend fun unsave(post: Post, current: () -> Boolean): Outcome {
+        val command = Effect.SAVE.commands.single()
+        val target = "save ${post.code}"
+        if (unresolved.any { it.command == command && it.target == target }) return Outcome.UNSURE
+        val mark = feeds.mark(post)
+        val reader = owner() ?: return Outcome.CHANGED
+        if (!current() || SAVED in mark.busy || !mark.saved) return Outcome.CHANGED
+        val args = JSONObject().put("id", post.id).put("code", post.code).put("on", false)
+        mark.busy += SAVED
+        try {
+            return web.at(Site.post(post.code), current) {
+                val proof = OwnerProof(account.proof.value, desk.proof.value)
+                fun valid() = current() && proof.current(account.proof.value, desk.proof.value) && mark.out == null
+                val leave = Permit(command, target, reader, args, ::valid)
+                val saved = state(target)
+                when {
+                    !valid() -> Outcome.CHANGED
+                    saved == null -> Outcome.FAILED
+                    !saved -> Outcome.DONE
+                    else -> submit(command, target, args, leave, queued = true)
+                }
+            } ?: Outcome.FAILED
+        } finally {
+            mark.busy -= SAVED
+        }
+    }
+
+    /** A verified button may tell the person which action is available. It never grants access to posts. */
+    internal suspend fun following(who: Author, current: () -> Boolean): Boolean? {
+        val reader = owner() ?: return null
+        if (!current() || !proven(reader, PRIMARY)) return null
+        val place = Site.profile(who.handle)
+        if (earlier(Effect.FOLLOW, "follow ${who.id}") != null) web.outdate(place)
+        return web.at(place, current) {
+            val page = account.proof.value
+            fun valid() = current() && proven(reader, PRIMARY) && account.proof.value == page
+            state("relationship ${who.handle} ${who.id}", ::valid)?.takeIf { valid() }
+        }
+    }
+
+    private suspend fun state(target: String, current: () -> Boolean = { true }): Boolean? = withTimeoutOrNull(7_000) {
+        while (current()) {
             when (revision("look", target)) { "1" -> return@withTimeoutOrNull false; "2" -> return@withTimeoutOrNull true }
             delay(120)
         }
@@ -230,7 +284,7 @@ class Actions(val session: Session, private val account: Account, private val ne
         val owner = owner() ?: return Outcome.FAILED
         val command = effect.commands.single()
         val leave = Permit(command, target, owner, args, current)
-        return web.at(place) {
+        return web.at(place, current) {
             val ready = when (effect) {
                 Effect.MESSAGE -> target
                 Effect.SHARE -> "save ${args.getString("code")}"
@@ -238,7 +292,7 @@ class Actions(val session: Session, private val account: Account, private val ne
                 Effect.COMMENT -> "discussion ${args.getString("code")} ${args.getString("post")}"
                 else -> null
             }
-            if (!current() || ready != null && state(ready) == null || !current()) return@at Outcome.FAILED
+            if (!current() || ready != null && state(ready, current) == null || !current()) return@at Outcome.FAILED
             if (!prepare() || !current()) return@at Outcome.FAILED
             submit(command, target, args, leave)
         } ?: Outcome.FAILED
@@ -264,8 +318,31 @@ class Actions(val session: Session, private val account: Account, private val ne
     }
 
     /** What the website is doing for the applet right now. Anything else in the journal is left over. */
-    private val running = mutableSetOf<String>()
-    val busy get() = running.isNotEmpty() || account.pressing > 0
+    // Entries live through receipt cleanup. A journal reminder by itself owns no slot.
+    private val running = WorkLedger()
+    /** A switch invalidates the whole selection even if the person decides to stay. */
+    internal fun shareAdmission() = running.admission()
+    internal fun retire() {
+        running.retire()
+        web.pause()
+    }
+    internal fun resumeAdmission() = running.resume()
+    internal fun blocker(stop: Boolean) = running.gate(account.pressing > 0, stop)
+
+    internal fun describeWait(): String {
+        val age = running.oldest?.let { (android.os.SystemClock.elapsedRealtime() - it) / 1000 }
+        val task = when (blocker(false)) {
+            WorkLedger.Gate.WRITE -> "Finishing a change"
+            WorkLedger.Gate.VIEW -> "Finishing a website request"
+            else -> "Waiting for the browser"
+        }
+        return if (age == null) task else "$task · ${running.size} active · oldest ${age}s"
+    }
+
+    private fun release(id: String) {
+        running.release(id)
+    }
+    val busy get() = running.size > 0 || account.pressing > 0
     /** Leftovers are looked at by one piece of work at a time, so the reader hears of each once. */
     private val tidying = Mutex()
     private val reviews = Mutex()
@@ -338,10 +415,11 @@ class Actions(val session: Session, private val account: Account, private val ne
      * After [Outcome.FAILED] nothing was sent either, and [refused] also stops retries for cancelled or rejected commands.
      */
     private suspend fun submit(
-        command: String, target: String, args: JSONObject, leave: Permit, context: String = PRIMARY, refused: () -> Unit = {}
+        command: String, target: String, args: JSONObject, leave: Permit, context: String = PRIMARY,
+        queued: Boolean = false, refused: () -> Unit = {}
     ): Outcome {
         if (!allowed(command)) { refused(); return Outcome.FAILED }
-        val paired = requiresOwnerPair(command, context)
+        val paired = requiresOwnerPair(command, context, queued)
         // Desktop commands already run inside Desk.use. A mobile send can outlive
         // the share sheet or start on a story without a desktop page open.
         val acquire = paired && context == PRIMARY
@@ -373,21 +451,29 @@ class Actions(val session: Session, private val account: Account, private val ne
         // Without a connection a press would only leave everyone guessing.
         if (!net.on) return Outcome.FAILED
         val owner = owner() ?: return Outcome.FAILED
+        val admitted = running.admission()
+        if (!admitted()) return Outcome.FAILED
         val before = baseline(command, target, context).ifEmpty { return null }
+        if (!admitted() || owner() != owner) return Outcome.FAILED
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
-        running += identity.submissionId
+        val op = running.register(identity.submissionId, WorkLedger.Kind.WRITE, android.os.SystemClock.elapsedRealtime())
+        Journey.mark("writeRegistered")
         try {
-            if (!journal.open(owner, identity)) return Outcome.FAILED
-            if (account.stopped || account.visiting || account.covered || owner() != owner || !proven(owner, context) || proof?.current(account.proof.value, desk.proof.value) == false || !leave.take(command, target, args, owner)) {
+            if (!journal.open(owner, identity) || !op.advance(WorkLedger.Phase.RECORDED)) return Outcome.FAILED
+            if (!admitted() || account.stopped || account.visiting || account.covered || owner() != owner || !proven(owner, context) || proof?.current(account.proof.value, desk.proof.value) == false || !leave.take(command, target, args, owner)) {
                 withContext(NonCancellable) { journal.close(owner, identity) }
                 return Outcome.FAILED
             }
             args.put("owner", owner)
+            if (!op.advance(WorkLedger.Phase.DISPATCHED)) return Outcome.FAILED
             val status = cleanly(owner, identity) { answer(identity, args) }
+            if (!op.advance(WorkLedger.Phase.RECONCILING)) return Outcome.UNSURE
             val outcome = when (status) {
                 "confirmed" -> Outcome.DONE
                 "cancelled", "rejected" -> { refused(); Outcome.FAILED }
-                BLOCKED, FULL -> Outcome.FAILED
+                // A conflicting receipt may be an earlier send or removal. Never invite a retry.
+                BLOCKED -> Outcome.UNSURE
+                FULL -> Outcome.FAILED
                 else -> Outcome.UNSURE
             }
             if (outcome == Outcome.DONE) review(owner, identity, false)
@@ -395,7 +481,7 @@ class Actions(val session: Session, private val account: Account, private val ne
             else if (status == FULL) journal.close(owner, identity)
             else reconcile(owner, Journal.Left(identity, false, false))
             return outcome
-        } finally { running -= identity.submissionId }
+        } finally { release(identity.submissionId); Journey.mark("writeReleased", op.since) }
     }
 
     /** A conflict may be an earlier delivery. Check it without issuing the input again. */
@@ -488,33 +574,47 @@ class Actions(val session: Session, private val account: Account, private val ne
     }
 
     /** Moves the website without changing anything there, so a lost answer needs no care. */
-    suspend fun view(command: String, target: String, args: JSONObject, context: String = PRIMARY): Boolean {
-        if (!readable(command)) return false
-        return move(command, target, args, context) { true }
+    suspend fun view(command: String, target: String, args: JSONObject, context: String = PRIMARY, current: () -> Boolean = { true }): Boolean {
+        if (!current() || !readable(command)) return false
+        return move(command, target, args, context, current)
     }
 
     /** Only the two reversible steps of an enabled share may use its menu. */
     internal suspend fun prepareShare(command: String, target: String, args: JSONObject, current: () -> Boolean): Boolean {
         if (!allowed("share") || command != "findShareRecipient" && command != "selectShareRecipient") return false
-        return move(command, target, args, PRIMARY, current)
+        return shareLookup(current) { move(command, target, args, PRIMARY, current) }
     }
 
     private suspend fun move(command: String, target: String, args: JSONObject, context: String, current: () -> Boolean): Boolean {
         val owner = owner() ?: return false
+        val admitted = running.admission()
+        if (!admitted() || !current()) return false
         val before = revision(command, target, context).ifEmpty { return false }
+        if (!admitted() || !current()) return false
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
-        running += identity.submissionId
-        if (!journal.open(owner, identity, quiet = true)) { running -= identity.submissionId; return false }
-        args.put("owner", owner)
+        val id = identity.submissionId
+        val op = running.register(id, WorkLedger.Kind.READ, android.os.SystemClock.elapsedRealtime())
         var status = "cancelled"
+        var opened = false
         try {
-            if (owner() != owner || !proven(owner, context) || !current()) return false
+            opened = journal.open(owner, identity, quiet = true)
+            if (!opened || !op.advance(WorkLedger.Phase.RECORDED)) return false
+            args.put("owner", owner)
+            if (!admitted() || !current() || owner() != owner || !proven(owner, context)) return false
+            if (!op.advance(WorkLedger.Phase.DISPATCHED)) return false
+            Journey.mark("readDispatched", op.since)
             status = cleanly(owner, identity) { read(identity, args) }
         }
         finally {
             // Moksha keeps every result until it is cleared, and takes no more commands when too many are left.
-            val clearing = base.launch { try { reconcile(owner, Journal.Left(identity, false, true)) } finally { running -= identity.submissionId } }
-            if (status != "confirmed") withContext(NonCancellable) { clearing.join() }
+            if (!opened || !op.advance(WorkLedger.Phase.RECONCILING)) release(id)
+            else {
+                // Start even if the parent is already cancelling. A failed lookup leaves the journal intact.
+                val clearing = base.launch(start = CoroutineStart.UNDISPATCHED) {
+                    try { reconcile(owner, Journal.Left(identity, false, true)) } finally { release(id) }
+                }
+                if (status != "confirmed") withContext(NonCancellable) { clearing.join() }
+            }
         }
         return status == "confirmed"
     }
@@ -548,7 +648,11 @@ class Actions(val session: Session, private val account: Account, private val ne
                     val moved = (if (place.desk) desk.use(place, keep = true) { view("deskMore", "more ${listing.key}", asked, DESK) }
                         else web.here(place) { view(command, "more ${listing.key}", asked) }) == true
                     // The rows follow their count by a moment.
-                    withTimeoutOrNull(1_500) { while (listing.held == held && listing.more && listing.problem.isEmpty() && (place.desk || web.showing(place))) delay(30) }
+                    withTimeoutOrNull(1_500) {
+                        snapshotFlow { listing.held != held || !listing.more || listing.problem.isNotEmpty() }
+                            .combine(web.visible) { done, page -> done || !place.desk && page?.path != place.path }
+                            .first { it }
+                    }
                     if (listing.held != held || !listing.more || listing.problem.isNotEmpty()) break
                     if (!place.desk && !web.showing(place)) break
                     if (!place.desk) web.doubt()
@@ -565,7 +669,7 @@ class Actions(val session: Session, private val account: Account, private val ne
     suspend fun refresh(listing: Listing, place: Place): Boolean {
         listing.asked = true
         val done = again(place)
-        if (done) withTimeoutOrNull(10_000) { while (listing.asked) delay(30) }
+        if (done) withTimeoutOrNull(10_000) { snapshotFlow { listing.asked }.first { !it } }
         val came = !listing.asked
         listing.asked = false
         if (!came) warn("Couldn’t refresh", null) {}
@@ -606,6 +710,9 @@ class Actions(val session: Session, private val account: Account, private val ne
 
     /** Somebody else, or nobody, is signed in. Nothing that was started may go on. */
     fun stop() {
+        // Replacing a website owner without changing the Android profile also
+        // invalidates operations waiting for a revision or journal write.
+        running.invalidate()
         works?.cancel()
         works = null
         unresolved.clear()

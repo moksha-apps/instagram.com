@@ -66,14 +66,17 @@ class Bond {
     var locked by mutableStateOf<Boolean?>(null)
     /** When the website asked for the answer that each fact here is from, or 0 for an answer without a time. */
     private val dates = HashMap<String, Long>()
+    /** Bind Undo to this change only, even when a newer relationship arrives for the same person. */
+    internal val followedAt get() = confirmedFollow(dates["following"], following, requested, blocking)
     /**
      * When Instagram last said something that takes a story away: the reader blocked them, or their account isn't known to be public and the reader
      * doesn't follow them. The first time that is said counts as much as a change. Nothing of a story from before that is shown again.
      */
     internal var refused by mutableLongStateOf(0L)
         private set
-    /** When a button first waited for the answer, or 0. */
-    var awaited = 0L
+    /** A private profile can already have a pending request even when the reader does not follow it. */
+    fun canFollow(who: Author) = known && !following && !requested && !blocking &&
+        (locks(who) == false || knows("requested"))
 
     /**
      * Takes what Instagram said. It says only some of it in each place, and the rest stays as it was. Answers come in any order, so for each
@@ -113,6 +116,9 @@ class Bond {
     /** Whether [who] has a private account. A row or a profile read before may say otherwise than what Instagram said since. */
     fun locks(who: Author?) = locked ?: who?.locked
 }
+
+internal fun confirmedFollow(at: Long?, following: Boolean, requested: Boolean, blocking: Boolean) =
+    at?.takeIf { it > 0L && following && !requested && !blocking }
 
 /** Text with links in it. */
 @Immutable
@@ -239,7 +245,11 @@ class Mark {
 
 /** One row of any list. [data] is what only the drawing of its own kind understands. */
 @Immutable
-class Entry(val key: String, val kind: String, val post: Post?, val person: Author?, val data: JSONObject)
+class Entry(val key: String, val kind: String, val post: Post?, val person: Author?, val data: JSONObject) {
+    // Decode the inbox preview with the row off the UI thread. Timeline keys have no preview.
+    internal val talk = if (kind == "chat" && data.has("users")) Talk(key, data) else null
+    internal val message = if (kind == "message") Line(this) else null
+}
 
 object Read {
     private class Raw(val key: String, val kind: String, val data: JSONObject)

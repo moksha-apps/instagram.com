@@ -9,6 +9,27 @@ import org.junit.Test
 class SavedSelectionTest {
     private val selection = SavedSelection("owner", "7", listOf("11", "12", "13"))
 
+    @Test fun aBookmarkChoiceSurvivesReorderingButNotRenamesOrDuplicateDestinations() {
+        val first = Folder("7", "Birds", 1, emptyList())
+        val second = Folder("8", "Walks", 2, emptyList())
+        val picked = listOf(first, second)
+        assertTrue(selectedFolders(picked, listOf(second, first.copy(count = 3))))
+        assertFalse(selectedFolders(picked, listOf(first)))
+        assertFalse(selectedFolders(picked, listOf(first, second.copy(name = "Summer"))))
+        assertFalse(selectedFolders(picked, picked + second))
+        assertFalse(selectedFolders(picked + second, picked))
+        assertFalse(selectedFolders(emptyList(), picked))
+    }
+
+    @Test fun onlyTheFolderReturnedForThisCreationCanOpen() {
+        val id = "90071992547409931"
+        assertEquals(id, createdFolder("tag", "tag", id, "Birds")?.id)
+        assertEquals(null, createdFolder("tag", "earlier", id, "Birds"))
+        assertEquals(null, createdFolder("tag", "tag", "", "Birds"))
+        assertEquals(null, createdFolder("tag", "tag", "7/post", "Birds"))
+        assertEquals(null, createdFolder("", "", id, "Birds"))
+    }
+
     @Test fun aQueuedRemovalRequiresBothOwnersEvenOnTheMobilePage() {
         assertTrue(requiresOwnerPair("setSaved", PRIMARY, queued = true))
         assertFalse(requiresOwnerPair("setSaved", PRIMARY))

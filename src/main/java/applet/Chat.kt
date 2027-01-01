@@ -55,7 +55,8 @@ private fun BoxScope.ChatWallpaper(app: App) {
 
 /** One chat. [address] is any number Instagram opens it by. */
 @Stable
-class ChatScreen(private val address: String, private val seed: Talk?, private val ask: Boolean = false, private val recipient: Author? = null) : Screen {
+class ChatScreen(private val address: String, private val seed: Talk?, private val ask: Boolean = false, private val recipient: Author? = null,
+                 focus: String? = null) : Screen {
     override val direct = true
     override val key = "chat:$address"
     internal var real by mutableStateOf(address)
@@ -64,8 +65,10 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     internal val scroll = LazyListState()
     internal var to by mutableStateOf<Line?>(null)
     internal var draft = TextFieldState()
+    internal var offer by mutableStateOf<MessageOffer?>(null)
     private lateinit var context: Context
     internal var lit by mutableStateOf("")
+    private var requested = focus
 
     override fun back(): Boolean = (to != null).also { to = null }
 
@@ -126,9 +129,21 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     internal var sending by mutableStateOf(false)
         private set
     private var lastSend = ""
+    private data class Outgoing(val tag: String, val thread: String, val owner: String, val text: String, val accepted: Boolean = false)
+    private var outgoing by mutableStateOf<Outgoing?>(null)
     private var uncertain: Pair<String, String?>? = null
 
-    internal fun canWrite(live: Live) = when (mailbox(live)) {
+    /** The original person must still be the sole participant after Instagram resolves a new address. */
+    private fun matchesRecipient(live: Live): Boolean {
+        val who = recipient ?: return true
+        val head = live.feeds.info("chat:$real").value ?: return true
+        val group = head.optBoolean("group")
+        val users = head.optJSONArray("users") ?: return !group
+        val match = if (users.length() == 1) users.optJSONObject(0) else null
+        return who.matchesPeer(group, match?.optString("id"), match?.optString("handle"))
+    }
+
+    internal fun canWrite(live: Live) = matchesRecipient(live) && when (mailbox(live)) {
         Mailbox.REQUEST -> false
         Mailbox.INBOX -> true
         Mailbox.UNKNOWN -> recipient != null
@@ -137,7 +152,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
     internal fun send(live: Live) {
         val text = draft.text.trim().toString()
         if (text.isEmpty() || text.length > MESSAGE_MOST) return
-        if (sending || !canWrite(live)) return
+        if (sending || offer != null || !canWrite(live)) return
         val app = live.app
         val thread = real
         val reply = to?.id
@@ -153,18 +168,19 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         }
         val tag = UUID.randomUUID().toString()
         lastSend = tag
+        outgoing = Outgoing(tag, thread, owner, text)
         val args = JSONObject().put("chat", thread).put("text", text).put("reply", reply).put("tag", tag)
         recipient?.let { args.put("handle", it.handle).put("person", it.id) }
         sending = true
         live.actions.scope.launch {
             val result = try { live.actions.change(place, Effect.MESSAGE, "message $thread", args, ::current) }
-                finally { sending = false }
+                finally { sending = false; if (outgoing?.tag == tag) outgoing = null }
             if (app.live !== live || live.account.self?.id != owner) return@launch
             when (result) {
                 Outcome.DONE -> {
                     if (draft.text.trim().toString() == text && to?.id == reply) { draft.clearText(); to = null }
                     if (app.visits.top === this@ChatScreen) {
-                        app.tell("Message sent")
+                        outgoing = Outgoing(tag, thread, owner, text, accepted = true)
                         checkArrival(live, owner, thread, tag)
                     }
                 }
@@ -333,6 +349,13 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         }
         LaunchedEffect(real) { restore(app) }
         val talk = talk(live)
+        if (!matchesRecipient(live)) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                TopBar(app, "Messages")
+                Blank("Couldn’t verify this chat", "The conversation no longer matches the person you chose. Go back to Messages to choose again.")
+            }
+            return
+        }
         val older = live.feeds.follow("chat:$real")
         val lines = lines(live)
         val mailbox = mailbox(live)
@@ -352,7 +375,16 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                 Older(live, older)
                 // The reader stays with the newest message while they are near it, and always goes to their own.
                 val newest = spots.firstOrNull()?.line
-                LaunchedEffect(newest?.id) { if (newest != null && (newest.mine || scroll.firstVisibleItemIndex < 3)) scroll.animateScrollToItem(0) }
+                LaunchedEffect(newest?.id) {
+                    if (requested == null && newest != null && (newest.mine || scroll.firstVisibleItemIndex < 3))
+                        scroll.animateScrollToItem(0)
+                }
+                LaunchedEffect(front, spots) {
+                    val id = requested ?: return@LaunchedEffect
+                    if (!front || request || spots.isEmpty()) return@LaunchedEffect
+                    requested = null
+                    jump(app, spots, id)
+                }
                 val late = late(older)
                 when {
                     spots.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(vertical = 10.dp), reverseLayout = true) {
@@ -384,7 +416,35 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
                     Tap(Icons.ArrowDown, "Go to the latest message", Modifier.background(colors.card, Control).border(1.dp, colors.edge, Control), colors.action) { scope.launch { glide(scroll) } }
                 }
             }
+            if (!request) Delivery(live, lines)
             if (request) Asked(app, talk) else Composer(app, live, talk, lines.any { it.kind != "system" })
+        }
+    }
+
+    /** Keep the acknowledgement local to this conversation until the exact
+     * receipt appears in the list. Identical words cannot identify a send. */
+    @Composable
+    private fun Delivery(live: Live, lines: List<Line>) {
+        val pending = outgoing ?: return
+        if (pending.thread != real || pending.owner != live.account.self?.id || !LocalOwners.current.matched) return
+        val receipt = live.feeds.info("sent:$real").value
+        val id = receipt?.takeIf { it.optString("tag") == pending.tag }?.optString("message")
+        val arrived = !id.isNullOrEmpty() && lines.any { it.id == id && it.mine }
+        LaunchedEffect(pending, arrived) {
+            if (!arrived && !pending.accepted) return@LaunchedEffect
+            if (!arrived) delay(8_000)
+            if (outgoing == pending) outgoing = null
+        }
+        if (arrived) return
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.End) {
+            // Until the receipt arrives the editable draft still carries the text.
+            if (pending.accepted && !id.isNullOrEmpty()) Label(pending.text,
+                Modifier.widthIn(max = 280.dp).background(colors.action, Control).padding(12.dp),
+                15, colors.onAction, lines = 3)
+            Label(if (pending.accepted) "Sent · Updating chat…" else "Sending…",
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(top = 3.dp),
+                12, colors.quiet)
         }
     }
 
@@ -403,8 +463,8 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
         val fresh = live.feeds.live("chat:$real")
         return remember(older.rows, fresh.rows, real) {
             val held = held(live)
-            for (row in older.rows) if (row.key !in held) held[row.key] = Line(row)
-            for (row in fresh.rows) held[row.key] = Line(row)
+            for (row in older.rows) row.message?.let { held.putIfAbsent(it.id, it) }
+            for (row in fresh.rows) row.message?.let { held[it.id] = it }
             held.values.filter { !it.gone }.sortedByDescending { it.at }
         }
     }
@@ -426,8 +486,7 @@ class ChatScreen(private val address: String, private val seed: Talk?, private v
             } ?: at
         scroll.animateScrollToItem(index.coerceAtLeast(0))
         lit = id
-        delay(900)
-        if (lit == id) lit = ""
+        try { delay(900) } finally { if (lit == id) lit = "" }
     }
 
     internal fun older(live: Live) = live.actions.more(live.feeds.follow("chat:$real"), place, "loadOlder") { JSONObject().put("chat", real) }

@@ -22,6 +22,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withTimeoutOrNull
@@ -59,7 +60,7 @@ fun rememberPeople(live: Live, direct: Boolean = false, words: () -> String): Fi
             val list = live.feeds.follow("$prefix:$text")
             if (!list.known) {
                 val came = live.web.at(place) { live.actions.view(command, "more $prefix:$text", JSONObject().put("query", text)) } == true
-                if (came) withTimeoutOrNull(2_000) { while (!list.known) delay(30) }
+                if (came) withTimeoutOrNull(2_000) { snapshotFlow { list.known || list.problem.isNotEmpty() }.first { it } }
                 found.failed = !list.known
             }
             // Publish the query with its own rows. Never label old matches with the next query.

@@ -20,6 +20,8 @@ class Net(context: Context) {
     var wifi by mutableStateOf(manager.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
         private set
 
+    val unmetered get() = wifi && on && !manager.isActiveNetworkMetered
+
     /** Goes up each time the connection is back, for whatever could not be fetched meanwhile. */
     var round by mutableIntStateOf(0)
         private set

@@ -1,5 +1,5 @@
 import { discussed, identified } from "./dom.ts";
-import { directAnswers } from "./direct.ts";
+import { chatRecipients, directAnswers } from "./direct.ts";
 import { ad, person, post, relation } from "./media.ts";
 import { shareResults } from "./share.ts";
 import { setBadge } from "./self.ts";
@@ -70,6 +70,22 @@ export function comment(node: Json): Row | null {
     replies: number(node.child_comment_count), edited: node.is_edited === true, covered: node.is_covered === true, foreign: node.has_translation === true, pinned: node.is_pinned === true, gif: media(node.giphy_media_info?.images?.fixed_height?.url),
     author: node.is_liked_by_media_owner === true || node.has_liked_by_author === true,
   })) : null;
+}
+
+/** Both layouts use the same child connection. Its parent, not the current post, owns the rows. */
+export function readReplies(value: Json, asked: Asked, desktop = false) {
+  if (asked.denied) return;
+  const raw = asked.variables.parent_comment_id;
+  if (typeof raw === "number" && !Number.isSafeInteger(raw)) return;
+  const parent = id(raw);
+  const children = value?.child_comments_connection;
+  if (!parent || !Array.isArray(children?.edges)) return;
+  const entries = nodes(children);
+  if (entries.some(({ parent_comment_id: key }) => key != null &&
+      (typeof key === "number" && !Number.isSafeInteger(key) || id(key) !== parent))) return;
+  const rows = entries.map(comment).filter((item): item is Row => item !== null && item.key !== parent);
+  if (entries.length && !rows.length) return;
+  connection(`${desktop ? "deskThread" : "thread"}:${parent}`, children, asked, rows);
 }
 
 /** The people in a line of activity, and where a tap on it leads. */
@@ -158,8 +174,7 @@ export const handlers: Record<string, Handler> = {
     if (value.comments_connection && key) connection(`comments:${key}`, value.comments_connection, asked, nodes(value.comments_connection).map(comment).filter(item => item !== null));
   },
   fetch__XIGComment: (value: Json, asked) => {
-    const key = id(asked.variables.parent_comment_id);
-    if (key && value.child_comments_connection) connection(`thread:${key}`, value.child_comments_connection, asked, nodes(value.child_comments_connection).map(comment).filter(item => item !== null));
+    readReplies(value, asked);
     const liked = id(asked.variables.comment_id);
     if (liked && value.likers) connection(`hearts:${liked}`, value.likers, asked, people(nodes(value.likers)));
   },
@@ -180,11 +195,7 @@ export const handlers: Record<string, Handler> = {
       }));
       return;
     }
-    const rows = list(value.search_messenger_contact_v2).flatMap(user => {
-      const who = user.is_meta_ai_bot ? null : person(user);
-      const fbid = id(user.interop_messaging_user_fbid);
-      return who && fbid ? [row(who.id, "person", { ...who, fbid })] : [];
-    });
+    const rows = chatRecipients(list(value.search_messenger_contact_v2));
     accept(`recipients:${query}`, { rows, append: false, more: false });
   },
   fetch__XDTMediaDict: (value: Json, asked) => {
@@ -295,7 +306,7 @@ export const rest: { path: RegExp; read: (whole: Json, asked: Asked, match: RegE
   { path: /\/feed\/saved\/posts\//, read: (whole, asked) =>
     accept("saved", { rows: kept(list(whole.items).map(item => item.media)), append: !!asked.url?.searchParams.get("max_id"), more: whole.more_available === true }) },
   { path: /\/media\/(\d+)\/comments\/(\d+)\/child_comments\//, read: (whole, asked, match) =>
-    accept(`thread:${match[2]}`, { rows: list(whole.child_comments).map(comment).filter(item => item !== null), append: !!asked.url?.searchParams.get("max_id"), more: whole.has_more_tail_child_comments === true || whole.has_more_head_child_comments === true }) },
+    accept(`thread:${match[2]}`, { rows: list(whole.child_comments).map(comment).filter((item): item is Row => item !== null && item.key !== match[2]), append: !!asked.url?.searchParams.get("max_id"), more: whole.has_more_tail_child_comments === true || whole.has_more_head_child_comments === true }) },
 ];
 
 /** Which list was asked for, when the answer itself does not say because it failed. */

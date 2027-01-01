@@ -12,6 +12,13 @@ internal data class SavedSelection(val owner: String, val source: String?, val i
 
 private val savedNumber = Regex("[0-9]{1,30}")
 
+/** Reordering the cards is harmless. A missing, duplicated or renamed destination needs a fresh choice. */
+internal fun selectedFolders(selected: List<Folder>, available: List<Folder>): Boolean =
+    selected.isNotEmpty() && selected.distinctBy { it.id }.size == selected.size && selected.all { folder ->
+        savedNumber.matches(folder.id) && folder.name.isNotBlank() &&
+            available.singleOrNull { it.id == folder.id }?.name == folder.name
+    }
+
 internal fun selectable(id: String, code: String, file: String, saved: Boolean, changing: Boolean) =
     saved && !changing && savedNumber.matches(id) && Site.isCode(code) && file.isNotBlank()
 

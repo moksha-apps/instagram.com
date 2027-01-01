@@ -11,7 +11,9 @@ export function publishSelf(runtime: PageRuntime | null = page) {
   page = runtime;
   const current = page && viewer(page.document);
   if (!page || !current) return;
-  const value = { ...current, ...badges };
+  // Let the first proven Home reuse the launch document. Never export the URL.
+  const home = page.location.pathname === "/" && !page.location.search && !page.location.hash;
+  const value = { ...current, ...badges, home };
   const encoded = JSON.stringify(value);
   if (encoded === last) return;
   last = encoded;
