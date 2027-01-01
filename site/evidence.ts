@@ -34,7 +34,7 @@ export function begin(attempt: Omit<Attempt, "startedAt">) { active = { ...attem
 export const settled = (submissionId: string) => [...entries.values()].some(entry => entry.submissionId === submissionId);
 
 /** Every value that an answer gives for [field], however deep. */
-const given = (value: unknown, field: string): unknown[] => value === null || typeof value !== "object" ? []
+export const given = (value: unknown, field: string): unknown[] => value === null || typeof value !== "object" ? []
   : Object.entries(value).flatMap(([name, part]) => name === field ? [part] : given(part, field));
 /** For a change whose answer repeats what it is now: [field] has to be there and be [value]. */
 export const became = (field: string, value: unknown) => (reply: Json) => { const all = given(reply.data, field); return all.length > 0 && all.every(one => one === value); };

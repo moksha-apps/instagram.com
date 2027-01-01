@@ -74,13 +74,15 @@ export function comment(node: Json): Row | null {
 
 /** Both layouts use the same child connection. Its parent, not the current post, owns the rows. */
 export function readReplies(value: Json, asked: Asked, desktop = false) {
+  if (asked.denied) return;
   const raw = asked.variables.parent_comment_id;
   if (typeof raw === "number" && !Number.isSafeInteger(raw)) return;
   const parent = id(raw);
   const children = value?.child_comments_connection;
   if (!parent || !Array.isArray(children?.edges)) return;
   const entries = nodes(children);
-  if (entries.some(node => node.parent_comment_id != null && String(node.parent_comment_id) !== parent)) return;
+  if (entries.some(({ parent_comment_id: key }) => key != null &&
+      (typeof key === "number" && !Number.isSafeInteger(key) || id(key) !== parent))) return;
   const rows = entries.map(comment).filter((item): item is Row => item !== null && item.key !== parent);
   if (entries.length && !rows.length) return;
   connection(`${desktop ? "deskThread" : "thread"}:${parent}`, children, asked, rows);

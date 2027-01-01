@@ -24,6 +24,8 @@ test("a new grid requires this creation's post selection, returned name and exac
   const id = "90071992547409931";
   collectionReceipt(edit);
   assert.equal(answer(["11"], "Birds", id), false);
+  assert.equal(answer(["11", "11"], "Birds", id), false);
+  assert.equal(answer(["11", "12", "13"], "Birds", id), false);
   assert.equal(answer(edit.posts, "Other", id), false);
   assert.equal(answer(edit.posts, "Birds", ""), false);
   assert.equal(answer(edit.posts, "Birds", Number(id)), false);
@@ -31,6 +33,37 @@ test("a new grid requires this creation's post selection, returned name and exac
   assert.equal(answer(edit.posts, "Birds", id), true);
   assert.equal(answer(edit.posts, "Birds", "14"), false);
   assert.deepEqual(results, [{ tag: "new-1", id }]);
+});
+
+test("a numeric collection name cannot stand in for its selected post", () => {
+  const results = [];
+  connect({ feed() { return { set(value) { results.push(value); } }; } }, true);
+  const edit = { mode: "new", folder: "", name: "11", posts: ["11"], target: "collection new 2",
+    submissionId: "2", attemptId: "3", tag: "new-2" };
+  collectionReceipt(edit);
+  const answer = media_ids => settle("PolarisAPICreateCollectionMutation", { input: { collection_name: "11", media_ids } },
+    { sentAt: Date.now(), status: 200 },
+    { data: { xig_media_collection_create: { collection: { collection_name: "11", collection_id: "90" } } } });
+  assert.equal(answer([]), false);
+  assert.equal(answer(["12"]), false);
+  assert.equal(answer(["11_5", "12_5"]), false);
+  assert.deepEqual(results, []);
+  assert.equal(answer(["11_5"]), true);
+  assert.deepEqual(results, [{ tag: "new-2", id: "90" }]);
+});
+
+test("an empty collection accepts only an empty selection", () => {
+  const results = [];
+  connect({ feed() { return { set(value) { results.push(value); } }; } }, true);
+  collectionReceipt({ mode: "new", folder: "", name: "Travel", posts: [], target: "collection new 3",
+    submissionId: "3", attemptId: "4", tag: "new-3" });
+  const answer = ids => settle("PolarisAPICreateCollectionMutation", { name: "Travel", ids },
+    { sentAt: Date.now(), status: 200 },
+    { data: { xig_media_collection_create: { collection: { name: "Travel", id: "91" } } } });
+  assert.equal(answer(["11"]), false);
+  assert.deepEqual(results, []);
+  assert.equal(answer([]), true);
+  assert.deepEqual(results, [{ tag: "new-3", id: "91" }]);
 });
 
 test("reviewing a collection cannot submit its selection through the page bridge", () => {

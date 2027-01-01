@@ -1,4 +1,4 @@
-import { followed } from "./bonds.ts";
+import { followed, followState, followTarget } from "./bonds.ts";
 import { became, denies, made, names } from "./evidence.ts";
 import { askedAt } from "./media.ts";
 import { info } from "./store.ts";
@@ -35,15 +35,15 @@ export function changed(name: string, variables: Json, reply: Json | null) {
   if (!reply?.data || reply.errors || denies(reply)) return;
   for (const { kind, question, on, proof } of KINDS) {
     if (!question.test(name)) continue;
-    const given = kind === "follow" ? variables.target_user_id : variables.input?.media_id ?? variables.media_id;
-    const id = String(given ?? "").split("_")[0]!;
+    const id = kind === "follow" ? followTarget(variables.target_user_id)
+      : String(variables.input?.media_id ?? variables.media_id ?? "").split("_")[0]!;
     if (!/^\d{1,30}$/.test(id) || !proof(id)(reply)) continue;
     const key = `${kind}:${id}`;
     const at = askedAt();
     if (changes[key] && stands(changes[key], at)) continue;
     const { [key]: _, ...others } = changes;
-    const status = Object.values(reply.data).map((part: any) => part?.friendship_status).find(Boolean);
-    changes = Object.fromEntries([...Object.entries(others), [key, { kind, id, on, ...(status && { asked: status.outgoing_request === true && status.following !== true }), at }]].slice(-CHANGES_MAX));
+    const status = kind === "follow" ? { asked: followState(reply) === "requested" } : {};
+    changes = Object.fromEntries([...Object.entries(others), [key, { kind, id, on, ...status, at }]].slice(-CHANGES_MAX));
     info("changes", { all: changes });
   }
 }

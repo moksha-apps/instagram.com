@@ -1,6 +1,6 @@
 import { type Command, type Step } from "@moksha/page";
 import { keptNumber, locate, sole } from "./dom.ts";
-import { begin, mark, pick, settled, type Call } from "./evidence.ts";
+import { begin, given, mark, pick, settled, type Call } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { createdCollection } from "./store.ts";
 import { id, type Json } from "./values.ts";
@@ -97,6 +97,22 @@ function includes(value: unknown, needle: string): boolean {
   return value === needle || typeof value === "string" && /^\d+_\d+$/.test(value) && value.split("_")[0] === needle;
 }
 
+/** Match the submitted selection independently of a collection whose name might itself be a number. */
+function createdWith(variables: Json, name: string, expected: Set<string>) {
+  const names = ["name", "collectionName", "collection_name"].flatMap(key => given(variables, key));
+  if (!names.length || names.some(value => value !== name)) return false;
+  const media = ["ids", "media_id", "media_ids", "mediaId", "mediaIds"]
+    .flatMap(key => given(variables, key)).flat();
+  if (media.length !== expected.size) return false;
+  const missing = new Set(expected);
+  for (const item of media) {
+    const pk = typeof item === "string" ? /^(\d{1,30})(?:_\d+)?$/.exec(item)?.[1]
+      : typeof item === "number" && Number.isSafeInteger(item) ? id(item) : "";
+    if (!pk || !missing.delete(pk)) return false;
+  }
+  return missing.size === 0;
+}
+
 export function collectionReceipt(edit: Edit) {
   const pending = new Set(edit.posts);
   let adding = "";
@@ -104,7 +120,7 @@ export function collectionReceipt(edit: Edit) {
     ...pick(edit),
     question: /^PolarisAPI(Create|Edit|Delete)Collection\w*Mutation$/,
     names: variables => {
-      if (edit.mode === "new") return includes(variables, edit.name) && edit.posts.every(pk => includes(variables, pk));
+      if (edit.mode === "new") return createdWith(variables, edit.name, pending);
       if (!includes(variables, edit.folder)) return false;
       if (edit.mode === "rename") return includes(variables, edit.name);
       if (edit.mode === "delete") return true;

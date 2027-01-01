@@ -1,4 +1,5 @@
 import type { Command, CommandContext } from "@moksha/page";
+import { followTarget } from "./bonds.ts";
 import { change } from "./changes.ts";
 import { SEARCH, follow, locate, searchField } from "./dom.ts";
 import { begin, pick, settled, type Call } from "./evidence.ts";
@@ -33,7 +34,7 @@ export const people: Record<string, Command<any>> = {
                 node.textContent?.trim().replace(/^@/, "").toLowerCase() === args.handle.toLowerCase())) return false;
         }
         spent = true;
-        begin({ ...pick(args), question, names: variables => String(variables.target_user_id) === args.id, proof: proof(args.id) });
+        begin({ ...pick(args), question, names: variables => followTarget(variables.target_user_id) === args.id, proof: proof(args.id) });
         return true;
       },
       until: () => settled(args.submissionId),

@@ -29,6 +29,10 @@ test("desktop replies stay with their exact parent and advance only that list", 
   readReplies(connection("99"), { variables: {} }, true);
   readReplies(connection("99"), { variables: { parent_comment_id: Number(parent) } }, true);
   readReplies(connection("99", "1"), { variables }, true);
+  readReplies(connection("99"), { variables, denied: true }, true);
+  readReplies(connection("99"), { variables, denied: true }, false);
+  const rounded = Number(parent);
+  readReplies(connection("99", rounded), { variables: { parent_comment_id: String(rounded) } }, true);
   assert.deepEqual(output, []);
   readReplies(connection("99"), { variables }, true);
   readReplies(connection("100"), { variables: { ...variables, after: "next" } }, true);

@@ -1,7 +1,7 @@
 import { readBatch, type NetResponse, type PageRuntime } from "@moksha/page";
 import { directAnswers } from "./direct.ts";
 import { answers, routed } from "./embedded.ts";
-import { settle } from "./evidence.ts";
+import { denies, settle } from "./evidence.ts";
 import { viewer } from "./identity.ts";
 import { dated } from "./media.ts";
 import { apiReply, question } from "./network.ts";
@@ -88,7 +88,8 @@ function read(response: NetResponse, page: PageRuntime) {
   }
   if (/Mutation$/.test(name)) return;
   if (!reply?.data) return;
-  discussions(reply.data, { name, variables, url, path: location.pathname });
+  const denied = response.status !== 200 || !!reply.data.fetch__XIGComment && denies(reply);
+  discussions(reply.data, { name, variables, url, path: location.pathname, denied });
   stories(reply.data, variables);
   shelves(reply.data, variables, location.pathname);
   plans(reply.data);
