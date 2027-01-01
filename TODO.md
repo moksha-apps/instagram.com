@@ -232,7 +232,7 @@ The [phone record](docs/verification.md) covers search correction, picker cancel
 | 04.04 | Replies open | ✅ Done | Open an exact reply link or expand a thread in its owning page. Check pinned threads and incoming links on a phone. |
 | 04.05 | Reply | ⚠️ Partial | A reply needs an exact numbered row, safe parent ID and matching reply banner. |
 | 04.06 | Posting | ✅ Done | The composer shows Posting and ignores repeat presses. Check the pending preview on a slow submission. |
-| 04.07 | Posted | ✅ Done | Only a matching response clears the unchanged draft. Keep confirmed rows when reopening the same cached discussion. |
+| 04.07 | Posted | ✅ Done | Only a matching response clears the unchanged draft. View opens the confirmed row and Back returns to the same list and sort. Check a long parent on a reel with pinned comments. |
 | 04.08 | Couldn't post | ✅ Done | Keep the draft and offer Retry on a definite failure. Check an uncertain submission without repeating it. |
 | 04.09 | Translated | ⚠️ Partial | Missing the name of the original language. It says See original. |
 | 04.10 | Comment with a GIF | Blocked | A missing image address leaves a GIF label. Choose a GIF on Instagram. |
@@ -600,7 +600,7 @@ See screen group 4.
 | ID | Flow | Status | Scope or missing part |
 | --- | --- | --- | --- |
 | 6.1 | Read and sort comments | ⚠️ Partial | Like and unlike a numbered comment here. Rows without an exact link still need Instagram. |
-| 6.2 | Write a comment or reply | ⚠️ Partial | Post a comment or reply to an exact parent here. Continue on Instagram if the form would round the ID or the row has no number. |
+| 6.2 | Write a comment or reply | ⚠️ Partial | Post a comment or reply to an exact parent here. View finds a confirmed row under any sort. Continue on Instagram if the form would round the ID or the row has no number. |
 | 6.3 | Comment with a GIF | Blocked | The signed-in outcome is unverified. |
 | 6.4 | Translate a comment | ⚠️ Partial | The original language is unknown. |
 | 6.5 | Edit or delete your comment | Handoff |  |

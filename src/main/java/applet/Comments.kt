@@ -74,10 +74,11 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     override val bare = true
     override val rises = true
     override val clear get() = over
-    override val inner get() = to != null
+    override val inner get() = to != null || viewingPosted
     override fun waits(live: Live) = sending || writing.claimed || key in live.feeds.kept
     private val scroll = LazyListState()
     private var focus by mutableStateOf(linked?.takeIf { it.code == post.code })
+    private var viewingPosted by mutableStateOf(false)
     private var order by mutableStateOf(CommentOrder.PERSONAL)
     private val panel = Panel()
     internal val writing = Writing(key)
@@ -88,7 +89,16 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
     private val opened = mutableStateMapOf<String, String>()
     private val asking = mutableStateMapOf<String, Boolean>()
 
-    override fun back(): Boolean = (to != null).also { if (it) answer(null) }
+    override fun back(): Boolean = when {
+        to != null -> { answer(null); true }
+        viewingPosted -> { allComments(); true }
+        else -> false
+    }
+
+    private fun allComments() {
+        focus = null
+        viewingPosted = false
+    }
 
     override fun end(live: Live) = writing.close(live, grant?.allowed == false, to)
 
@@ -211,27 +221,37 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
             try {
                 when (live.actions.change(place, Effect.COMMENT, "comment ${post.code}", args, ::current)) {
                     Outcome.DONE -> {
-                        focus = null
+                        allComments()
                         uncertain = null
                         if (sameDraft()) { field.clearText(); to = null }
                         live.feeds.mark(post).comments++
                         val result = withTimeoutOrNull(1200) {
                             snapshotFlow { receipt.value }.first { it?.optString("token") == token }
                         }
-                        if (result != null && result.optString("owner") == owner.id && live.account.self?.id == owner.id &&
-                            live.app.live === live && live.app.visits.top === this@CommentsScreen) {
-                            val id = result.getString("id")
-                            val parent = result.optString("parent")
+                        val parent = under?.run { thread.ifEmpty { id } }.orEmpty()
+                        val id = result?.optString("id").orEmpty()
+                        val notice = if (under == null) "Comment posted" else "Reply posted"
+                        if (live.app.live !== live || live.account.self?.id != owner.id ||
+                            live.app.visits.top !== this@CommentsScreen || grant?.allowed == false) return@launch
+                        if (result != null && result.optString("owner") == owner.id && result.optString("parent") == parent &&
+                            id != parent && id.length in 1..30 && id.all { it in '0'..'9' }) {
                             val by = JSONObject().put("id", owner.id).put("handle", owner.handle).put("name", owner.name).put("pic", owner.avatar)
                             val data = JSONObject(result.toString()).put("by", by).put("text", draft.trim())
                             live.feeds.posted(live.feeds.follow(place.list), Entry(id, "comment", null, null, data))
-                            if (parent.isEmpty()) scroll.requestScrollToItem(0)
-                            else if (parent !in opened) opened[parent] = ""
-                        } else if (live.app.visits.top === this@CommentsScreen) {
+                            if (parent.isNotEmpty() && parent !in opened) opened[parent] = ""
+                            // Pinned rows and sorting can put the new row anywhere. Keep the reader's place until View.
+                            val target = if (parent.isEmpty()) CommentLink(post.code, id) else CommentLink(post.code, parent, id)
+                            live.app.tell(notice, "View", paired = true) {
+                                if (live.app.live === live && live.app.fronted && live.app.visits.top === this@CommentsScreen &&
+                                    live.account.self?.id == owner.id && grant?.allowed != false && !sending) {
+                                    focus = target
+                                    viewingPosted = true
+                                }
+                            }
+                        } else {
                             live.actions.renew(live.feeds.follow(place.list), place)
+                            live.app.tell(notice)
                         }
-                        if (live.app.visits.top === this@CommentsScreen)
-                            live.app.tell(if (under == null) "Comment posted" else "Reply posted")
                     }
                     Outcome.FAILED -> if (current()) failed = key
                     else -> if (earlier(live) == null) uncertain = key
@@ -310,11 +330,17 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
             else Label(reason, Modifier.fillMaxWidth().line(top = true).padding(horizontal = 24.dp, vertical = 22.dp), 14, colors.quiet, align = TextAlign.Center)
         }
         val sort: @Composable () -> Unit = {
-            if (focus != null) Button("All comments", Modifier.padding(end = 12.dp), Kind.LINE, small = true) { focus = null }
+            if (focus != null) Button("All comments", Modifier.padding(end = 12.dp), Kind.LINE, small = true) { allComments() }
             else Tap(Icons.Sort, "Sort by, now ${order.label}") {
                 app.show {
                     SheetTitle("Sort by")
-                    for (choice in CommentOrder.entries) ChoiceRow(choice.label, choice == order) { order = choice; app.hide() }
+                    for (choice in CommentOrder.entries) ChoiceRow(choice.label, choice == order) {
+                        if (order != choice) {
+                            order = choice
+                            scroll.requestScrollToItem(0)
+                        }
+                        app.hide()
+                    }
                 }
             }
         }
@@ -327,10 +353,7 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
             Ahead(live, listing, place, scroll) { scroll.layoutInfo.run { totalItemsCount - (visibleItemsInfo.lastOrNull()?.index ?: 0) < 8 } }
             var late by remember { mutableStateOf(false) }
             LaunchedEffect(listing.known, late) { if (!listing.known && !late) { delay(25_000); late = true } }
-            LaunchedEffect(order) { if (scroll.firstVisibleItemIndex > 0) scroll.scrollToItem(0) }
-            // The part of the panel below the screen's edge has to be reachable too.
-            val below = if (over) with(LocalDensity.current) { panel.foot.toDp() + 16.dp + if (panel.low) panel.rest.toDp() else 0.dp } else 16.dp
-            LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(bottom = below)) {
+            LazyColumn(Modifier.fillMaxSize(), scroll, listPadding()) {
                 for (comment in ordered) {
                     item(comment.id, "comment") { CommentRow(app, live, comment, reply, moving()) }
                     val source = opened[comment.id]
@@ -361,6 +384,12 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
         }
     }
 
+    /** Leave room for the composer and the part of a collapsed reel panel below the screen. */
+    @Composable
+    private fun listPadding() = PaddingValues(bottom = if (over) with(LocalDensity.current) {
+        panel.foot.toDp() + 16.dp + if (panel.low) panel.rest.toDp() else 0.dp
+    } else 16.dp)
+
     /** A link asks for one exact row. More pages require a gesture, even when the first one has no match. */
     @Composable
     private fun Linked(app: App, live: Live, listing: Listing, target: CommentLink, parent: Said?,
@@ -379,8 +408,12 @@ class CommentsScreen(internal val post: Post, private val over: Boolean = false,
         val more = parent == null && listing.known && listing.more && listing.problem.isEmpty()
         val waiting = if (parent == null) listing.loading || !listing.known && listing.problem.isEmpty() && !late(listing).value
             else asking[target.parent] == true || !tried
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 18.dp)) {
-            item { Section(if (child) "Linked reply" else "Linked comment") }
+        // A long parent may fill the whole sheet. Start on the reply when it arrives.
+        val showReply = viewingPosted && match != null
+        val location = remember(target, showReply) { LazyListState(if (showReply) 2 else 0) }
+        LazyColumn(Modifier.fillMaxSize(), location, listPadding()) {
+            item { Section(if (viewingPosted) { if (child) "Your reply" else "Your comment" }
+                           else if (child) "Linked reply" else "Linked comment") }
             if (parent != null) item(parent.id) { CommentRow(app, live, parent, reply, moving()) }
             if (match != null) item(match.key) { CommentRow(app, live, said(match, target.parent), reply, moving()) }
             else if (parent == null || child) item {
