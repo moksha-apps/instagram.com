@@ -86,6 +86,40 @@ test("a number in the comment cannot replace a missing media target", () => {
   assert.equal(output.length, 1);
 });
 
+test("only a top-level comment can use a literal empty parent field", () => {
+  const input = { text: write.text, media_id: write.post };
+  const empty = { parent_comment_id: "" };
+  const cases = [[empty, {}], [{}, empty], [empty, empty], [empty, { replied_to_comment_id: "" }]];
+  for (const [index, [request, response]] of cases.entries()) {
+    const output = reader();
+    const token = `top-level-${index}`;
+    commentReceipt({ ...write, token, submissionId: token });
+    assert.equal(answer({ ...input, ...request }, response), true);
+    assert.equal(answer({ ...input, ...request }, response), false);
+    assert.equal(output.length, 1);
+    assert.equal(output[0].data.token, token);
+    assert.equal(output[0].data.parent, "");
+  }
+});
+
+test("an empty parent cannot mask invalid or conflicting IDs or a mismatched post", () => {
+  const output = reader();
+  const input = { text: write.text, media_id: write.post, parent_comment_id: "" };
+  commentReceipt(write);
+  for (const value of ["19", " ", "invalid", 0, false, {}, [], Number("90071992547409931")]) {
+    assert.equal(answer({ ...input, parent_comment_id: value }), false);
+    assert.equal(answer({ ...input, nested: { replied_to_comment_id: value } }), false);
+    assert.equal(answer(input, { parent_comment_id: value }), false);
+    assert.equal(answer(input, { parent_comment_id: "", replied_to_comment_id: value }), false);
+    assert.equal(answer(input, { parent_comment_id: "", parentCommentId: value }), false);
+  }
+  assert.equal(answer(input, { media_id: "43" }), false);
+  assert.equal(answer({ ...input, media_id: "43" }), false);
+  assert.equal(answer(input, { user: { pk: "6" } }), false);
+  assert.equal(answer(input, { text: "another draft" }), false);
+  assert.deepEqual(output, []);
+});
+
 test("an unnamed post number needs a matching media field on the returned comment", () => {
   const output = reader();
   commentReceipt(write);
@@ -93,10 +127,26 @@ test("an unnamed post number needs a matching media field on the returned commen
   assert.equal(output.length, 1);
 });
 
+test("an unsafe numeric parent cannot stand in for the rounded digits of a reply target", () => {
+  const output = reader();
+  const rounded = Number("90071992547409931");
+  const id = String(rounded);
+  const input = { text: write.text, media_id: write.post, parent_comment_id: id };
+  commentReceipt({ ...write, token: "rounded", to: { id, thread: "" } });
+  assert.equal(answer({ ...input, parent_comment_id: rounded }, { parent_comment_id: id }), false);
+  assert.equal(answer(input, { parent_comment_id: rounded }), false);
+  assert.deepEqual(output, []);
+});
+
 test("a reply cannot be confirmed under another parent or by digits in the draft", () => {
   const output = reader();
   const input = { text: write.text, media_id: write.post, parent_comment_id: "19" };
   commentReceipt({ ...write, to: { id: "26", thread: "19" } });
+  assert.equal(answer({ ...input, parent_comment_id: "", unrelated: "19" }, { parent_comment_id: "19" }), false);
+  assert.equal(answer({ ...input, replied_to_comment_id: "" }, { parent_comment_id: "19" }), false);
+  assert.equal(answer(input, { parent_comment_id: "" }), false);
+  assert.equal(answer(input, { parent_comment_id: "19", replied_to_comment_id: "" }), false);
+  assert.equal(answer(input, { parent_comment_id: "19", parentCommentId: "20" }), false);
   assert.equal(answer({ ...input, parent_comment_id: "26" }), false);
   assert.equal(answer({ ...input, parent_comment_id: undefined, unrelated: "19" }), false);
   assert.equal(answer(input, { parent_comment_id: "20" }), false);

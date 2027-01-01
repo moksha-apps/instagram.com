@@ -87,14 +87,14 @@ const mediaId = (part: unknown) => typeof part === "string" ? /^(\d{1,30})(?:_\d
 
 /** Keep digits in the draft separate from IDs, including when the entire draft is a number. */
 function submittedFields(value: unknown, text: string) {
-  const posts: string[] = [], parents: string[] = [], other: string[] = [];
+  const posts: string[] = [], parents: unknown[] = [], other: string[] = [];
   let draft = false;
   function inspect(input: unknown) {
     if (!input || typeof input !== "object") return;
     for (const [key, part] of Object.entries(input)) {
       if (part == null) continue;
       if (/^(media_id|mediaId)$/.test(key)) posts.push(mediaId(part) ?? "");
-      else if (/^(parent_comment_id|replied_to_comment_id|parentCommentId)$/.test(key)) parents.push(exact(part));
+      else if (/^(parent_comment_id|replied_to_comment_id|parentCommentId)$/.test(key)) parents.push(part);
       else if (part === text) draft = true;
       else if (typeof part === "object") inspect(part);
       else if (mediaId(part)) other.push(mediaId(part)!);
@@ -107,6 +107,9 @@ function submittedFields(value: unknown, text: string) {
 export function commentReceipt(args: Comment) {
   const text = args.text.trim();
   const expected = args.to?.thread || args.to?.id || "";
+  const topLevel = args.to == null;
+  // Only a literal empty string can mean no parent. Invalid and rounded IDs also decode to "".
+  const sameParent = (part: unknown) => topLevel ? part === "" : !!expected && exact(part) === expected;
   let parentNamed = false;
   begin({ ...pick(args), question: /PostCommentInput\w*Mutation$/, names: (variables, _, reply) => {
     const { posts, parents, other, draft } = submittedFields(variables, text);
@@ -116,14 +119,14 @@ export function commentReceipt(args: Comment) {
     const samePost = posts.length ? posts.every(post => post === args.post)
       : other.includes(args.post) && mediaId(returned) === args.post;
     return draft && samePost &&
-      (parentNamed ? !!expected && parents.every(parent => parent === expected) : !expected || other.includes(expected));
+      (parentNamed ? parents.every(sameParent) : topLevel || other.includes(expected));
   }, proof: reply => {
     const created = reply.data?.xig_comment_create?.comment;
     const pk = exact(created?.pk);
     if (!pk || pk === expected || created.text !== text || exact(created.user?.pk ?? created.user?.id) !== args.owner) return false;
     if (created.media_id != null && mediaId(created.media_id) !== args.post) return false;
-    const returned = [created.parent_comment_id, created.replied_to_comment_id].filter(part => part != null);
-    if (returned.some(part => !expected || exact(part) !== expected) || expected && !parentNamed && !returned.length) return false;
+    const returned = [created.parent_comment_id, created.replied_to_comment_id, created.parentCommentId].filter(part => part != null);
+    if (!returned.every(sameParent) || expected && !parentNamed && !returned.length) return false;
     info("postedComment", { token: args.token, id: pk, owner: args.owner, parent: expected,
       precise: replyId(pk), at: Number(created.created_at) || Math.floor(Date.now() / 1000) });
     return true;

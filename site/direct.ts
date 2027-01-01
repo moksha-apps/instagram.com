@@ -16,6 +16,7 @@ import { id, list, media, number, outside, readJson, slim, text, type Json } fro
 export function chatRecipients(users: Json[]): Row[] {
   type Recipient = Row & { data: Json };
   const rows: Recipient[] = [];
+  const seen = new Set<string>();
   const counts = new Map<string, number>();
   const labels = (row: Recipient) => [`id:${row.key}`, `handle:${row.data.handle.toLowerCase()}`, `address:${row.data.fbid}`];
   for (const user of users) {
@@ -24,6 +25,10 @@ export function chatRecipients(users: Json[]): Row[] {
     const who = person(user);
     const fbid = id(user.interop_messaging_user_fbid);
     if (!who || !fbid || !/^[\w.]{1,30}$/.test(who.handle ?? "")) continue;
+    // Count each distinct triple once. A conflicting triple still disqualifies every shared field.
+    const identity = `${who.id}:${who.handle}:${fbid}`;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
     const row = { key: who.id, kind: "person", data: { ...who, fbid } };
     rows.push(row);
     for (const label of labels(row)) counts.set(label, (counts.get(label) ?? 0) + 1);

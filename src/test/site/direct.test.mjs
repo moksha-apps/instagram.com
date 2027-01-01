@@ -32,6 +32,21 @@ test("a new chat needs a unique person, handle and messaging address", () => {
     { ...two, is_meta_ai_bot: true }, { ...one, username: "not a handle" }, { ...one, interop_messaging_user_fbid: "" }]), []);
 });
 
+test("identical chat contacts keep their first position and cannot hide an identity conflict", () => {
+  const one = { pk: "7", username: "first", interop_messaging_user_fbid: "12345678901234567890" };
+  const two = { pk: "8", username: "second", interop_messaging_user_fbid: "9" };
+  const copy = { ...one, full_name: "Another display name" };
+  assert.deepEqual(chatRecipients([one, two, copy, { ...two }, one]), chatRecipients([one, two]));
+  for (const conflict of [
+    { ...one, pk: "10" }, { ...one, username: "renamed" }, { ...one, username: "FIRST" },
+    { ...one, interop_messaging_user_fbid: "11" },
+  ]) {
+    for (const users of [[one, copy, conflict, two], [conflict, two, one, copy], [copy, conflict, one, conflict, two]]) {
+      assert.deepEqual(chatRecipients(users), chatRecipients([two]));
+    }
+  }
+});
+
 test("a note cannot open a chat for a different author", () => {
   const note = author_id => ({ inbox_tray_item_id: "99", note_dict: { author_id, text: "Hello" },
     pog_info: { pog_users: [{ pk: "12", username: "synthetic" }] } });
